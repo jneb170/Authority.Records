@@ -1011,8 +1011,8 @@ public static class SettingsCatalog
             Area = SettingAreas.FieldContacts,
             Title = "Field contacts a supervisor reviews",
             Description = "Which submitted field contacts go to the review queue. A contact waiting for review is complete and can be " +
-                          "seen and counted like any other: a review is a check, not an approval. A notable stop is one with a search, " +
-                          "force or an arrest.",
+                          "seen and counted like any other: a review is a check, not an approval. A stop's search, force or arrest is " +
+                          "read from its stop data, so where the state has none recorded, choose every motor vehicle stop to have stops reviewed.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((FieldContactReviewModes.None, "None"),
                                     (FieldContactReviewModes.DetentionsAndNotableStops, "Detentions, and stops with a search, force or an arrest"),
@@ -1432,7 +1432,8 @@ public static class SettingsCatalog
             Title = "Required to issue a citation",
             Description = "What a citation must carry before it can be issued, beyond the legal minimum (defendant name and address, " +
                           "offense with its date, time and place, officer, court and court address, and the appearance date and time), " +
-                          "which is always required and is not part of this setting. None requires nothing more.",
+                          "which is always required and is not part of this setting. The motor vehicle stop is asked for only where the " +
+                          "state has stop data recorded and field contacts are switched on. None requires nothing more.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = CitationIssueRequirements.Optional.Select(o => new SettingChoice(o.Code, o.Label)).ToList(),
             DefaultFor = _ => string.Join(",", CitationIssueRequirements.RecommendedOptional),
@@ -1546,8 +1547,8 @@ public static class SettingsCatalog
             Title = "Reason for correcting an issued citation",
             Description = "An issued citation is the charging document the defendant holds, and a change to it does not change their " +
                           "copy. Each save that changes it after issue is a correction, kept in its history with who and when, and " +
-                          "in the audit trail. Its NIBRS arrestee data are reporting data, not the printed citation: a change to them " +
-                          "is in the audit trail but is no correction. Required (recommended): a correction is refused without a " +
+                          "in the audit trail. Its NIBRS arrestee data, and whether it came from a motor vehicle stop, are reporting data, " +
+                          "not the printed citation: a change to them is in the audit trail but is no correction. Required (recommended): a correction is refused without a " +
                           "reason. Optional: the reason is asked for but may be left blank.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((CitationCorrectionReasonModes.Required, "Required"),

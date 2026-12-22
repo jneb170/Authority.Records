@@ -481,6 +481,8 @@ export function toUpdateRequest(
       refreshAtTimeOfName: refresh,
       // Post-MVP item 1: null keeps the arrest's officers; the screen sends its staged officers in their place.
       officers: null,
+      // Roadmap 1.17 PR 5: null keeps the arrest's answer; PR 8a asks the question here.
+      fromMotorVehicleStop: null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }

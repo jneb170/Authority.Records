@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
@@ -337,6 +338,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                                        || copiedBirthChanged;
             await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
         }
+
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, arrest.AgencyId, request.FromMotorVehicleStop, arrest.FromMotorVehicleStop,
+            InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
+        if (request.FromMotorVehicleStop is { } fromStop)
+            arrest.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 
         // The snapshot and the incident and charge links are saved with the arrest, in their own tables: a change to
         // them is a change to the arrest (a link-only save changes no column of the arrest's row). A save that

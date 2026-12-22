@@ -112,6 +112,10 @@ public sealed class ReadToDecideCoverageTests
                 + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
+            ["FieldContacts/StopRecords.cs"] = (["whole rows: FirstOrDefault", "whole rows: FirstOrDefault", Open],
+                "The citation or arrest a stop is tied to, tracked so that two users at once cannot record two stops for it: only its "
+                + "concurrency token is written. And the agency's stops as a query, reduced by its callers to the ids of the citations and "
+                + "arrests with stop data, or to Any (roadmap 1.17 PR 5); nothing of them is shown."),
             ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
                 "The records that hold evidence (roadmap 1.11, D11), kept as queries and reduced in Derived's union to property item and "
                 + "record ids with a hold's code, or to Any; which of those ids a reader is told is EvidenceHoldViews' (D24)."),
@@ -234,7 +238,13 @@ public sealed class ReadToDecideCoverageTests
                 + "is refused, with the count alone."),
 
             // Field contacts (roadmap 1.17 PR 4a).
-            ["FieldContacts/FieldContactRules.cs"] = (1, "Which linked citations were deleted: they state no legal basis for a stop, and the refusal asks for one."),
+            ["FieldContacts/FieldContactRules.cs"] = (2,
+                "Which linked citations and arrests were deleted: such a citation states no legal basis for a stop, and neither has to agree "
+                + "with its result (roadmap 1.17 PR 5, A8)."),
+            ["FieldContacts/StopRecords.cs"] = (3,
+                "Whether a citation or an arrest has a motor vehicle stop recorded, a restricted one included (roadmap 1.17 PR 5, A4, A5): "
+                + "whether its stop data is missing, and the refusal of a second stop, which say that there is one and never which. And the "
+                + "citation or arrest a stop is tied to, whose concurrency token alone is written."),
 
             // Prints and exports.
             ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,

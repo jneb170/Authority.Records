@@ -404,6 +404,8 @@ public static class CourtOrderStoreCatalog
         Row("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features").GoesWith("FieldContactId"),
         Row("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis").GoesWith("FieldContactId"),
         Row("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts").GoesWith("FieldContactId").GoesWith("RecordId", Reports),
+        // What a stop's officer answered about its driver (roadmap 1.17, A2): codes, and two short texts that can describe a person.
+        Row("FieldContactStopData", CourtOrderStoreClass.OtherRecord, "FieldContacts", "ContrabandDescription", "OffenseText").GoesWith("FieldContactId"),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
         // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),

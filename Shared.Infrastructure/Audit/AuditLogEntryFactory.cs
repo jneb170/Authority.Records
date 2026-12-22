@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -1166,6 +1167,10 @@ internal static partial class AuditLogEntryFactory
             case CitationNibrsArresteeUpdatedDomainEvent citationNibrs:
                 return new AuditLogMetadata("Information", "Citation", "NibrsArresteeUpdated",
                     $"NIBRS arrestee fields updated: {string.Join(", ", citationNibrs.ChangedElements)}.");
+            case CitationMotorVehicleStopAnsweredDomainEvent citationStop:
+                return new AuditLogMetadata("Information", "Citation", "MotorVehicleStopAnswered", StopAnswer("Citation", citationStop.FromMotorVehicleStop, citationStop.Previous));
+            case ArrestMotorVehicleStopAnsweredDomainEvent arrestStop:
+                return new AuditLogMetadata("Information", "Arrest", "MotorVehicleStopAnswered", StopAnswer("Arrest", arrestStop.FromMotorVehicleStop, arrestStop.Previous));
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
@@ -1529,8 +1534,18 @@ internal static partial class AuditLogEntryFactory
         return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
     }
 
-    /// <summary>A changed part of a field contact in words (<see cref="FieldContactChangedDomainEvent.Changed"/>).</summary>
-    private static string FieldContactPart(string part) => part == "LegalBasis" ? "legal basis" : part.ToLowerInvariant();
+    /// <summary>
+    /// A changed part of a field contact (<see cref="FieldContactChangedDomainEvent.Changed"/>) in words: "legal basis", "people", or,
+    /// of the stop data, "race or ethnicity source (stop data)".
+    /// </summary>
+    private static string FieldContactPart(string part)
+    {
+        var words = part.StartsWith($"{FieldContactStopData.Part}.", StringComparison.Ordinal) ? $"{part[(FieldContactStopData.Part.Length + 1)..]} (StopData)" : part;
+        return System.Text.RegularExpressions.Regex.Replace(words, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
+    }
+
+    private static string StopAnswer(string record, bool fromStop, bool? previous) =>
+        $"{record} recorded as {(fromStop ? "from" : "not from")} a motor vehicle stop{(previous is { } was ? $" (before: {(was ? "from one" : "not from one")})" : "")}.";
 
     private static string LinkedReport(string recordType) => recordType switch
     {

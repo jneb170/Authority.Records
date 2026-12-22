@@ -1041,6 +1041,7 @@ public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
 /// <param name="ArrestedAtTimeUnknown">Only the date is known; the time of day is not.</param>
 /// <param name="ArrestTypeId">The arrest type, one of the agency's active choices (1.25 PR 8), so a create is one call.</param>
 /// <param name="ChargeIds">The charges to link, active and offered to the agency, as the save adds them (1.25 PR 8).</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, as the save takes it.</param>
 public sealed record CreateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -1052,11 +1053,12 @@ public sealed record CreateArrestRequest(
     Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
     bool ArrestedAtTimeUnknown = false,
     Guid? ArrestTypeId = null,
-    IReadOnlyList<Guid>? ChargeIds = null)
+    IReadOnlyList<Guid>? ChargeIds = null,
+    bool? FromMotorVehicleStop = null)
 {
     public Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand ToCommand() => new(
         NameId, ArrestedAt, IncidentRecordNumbers ?? [], ArrestNum ?? string.Empty, PrimaryIncidentId, LocationId,
-        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds);
+        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds, FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1082,6 +1084,8 @@ public sealed record CreateArrestRequest(
 /// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee or linked reports),
 /// <c>officers.user.unknown</c>, <c>officers.repeated</c> and the others under <c>officers.</c>.
 /// </param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data
+/// recorded (Texas); elsewhere an answer is refused. Left out, the answer stays as it is: it can be corrected, not taken back.</param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -1099,14 +1103,16 @@ public sealed record UpdateArrestRequest(
     Guid? ExpectedVersion = null,
     bool? ArrestedAtTimeUnknown = null,
     bool RefreshAtTimeOfName = false,
-    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null,
+    bool? FromMotorVehicleStop = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
         AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion,
         ArrestedAtTimeUnknown, RefreshAtTimeOfName,
-        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList());
+        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
+        FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1196,6 +1202,7 @@ public sealed class NullableWallClockDateTimeJsonConverter : JsonConverter<DateT
 /// <param name="ChargeIds">The charges, as the save's <c>chargeIdsToAdd</c> takes them: active, citation-eligible charges of
 /// the agency's catalog, in effect on the citation's date. Each of these four is checked as the save checks it, and a
 /// refused create takes no citation number.</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, as the save takes it.</param>
 public sealed record CreateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -1207,11 +1214,12 @@ public sealed record CreateCitationRequest(
     Guid? DefendantNameId = null,
     Guid? LocationId = null,
     Guid? CourtId = null,
-    IReadOnlyList<Guid>? ChargeIds = null)
+    IReadOnlyList<Guid>? ChargeIds = null,
+    bool? FromMotorVehicleStop = null)
 {
     public Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand ToCommand() => new(
         Description ?? string.Empty, IssueDate, IncidentRecordNumbers ?? [], CitationNum ?? string.Empty,
-        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown, DefendantNameId, LocationId, CourtId, ChargeIds);
+        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown, DefendantNameId, LocationId, CourtId, ChargeIds, FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1243,6 +1251,8 @@ public sealed record CreateCitationRequest(
 /// setting says so (<c>citationCorrectionReasonRequired</c> in <c>/agency/settings</c>): a save of an issued citation
 /// without one is a 400 with the error on <c>correctionReason</c>. For a citation not yet issued it is not required and
 /// not kept, though its length is still checked.</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data
+/// recorded (Texas); elsewhere an answer is refused. Left out, the answer stays as it is: it can be corrected, not taken back.</param>
 public sealed record UpdateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -1265,14 +1275,16 @@ public sealed record UpdateCitationRequest(
     Guid? ExpectedVersion = null,
     bool? IssueTimeUnknown = null,
     bool RefreshAtTimeOfName = false,
-    string? CorrectionReason = null)
+    string? CorrectionReason = null,
+    bool? FromMotorVehicleStop = null)
 {
     /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
     public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
         citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
         AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
         ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName, CorrectionReason);
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName, CorrectionReason,
+        FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1729,7 +1741,8 @@ public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecord
 /// </summary>
 /// <param name="Kind">Observation, Consensual, Detention or MotorVehicleStop.</param>
 /// <param name="ContactedAt">When it was made: an instant, sent with its offset or Z.</param>
-/// <param name="ReasonId">An item of the agency's FieldContactReason list. A stop may be saved without one, and is submitted with one.</param>
+/// <param name="ReasonId">An item of the agency's FieldContactReason list. A stop may be saved without one; it is submitted
+/// with one, unless the agency's state has stop data recorded, whose reason for the stop stands in for it.</param>
 /// <param name="LocationId">A record of the location index. Left out of a save, a place you may not see is kept; otherwise it is required.</param>
 /// <param name="Officers">Role Reporting (one, an agency user) or Assisting. Left out of a save, the officers stay as they are; left out of a new
 /// contact, its author is the reporting officer.</param>
@@ -1843,6 +1856,60 @@ public sealed record FieldContactStepRequest(Guid? ExpectedVersion = null);
 public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVersion = null)
 {
     public override string ToString() => nameof(ReturnFieldContactRequest);
+}
+
+/// <summary>A motor vehicle stop's data (roadmap 1.17), whole: an answer left out is taken back.</summary>
+/// <param name="StopData">The answers, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>.</param>
+/// <param name="Reason">Required once the contact is reviewed.</param>
+/// <param name="ExpectedVersion">The version the change began from; a save over a newer one is a 409 (concurrency).</param>
+public sealed record RecordStopDataRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactStopData? StopData, string? Reason = null, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(RecordStopDataRequest);
+}
+
+/// <summary>
+/// The motor vehicle stop a citation or an arrest came from (roadmap 1.17): recorded now, or, with <paramref name="StopNumber"/>,
+/// one already recorded.
+/// </summary>
+/// <param name="StopData">The answers known so far, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>; required
+/// unless a stop is linked.</param>
+/// <param name="ContactedAt">When the vehicle was stopped: an instant, sent with its offset or Z. Left out, the record's own time.</param>
+/// <param name="LocationId">Where the vehicle was stopped, a record of the location index. Left out, the record's own place.</param>
+/// <param name="Vehicle">Left out, the vehicle on the citation; an arrest has none.</param>
+/// <param name="LegalBasis">Why the vehicle was stopped, which a stop recorded from an arrest needs; and what justified a search on
+/// probable cause, or force.</param>
+/// <param name="StopNumber">The record number of a stop already recorded, to link instead. Sent with a reason or alone.</param>
+/// <param name="Reason">For a link: required of a reviewer who links another officer's stop, or one already reviewed.</param>
+public sealed record StopContactRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactStopData? StopData = null,
+    DateTimeOffset? ContactedAt = null,
+    DateTimeOffset? EndedAt = null,
+    Guid? LocationId = null,
+    string? LocationDetail = null,
+    FieldContactVehicleRequest? Vehicle = null,
+    string? LegalBasis = null,
+    string? Narrative = null,
+    long? StopNumber = null,
+    string? Reason = null)
+{
+    public override string ToString() => nameof(StopContactRequest);
+
+    /// <summary>Everything that describes a new stop is left out, as it is when one already recorded is linked.</summary>
+    internal bool DescribesNoStop =>
+        this == new StopContactRequest(StopNumber: StopNumber, Reason: Reason);
+
+    public Modules.Records.Application.FieldContacts.StopContactEntry ToEntry() => new()
+    {
+        StopData = StopData!, // left out, it is refused as a field of the request
+        ContactedAt = ContactedAt,
+        EndedAt = EndedAt,
+        LocationId = LocationId,
+        LocationDetail = LocationDetail,
+        Vehicle = Vehicle?.ToEntry(),
+        LegalBasis = LegalBasis,
+        Narrative = Narrative,
+    };
 }
 
 /// <summary>A record to tie a field contact to.</summary>

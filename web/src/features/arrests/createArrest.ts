@@ -174,6 +174,8 @@ export function toFollowUpRequest(
     refreshAtTimeOfName: false,
     // Post-MVP item 1: null keeps the officers the create named (the creator as arresting officer).
     officers: null,
+    // Roadmap 1.17 PR 5: null keeps the answer; PR 8a asks the question on the form.
+    fromMotorVehicleStop: null,
   } satisfies Required<UpdateArrestRequest>;
 }
 

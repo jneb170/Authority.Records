@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
@@ -60,6 +61,12 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
 
         if (request.IsIssued.HasValue)
             query = query.Where(c => c.IsIssued == request.IsIssued.Value);
+
+        if (request.StopDataMissing)
+        {
+            var missing = await StopRecords.MissingDataAsync(_dbContext, InvolvementOwnerTypes.Citation, cancellationToken);
+            query = query.Where(c => missing.Contains(c.Id));
+        }
 
         if (request.NeedsCorrection)
         {

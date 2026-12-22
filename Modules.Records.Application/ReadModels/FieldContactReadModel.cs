@@ -25,6 +25,18 @@ public sealed class FieldContactReadModel : IStampedReadModel
     /// <summary>An item of the agency's <c>FieldContactReason</c> list.</summary>
     public Guid? ReasonId { get; private set; }
 
+    /// <summary>
+    /// Why a motor vehicle stop was made, a code of its stop data (<c>StopDataCodes.Reasons</c>), which stands in for the reason
+    /// a stop is not asked (amendment A7 a); null without stop data.
+    /// </summary>
+    public string? StopReason { get; private set; }
+
+    /// <summary>The contact holds stop data, complete or not.</summary>
+    public bool HasStopData { get; private set; }
+
+    /// <summary>A stop with a search, force or an arrest, which the review queue takes by default (A7 c).</summary>
+    public bool IsNotableStop { get; private set; }
+
     /// <summary>Whether it is a draft or submitted, a <c>FieldContactStatus</c> by name.</summary>
     public string ContactStatus { get; private set; } = string.Empty;
 
@@ -76,6 +88,9 @@ public sealed class FieldContactReadModel : IStampedReadModel
         OwningUnitId = contact.OwningUnitId;
         Kind = contact.Kind.ToString();
         ReasonId = contact.ReasonId;
+        StopReason = contact.StopData?.Reason;
+        HasStopData = contact.StopData is not null;
+        IsNotableStop = contact.IsNotableStop;
         ContactStatus = contact.ContactStatus.ToString();
         ContactedAtUtc = contact.ContactedAtUtc;
         ContactedAtOffsetMinutes = contact.ContactedAtOffsetMinutes;

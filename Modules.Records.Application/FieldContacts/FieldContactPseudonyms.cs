@@ -6,6 +6,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.FieldContacts;
 
@@ -108,6 +109,9 @@ internal static class FieldContactPseudonyms
             Ensure(existing.Persons.Where(l => hidden.Contains(l) || Screened(l.DescriptionAtTime)).All(l => saved.Persons.Any(p => p.LineId == l.Id)),
                 nameof(FieldContactEntry.Persons));
             Ensure(existing.Vehicles.Where(l => Screened(l.Description)).All(l => saved.Vehicles.Any(v => v.LineId == l.Id)), nameof(FieldContactEntry.Vehicles));
+            // Stop data goes with the kind (FieldContact.Update), so a stop that holds hidden words stays one.
+            Ensure(existing.StopData is not { } stop || saved.Kind == FieldContactKind.MotorVehicleStop
+                || !(Screened(stop.ContrabandDescription) || Screened(stop.OffenseText)), nameof(FieldContactEntry.Kind));
             Ensure(existing.Actions.Where(l => Screened(l.Basis)).All(l => saved.Actions.Any(a => a.ActionId == l.ActionId)), nameof(FieldContactEntry.Actions));
         }
     }
@@ -123,6 +127,23 @@ internal static class FieldContactPseudonyms
         if (hidden.Count > 0)
             EnsurePeopleUnchanged(contact, hidden, entry);
         return new Kept(screen, hidden);
+    }
+
+    /// <summary>
+    /// The stop data to save for what the caller sent, as <see cref="Kept.Text"/> has it: a text shown with a victim's details
+    /// replaced and sent back so keeps what is recorded, and a change of it is refused.
+    /// </summary>
+    public static async Task<FieldContactStopData> KeepHiddenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, FieldContactStopData sent, CancellationToken cancellationToken)
+    {
+        var screen = await ForAsync(db, user, contact, cancellationToken);
+        return screen.IsNothing || screen.SeesTrueName ? sent : sent with
+        {
+            ContrabandDescription = ScreenPseudonyms.TextToSave(screen, contact.StopData?.ContrabandDescription, sent.ContrabandDescription,
+                $"{FieldContactStopData.Part}.{nameof(sent.ContrabandDescription)}"),
+            OffenseText = ScreenPseudonyms.TextToSave(screen, contact.StopData?.OffenseText, sent.OffenseText,
+                $"{FieldContactStopData.Part}.{nameof(sent.OffenseText)}"),
+        };
     }
 
     /// <summary>

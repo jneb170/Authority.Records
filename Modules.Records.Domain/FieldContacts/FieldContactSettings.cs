@@ -143,15 +143,14 @@ public static class FieldContactReviewModes
     public static readonly IReadOnlyList<string> Modes = [None, DetentionsAndNotableStops, DetentionsAndStops, AllContacts];
 
     /// <summary>
-    /// Whether a submitted contact of <paramref name="kind"/> goes to the reviewers' queue under <paramref name="mode"/>. Under
-    /// <see cref="DetentionsAndNotableStops"/> no stop does yet: what makes one notable is in the stop's own answers, which
-    /// roadmap 1.17 PR 5 records and adds here.
+    /// Whether a submitted contact of <paramref name="kind"/> goes to the reviewers' queue under <paramref name="mode"/>.
     /// </summary>
-    public static bool GoesToReview(string mode, FieldContactKind kind) => mode switch
+    /// <param name="notableStop">A stop with a search, force or an arrest (<see cref="FieldContactStopData.IsNotable"/>).</param>
+    public static bool GoesToReview(string mode, FieldContactKind kind, bool notableStop) => mode switch
     {
         AllContacts => true,
         DetentionsAndStops => kind is FieldContactKind.Detention or FieldContactKind.MotorVehicleStop,
-        DetentionsAndNotableStops => kind is FieldContactKind.Detention,
+        DetentionsAndNotableStops => kind is FieldContactKind.Detention || (kind is FieldContactKind.MotorVehicleStop && notableStop),
         _ => false,
     };
 }
