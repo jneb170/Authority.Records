@@ -35,7 +35,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
 - protection orders
 - warrants
-- field contacts (1.17 PR 4a, writes only: `/field-contacts` with `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `restore` and lock; the reads come with PR 4b)
+- field contacts (1.17 PRs 4a and 4b: `/field-contacts` with `by-number`, `review-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `restore` and lock; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`)
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
@@ -286,7 +286,7 @@ in the remarks on `ApiProblems`:
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `agency-changed` | `X-Active-Agency` names another agency than the session works in (`ApiActiveAgencyFilter`, classic B0 D12): nothing ran, and a client never replays it |
 | 409 | `last-administrator` | A role taken away, an account deactivated or deleted, that would leave one of the user's agencies with no administrator (`LastAdministratorRefusedException`, roadmap 1.3 PR 7b): nothing changed |
-| 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
+| 409 | `configuration-changed` | A configuration import whose agency, or its region's settings, changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `evidence-defaults.changed` | Two seeds of the evidence defaults at once (`EvidenceDefaults.ChangedMeanwhileCode`): seed again |
 | 409 | `evidence-inventory.open` | A count of the location, or of one above or beneath it, is already open (`EvidenceInventoryCodes.AlreadyOpen`, roadmap 1.11 PR 6); it does not say of which kind |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |

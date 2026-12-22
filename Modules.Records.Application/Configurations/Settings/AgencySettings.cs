@@ -88,6 +88,15 @@ public sealed class AgencySettings
             ByKey(Regional(RegionTable(db, anyJurisdiction: true).Where(s => s.JurisdictionId == jurisdictionId)).ToList()));
 
     /// <summary>
+    /// An agency about to be set up in the named jurisdiction: its state and nothing else of its own, with the region's values,
+    /// so that setup knows what the new agency has without a choice (roadmap 3.11, D17).
+    /// </summary>
+    public static async Task<AgencySettings> ReadForNewAsync(
+        IApplicationDbContext db, Guid jurisdictionId, StateProfile state, CancellationToken cancellationToken) =>
+        From([new StoredSetting(ConfigurationKeys.AgencyState, state.Code, ChangedAtUtc: null)],
+            await Regional(RegionTable(db, anyJurisdiction: true).Where(s => s.JurisdictionId == jurisdictionId)).ToListAsync(cancellationToken));
+
+    /// <summary>
     /// The settings named by <paramref name="keys"/> of every agency, in one read: the bulk form, for what asks about many
     /// agencies at once (the sign-in limits, the lock sweep, the notices between agencies). See
     /// <see cref="AgencySettingsByAgency"/> for what it answers and refuses. <paramref name="anyJurisdiction"/> decides
@@ -266,6 +275,12 @@ public sealed class AgencySettings
     /// check reads nothing else (D9), where the caller has no roles to give.
     /// </summary>
     internal SettingInUse InUse(SettingDefinition definition) => InUse(definition, StateOnly.Of(State));
+
+    /// <summary>
+    /// The agency's settings of both kinds, judged by its state alone: for a setting the region may hold, as
+    /// <see cref="InUse(SettingDefinition)"/>.
+    /// </summary>
+    internal AgencyLayers LayersByState() => new(this, StateOnly.Of(State));
 
     /// <summary>As <see cref="SettingDefinition.RegionCounts"/>, for this agency's state.</summary>
     internal bool RegionCounts(SettingDefinition definition, string value) => definition.RegionCounts(value, StateOnly.Of(State));

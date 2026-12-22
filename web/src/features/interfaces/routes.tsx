@@ -1,5 +1,5 @@
 // The interface engine's routes (roadmap 1G.0 PR 6), under Admin, Interfaces: the agency's connections, the connector
-// catalog and one connection. For holders of interface.read; anyone else gets "Page not found", and where the agency has
+// catalog, one connection, and under it (PR 7) its fields, its codes and the sample test. For holders of interface.read; anyone else gets "Page not found", and where the agency has
 // switched the module off the page says so (requireRead with ModuleCatalog's key, layout/areas.ts). React only: there is no
 // classic interfaces page.
 import { createRoute } from '@tanstack/react-router';
@@ -10,7 +10,10 @@ import { signedInRoute } from '../../routes/base';
 import { CatalogScreen } from './CatalogScreen';
 import { ConnectionNotFound, ConnectionScreen } from './ConnectionScreen';
 import { InterfacesScreen } from './InterfacesScreen';
-import { interfacesSearch } from './listSearch';
+import { interfacesSearch, matchSearch } from './listSearch';
+import { MatchCodesScreen } from './MatchCodesScreen';
+import { MatchFieldsScreen } from './MatchFieldsScreen';
+import { SampleTestScreen } from './SampleTestScreen';
 
 /** ModuleCatalog.Interfaces: the module an agency can switch off. */
 const module = 'interfaces';
@@ -47,4 +50,43 @@ const connection = createRoute({
   },
 });
 
-export const interfaceRoutes = [home, catalog, connection] as const;
+const fields = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/fields',
+  beforeLoad: readable,
+  validateSearch: matchSearch,
+  component: function FieldsRoute() {
+    const { connectionId } = fields.useParams();
+    const search = fields.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <MatchFieldsScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
+const codes = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/codes',
+  beforeLoad: readable,
+  validateSearch: matchSearch,
+  component: function CodesRoute() {
+    const { connectionId } = codes.useParams();
+    const search = codes.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <MatchCodesScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
+const sample = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/sample',
+  beforeLoad: readable,
+  validateSearch: matchSearch,
+  component: function SampleRoute() {
+    const { connectionId } = sample.useParams();
+    const search = sample.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <SampleTestScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
+export const interfaceRoutes = [home, catalog, connection, fields, codes, sample] as const;

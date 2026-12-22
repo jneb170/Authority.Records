@@ -25,6 +25,7 @@ import {
   isKnownZone,
   numberFields,
   previewNumber,
+  regionValueNote,
   serverFieldFor,
   setupLabels,
   setupSchema,
@@ -32,10 +33,10 @@ import {
   steps,
   toSetUpRequest,
   withoutTitle,
-  zoneLabel,
   type SetupFieldName,
   type SetupValues,
 } from './setupForm';
+import { zoneLabel } from '../../time/zoneLabels';
 import styles from './agencies.module.css';
 
 const formId = 'agency-setup';
@@ -192,7 +193,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
       <PageHeader
         eyebrow="Administration"
         title="Set up an agency"
-        meta="A new agency in your jurisdiction, on the recommended defaults. Everything here can be changed later on its settings page."
+        meta="A new agency in your jurisdiction, on the region’s values and the recommended defaults. What you choose here can be changed later on its settings page."
       />
 
       <ol className={styles.steps} aria-label="Setup steps">
@@ -510,6 +511,7 @@ function ReviewStep({
           </div>
         ))}
       </dl>
+      <FromRegion defaults={defaults} heading="h3" />
       <section aria-labelledby={`${formId}-applies`} className={styles.group}>
         <h3 id={`${formId}-applies`}>What setup stores</h3>
         <ul>
@@ -530,6 +532,23 @@ function ReviewStep({
   );
 }
 
+/** What the new agency has from its region from the first day (roadmap 3.11, D17); nothing where the region sets nothing. */
+function FromRegion({ defaults, heading: Heading }: { defaults: SetupDefaults; heading: 'h2' | 'h3' }) {
+  if (defaults.fromRegion.length === 0) return null;
+  return (
+    <section aria-labelledby={`${formId}-region`} className={styles.group}>
+      <Heading id={`${formId}-region`}>What it has from the region</Heading>
+      <ul>
+        {defaults.fromRegion.map((value) => (
+          <li key={value.key}>
+            {value.title}: <strong>{value.value}</strong> ({regionValueNote(value)})
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function SetupDone({
   result,
   defaults,
@@ -546,24 +565,27 @@ function SetupDone({
   const { settingsWritten, picklistsSeeded } = result.defaults;
   // The result names the setting keys stored; the setup fields give their titles.
   const title = (key: string) => defaults.fields.find((f) => f.key === key)?.title ?? key;
+  const others = defaults.fromRegion.length
+    ? 'the region’s value or its recommended default'
+    : 'its recommended default';
   return (
     <>
       <PageHeader
         eyebrow="Administration"
         title={`${result.name} (${result.code}) is set up`}
-        meta="It is active and runs on the recommended defaults. You are a member of it, so you can add its first administrator."
+        meta="It is active and ready for its first administrator. You are a member of it, so you can add them."
       />
       <div className={styles.done}>
         <StatusMessage kind="success">
-          {result.name} is set up. Its settings page shows every setting it follows by default.
+          {result.name} is set up. Its settings page shows every setting and where its value comes from.
         </StatusMessage>
         <section aria-labelledby="setup-stored" className={styles.group}>
           <h2 id="setup-stored">What setup stored</h2>
           <ul>
             <li>
               {settingsWritten.length === 0
-                ? 'No setting: every one follows its recommended default.'
-                : `Settings: ${settingsWritten.map(title).join(', ')}. Every other setting follows its recommended default.`}
+                ? `No setting: every one follows ${others}.`
+                : `Settings: ${settingsWritten.map(title).join(', ')}. Every other setting follows ${others}.`}
             </li>
             <li>
               {picklistsSeeded.length === 1
@@ -572,6 +594,7 @@ function SetupDone({
             </li>
           </ul>
         </section>
+        <FromRegion defaults={defaults} heading="h2" />
         <section aria-labelledby="setup-next" className={styles.group}>
           <h2 id="setup-next">What to add next</h2>
           <ul>

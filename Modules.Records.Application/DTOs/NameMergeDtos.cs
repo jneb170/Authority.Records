@@ -46,7 +46,10 @@ public sealed record NameMergeSideDto(
     int? Warrants = null,
     // The reviewer's agency's files on the name, removed ones left out (roadmap 1.8, D35): the merge moves every agency's, but
     // another agency's are never counted (D11).
-    int Attachments = 0);
+    int Attachments = 0,
+    // The reviewer's agency's field contacts the person is on that the reviewer can see (roadmap 1.17); null, never 0, for a
+    // reviewer who cannot read field contacts.
+    int? FieldContacts = null);
 
 /// <summary>
 /// A field the two names hold differently, as shown to the reviewer. The Social Security Number

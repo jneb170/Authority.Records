@@ -206,6 +206,8 @@ internal static partial class DemoDataset
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // Patrol's field contacts, one of them the stop a seeded citation was written on (roadmap 1.17 PR 4b).
+            await DemoFieldContacts.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Its first submission, answered, after the report states it records an acceptance on (roadmap 1.15).
             await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
@@ -262,6 +264,8 @@ internal static partial class DemoDataset
             await DemoSupplements.EnsureSafelyAsync(sp, db, agencyId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // Patrol's field contacts, one of them the stop a seeded citation was written on (roadmap 1.17 PR 4b).
+            await DemoFieldContacts.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Last: the state accepts only opened reports, and a case closed as cleared would change one.
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // The agency's first NIBRS submission, answered, after the report states it records an acceptance on (roadmap 1.15).

@@ -66,6 +66,8 @@ export const Permissions = {
   warrantValidate: 'warrant.validate',
   warrantConfidential: 'warrant.confidential',
   warrantDelete: 'warrant.delete',
+  // Field contacts (roadmap 1.17): their screens come with PR 8a; moving a link to another name asks for the write.
+  fieldContactWrite: 'fieldcontact.write',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',
@@ -85,10 +87,12 @@ export const Permissions = {
   recordRestrict: 'record.restrict',
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
-  // The interface engine (roadmap 1G.0): see the connections; set one up; turn one on, pause or retire it.
+  // The interface engine (roadmap 1G.0): see the connections; set one up; turn one on, pause or retire it; open what a
+  // message (or a mapping's sample) carries.
   interfaceRead: 'interface.read',
   interfaceConfigure: 'interface.configure',
   interfaceActivate: 'interface.activate',
+  interfaceContent: 'interface.content',
   adminPicklists: 'admin.picklists',
   // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
   adminCodeTables: 'admin.code-tables',

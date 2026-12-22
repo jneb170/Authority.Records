@@ -404,6 +404,15 @@
           "format": {
             "type": "string"
           },
+          "inherited": {
+            "items": {
+              "$ref": "#/components/schemas/InheritedSetting"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "picklists": {
             "items": {
               "$ref": "#/components/schemas/ExportedPicklist"
@@ -945,6 +954,12 @@
             },
             "type": "array"
           },
+          "fromRegion": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySetupRegionValue"
+            },
+            "type": "array"
+          },
           "stillToAdd": {
             "items": {
               "type": "string"
@@ -954,6 +969,7 @@
         },
         "required": [
           "fields",
+          "fromRegion",
           "applies",
           "stillToAdd"
         ],
@@ -1008,6 +1024,33 @@
           "defaultValue",
           "allowedValues",
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "AgencySetupRegionValue": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lock": {
+            "$ref": "#/components/schemas/RegionLock"
+          },
+          "regionOnly": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "value",
+          "lock",
+          "regionOnly"
         ],
         "type": "object"
       },
@@ -12915,6 +12958,37 @@
           "PendingDetermination"
         ]
       },
+      "FieldContactActionDto": {
+        "properties": {
+          "actionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "basis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "basisWithheld": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "value",
+          "label",
+          "basis",
+          "basisWithheld"
+        ],
+        "type": "object"
+      },
       "FieldContactActionOptionDto": {
         "properties": {
           "id": {
@@ -12960,6 +13034,231 @@
         ],
         "type": "object"
       },
+      "FieldContactDto": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactActionDto"
+            },
+            "type": "array"
+          },
+          "awaitsReview": {
+            "type": "boolean"
+          },
+          "contactedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deleteReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "isReviewed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldContactKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactLinkDto"
+            },
+            "type": "array"
+          },
+          "locationDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationHidden": {
+            "type": "boolean"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrative": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordDto"
+            },
+            "type": "array"
+          },
+          "owningUnitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactPersonDto"
+            },
+            "type": "array"
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "returnReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldContactStatus"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/FieldContactStepsDto"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "textWithheld": {
+            "type": "boolean"
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactVehicleDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "isReviewed",
+          "awaitsReview",
+          "contactedAt",
+          "timeZoneId",
+          "persons",
+          "vehicles",
+          "actions",
+          "officers",
+          "links",
+          "createdAtUtc",
+          "version",
+          "steps"
+        ],
+        "type": "object"
+      },
       "FieldContactKind": {
         "enum": [
           "Observation",
@@ -12984,6 +13283,143 @@
           "value",
           "needsLegalBasis",
           "goesToReview"
+        ],
+        "type": "object"
+      },
+      "FieldContactLinkDto": {
+        "properties": {
+          "heldByPseudonym": {
+            "type": "boolean"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "number",
+          "isDeleted",
+          "linkedAtUtc",
+          "heldByPseudonym"
+        ],
+        "type": "object"
+      },
+      "FieldContactListItemDto": {
+        "properties": {
+          "awaitsReview": {
+            "type": "boolean"
+          },
+          "contactedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "isReviewed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldContactKind"
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "person": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactRowPersonDto"
+              }
+            ]
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldContactStatus"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "isReviewed",
+          "awaitsReview",
+          "contactedAt"
         ],
         "type": "object"
       },
@@ -13039,6 +13475,88 @@
           "reasons",
           "personRoles",
           "actions"
+        ],
+        "type": "object"
+      },
+      "FieldContactPersonDto": {
+        "properties": {
+          "age": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionWithheld": {
+            "type": "boolean"
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameHidden": {
+            "type": "boolean"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/FieldContactPersonRole"
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPersonSnapshotDto"
+              }
+            ]
+          },
+          "vehicleNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "role"
         ],
         "type": "object"
       },
@@ -13225,6 +13743,35 @@
         ],
         "type": "object"
       },
+      "FieldContactRowPersonDto": {
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/FieldContactPersonRole"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "pseudonym",
+          "nameWithheld"
+        ],
+        "type": "object"
+      },
       "FieldContactSavedDto": {
         "properties": {
           "awaitsReview": {
@@ -13265,6 +13812,21 @@
           "Submitted"
         ]
       },
+      "FieldContactStepDto": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "needsReason": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed",
+          "needsReason"
+        ],
+        "type": "object"
+      },
       "FieldContactStepRequest": {
         "properties": {
           "expectedVersion": {
@@ -13275,6 +13837,182 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "FieldContactStepsDto": {
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/FieldContactStepDto"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "linkCitationOrArrest": {
+            "$ref": "#/components/schemas/FieldContactStepDto"
+          },
+          "linkIncident": {
+            "$ref": "#/components/schemas/FieldContactStepDto"
+          },
+          "nameReportingOfficer": {
+            "type": "boolean"
+          },
+          "restore": {
+            "type": "boolean"
+          },
+          "return": {
+            "type": "boolean"
+          },
+          "review": {
+            "type": "boolean"
+          },
+          "submit": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "FieldContactVehicleCopyDto": {
+        "properties": {
+          "copiedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "features": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "vin",
+          "modelYear",
+          "make",
+          "model",
+          "style",
+          "primaryColor",
+          "secondaryColor",
+          "vehicleType",
+          "ownerAppliedNumber",
+          "features",
+          "sourceRecordNumber",
+          "copiedAtUtc"
+        ],
+        "type": "object"
+      },
+      "FieldContactVehicleDto": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionWithheld": {
+            "type": "boolean"
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactVehicleCopyDto"
+              }
+            ]
+          },
+          "vehicleHidden": {
+            "type": "boolean"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "lineId"
+        ],
         "type": "object"
       },
       "FieldContactVehicleRequest": {
@@ -14442,6 +15180,12 @@
             "$ref": "#/components/schemas/ImportRowKind"
           },
           "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "regionValue": {
             "type": [
               "null",
               "string"
@@ -16436,6 +17180,25 @@
         ],
         "type": "object"
       },
+      "InheritedSetting": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "locked"
+        ],
+        "type": "object"
+      },
       "InterfaceAgreementDto": {
         "properties": {
           "destinationKind": {
@@ -17055,6 +17818,14 @@
           "Both"
         ]
       },
+      "InterfaceFieldKind": {
+        "enum": [
+          "Text",
+          "Instant",
+          "WholeNumber",
+          "Code"
+        ]
+      },
       "InterfaceFileConnectionDto": {
         "properties": {
           "connectorName": {
@@ -17146,11 +17917,27 @@
             },
             "type": "array"
           },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceMappingFieldDto"
+            },
+            "type": "array"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/InterfaceMappingLineDto"
             },
             "type": "array"
+          },
+          "sample": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceMappingSampleSummaryDto"
+              }
+            ]
           },
           "secondPersonRequired": {
             "type": "boolean"
@@ -17163,7 +17950,81 @@
           "version",
           "lines",
           "beforeLive",
-          "secondPersonRequired"
+          "secondPersonRequired",
+          "fields",
+          "sample"
+        ],
+        "type": "object"
+      },
+      "InterfaceMappingFieldDto": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceMappingChangeKind"
+            },
+            "type": "array"
+          },
+          "codeListKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceCodeDto"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceFieldKind"
+          },
+          "maxLength": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "requiredWith": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "kind",
+          "required",
+          "requiredWith",
+          "maxLength",
+          "minimum",
+          "maximum",
+          "codeListKey",
+          "codes",
+          "changes"
         ],
         "type": "object"
       },
@@ -17294,6 +18155,14 @@
             },
             "type": "array"
           },
+          "itemsSkipped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsWithProblems": {
+            "format": "int32",
+            "type": "integer"
+          },
           "mappingId": {
             "format": "uuid",
             "type": "string"
@@ -17310,6 +18179,16 @@
           },
           "summary": {
             "type": "string"
+          },
+          "unmatchedCodeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unmatchedCodes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfacePreviewUnmatchedDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -17320,6 +18199,10 @@
           "reason",
           "summary",
           "itemCount",
+          "itemsWithProblems",
+          "itemsSkipped",
+          "unmatchedCodeCount",
+          "unmatchedCodes",
           "items"
         ],
         "type": "object"
@@ -17597,6 +18480,26 @@
           "problems",
           "unmatched",
           "skipped"
+        ],
+        "type": "object"
+      },
+      "InterfacePreviewUnmatchedDto": {
+        "properties": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "listKey": {
+            "type": "string"
+          },
+          "theirValue": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listKey",
+          "theirValue",
+          "items"
         ],
         "type": "object"
       },
@@ -21622,6 +22525,13 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "fieldContacts": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "filings": {
             "format": "int32",
@@ -26501,6 +27411,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfFieldContactListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactListItemDto"
             },
             "type": "array"
           },
@@ -46503,7 +47454,7 @@
     },
     "/api/v1/agencies": {
       "post": {
-        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
+        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -46534,7 +47485,7 @@
     },
     "/api/v1/agencies/setup-defaults": {
       "get": {
-        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).",
+        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists what the new agency has from its region without storing anything, and what the region locked. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).",
         "responses": {
           "200": {
             "content": {
@@ -47751,6 +48702,41 @@
         "summary": "Close an open arrest",
         "tags": [
           "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and arrest.read. A contact you may not see is left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FieldContactListItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts linked to this arrest that you can see, newest first",
+        "tags": [
+          "Field contacts"
         ]
       }
     },
@@ -52394,6 +53380,41 @@
         ]
       }
     },
+    "/api/v1/citations/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and citation.read. A contact you may not see is left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FieldContactListItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts linked to this citation that you can see, newest first",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/citations/{id}/incidents": {
       "get": {
         "description": "Refused (403) when your roles cannot read incidents, or the agency switched incidents off: the list is withheld rather than returned empty.",
@@ -53007,7 +54028,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. Holds no ids, users, records, System or jurisdiction settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -53028,7 +54049,7 @@
     },
     "/api/v1/configuration/import": {
       "post": {
-        "description": "All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview (preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -53059,7 +54080,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, and not what the file's agency had from its region or by default where this agency's region gives another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -55564,6 +56585,106 @@
       }
     },
     "/api/v1/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Kind",
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/FieldContactKind"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReasonId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "$ref": "#/components/schemas/FieldContactStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "AwaitingReview",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReportingOfficerUserId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "From",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "To",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Deleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's field contacts you can see, a page at a time, newest first",
+        "tags": [
+          "Field contacts"
+        ]
+      },
       "post": {
         "description": "Needs fieldcontact.write. You are its reporting officer; officers may name the others present. A person, a vehicle and the place are records you can find (a 422 when one is not there), or for a person or vehicle a description. A draft may lack its legal basis, and a stop its reason, which submitting it asks for.",
         "requestBody": {
@@ -55588,7 +56709,39 @@
             "description": "Created"
           }
         },
-        "summary": "Enter a field contact as a draft (201 with its id, record number and version)",
+        "summary": "Enter a field contact as a draft (201 with its id, record number, version and address)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One field contact by its record number",
         "tags": [
           "Field contacts"
         ]
@@ -55639,6 +56792,45 @@
         ]
       }
     },
+    "/api/v1/field-contacts/review-queue": {
+      "get": {
+        "description": "Needs fieldcontact.review. Your own contacts, and those you submitted, wait for another reviewer and are not here, unless the agency lets authors approve their own reports.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts waiting for you to review, the longest waiting first",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/field-contacts/{id}": {
       "delete": {
         "description": "Needs fieldcontact.delete. Refused while another user is editing it.",
@@ -55673,8 +56865,39 @@
           "Field contacts"
         ]
       },
+      "get": {
+        "description": "Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not see: send the person or vehicle back with its lineId and without nameId or vehicleId, or the contact without locationId, and the record is kept. links holds only the records you can see. steps says what you may do with the contact as it stands.",
+        "operationId": "GetFieldContact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One field contact, with everyone and everything on it",
+        "tags": [
+          "Field contacts"
+        ]
+      },
       "put": {
-        "description": "Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete (field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).",
+        "description": "Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the line it was, and keeps the copy of its record taken then; one whose record you may not see keeps it when sent with its lineId and without nameId or vehicleId. While nameWithheld hides a victim from you, nobody on the contact is linked to another name record, a withheld text is sent back as shown, and a line or action that holds one is not left out (a 422 on it). A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete (field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).",
         "parameters": [
           {
             "in": "path",
@@ -55758,7 +56981,7 @@
     },
     "/api/v1/field-contacts/{id}/links/{recordType}/{recordId}": {
       "delete": {
-        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis. A tie to a record you cannot read is a 404, as none is.",
+        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym and you may not see the name (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.",
         "parameters": [
           {
             "in": "path",
@@ -57900,6 +59123,41 @@
         "summary": "Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)",
         "tags": [
           "Digital evidence"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and incident.read. A contact you may not see is left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FieldContactListItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts linked to this incident that you can see, newest first",
+        "tags": [
+          "Field contacts"
         ]
       }
     },
@@ -61166,7 +62424,7 @@
     },
     "/api/v1/interfaces/connections/{id}/mappings/{mappingId}": {
       "get": {
-        "description": "Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live.",
+        "description": "Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live. fields are our fields in its message type, each with the changes that can make it; sample is the type's stored sample by size and count (null when none is stored), never what it holds.",
         "parameters": [
           {
             "in": "path",
@@ -61309,7 +62567,7 @@
     },
     "/api/v1/interfaces/connections/{id}/mappings/{mappingId}/preview": {
       "get": {
-        "description": "Needs interface.configure and interface.content: it shows what the sample holds. What the inbound worker would do with a message holding the sample's items (held and why, skipped, or mapped), and the first 25 items as mapped. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight saving as the first. Refused when no sample is stored (interface.sample.none).",
+        "description": "Needs interface.configure and interface.content: it shows what the sample holds. What the inbound worker would do with a message holding the sample's items (held and why, skipped, or mapped), and 25 of its items as mapped, those with a problem taken first. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight saving as the first. unmatchedCodes lists the values of the whole sample no crosswalk answers, at most 500. Refused when no sample is stored (interface.sample.none).",
         "parameters": [
           {
             "in": "path",
@@ -75352,6 +76610,9 @@
       "name": "Locations"
     },
     {
+      "name": "Field contacts"
+    },
+    {
       "name": "Roles"
     },
     {
@@ -75398,9 +76659,6 @@
     },
     {
       "name": "Warrants"
-    },
-    {
-      "name": "Field contacts"
     },
     {
       "name": "Lookups"
