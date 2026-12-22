@@ -62,7 +62,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var seeded = await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
         Assert.Equal(9, seeded.GetProperty("locationsCreated").GetInt32());
         Assert.Equal(
-            ["EvidenceCategory", "EvidenceCheckoutPurpose", "EvidenceExternalParty", "EvidencePackaging"],
+            ["DigitalEvidenceCategory", "DigitalEvidenceSystem", "EvidenceCategory", "EvidenceCheckoutPurpose", "EvidenceExternalParty", "EvidencePackaging"],
             seeded.GetProperty("picklistsSeeded").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));
         var again = await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
         Assert.Equal(0, again.GetProperty("locationsCreated").GetInt32());

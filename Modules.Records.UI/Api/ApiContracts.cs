@@ -821,6 +821,17 @@ public sealed record RecordInventoryScansRequest(Guid LocationId, IReadOnlyList<
 /// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/cancel</c>: why.</summary>
 public sealed record CancelEvidenceInventoryRequest(string? Reason);
 
+/// <summary>
+/// Body of <c>POST /api/v1/incidents/{id}/digital-evidence</c> (roadmap 1.11, D22): the system that holds the recording and what it
+/// shows (values of the agency's <c>DigitalEvidenceSystem</c> and <c>DigitalEvidenceCategory</c> picklists), the system's id for it,
+/// when it was captured (<c>capturedAt</c>, with its offset) and, for an exported copy, its SHA-256. There is no field for an address.
+/// </summary>
+public sealed record AddDigitalEvidenceRequest(
+    string? SystemCode, string? ExternalId, string? CategoryCode, DateTimeOffset? CapturedAt, string? Sha256 = null);
+
+/// <summary>Body of <c>POST /api/v1/incidents/{id}/digital-evidence/{referenceId}/withdraw</c>: why, 5 to 500 characters.</summary>
+public sealed record WithdrawDigitalEvidenceRequest(string? Reason);
+
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
