@@ -93,7 +93,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
             Assert.DoesNotContain(await RowsAsync(row.Message), r => r.Id == row.Id);
     }
 
-    /// <summary>The rows a holder reads that name the victim, other than the name record's own (its page keeps the true name).</summary>
+    /// <summary>The rows a holder reads that name the victim, other than the name record's own (<see cref="ProtectedNameAuditLogTests"/>).</summary>
     private async Task<IReadOnlyList<AuditLogEntryDto>> NamingRowsAsync()
     {
         var (_, _, held) = Acting;
@@ -128,9 +128,8 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
             Assert.Equal(row.RecordNumber, shown.RecordNumber);
             Assert.Equal(row.NavigationUrl, shown.NavigationUrl);
         }
-        // No row but the name record's own shows the true name.
-        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
-        Assert.Contains(rows.Values, r => r.RecordType == "Name" && r.AggregateId == report.VictimNameId && ShowsTrueName(r));
+        // No row shows the true name, the name record's own included.
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
 
         // A search never finds a withheld row by its text: by its own message, the one text searched since roadmap 1.4 PR 6b2
         // (the true name, in the payloads, was searched before).
@@ -253,7 +252,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
             await using var db = new SqliteTestAppDbContext(
                 scope.ServiceProvider.GetRequiredService<DbContextOptions<SqliteTestAppDbContext>>(),
                 new TestTenantProvider(Guid.NewGuid()), new TestDomainEventDispatcher());
-            return (await AuditLogPseudonyms.ForAsync(db, ((IApplicationDbContext)db).Access, user: null, jurisdictionId: null, CancellationToken.None)).MayHide;
+            return (await AuditLogPseudonyms.ForAsync(db, ((IApplicationDbContext)db).Access, user: null, jurisdictionId: null, ownAgency: true, CancellationToken.None)).MayHide;
         }
     }
 
@@ -268,6 +267,6 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items.ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld || rows[r.Id].RecordRestricted,
             $"{r.RecordType} {r.ActionType}"));
-        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
     }
 }
