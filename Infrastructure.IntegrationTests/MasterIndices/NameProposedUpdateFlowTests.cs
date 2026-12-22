@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
-using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
@@ -27,7 +26,7 @@ public sealed class NameProposedUpdateFlowTests : MasterIndexHarness
     private async Task<(Guid NameId, NameProposedUpdateDto Proposal)> LinkWithNewDetailsAsync()
     {
         await Create(phone: "512-555-0100");
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
         await Create(height: 70, phone: "512-555-0199", ssn: "123-45-6789");
 
         await using var db = CreateDb();

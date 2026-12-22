@@ -232,6 +232,9 @@ public sealed class AgencySetupFlowTests : IDisposable
         public Task<AgencyListing?> FindAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Agencies.GetValueOrDefault(agencyId));
 
+        public Task<IReadOnlyList<AgencyListing>> ListActiveAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgencyListing>>([.. Agencies.Values.Where(a => a.JurisdictionId == jurisdictionId && a.IsActive)]);
+
         public Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
             Task.FromResult<string?>("TX");
 

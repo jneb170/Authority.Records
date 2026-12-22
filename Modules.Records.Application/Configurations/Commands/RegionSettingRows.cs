@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -48,22 +49,27 @@ public sealed class RegionSettingRows
         return new RegionSettingRows(db, jurisdictionId, keys, rows.ToDictionary(r => r.Key, StringComparer.Ordinal));
     }
 
-    /// <summary>The region's stored value, or null when it has none.</summary>
-    public string? Value(string key) => _rows.GetValueOrDefault(key) is { IsDeleted: false } row ? row.Value : null;
+    /// <summary>The region's stored value and lock, or null when it has none.</summary>
+    public RegionSetting? Current(string key) =>
+        _rows.GetValueOrDefault(key) is { IsDeleted: false } row ? new RegionSetting(key, row.Value, row.Locked) : null;
+
+    /// <summary>The id of the setting's row, for its change row. A setting that changed has one, a reset one included.</summary>
+    internal Guid IdOf(string key) => _rows[key].Id;
 
     /// <summary>
-    /// Stores the region's value as given, or takes it away where it is null, blank or the product's default: a region holds
-    /// only what differs (D36), so it follows the default again.
+    /// Stores the region's value as given, or takes it away, lock and all, where it is null, blank or the product's default: a
+    /// region holds only what differs (D36), so it follows the default again. The default is kept where it is locked, since
+    /// the lock is what differs.
     /// </summary>
-    public void Set(string key, string? value, Guid userId)
+    public void Set(string key, string? value, bool locked, Guid userId)
     {
         var row = _rows.GetValueOrDefault(key);
-        if (string.IsNullOrWhiteSpace(value) || IsDefault(key, value))
+        if (string.IsNullOrWhiteSpace(value) || (!locked && IsDefault(key, value)))
             row?.SoftDelete(userId);
         else if (row is not null)
-            row.SetValue(value, userId);
+            row.SetValue(value, locked, userId);
         else
-            _db.JurisdictionSettings.Add(_rows[key] = new JurisdictionSetting(_jurisdictionId, key, value));
+            _db.JurisdictionSettings.Add(_rows[key] = new JurisdictionSetting(_jurisdictionId, key, value, locked));
     }
 
     /// <summary>
@@ -89,16 +95,17 @@ public sealed class RegionSettingRows
         }
     }
 
-    /// <summary>Whether the region now has a row of one of these settings that was not there when they were read.</summary>
+    /// <summary>Whether the region now has a row of one of these settings, or of its old columns, that was not there when they were read.</summary>
     private async Task<bool> AddedMeanwhileAsync(CancellationToken cancellationToken)
     {
         var ours = _rows.Values.Select(r => r.Id).ToList();
-        return await _db.JurisdictionSettings.AsNoTracking()
-            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
-            .AnyAsync(s => s.JurisdictionId == _jurisdictionId && _keys.Contains(s.Key) && !ours.Contains(s.Id), cancellationToken);
+        return await RegionSettingColumns.AddedMeanwhileAsync(_db, _jurisdictionId, cancellationToken)
+               || await _db.JurisdictionSettings.AsNoTracking()
+                   .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
+                   .AnyAsync(s => s.JurisdictionId == _jurisdictionId && _keys.Contains(s.Key) && !ours.Contains(s.Id), cancellationToken);
     }
 
     /// <summary>Whether the value is the product's own default, written the same way.</summary>
-    public static bool IsDefault(string key, string? value) =>
+    private static bool IsDefault(string key, string? value) =>
         value is not null && string.Equals(value, SettingsCatalog.Get(key).Default(StateProfile.Unknown), StringComparison.Ordinal);
 }

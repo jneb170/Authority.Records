@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
@@ -134,6 +135,7 @@ internal static partial class ConfigurationImportPlan
                 if (PlanAbsent(stored, target, context, currentUser) is { } row)
                     rows.Add(row);
             }
+            LeaveOutSharedShortcuts(rows, target);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked
@@ -225,6 +227,25 @@ internal static partial class ConfigurationImportPlan
         return upgraded;
     }
 
+    /// <summary>
+    /// Two actions never end up with the same keys (roadmap 3.11, D15): judged on all the rows together, because each is allowed
+    /// by itself and two may change places. The one left out is said with why, and the rest of the file is still imported.
+    /// </summary>
+    private static void LeaveOutSharedShortcuts(List<ImportRow> rows, AgencySettings target)
+    {
+        var changes = rows
+            .Where(r => r.Section == ConfigurationSections.Settings && SettingsCatalog.Find(r.Key)?.Kind == SettingKind.KeyCombination
+                        && r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault)
+            .ToDictionary(r => r.Key, r => r.Kind == ImportRowKind.ResetToDefault ? null : r.IncomingValue, StringComparer.Ordinal);
+        if (changes.Count == 0)
+            return;
+        foreach (var (key, why) in AgencyShortcuts.Clashes(target, changes))
+        {
+            var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == key);
+            rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is." };
+        }
+    }
+
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
         ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true
@@ -288,7 +309,7 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Refused, value, error);
 
         // A move that needs a permission besides the setting's own (OrganizationScope back to AgencyWide needs admin.roles).
-        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(value, target.State), currentUser) is { } needed)
+        if (MissingToMove(definition, target, value, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
 
         if (current is null)
@@ -326,15 +347,20 @@ internal static partial class ConfigurationImportPlan
                 ? Row(ImportRowKind.Refused, refusal)
                 : Row(ImportRowKind.Skipped, $"Changing it needs the {definition.Permission} permission.");
 
-        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(null, target.State), currentUser) is { } needed)
+        if (MissingToMove(definition, target, null, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
 
         return Row(ImportRowKind.ResetToDefault);
     }
 
-    /// <summary>The permission besides the setting's own a move of its value needs and the importer lacks; null when none.</summary>
-    private static string? MissingToMove(SettingDefinition definition, string? from, string? to, ICurrentUserContext? currentUser) =>
-        definition.PermissionToMove(from, to) is { } permission && currentUser?.HasPermission(permission) != true ? permission : null;
+    /// <summary>
+    /// The permission besides the setting's own that storing <paramref name="value"/> (null: none) needs and the importer
+    /// lacks; null when none. The value in use is asked for only where it decides: this reader answers no shortcut.
+    /// </summary>
+    private static string? MissingToMove(SettingDefinition definition, AgencySettings target, string? value, ICurrentUserContext? currentUser) =>
+        definition.AlsoNeedsToChange is not null
+        && definition.PermissionToMove(target.Effective(definition.Key), definition.Resolve(value, target.State)) is { } permission
+        && currentUser?.HasPermission(permission) != true ? permission : null;
 
     /// <summary>
     /// A value the importer may not change is kept, so when the import changes the state it must still meet the new

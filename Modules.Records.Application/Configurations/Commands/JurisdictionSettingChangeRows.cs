@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -6,8 +8,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Configurations.Commands;
 
 /// <summary>
-/// The change row for a jurisdiction setting that raises no event (the keyboard shortcuts, the Google Maps key:
-/// <see cref="JurisdictionConfiguration"/>, <see cref="Modules.Records.Domain.Entities.JurisdictionSetting"/>), written in the same save as the setting
+/// The change row for a jurisdiction setting that raises no event (a region's value, <see cref="Modules.Records.Domain.Entities.JurisdictionSetting"/>,
+/// and the Google Maps key, <see cref="JurisdictionConfiguration"/>), written in the same save as the setting
 /// (roadmap 1.4 PR 4c). Without it a
 /// setting change was in the trail only through its request's access row, which is written apart from the change and
 /// can be lost with it (D10). A row is written only when something changed.
@@ -22,8 +24,15 @@ internal static class JurisdictionSettingChangeRows
     /// <summary>The <c>RecordType</c> of a configuration change row, as the name auto-linking setting's is.</summary>
     public const string RecordType = "Configuration";
 
+    /// <summary>How much of a value a change row keeps: a shortcut copied from the old columns can be any text up to 500 characters.</summary>
+    private const int MaxValueKept = 64;
+
+    /// <summary>A value as its change row keeps it, scrubbed as typed text, since an old one was stored before it had rules.</summary>
+    public static string Kept(string value, IAuditIdentifierTokenizer tokenizer) =>
+        AuditCriteria.ScrubFreeText(value.Length <= MaxValueKept ? value : value[..MaxValueKept], tokenizer);
+
     public static AuditLogReadModel Create(
-        JurisdictionConfiguration config, ITenantProvider tenant, string eventType, string severity, string message, object payload)
+        Guid jurisdictionId, Guid rowId, ITenantProvider tenant, string eventType, string severity, string message, object payload)
     {
         var userId = tenant.GetUserId();
         return AuditLogReadModel.Create(
@@ -32,8 +41,8 @@ internal static class JurisdictionSettingChangeRows
             eventType: eventType,
             severity: severity,
             occurredOnUtc: DateTime.UtcNow,
-            jurisdictionId: config.JurisdictionId,
-            aggregateId: config.Id,
+            jurisdictionId: jurisdictionId,
+            aggregateId: rowId,
             aggregateVersion: 0,
             recordType: RecordType,
             actionType: "Updated",

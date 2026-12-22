@@ -146,24 +146,33 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
     }
 
     /// <summary>
-    /// A bulk read names agencies and not their regions, and an agency with nothing stored has no row to tell its region by:
-    /// a setting the region may hold is refused there, never answered as if its region had no value.
+    /// A read of every jurisdiction's agencies names agencies and not their regions, and an agency with nothing stored has no
+    /// row to tell its region by: asked with the agency alone, a setting the region may hold is refused, never answered as if
+    /// its region had no value. Asked with the region too, or in a read of one jurisdiction, it has the region's.
     /// </summary>
     [Fact]
-    public async Task A_setting_the_region_may_hold_is_refused_in_a_read_of_many_agencies()
+    public async Task A_setting_the_region_may_hold_needs_the_agencys_region_in_a_read_of_every_jurisdiction()
     {
-        var regional = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule && d.Layers.HasFlag(SettingLayers.Region)).ToList();
-        Assert.NotEmpty(regional);
-
+        var regional = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule && d.Layers.HasFlag(SettingLayers.Region)).Select(d => d.Key).ToList();
+        Assert.Contains(ConfigurationKeys.SessionIdleLockMinutes, regional);
         await using var db = ContextIn(Region);
-        foreach (var key in regional.Select(d => d.Key))
+        db.JurisdictionSettings.AddRange(
+            new JurisdictionSetting(Region, ConfigurationKeys.SessionIdleLockMinutes, "15"),
+            new JurisdictionSetting(OtherRegion, ConfigurationKeys.SessionIdleLockMinutes, "20"));
+        await db.SaveChangesAsync();
+
+        var all = await AgencySettings.ReadEveryAgencyAsync(db, regional, anyJurisdiction: true, CancellationToken.None);
+        Assert.All(regional, key =>
         {
-            var every = await Assert.ThrowsAsync<InvalidOperationException>(() => AgencySettings.ReadEveryAgencyAsync(
-                db, [ConfigurationKeys.SessionIdleLockMinutes, key], anyJurisdiction: true, CancellationToken.None));
-            Assert.Contains(key, every.Message, StringComparison.Ordinal);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => AgencySettings.ReadAgenciesAsync(
-                db, [_sheriff], [key], anyJurisdiction: false, CancellationToken.None));
-        }
+            var refused = Assert.Throws<InvalidOperationException>(() => all.For(_neverSetUp).Effective(key));
+            Assert.Contains("which region", refused.Message, StringComparison.Ordinal);
+        });
+        Assert.Equal("15", all.For(Region, _neverSetUp).Effective(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal("20", all.For(OtherRegion, _neverSetUp).Effective(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal("30", all.For(Guid.NewGuid(), _neverSetUp).Effective(ConfigurationKeys.SessionIdleLockMinutes));
+
+        var ours = await AgencySettings.ReadAgenciesAsync(db, [_neverSetUp], regional, anyJurisdiction: false, CancellationToken.None);
+        Assert.Equal("15", ours.For(_neverSetUp).Effective(ConfigurationKeys.SessionIdleLockMinutes));
     }
 
     [Fact]
@@ -217,8 +226,11 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
         _clock.Now += AgencySessionLimits.CacheLifetime;
         Assert.Equal((30, 12), await LimitsAsync(_sheriff));
 
-        async Task<(int IdleMinutes, int AbsoluteHours)> LimitsAsync(params Guid[] agencies) =>
-            ((int)(await limits.IdleLockAsync(agencies)).TotalMinutes, (int)(await limits.AbsoluteLimitAsync(agencies)).TotalHours);
+        async Task<(int IdleMinutes, int AbsoluteHours)> LimitsAsync(params Guid[] agencies)
+        {
+            var inRegions = agencies.Select(a => new AgencyInRegion(a == _otherRegionsCity ? OtherRegion : Region, a)).ToList();
+            return ((int)(await limits.IdleLockAsync(inRegions)).TotalMinutes, (int)(await limits.AbsoluteLimitAsync(inRegions)).TotalHours);
+        }
     }
 
     [Fact]

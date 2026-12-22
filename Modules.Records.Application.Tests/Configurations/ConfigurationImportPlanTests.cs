@@ -86,22 +86,63 @@ public sealed class ConfigurationImportPlanTests
     [Fact]
     public void A_regions_value_is_never_imported_nor_reset_by_an_import()
     {
-        // Roadmap 3.11 PR 4a (D15, D17): the shortcuts, name linking and the close rules are the region's. An export never
-        // holds one, so a file that does was edited or is from a newer version: the row says why it was left alone, and the
-        // rest of the file is still imported.
+        // Roadmap 3.11 (D15, D17): name linking is the region's, and nobody may set the citation close rule yet. An export
+        // never holds one, so a file that does was edited or is from a newer version: the row says why it was left alone,
+        // and the rest of the file is still imported.
         var preview = Plan(
-            Document((ConfigurationKeys.MustCloseAllArrests, "On"), (ConfigurationKeys.HotkeySave, "Alt+Q"), (ConfigurationKeys.CaseStalledAfterDays, "21")),
-            Stored((ConfigurationKeys.MustCloseAllArrests, "Off"), (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On")));
+            Document((ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"), (ConfigurationKeys.CaseStalledAfterDays, "21")),
+            Stored((ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "Off"), (ConfigurationKeys.MustCloseAllCitations, "On")));
 
-        foreach (var key in new[] { ConfigurationKeys.MustCloseAllArrests, ConfigurationKeys.HotkeySave })
-        {
-            var row = Row(preview, key);
-            Assert.Equal((ImportRowKind.Skipped, null), (row.Kind, row.CurrentValue));
-            Assert.Contains("is set for the whole region", row.Reason, StringComparison.Ordinal);
-        }
-        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
+        var row = Row(preview, ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
+        Assert.Equal((ImportRowKind.Skipped, null), (row.Kind, row.CurrentValue));
+        Assert.Contains("is set for the whole region", row.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.MustCloseAllCitations);
         Assert.Equal(ImportRowKind.Add, Row(preview, ConfigurationKeys.CaseStalledAfterDays).Kind);
         Assert.True(preview.CanImport);
+    }
+
+    /// <summary>Two actions never share their keys after an import: judged on the whole file, so two may still change places.</summary>
+    [Fact]
+    public void An_import_leaves_out_a_shortcut_whose_keys_another_action_would_have()
+    {
+        // Modify is on F2 by default, so New cannot have it; the rest of the file is still imported.
+        var taken = Plan(Document((ConfigurationKeys.HotkeyNew, "F2"), (ConfigurationKeys.CaseStalledAfterDays, "21")), Stored());
+        var left = Row(taken, ConfigurationKeys.HotkeyNew);
+        Assert.Equal(ImportRowKind.Skipped, left.Kind);
+        Assert.Contains("F2 is already used for Modify", left.Reason, StringComparison.Ordinal);
+        Assert.Contains("left as it is", left.Reason, StringComparison.Ordinal);
+        Assert.Equal(ImportRowKind.Add, Row(taken, ConfigurationKeys.CaseStalledAfterDays).Kind);
+        Assert.True(taken.CanImport);
+
+        // Two in the file that would share, and a reset onto keys the agency gave to another action.
+        var both = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+J"), (ConfigurationKeys.HotkeySave, "Alt+J")), Stored());
+        Assert.Equal([ImportRowKind.Add, ImportRowKind.Skipped], both.Rows.Select(r => r.Kind).Order());
+        var reset = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+S")), Stored((ConfigurationKeys.HotkeyNew, "Alt+S"), (ConfigurationKeys.HotkeySave, "Alt+J")));
+        Assert.Equal(ImportRowKind.Skipped, Row(reset, ConfigurationKeys.HotkeySave).Kind);
+
+        // Changing places is no clash.
+        var swapped = Plan(Document((ConfigurationKeys.HotkeyModify, "Alt+S"), (ConfigurationKeys.HotkeySave, "F2")), Stored());
+        Assert.All(swapped.Rows, r => Assert.Equal(ImportRowKind.Add, r.Kind));
+    }
+
+    [Fact]
+    public void An_agencys_own_shortcuts_and_close_rule_are_imported_and_reset_as_its_other_settings_are()
+    {
+        // Roadmap 3.11 PR 5 (D15): an agency may hold these now, so its file does. A shortcut the browser keeps for itself is
+        // refused in a file as it is on the page.
+        var preview = Plan(
+            Document((ConfigurationKeys.MustCloseAllArrests, "On"), (ConfigurationKeys.HotkeySave, "alt+q")),
+            Stored((ConfigurationKeys.MustCloseAllArrests, "Off"), (ConfigurationKeys.HotkeyNew, "Alt+J")));
+
+        Assert.Equal((ImportRowKind.Change, "Off", "On"), Kinds(ConfigurationKeys.MustCloseAllArrests));
+        Assert.Equal((ImportRowKind.Add, null, "Alt+Q"), Kinds(ConfigurationKeys.HotkeySave));
+        Assert.Equal((ImportRowKind.ResetToDefault, "Alt+J", null), Kinds(ConfigurationKeys.HotkeyNew));
+        Assert.True(preview.CanImport);
+
+        var refused = Plan(Document((ConfigurationKeys.HotkeySave, "Ctrl+S")), Stored());
+        Assert.Equal(ImportRowKind.Refused, Row(refused, ConfigurationKeys.HotkeySave).Kind);
+
+        (ImportRowKind, string?, string?) Kinds(string key) => Row(preview, key) is var row ? (row.Kind, row.CurrentValue, row.IncomingValue) : default;
     }
 
     [Fact]
@@ -280,6 +321,10 @@ public sealed class ConfigurationImportPlanTests
         var document = Document((ConfigurationKeys.CaseStalledAfterDays, "22"));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, document, changeStateAndTimeZone: true));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
+        // So are the region's shortcuts, which decide what is left out of an import (roadmap 3.11 PR 5): the keys and the lock.
+        var region = new[] { ("Alt+G", false), ("Alt+G", true), ("Alt+J", false) }.Select(r => Fingerprint(
+            stored.WithRegion(ConfigurationKeys.HotkeySave, new RegionSetting(ConfigurationKeys.HotkeySave, r.Item1, r.Item2)), document));
+        Assert.Equal(4, region.Append(Fingerprint(stored, document)).Distinct().Count());
         // Key and value boundaries count: "ab"="c" is not "a"="bc".
         Assert.NotEqual(Fingerprint(Stored(("ab", "c"))), Fingerprint(Stored(("a", "bc"))));
     }

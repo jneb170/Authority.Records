@@ -44,6 +44,7 @@ public enum SettingPurpose
 /// Which way a whole-number setting bounded by law or by the CJIS Security Policy gets stricter (roadmap 3.11, D8): a
 /// region may tighten it and never loosen it, and a region's lock on it is a limit, not a fixed value.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Stricter>))]
 public enum Stricter
 {
     /// <summary>A smaller value is stricter: a session that locks sooner, a shorter deadline.</summary>
@@ -80,3 +81,22 @@ public sealed record SettingInUse(string? Value, SettingSource Source);
 
 /// <summary>A region's value of a setting, as stored, and whether it stops an agency's own (roadmap 3.11, D7 and D11).</summary>
 public sealed record RegionSetting(string Key, string Value, bool Locked = false);
+
+/// <summary>
+/// What a region's lock on a setting means for an agency's own value (roadmap 3.11, D7 and D8). A string in the API.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RegionLock>))]
+public enum RegionLock
+{
+    /// <summary>No lock: the region's value, if it has one, is a default.</summary>
+    None,
+
+    /// <summary>The region's value is used, and no value of the agency's own.</summary>
+    Fixed,
+
+    /// <summary>
+    /// The region's value is a limit, on a setting bounded by law or by the CJIS Security Policy: an agency's own value at
+    /// least as strict stays in use, a looser one does not.
+    /// </summary>
+    Limit,
+}
