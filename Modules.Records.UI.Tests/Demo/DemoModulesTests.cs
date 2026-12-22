@@ -74,10 +74,13 @@ public sealed class DemoModulesTests
         Assert.Contains(ModuleCatalog.Interfaces, DemoModules.Disabled("interfaces"));
     }
 
-    /// <summary>Field contacts have no screens yet (roadmap 1.17: they come with PR 8a), so the demo cannot show them.</summary>
+    /// <summary>Field contacts have their React screens (roadmap 1.17, PR 8a), so the demo shows them unless configured off.</summary>
     [Fact]
-    public void Field_contacts_are_off_for_the_demo_until_their_screens()
-        => Assert.Contains(ModuleCatalog.FieldContacts, DemoModules.Disabled(null));
+    public void Field_contacts_are_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.FieldContacts, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.FieldContacts, DemoModules.Disabled("field-contacts"));
+    }
 
     [Fact]
     public void Every_module_without_screens_is_a_switchable_module()

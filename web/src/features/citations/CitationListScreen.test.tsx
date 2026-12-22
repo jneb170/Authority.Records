@@ -96,6 +96,9 @@ vi.mock('./api', async (original) => ({
   },
 }));
 
+let asksOfStops = false;
+vi.mock('../field-contacts/StopQuestion', () => ({ useAsksOfStops: () => asksOfStops }));
+
 const { CitationListScreen } = await import('./CitationListScreen');
 
 const params: CitationListParams = { sort: 'num', desc: true, page: 1, size: 50 };
@@ -115,6 +118,22 @@ describe('the citation list', () => {
     listAsked.length = 0;
     routerState = {};
     permissions = ['citation.read'];
+  });
+
+  it('offers "Stop data missing" only where the state asks for a stop’s data, also from a saved address', async () => {
+    const saved = { ...params, stopDataMissing: true };
+    const elsewhere = mount(saved);
+    // The list is still filtered, so Clear is offered; the filter itself is not named.
+    expect(await screen.findByRole('button', { name: /^Clear/ })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Stop data missing' })).toBeNull();
+    elsewhere.unmount();
+    asksOfStops = true;
+    try {
+      mount(saved);
+      expect(await screen.findByRole('checkbox', { name: 'Stop data missing' })).toBeChecked();
+    } finally {
+      asksOfStops = false;
+    }
   });
 
   it('offers the CSV export only with records.export and citation.read', async () => {

@@ -40,10 +40,13 @@ export function VehiclePicker({
   id,
   onChoose,
   error,
+  isRequired = true,
 }: {
   id: string;
   onChoose: (vehicle: ChosenVehicle) => void;
   error?: string | undefined;
+  /** False where a vehicle need not be chosen, or can be described instead. */
+  isRequired?: boolean;
 }) {
   const [by, setBy] = useState<FindBy>('plate');
   const [text, setText] = useState('');
@@ -149,7 +152,7 @@ export function VehiclePicker({
             <TextField
               id={id}
               label="Record number"
-              isRequired
+              isRequired={isRequired}
               autoComplete="off"
               maxLength={15}
               value={text}
@@ -179,7 +182,7 @@ export function VehiclePicker({
           <SearchComboBox<ChosenVehicle>
             id={id}
             label="Vehicle in the index"
-            isRequired
+            isRequired={isRequired}
             description={
               by === 'plate'
                 ? 'At least 4 letters and digits of the plate.'

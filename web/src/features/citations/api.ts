@@ -23,6 +23,8 @@ export interface CitationListParams {
   from?: string | undefined;
   to?: string | undefined;
   issued?: IssuedFilter | undefined;
+  /** From a motor vehicle stop whose stop data is missing (1.17, A5). */
+  stopDataMissing?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -106,6 +108,7 @@ export const citationListQuery = (params: CitationListParams, description: strin
         issuedFrom: params.from || undefined,
         issuedTo: params.to || undefined,
         ...issuedQuery(params.issued),
+        stopDataMissing: params.stopDataMissing || undefined,
         sort: params.sort,
         descending: params.desc,
         page: params.page,
@@ -124,6 +127,7 @@ export const citationListQuery = (params: CitationListParams, description: strin
               IssuedTo: filters.issuedTo,
               IsIssued: filters.isIssued,
               NeedsCorrection: filters.needsCorrection,
+              StopDataMissing: filters.stopDataMissing,
               Sort: filters.sort,
               Descending: filters.descending,
               Page: filters.page,
@@ -286,6 +290,7 @@ export const exportCitationList = (params: CitationListParams, description: stri
       issuedFrom: params.from || undefined,
       issuedTo: params.to || undefined,
       ...issuedQuery(params.issued),
+      stopDataMissing: params.stopDataMissing || undefined,
       sort: params.sort,
       descending: params.desc,
     },

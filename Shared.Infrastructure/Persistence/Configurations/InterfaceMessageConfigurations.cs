@@ -52,6 +52,9 @@ public sealed class InterfaceMessageConfiguration : IEntityTypeConfiguration<Int
                .HasFilter("\"Outcome\" = 'Waiting'")
                .HasDatabaseName("IX_InterfaceMessages_Waiting");
         builder.HasIndex(x => new { x.AgencyId, x.ReceivedUtc });
+        // What needs a person, for the monitor's groups and the alert every page's menu reads (PR 9): few of the agency's messages.
+        builder.HasIndex(x => new { x.AgencyId, x.ReceivedUtc }, "IX_InterfaceMessages_NeedsPerson")
+               .HasFilter("\"Outcome\" IN ('Held', 'Failed')");
         builder.HasIndex(x => x.BatchId)
                .HasFilter("\"BatchId\" IS NOT NULL")
                .HasDatabaseName("IX_InterfaceMessages_Batch");

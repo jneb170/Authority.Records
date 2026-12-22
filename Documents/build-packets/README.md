@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.11 PR 5b (PRs 3c, 4a, 4b, 5a-1, 5a-2, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 8a (PRs 2, 3, 4a, 4b and 5 are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -500,15 +500,15 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
 part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3,
-4a, 4b and 5 (built), then PR 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
-so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is left, is 4c's, and the 8 packet serves 8a and 8b.
+4a, 4b, 5 and 8a (all built). The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
+so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is left, is 4c's, and the 8 packet is 8b's.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.17-pr4b](1.17-pr4b.md) | 4c (later): search, the index sections and the export, with their routes (4b, the view, the list and the contacts on reports, is built) | L | Opus `xhigh` |  | nothing unmerged |
 | [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c (calls 1.20 PR 9's tombstones if merged) |
 | [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
-| [1.17-pr8](1.17-pr8.md) | 8a: the stop screens. 8b (later): the search form, the index sections, the queues | M, then M | Opus `high` | 8a and 8b | 8a: nothing unmerged. 8b: 1.17 PR 4c and 6 |
+| [1.17-pr8](1.17-pr8.md) | 8b (later): the search form, the index sections, the queues (8a, the stop screens, is built) | M | Opus `high` |  | 1.17 PR 4c and 6 |
 | [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | nothing unmerged (1.17 PR 3 and 1.14 PR 3a are on `master`) |
 
 ### 1.23 Field-usable layout on tablets and phones

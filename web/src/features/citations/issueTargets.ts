@@ -28,6 +28,8 @@ const targets: Record<string, string[]> = {
   AppearanceTooSoon: [field('fAppearance'), 'citation-court-title'],
   AppearanceUnderStateFloor: [field('fAppearance'), 'citation-court-title'],
   VehiclePlate: [field('vPlateNumber'), 'citation-vehicle-title'],
+  // The answer to "From a motor vehicle stop?", or the stop itself, recorded in its own section.
+  StopData: [field('fromMotorVehicleStop'), 'citation-stop-title'],
   DefendantSignature: [field('fDefendantSig'), 'citation-acknowledgement-title'],
 };
 

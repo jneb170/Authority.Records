@@ -322,6 +322,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.InterfaceSendTries, "2" }, { ConfigurationKeys.InterfaceSendTries, "21" },
         { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, null }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "60" },
         { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "0" }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "61" },
+        { ConfigurationKeys.InterfaceAlertDays, null }, { ConfigurationKeys.InterfaceAlertDays, "30" },
+        { ConfigurationKeys.InterfaceAlertDays, "0" }, { ConfigurationKeys.InterfaceAlertDays, "31" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, null }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1440" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, "4" }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1441" },
         { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
@@ -757,6 +759,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.InterfaceKeyLifetimeDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyLifetimeDays.ToString();
             case ConfigurationKeys.InterfaceSendTries: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SendTries.ToString();
             case ConfigurationKeys.InterfaceNoAnswerAlertMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).NoAnswerAlertMinutes.ToString();
+            case ConfigurationKeys.InterfaceAlertDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).AlertDays.ToString();
             case ConfigurationKeys.InterfaceQueueFlagMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).QueueFlagMinutes.ToString();
             case ConfigurationKeys.InterfaceSecondPersonActivates:
                 return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;

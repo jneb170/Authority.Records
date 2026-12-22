@@ -2,6 +2,7 @@
 // UpdateArrestRequest (Documents/specs/web-arrests.md, "Record", "Arrestee snapshot", "Times"). The server stays the
 // authority; each rule names what it mirrors. Values are flat (the snapshot's fields are prefixed `s`), so the error
 // summary lists every one of them.
+import { yesNoText, yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { heightError, heightInches, heightText } from '../../components/typedHeight';
@@ -162,6 +163,8 @@ export const arrestFormSchema = (ctx: FormContext) =>
       locationId: z.string(),
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
       ...snapshotShape,
     })
     .superRefine((v, ctx2) => {
@@ -275,6 +278,7 @@ export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   locationId: 'Location',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
   ...snapshotLabels,
 };
 
@@ -317,6 +321,7 @@ export const arrestServerFields: Record<string, keyof ArrestFormValues> = {
   arresttypeid: 'arrestTypeId',
   arrestedat: 'arrestedAt',
   arrestedatchoice: 'arrestedAtChoice',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
   ...snapshotServerFields,
 };
 
@@ -331,6 +336,7 @@ export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
     // A date-only arrest starts empty, so a date is never saved with a midnight nobody entered.
     arrestedAt: arrest.arrestedAtTimeUnknown ? '' : toWallInput(arrest.arrestedAt),
     arrestedAtChoice: storedChoice(arrest, zone),
+    fromMotorVehicleStop: yesNoText(arrest.fromMotorVehicleStop),
     ...snapshotValues(arrest.atTimeOfName),
   };
 }
@@ -481,8 +487,8 @@ export function toUpdateRequest(
       refreshAtTimeOfName: refresh,
       // Post-MVP item 1: null keeps the arrest's officers; the screen sends its staged officers in their place.
       officers: null,
-      // Roadmap 1.17 PR 5: null keeps the arrest's answer; PR 8a asks the question here.
-      fromMotorVehicleStop: null,
+      // Null keeps the arrest's answer.
+      fromMotorVehicleStop: changed('fromMotorVehicleStop') ? yesNoValue(values.fromMotorVehicleStop) : null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }

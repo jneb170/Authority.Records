@@ -53,6 +53,7 @@ import {
   toCreateCitationRequest,
   type NewCitationValues,
 } from './citationForm';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -439,6 +440,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 maxLength={descriptionMaxLength}
               />
             </div>
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
         </section>
 

@@ -209,6 +209,81 @@ public sealed class CallApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NotFound, (await setup.GetAsync($"/api/v1/interfaces/test-batches/{live.GetProperty("batchId").GetGuid()}")).StatusCode);
     }
 
+    /// <summary>The message monitor over HTTP (PR 9): a held message found by its cause, opened, and processed again once its code is answered.</summary>
+    [Fact]
+    public async Task A_held_message_is_found_by_cause_opened_and_processed_again()
+    {
+        const string Monitor = "/api/v1/interfaces/messages";
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(account);
+        var id = await DispatchAsync(admin, agency);
+        // A call type with no answer is not held: a disposition code is asked for here, by a mapping of its own.
+        var draft = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/mappings", new { messageTypeKey = "call-for-service", messageTypeVersion = 1 }), HttpStatusCode.Created);
+        var mapping = $"{Connections}/{id}/mappings/{draft.GetProperty("version").GetProperty("id").GetGuid()}";
+        var saved = await JsonAsync(await admin.PutAsync($"{mapping}/lines", new
+        {
+            lines = Lines.Append(new { to = "disposition-code", change = "Crosswalk", from = new[] { "address" } }).ToArray(),
+            expectedRevision = draft.GetProperty("version").GetProperty("revision").GetInt64(),
+        }));
+        await JsonAsync(await admin.PostAsync($"{mapping}/put-live", new { expectedRevision = saved.GetProperty("version").GetProperty("revision").GetInt64() }));
+        await JsonAsync(await SendAsync(admin, $"{Connections}/{id}/files", File($"26-0101,2026-01-05T14:05,THEFT,{Street},{Caller},{Remark}")), HttpStatusCode.Accepted);
+        while (await host.ProcessInterfaceMessagesAsync() > 0) { }
+
+        var group = (await JsonAsync(await admin.GetAsync($"{Monitor}/groups?connectionId={id}"))).EnumerateArray().Single();
+        Assert.Equal(("Held", "UnmatchedCode", 1), (group.GetProperty("outcome").GetString(), group.GetProperty("heldCause").GetString(), group.GetProperty("canProcessAgain").GetInt32()));
+        var reasonKey = group.GetProperty("reasonKey").GetString();
+        var page = await JsonAsync(await admin.GetAsync($"{Monitor}?connectionId={id}&heldCause=UnmatchedCode&reasonKey={reasonKey}"));
+        var message = page.GetProperty("items").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var detail = await JsonAsync(await admin.GetAsync($"{Monitor}/{message}"));
+        Assert.Equal((JsonValueKind.Null, "Held"), (detail.GetProperty("processAgainRefusal").ValueKind, detail.GetProperty("tries")[0].GetProperty("result").GetString()));
+        foreach (var secret in new[] { "Quillfeather", "Zanzibarred", "Vellichor" })
+            Assert.DoesNotContain(secret, group.GetRawText() + page.GetRawText() + detail.GetRawText());
+
+        // A default administrator holds interface.content and not call.remarks: they are told, and refused.
+        Assert.Contains(Permissions.CallRemarks, detail.GetProperty("contentRefusal").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync($"{Monitor}/{message}/content")).StatusCode);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            [Permissions.InterfaceRead, Permissions.InterfaceContent, Permissions.CallRead, Permissions.CallRemarks, Permissions.IncidentRead, Permissions.RestrictedJuvenile]);
+        var reader = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var reads = await host.SignedInAsync(reader);
+        var opened = await reads.GetAsync($"{Monitor}/{message}/content");
+        Assert.Contains(Remark, (await JsonAsync(opened)).GetRawText());
+        Assert.Contains("no-store", opened.Headers.CacheControl?.ToString() ?? "");
+        Assert.Contains(await host.AuditRowsForAsync(reader.UserId),
+            r => r.RequestName == "GetInterfaceMessageContentQuery" && r.RecordType == "InterfaceMessage" && r.AggregateId == message);
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetInterfaceMessageContentQuery");
+        Assert.Equal(0, await host.AuditRowsContainingAsync(Remark));
+
+        // Reading it all is not leave to process it again.
+        var body = new { connectionId = id, outcome = "Held", heldCause = "UnmatchedCode", reasonKey };
+        Assert.Equal(HttpStatusCode.Forbidden, (await reads.PostAsync($"{Monitor}/process-again", body)).StatusCode);
+        var listed = (await JsonAsync(await admin.GetAsync($"{Connections}/{id}/crosswalks"))).EnumerateArray()
+            .Single(l => l.GetProperty("listKey").GetString() == "call-disposition").GetProperty("entries")[0];
+        await JsonAsync(await admin.PutAsync($"{Connections}/{id}/crosswalks/call-disposition/entries", new
+        {
+            theirValue = Street, disposition = "MapTo", ourValue = "no-report", expectedRevision = listed.GetProperty("revision").GetInt64(),
+        }));
+        var again = await JsonAsync(await admin.PostAsync($"{Monitor}/process-again", body));
+        Assert.Equal((1, 0), (again.GetProperty("messages").GetInt32(), again.GetProperty("left").GetInt32()));
+        Assert.Equal("interface.message.not-held", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync($"{Monitor}/{message}/process-again", new { }), HttpStatusCode.UnprocessableEntity)));
+        while (await host.ProcessInterfaceMessagesAsync() > 0) { }
+        detail = await JsonAsync(await admin.GetAsync($"{Monitor}/{message}"));
+        Assert.Equal(("Stored", "26-0101"), (detail.GetProperty("message").GetProperty("outcome").GetString(), detail.GetProperty("message").GetProperty("callNumber").GetString()));
+
+        var today = (await JsonAsync(await admin.GetAsync($"{Connections}/{id}/traffic?from=2020-01-01&to=2020-01-31"))).GetProperty("rows");
+        Assert.Equal(0, today.GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync($"{Connections}/{id}/traffic?from=2020-01-01&to=2020-03-31")).StatusCode);
+        Assert.Equal(0, (await JsonAsync(await admin.GetAsync("/api/v1/interfaces/alert"))).GetProperty("problems").GetArrayLength());
+
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        foreach (var path in new[] { $"{Monitor}/{message}", $"{Monitor}/{message}/content", $"{Connections}/{id}/traffic?from=2026-01-05&to=2026-01-05" })
+            Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PostAsync($"{Monitor}/{message}/process-again", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PostAsync($"{Monitor}/process-again", body)).StatusCode);
+    }
+
     [Fact]
     public async Task Files_and_calls_are_closed_to_other_roles_and_agencies()
     {

@@ -222,7 +222,7 @@ public sealed class InboundMessageWorker(
             var decided = await TryAsync(db, scope.ServiceProvider.GetRequiredService<IUserDirectory>(), message, connection, unmatched, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             if (decided && unmatched.Count > 0)
-                await ListUnmatchedAsync(connection!, unmatched, repeat: message.Outcome == InterfaceMessageOutcome.Duplicate, cancellationToken);
+                await ListUnmatchedAsync(connection!, unmatched, message, cancellationToken);
             if (!decided)
             {
                 logger.LogInformation("Interface message {MessageId} on connection {ConnectionId} waits for an earlier message of the same content.",
@@ -455,12 +455,16 @@ public sealed class InboundMessageWorker(
     /// is saved, in a scope of its own and read afresh, so a person answering the list (or another worker listing the same
     /// value) at the same moment never undoes the outcome: the loser of that race is logged, and the message stays held.
     /// </summary>
-    /// <param name="repeat">
-    /// The message repeats one held for the same values: each stays listed, or is listed again, and is not counted twice.
+    /// <param name="message">
+    /// The message that was held. One that repeats a message held for the same values is not counted twice: each value stays listed,
+    /// or is listed again. One processed again (1G.0 PR 9) counts unless a try before held it for the same: that is, with the same
+    /// mapping version or for the same reason (a guess where both changed in between: the count can then be one off). It lists the value as of the day it was received, so that the value is kept as long as
+    /// what the message carried, and no longer (D32).
     /// </param>
-    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, bool repeat,
+    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, InterfaceMessage message,
         CancellationToken cancellationToken)
     {
+        var repeat = message.Outcome == InterfaceMessageOutcome.Duplicate;
         try
         {
             using var scope = services.CreateScope();
@@ -471,7 +475,17 @@ public sealed class InboundMessageWorker(
 
             var lists = unmatched.Select(v => v.ListKey).Distinct(StringComparer.Ordinal).ToList();
             var entries = await CrosswalkEntries(db, connection, lists).ToListAsync(cancellationToken);
-            var now = time.GetUtcNow().UtcDateTime;
+            var heldAt = time.GetUtcNow().UtcDateTime;
+            var counted = repeat;
+            if (message.ProcessAgainUtc is not null)
+            {
+                heldAt = message.ReceivedUtc;
+                var held = await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == message.Id).SelectMany(m => m.AttemptHistory)
+                    .Where(a => a.Result == InterfaceAttemptResult.Held)
+                    .Select(a => new { a.Number, a.MappingVersion, a.Reason }).ToListAsync(cancellationToken);
+                counted |= held.Find(a => a.Number == message.Attempts) is { } last
+                           && held.Exists(a => a.Number < last.Number && (a.MappingVersion == last.MappingVersion || a.Reason == last.Reason));
+            }
             var seen = new HashSet<(string, string)>();
             foreach (var value in unmatched)
             {
@@ -480,7 +494,7 @@ public sealed class InboundMessageWorker(
                 if (entries.FirstOrDefault(e => e.ListKey == value.ListKey && e.MatchKey == match) is { } entry)
                 {
                     if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet)
-                        entry.Held(now, repeat);
+                        entry.Held(heldAt, counted);
                     continue;
                 }
                 if (entries.Count(e => e.ListKey == value.ListKey && e.Disposition == InterfaceCrosswalkDisposition.NoneYet) >= UnmatchedListCap)
@@ -491,7 +505,7 @@ public sealed class InboundMessageWorker(
                     continue;
                 }
                 var added = InterfaceCrosswalkEntry.Unmatched(connection.JurisdictionId, connection.AgencyId, InterfaceCrosswalkOwnerKind.Connection,
-                    connection.Id, value.ListKey, value.TheirValue, now);
+                    connection.Id, value.ListKey, value.TheirValue, heldAt);
                 entries.Add(added);
                 db.InterfaceCrosswalkEntries.Add(added);
             }

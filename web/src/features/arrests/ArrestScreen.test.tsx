@@ -247,6 +247,14 @@ vi.mock('../../api/lookups', async (original) => ({
 
 /** The arrest's photos as GET /arrests/{id}/mugshots answers them (classic retirement B11). */
 let photos: unknown[] = [];
+// Why no stop can be recorded from the arrest, as its page tells the stop section (tested by itself).
+let stopBlocked: string | undefined;
+vi.mock('../field-contacts/StopOnRecord', () => ({
+  StopOnRecord: ({ record: of }: { record: { blocked?: string } }) => {
+    stopBlocked = of.blocked;
+    return null;
+  },
+}));
 vi.mock('../photos/photosApi', async (original) => ({
   ...(await original<typeof import('../photos/photosApi')>()),
   photosQuery: (owner: { kind: string; id: string }) => ({
@@ -426,6 +434,21 @@ describe('the arrest record', () => {
     mount();
     expect(await screen.findByText(/cannot search names/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Modify/ })).toBeNull();
+  });
+
+  it('offers no stop to record from an arrest of nobody or of a business: the server names no driver', async () => {
+    const blocked = async (change: Partial<Arrest>) => {
+      record = { ...base, ...change };
+      const { unmount } = mount();
+      await screen.findByRole('heading', { level: 1 });
+      unmount();
+      return stopBlocked;
+    };
+    expect(await blocked({})).toBeUndefined();
+    expect(await blocked({ nameId: null, atTimeOfName: null })).toMatch(/Choose the arrestee first/);
+    expect(await blocked({ atTimeOfName: { ...base.atTimeOfName, nameType: 'Business' } as never })).toMatch(
+      /names a business/,
+    );
   });
 
   it('copies the details again from the name record on save, with undo, and asks before discarding edits (classic B11)', async () => {

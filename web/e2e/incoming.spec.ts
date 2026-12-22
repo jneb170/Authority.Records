@@ -5,55 +5,14 @@
 //
 // The crawl (scripts/demo-browser/a11y.js) reaches these screens only empty until the demo holds calls (PR 10), so the
 // layout rules are checked here, with calls in them, on a touch screen of each size.
-import { createRequire } from 'node:module';
-import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
-import { answer, callColumns, matchDispatchFile, retire, setUp } from './interfaceHelpers';
+import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp, upload } from './interfaceHelpers';
 
 test.use({ hasTouch: true });
 
-interface LayoutChecks {
-  PROFILES: { name: string; width: number; height: number; hasTouch: boolean }[];
-  FLOOR: { name: string; width: number; height: number; hasTouch: boolean };
-  rulesAt: (profile: string) => string[];
-  measureInPage: (of: { rules: string[]; touch: boolean }) => { rule: string; target: string; detail: string }[];
-}
-const { PROFILES, FLOOR, rulesAt, measureInPage } = createRequire(import.meta.url)(
-  '../../scripts/demo-browser/layout-checks.js',
-) as LayoutChecks;
-
-/**
- * The page as it stands keeps the layout rules R1 to R5 at every touch size (Documents/specs/1.23-field-usable-layout.md).
- * `of` narrows it to targets of ours on a page with debts of its own (the incident's: layout-baseline.json, 1.23 PR 7).
- */
-const keepsLayoutRules = async (page: Page, state: string, of = /./s) => {
-  const before = page.viewportSize();
-  for (const { name, width, height } of [...PROFILES.filter((p) => p.hasTouch), FLOOR]) {
-    await page.setViewportSize({ width, height });
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const found = await page.evaluate(measureInPage, { rules: rulesAt(name), touch: true });
-    expect(
-      found.filter((f) => of.test(f.target)),
-      `${state}, ${name}`,
-    ).toEqual([]);
-  }
-  if (before) await page.setViewportSize(before);
-};
-
 /** What the incident's Dispatch part adds to a page. */
 const ofDispatch = /Call |what was accepted/;
-
-const upload = async (page: Page, press: string, lines: string[]) => {
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'day.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from([callColumns, ...lines].join('\n')),
-  });
-  await page.getByRole('button', { name: press }).click();
-  // The inbound worker looks for new messages every few seconds.
-  await expect(page.getByText('Every call in the file has been worked through.')).toBeVisible({ timeout: 40_000 });
-};
 
 test('imports a day’s calls, reviews what waits, and shows dispatch on the reports', async ({ page }) => {
   test.setTimeout(240_000);

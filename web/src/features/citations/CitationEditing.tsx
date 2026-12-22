@@ -99,6 +99,7 @@ import {
   zoneLabels,
   type PartsProps,
 } from './CitationParts';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 import type { NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -792,6 +793,13 @@ export function useCitationEditing(
           isReadOnly={readOnly}
         />
       </div>
+      <StopQuestion
+        formId={citationFormId}
+        control={control}
+        name="fromMotorVehicleStop"
+        isReadOnly={readOnly}
+        className={styles.wide}
+      />
     </div>
   );
 
