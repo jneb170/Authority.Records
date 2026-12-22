@@ -1,0 +1,57 @@
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Attachments;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// What a line of the carried-out journal can say (roadmap 1.20 PR 4c, D29). An order is refused whose removal could not be read
+/// back, and the check after a restore deletes nothing on the word of an entry that says anything else: such a one was written by
+/// another version, or not by this system.
+/// </summary>
+internal static class CourtOrderJournalForm
+{
+    /// <summary>The tables with a rule of their own (A1, A2) of which a removal deletes whole rows; in the others of those rules it edits.</summary>
+    private static readonly HashSet<string> OfOwnRules =
+        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults"];
+
+    /// <summary>Whether this version writes such content and can do again what it says.</summary>
+    public static bool IsKnown(CourtOrderJournalContent content, CourtOrderTables tables) =>
+        CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject
+        && content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true
+        && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
+        && content.Files.All(IsFile);
+
+    /// <summary>
+    /// A row of a table that a removal deletes from: its id, or where the table's rows have none, the id in a column by which they
+    /// go with another.
+    /// </summary>
+    private static bool IsRowOf(CourtOrderTables tables, string name, string? row)
+    {
+        if (row is null || tables.Find(name) is not { } table || CourtOrderStoreCatalog.Find(name) is not { } store || !IsDeletedFrom(store))
+            return false;
+        try
+        {
+            return CourtOrderJournaledLine.Read(name, row).Column is { } column
+                ? !table.HasOwnId && store.Keys.Any(k => k.Rule == CourtOrderKeyRule.GoesWith && table.Column(k.Column) == column)
+                : table.HasOwnId;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsDeletedFrom(CourtOrderStore store) =>
+        OfOwnRules.Contains(store.Table)
+        || CourtOrderStoreRules.For(store, CourtOrders.Remove)
+            is CourtOrderStoreEffect.Deleted or CourtOrderStoreEffect.DeletedWithLastLink or CourtOrderStoreEffect.Searched;
+
+    private static bool IsFile(CourtOrderJournalFile? file) => file switch
+    {
+        { Store: CourtOrderPendingFile.MugshotStore } => !string.IsNullOrWhiteSpace(file.Key),
+        { Store: CourtOrderPendingFile.RecordFileStore } => RecordFileKeys.IsWellFormed(file.Key),
+        _ => false,
+    };
+}

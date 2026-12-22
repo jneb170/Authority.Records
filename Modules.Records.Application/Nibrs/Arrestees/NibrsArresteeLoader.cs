@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Common;
@@ -57,7 +58,9 @@ public sealed record NibrsArrestSet(
 /// the same day is never grouped in. Links are tenant-scoped but not agency-owned, so they are reached
 /// only through this agency's arrests and citations, and their incidents only through this agency's
 /// incidents. Only <see cref="SameDayPeersAsync"/> sets a filter aside, the soft-delete one, to read the deleted
-/// record it is given, inside the agency. A soft-deleted record is invisible, so it is never reported.
+/// record it is given, inside the agency. A soft-deleted record is invisible, so it is never reported. An arrest or citation held
+/// for a court order (roadmap 1.20, D29) is left out of every report but its own, whoever asks: the state had it from none when the
+/// order was carried out.
 /// </summary>
 public static class NibrsArresteeLoader
 {
@@ -78,7 +81,9 @@ public static class NibrsArresteeLoader
             .Select(l => l.CitationId)
             .ToListAsync(cancellationToken);
 
-        return await LoadAsync(db, jurisdictionId, arrestIds, citationIds, settings, cancellationToken);
+        return await LoadAsync(
+            db, jurisdictionId, await db.NotHeldForCourtOrderAsync(arrestIds, cancellationToken),
+            await db.NotHeldForCourtOrderAsync(citationIds, cancellationToken), settings, cancellationToken);
     }
 
     /// <summary>One arrest or citation and the rest of its apprehension.</summary>
@@ -109,10 +114,12 @@ public static class NibrsArresteeLoader
             .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId
                         && (a.Status == RecordStatus.Open || a.Status == RecordStatus.Closed || a.Status == RecordStatus.Archived)
                         && a.ArrestedAt >= fromWall && a.ArrestedAt < toWall)
+            .WhereNoCourtOrderHolds(db, a => a.Id)
             .ToListAsync(cancellationToken);
         var citations = await db.Citations.AsNoTracking()
             .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.IsIssued
                         && c.IssueDate >= fromWall && c.IssueDate < toWall)
+            .WhereNoCourtOrderHolds(db, c => c.Id)
             .ToListAsync(cancellationToken);
 
         bool InWindow(DateOnly date) => date >= from && date <= to;
@@ -177,10 +184,12 @@ public static class NibrsArresteeLoader
             var moreArrests = await db.Arrests.AsNoTracking()
                 .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId && a.NameId != null && people.Contains(a.NameId.Value)
                             && a.ArrestedAt >= from && a.ArrestedAt <= to)
+                .WhereNoCourtOrderHolds(db, a => a.Id)
                 .ToListAsync(cancellationToken);
             var moreCitations = await db.Citations.AsNoTracking()
                 .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.DefendantNameId != null && people.Contains(c.DefendantNameId.Value)
                             && c.IssueDate >= from && c.IssueDate <= to)
+                .WhereNoCourtOrderHolds(db, c => c.Id)
                 .ToListAsync(cancellationToken);
 
             arrests = arrests.Concat(moreArrests.Where(a => Times(a, settings) is { Reportable: true } t && days.Contains((t.PersonId!.Value, t.Date))))

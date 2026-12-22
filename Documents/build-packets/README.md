@@ -189,14 +189,14 @@ No unbuilt dependency at `b3c335b`:
   1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
   step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4 and PR 9, 1.3R PR 8b) adds it there once PR 2 has merged.
   **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
-  have; whichever lands second gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
+  have. 1.20 PR 4 is built (4b, 4c), so 1.6I PR 4 gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
   PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
   and PR 6 and is best merged before PR 9 builds staging. **1.6 PR 8 (8b) after the court-order journal has its S3
-  home** (1.20 PR 4 or 1.6I PR 4, whichever lands second). 1.6 PR 3 adds a once-only
+  home** (1.6I PR 4: 1.20 PR 4 is built). 1.6 PR 3 adds a once-only
   data step and a records migration: after 1.6I PR 2 the step goes in the prepare list. **1.6 PR 3 (3b) one deploy
   after 3a**, and its column drop one deploy after that. A PR of another item that adds a column holding a Social
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
@@ -244,9 +244,9 @@ Counts are packets whose "Files" list names the file.
 | `AgencyScopeExtensions.cs` | 5 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.8 PR 3; 1.9 PR 7 |
 | Demo seed (`Modules.Records.UI/Demo/`) | 15 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 5; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
-| `deploy/aws/` | 4 | 1.5 PR 4, 6a, 7a; 1.20 PR 4 (4c, the journal volume) |
+| `deploy/aws/` | 3 | 1.5 PR 4, 6a, 7a |
 | `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
-| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 4 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); 1.20 PR 4 (4c, a readiness check); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
+| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
 | `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5. 1.6 PR 2 (built) made the `Area maps` job run for every change that needs no build, and PR 12 adds a step beside its checks |
 | `.github/workflows/infra.yml`, `infra/bootstrap/foundation.yml` (neither exists yet) | 6 | 1.6I PR 5 creates both, PR 7 changes them as the first build finds faults; 1.6 PR 7, 9 and 11 (the workflow's checks), PR 7 (the template). `.github/workflows/aws-release.yml`: 1.6 PR 7 (a stub), 9, 10 |
 | `Documents/cjis-evidence/controls.yml` | 12 | built by 1.6 PR 2; every later 1.6 PR, and any PR of another item that closes a control (1.5 PR 4 to 8, 1.3R), changes rows. One row per control, so git usually merges it |
@@ -288,9 +288,9 @@ builder takes the recommendation and notes it in the PR. These should be answere
   answer 1.20 PR 9 does not start and 1.6 PR 13 does not build its audit grants (its rotation may go ahead).
 - **1.20 PR 4 (4b):** what an expunction does to a NIBRS report the state accepted and to the kept submission file
   ([1.20-attack-notes](1.20-attack-notes.md), question 1). Until answered 4b refuses such an order; 4a does not wait.
-- **1.20 PR 4 (4c) and 1.3R PR 8a:** state kept in the accounts database survives the demo reset while
-  the records database does not; each needs a rule so a reset does not undo an order or a revocation. For 1.20
-  answered on #620 (the journal carries the epoch; how it is used: the 3.3 specification's amendment A4).
+- **1.3R PR 8a:** state kept in the accounts database survives the demo reset while
+  the records database does not; it needs a rule so a reset does not undo a revocation. For 1.20
+  answered on #620 and built (PR 4c: the 3.3 specification's amendment A4).
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
   migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps. **Answered on #620 (9 December): start-up
   data steps** (`Documents/rulings/1.13.md`, `Documents/rulings/1.20.md`); the 1.13 specification's A1 carries it.
@@ -397,7 +397,7 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20-pr4c](1.20-pr4c.md) | Remove, the restore check (4a, the copies that left and the return package, and 4b, the executor, are built) | M | Opus `xhigh` |  | 1.20 PR 4b |
+| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
 | [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |

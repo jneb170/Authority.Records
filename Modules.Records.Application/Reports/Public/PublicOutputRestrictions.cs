@@ -24,7 +24,7 @@ public enum AggregateRestrictionRule
     /// </summary>
     CountUnlessLeftOut,
 
-    /// <summary>Never counted: 3.3's mark for records held for removal, when it is added.</summary>
+    /// <summary>Never counted: 3.3's mark for a record held for a court order.</summary>
     NotCounted,
 }
 
@@ -50,6 +50,8 @@ public static class PublicOutputRestrictions
             [RecordRestrictions.Sealed] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut),
             // D37: an Internal record never reaches the blotter; aggregates count it, as the NIBRS submission does.
             [RecordRestrictions.Internal] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut),
+            // 3.3 D29: a court ordered the record destroyed, and only a restored backup has it.
+            [RecordRestrictions.HeldForCourtOrder] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.NotCounted),
         };
 
     /// <summary>Every flag classified above, as the integer the restriction rows store.</summary>

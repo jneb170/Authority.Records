@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Domain.Common.Exceptions;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Locks;
 
 namespace Shared.Infrastructure.Maintenance;
@@ -128,6 +129,19 @@ public sealed class ApplicationMaintenanceCoordinator
             _logger.LogError(
                 ex,
                 "Application maintenance lock cleanup failed during {Trigger}. Continuing without blocking startup or requests.",
+                trigger);
+        }
+
+        try
+        {
+            // Roadmap 1.20 (D29): before anybody reads a records database that may be a restored one.
+            await services.GetRequiredService<CourtOrderRestoreCheck>().RunAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "The check for records that a restored backup brought back failed during {Trigger}. Readiness says so until one ends.",
                 trigger);
         }
     }

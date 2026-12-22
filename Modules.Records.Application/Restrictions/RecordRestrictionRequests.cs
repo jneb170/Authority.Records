@@ -38,7 +38,7 @@ public static class RestrictionCategories
 
     /// <summary>The category names a record carries, Juvenile and Sealed included, in a fixed order.</summary>
     public static IReadOnlyList<string> Names(RecordRestrictions flags) =>
-        new[] { RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal }
+        new[] { RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal, RecordRestrictions.HeldForCourtOrder }
             .Where(c => flags.HasFlag(c)).Select(c => c.ToString()).ToList();
 }
 

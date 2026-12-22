@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
 using Modules.Records.Application.Common.Extensions;
@@ -54,10 +55,14 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             .ToDictionaryAsync(n => n.Id, cancellationToken);
 
         // The last scan's counts are of the whole index (the background scan has no reviewer): a reviewer from whom a name is
-        // hidden (D15) is given none, since a count beside a queue that leaves a pair out would say the pair exists.
-        var countsShown = access.SeesEveryName || (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
-            await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
-                .ToListAsync(cancellationToken), cancellationToken)).Count == 0;
+        // hidden (D15, or held for a court order: 1.20, D29) is given none, since a count beside a queue that leaves a pair out
+        // would say the pair exists.
+        var mayBeHidden = await _db.HeldForCourtOrder().Where(r => r.JurisdictionId == jurisdictionId && r.RecordType == CourtOrders.NameRecord)
+            .Select(r => r.RecordId).ToListAsync(cancellationToken);
+        if (!access.SeesEveryName)
+            mayBeHidden.AddRange(await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
+                .ToListAsync(cancellationToken));
+        var countsShown = (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access, mayBeHidden, cancellationToken)).Count == 0;
 
         var state = await _db.NameDuplicateScanStates
             .AsNoTracking()
@@ -91,8 +96,9 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             closed,
             // Worked out from what this reply already gives and the reviewer's access alone, so it tells nothing more about
             // the index: zeros, after a scan, to a reviewer from whom a name may be hidden, may be withheld counts (as the
-            // classic page decided). Whether a hidden name exists now never decides it.
-            LastScanCountsWithheld: state is not null && !access.SeesEveryName && scanned + found + closed == 0);
+            // classic page decided). Whether a hidden name exists now never decides it. One held for a court order can be hidden
+            // from whoever does not carry them out, juveniles' names or not.
+            LastScanCountsWithheld: state is not null && (!access.SeesEveryName || access.HiddenWhateverTheirPart != 0) && scanned + found + closed == 0);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

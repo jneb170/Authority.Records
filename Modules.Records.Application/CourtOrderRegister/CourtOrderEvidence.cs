@@ -38,7 +38,8 @@ internal static class CourtOrderEvidence
                 return await ListsAsync(db, InvolvementOwnerTypes.Arrest, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
                            await db.IncidentArrestLinks.Where(l => l.ArrestId == id).Select(l => l.IncidentId).ToListAsync(cancellationToken),
-                           orCounted: false, cancellationToken)).Count > 0;
+                           orCounted: false, cancellationToken)).Count > 0
+                       || await FiledAsync(db, id, cancellationToken);
             case CourtOrders.CitationRecord:
                 return await ListsAsync(db, InvolvementOwnerTypes.Citation, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
@@ -59,6 +60,20 @@ internal static class CourtOrderEvidence
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Whether a filing sent for the arrest holds evidence. The filing goes with the arrest, and names it also when the arrest was
+    /// taken off the incident since: the evidence of that incident, and of what is linked to it, is then held by nothing else.
+    /// </summary>
+    private static async Task<bool> FiledAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken)
+    {
+        var incidents = await db.CaseFilings.Where(f => f.ArrestId == arrestId).Select(f => f.IncidentId).Distinct().ToListAsync(cancellationToken);
+        if (incidents.Count == 0)
+            return false;
+        var held = EvidenceHoldFacts.Derived(db, EvidenceHoldFacts.Listed(db)).Where(h =>
+            h.SourceType == EvidenceHoldSource.Incident && incidents.Contains(h.SourceId) && h.Reason == EvidenceHoldReason.ProsecutionPending);
+        return await InCustody(db).AnyAsync(i => held.Any(h => h.PropertyItemId == i.PropertyItemId), cancellationToken);
     }
 
     private static Task<bool> ListsAsync(IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken)

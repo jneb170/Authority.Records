@@ -83,11 +83,16 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             return null;
 
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
-        // Once the order is carried out the list is the one stored then: the rows it was read from are gone.
-        var found = order.CarriedOutAtUtc is null
-            ? await CourtOrderCopies.ReadAsync(
-                db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken)
-            : await StoredAsync(order.Id, readable, cancellationToken);
+        // Once the order is carried out the list is the one stored then: the rows it was read from are gone. Of one that is being
+        // removed again after a restore, a part can be: then both.
+        var stored = order.CarriedOutAtUtc is null && !order.IsPartlyCarriedOutAgain
+            ? []
+            : await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
+        IReadOnlyList<CourtOrderCopy> now = order.CarriedOutAtUtc is not null
+            ? []
+            : await CourtOrderCopies.ReadAsync(
+                db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
+        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable)).ToList();
         var incidents = await CourtOrderRules.ReadableIdsAsync(
             db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken);
         // A copy of an incident on the order is shown with that incident's line, not with the line of an arrest on it alone.
@@ -109,13 +114,11 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             CourtOrderCopies.NotListed);
     }
 
-    private async Task<IReadOnlyList<CourtOrderCopy>> StoredAsync(Guid orderId, IReadOnlySet<Guid> readable, CancellationToken cancellationToken) =>
-        (await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == orderId).OrderBy(c => c.Position).ToListAsync(cancellationToken))
-        .Select(c => new CourtOrderCopy(
-            c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.IsOfIncident,
-            c.OfIncidentId))
-        .Where(c => c.LineIds.Count > 0)
-        .ToList();
+    private static IEnumerable<CourtOrderCopy> Readable(IEnumerable<CourtOrderCopyLeft> stored, IReadOnlySet<Guid> readable) =>
+        stored.Select(c => new CourtOrderCopy(
+                c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.IsOfIncident,
+                c.OfIncidentId))
+            .Where(c => c.LineIds.Count > 0);
 }
 
 /// <summary>A copy that left, as the register keeps it: whom, when, how and by whom, and the scope lines whose record is in it.</summary>
@@ -158,6 +161,17 @@ internal static class CourtOrderCopies
         "A return package printed for a court, under this order or another, is not listed.",
         "Labels and hand-off receipts for evidence taken on a report are not listed: whoever signed for an item is in its custody history.",
     ];
+
+    /// <summary>
+    /// Those of <paramref name="found"/> that the order does not have stored yet: all of them until a part of it was removed again
+    /// after a restore. A copy that names one of the records still there is found a second time then, and is listed once.
+    /// </summary>
+    public static IReadOnlyList<CourtOrderCopy> NotStored(IReadOnlyList<CourtOrderCopy> found, IReadOnlyList<CourtOrderCopyLeft> stored)
+    {
+        var known = stored.CountBy(c => (c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId)).ToDictionary();
+        return found.GroupBy(c => (c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId))
+            .SelectMany(g => g.Skip(known.GetValueOrDefault(g.Key))).ToList();
+    }
 
     /// <summary>The copies of the records on <paramref name="lines"/>, the latest first.</summary>
     public static async Task<IReadOnlyList<CourtOrderCopy>> ReadAsync(

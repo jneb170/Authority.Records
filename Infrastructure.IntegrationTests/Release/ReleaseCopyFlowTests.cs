@@ -168,6 +168,71 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.DoesNotContain((await WorkbenchAsync(copyId)).Sections, s => s.Title == IncidentReleaseBuilder.Arrests);
     }
 
+    /// <summary>Roadmap 1.20, D29 (PR 4c): the clerk here may carry court orders out, and so still sees the arrest itself.</summary>
+    [Theory]
+    [InlineData(16)]
+    [InlineData(40)]
+    [InlineData(null)]
+    public async Task An_arrest_held_for_a_court_order_is_no_part_of_a_copy_and_who_it_was_about_is_taken_out_of_the_text(int? age)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Lee Arrestedson was seen running."));
+        var arrestId = await ArrestAsync(report, age is { } years ? YearsAgo(years) : null, "AR-26-REL9");
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, arrestId);
+        Assert.Contains(Permissions.CourtOrderCarryOut, Clerk);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        // Neither the arrest, nor a question about it, nor a refusal that would say that there is one.
+        Assert.DoesNotContain(copy.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
+        Assert.Empty(copy.RequiredConfirmations);
+        Assert.Null(copy.Refusal);
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        Assert.Contains("Lee Arrestedson", narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)));
+    }
+
+    /// <summary>The report and the arrest stay, and what they say of the person goes to nobody outside.</summary>
+    [Theory]
+    [InlineData(ReleaseCopies.Report)]
+    [InlineData(ReleaseCopies.BasicInformation)]
+    public async Task A_person_whose_name_is_held_for_a_court_order_is_named_in_no_copy(string kind)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Suspectson", "Dale", Adult, "Suspect"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Dale Suspectson ran, then Lee Arrestedson hid."));
+        await ArrestAsync(report, Adult, "AR-26-REL8");
+        await using (var db = CreateDb())
+            foreach (var nameId in await db.Names.Where(n => n.LastOrBusinessName == "Suspectson" || n.LastOrBusinessName == "Arrestedson").Select(n => n.Id).ToListAsync())
+                await HoldForCourtOrderAsync(CourtOrders.NameRecord, nameId);
+        Assert.Contains(Permissions.CourtOrderCarryOut, Clerk);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report, kind));
+
+        var elements = copy.Sections.SelectMany(s => s.Elements).ToList();
+        var arrested = elements.Where(e => e.Key.StartsWith("arrest.", StringComparison.Ordinal) && (e.Key.EndsWith(".person", StringComparison.Ordinal) || e.Key.EndsWith(".details", StringComparison.Ordinal))).ToList();
+        Assert.Equal(2, arrested.Count);
+        var suspect = elements.Where(e => e.Key.StartsWith($"person.{report.People[1]}", StringComparison.Ordinal) && !e.Key.EndsWith(".role", StringComparison.Ordinal)).ToList();
+        Assert.Equal(kind == ReleaseCopies.Report ? 4 : 0, suspect.Count);
+        Assert.All([.. arrested, .. suspect], e => Assert.Equal((nameof(ReleaseProtection.Withheld), (string?)null), (e.Protection, e.Value)));
+        Assert.NotEqual(nameof(ReleaseProtection.Withheld), Element(copy, $"person.{report.People[0]}.name").Protection);
+        foreach (var narrative in elements.Where(e => e.Key.StartsWith("narrative.", StringComparison.Ordinal)))
+        {
+            var withheld = narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)).ToList();
+            Assert.Contains("Dale Suspectson", withheld);
+            Assert.Contains("Lee Arrestedson", withheld);
+        }
+    }
+
+    [Fact]
+    public async Task A_report_held_for_a_court_order_is_released_to_nobody()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var draft = await CopyAsync(report);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, report.IncidentId);
+
+        Assert.Equal("release.held", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+        Assert.Equal("release.held", (await Assert.ThrowsAsync<DomainException>(() => WorkbenchAsync(draft))).Code);
+    }
+
     [Fact]
     public async Task An_arrested_person_of_unknown_age_while_arrests_are_switched_off_blocks_the_copy_and_says_why()
     {

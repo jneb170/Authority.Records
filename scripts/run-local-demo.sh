@@ -164,6 +164,7 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
   rm -rf -- "${WORK:?}/data"
 fi
 mkdir -p "$WORK/data/keys" "$WORK/data/uploads/mugshots" "$WORK/data/uploads/attachments"
+mkdir -p -m 700 "$WORK/data/court-order-journal"
 
 # 4b. PostgreSQL: a role and two databases with the ICU en-US collation the demo host
 #     uses (a local cluster defaults to C.UTF-8, which sorts by code point). The app applies the
@@ -257,6 +258,7 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   # Attachments (roadmap 1.8) beside the mugshots, buffered in uploads/incoming; --fresh empties both with the data.
   export Attachments__StoragePath="$WORK/data/uploads/attachments"
+  export CourtOrders__JournalPath="$WORK/data/court-order-journal"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Orchard-Signal-Basalt-3}"
   # A Super user, through the production bootstrap (Setup/SuperUserBootstrapper.cs): once one exists it does nothing.
   export Bootstrap__SuperUserEmail="super@demo.authorityrecords.dev"
