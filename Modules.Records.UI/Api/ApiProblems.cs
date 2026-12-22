@@ -75,7 +75,7 @@ namespace Modules.Records.UI.Api;
 /// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a vehicle create, VIN change or restore stopped by
 /// the duplicate check (<c>vehicle.possible-duplicate</c>, roadmap 1.9), with the <c>matches</c>, <c>blocked</c>,
 /// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a configuration
-/// import whose agency changed after its preview (<c>configuration-changed</c>), or a request whose
+/// import whose agency, or its region's settings, changed after its preview (<c>configuration-changed</c>), or a request whose
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>
 /// <item><term>408</term><description>An upload (an attachment, or a file or sample for an interface connection, 1G.0) whose body was still arriving when the host's

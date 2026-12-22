@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Configurations.Setup;
 
 /// <summary>
 /// What setting up an agency asks for, with each value's default and allowed values from the settings catalog (roadmap
-/// 1.26), and what setup applies and leaves to the agency. The state defaults to the jurisdiction's.
+/// 1.26), what the new agency has from its region from the first day (roadmap 3.11, D17), and what setup applies and leaves to
+/// the agency. The state defaults to the jurisdiction's.
 /// </summary>
 [RequiresPermission(Permissions.AgencySetUp)]
 [Audited(AuditKind.Admin)]
@@ -28,14 +29,24 @@ public sealed record AgencySetupField(
     IReadOnlyList<SettingChoice> AllowedValues,
     IReadOnlyList<string> Suggestions);
 
+/// <summary>A value the new agency has from its region, without setup storing anything.</summary>
+/// <param name="Value">As a person reads it: a choice by its label.</param>
+/// <param name="Lock">Whether the region locked it, and what that leaves the agency: nothing to choose, or a stricter value.</param>
+/// <param name="RegionOnly">The whole region has one value, which no agency may hold its own of.</param>
+public sealed record AgencySetupRegionValue(string Key, string Title, string Value, RegionLock Lock, bool RegionOnly);
+
+/// <param name="FromRegion">
+/// The region's values a new agency starts with, judged for the state setup starts on; empty where the region sets none.
+/// </param>
 /// <param name="Applies">What setup writes, in plain words.</param>
 /// <param name="StillToAdd">What has no sensible default, which the new agency adds itself.</param>
 public sealed record AgencySetupDefaults(
     IReadOnlyList<AgencySetupField> Fields,
+    IReadOnlyList<AgencySetupRegionValue> FromRegion,
     IReadOnlyList<string> Applies,
     IReadOnlyList<string> StillToAdd);
 
-public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider, IAgencyDirectory agencies)
+public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IAgencyDirectory agencies)
     : IRequestHandler<GetAgencySetupDefaultsQuery, AgencySetupDefaults>
 {
     /// <summary>The zones of the states and territories, offered first; any IANA zone is accepted.</summary>
@@ -47,8 +58,11 @@ public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider
 
     public async Task<AgencySetupDefaults> Handle(GetAgencySetupDefaultsQuery request, CancellationToken cancellationToken)
     {
-        var jurisdictionState = UsStates.Normalize(await agencies.GetJurisdictionStateAsync(tenantProvider.GetJurisdictionId(), cancellationToken));
+        var jurisdictionId = tenantProvider.GetJurisdictionId();
+        var jurisdictionState = UsStates.Normalize(await agencies.GetJurisdictionStateAsync(jurisdictionId, cancellationToken));
         var state = StateProfile.FromConfigValue(jurisdictionState ?? ConfigurationKeys.DefaultAgencyState);
+
+        var start = (await AgencySettings.ReadForNewAsync(db, jurisdictionId, state, cancellationToken)).LayersByState();
 
         var fields = AgencySetupChoices.Keys.Select(key =>
         {
@@ -59,15 +73,25 @@ public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider
             return new AgencySetupField(
                 Field(key), key, d.Title, d.Description, d.Kind,
                 Required: d.Required,
-                DefaultValue: key == ConfigurationKeys.AgencyState ? state.Code : d.Default(state),
+                DefaultValue: key == ConfigurationKeys.AgencyState ? state.Code : start.Inherited(d).Value,
                 allowed,
                 key == ConfigurationKeys.TimeZoneId ? UsTimeZones : []);
         }).ToList();
 
+        var fromRegion = SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion)
+            .Select(d => (Setting: d, InUse: start.InUse(d)))
+            .Where(x => x.InUse is { Source: SettingSource.Region, Value: not null })
+            .Select(x => new AgencySetupRegionValue(
+                x.Setting.Key, x.Setting.Title,
+                x.Setting.AllowedValues.FirstOrDefault(c => c.Code == x.InUse.Value)?.Label ?? x.InUse.Value!,
+                start.LockOn(x.Setting), RegionOnly: !SettingLayerRules.HeldByAgency(x.Setting)))
+            .ToList();
+
         return new AgencySetupDefaults(
             fields,
+            fromRegion,
             [
-                "The state and time zone, and any clock or number format you chose that is not the default. Every other setting follows its recommended default, and the settings page shows it as Default.",
+                "The state and time zone, and any clock or number format you chose that the agency would not have anyway. Every other setting follows the region's value, or its recommended default where the region has none, and the settings page says which.",
                 "The default items of every picklist that is not an official code table.",
                 "The default roles and their permissions. Change them on the Roles page.",
             ],
@@ -79,6 +103,7 @@ public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider
                 "For an agency in Texas, the DPS offense code list, loaded from the Charges screen.",
                 "The agency's ORI and report heading, on the settings page.",
                 "Its units, shifts and assignments, if it organises access by unit (the OrganizationScope setting; agency-wide by default).",
+                "Another agency's settings, if it starts from those: import that agency's file on the settings page. The preview points out a value that is another state's default, and one the region has locked.",
             ]);
     }
 

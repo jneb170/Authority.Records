@@ -523,6 +523,9 @@ internal static partial class AuditLogEntryFactory
             case CourtOrderChangedDomainEvent changed:
                 return new AuditLogMetadata("Information", AuditSubjects.CourtOrder, "Changed",
                     Truncate($"Court order {CourtOrders.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case CourtOrderCarriedOutDomainEvent carriedOut:
+                return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "CarriedOut",
+                    $"Court order {CourtOrders.FormatNumber(carriedOut.Year, carriedOut.Number)} carried out ({carriedOut.LineCount} {(carriedOut.LineCount == 1 ? "record" : "records")} in its scope).");
             case CourtOrderStatusChangedDomainEvent status:
                 return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "StatusChanged",
                     $"Court order {CourtOrders.FormatNumber(status.Year, status.Number)}: {CourtOrders.StatusLabel(status.From).ToLowerInvariant()} to {CourtOrders.StatusLabel(status.To).ToLowerInvariant()}.");

@@ -2,7 +2,7 @@
 // The server is the authority (SetUpAgencyValidator and the settings catalog's checks for the chosen state); each
 // rule here names what it mirrors.
 import { z } from 'zod';
-import type { SetUpAgencyRequest, SetupDefaults, SetupField } from './api';
+import type { SetUpAgencyRequest, SetupDefaults, SetupField, SetupRegionValue } from './api';
 
 /** Mirrors IncidentNumFormatter.Problem (Modules.Records.Domain), so a format is refused before the last step. */
 export function numberFormatProblem(template: string): string | undefined {
@@ -104,6 +104,13 @@ export function initialValues(defaults: SetupDefaults): SetupValues {
     arrestFormat: value('arrestFormat'),
     citationFormat: value('citationFormat'),
   };
+}
+
+/** What the region leaves a new agency to choose about a value it gives it (roadmap 3.11, D7 and D8). */
+export function regionValueNote(value: SetupRegionValue): string {
+  if (value.regionOnly) return 'one value for the whole region';
+  if (value.lock === 'Fixed') return 'locked: the agency can’t choose its own';
+  return value.lock === 'Limit' ? 'a limit: the agency may be stricter, never looser' : 'the agency may choose its own';
 }
 
 export function toSetUpRequest(values: SetupValues): SetUpAgencyRequest {

@@ -35,6 +35,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     // Roadmap 1.6 D13 (c), built by 1G.0 PR 2 (D30): the field key ring, apart from the records database whose values it protects.
     public DbSet<Security.FieldKey> FieldKeys => Set<Security.FieldKey>();
 
+    // Roadmap 1.20 PR 4b (3.3 D29): which rows each carried-out order removed, kept apart from the database they went from.
+    public DbSet<CourtOrderRegister.CourtOrderJournalEntry> CourtOrderJournalEntries => Set<CourtOrderRegister.CourtOrderJournalEntry>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -65,6 +68,19 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
         {
             e.ToTable("UserAgencies");
             e.HasKey(ua => new { ua.UserId, ua.AgencyId });
+        });
+
+        builder.Entity<CourtOrderRegister.CourtOrderJournalEntry>(e =>
+        {
+            e.ToTable("CourtOrderJournalEntries");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Disposition).IsRequired().HasMaxLength(20);
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.ContentSha256).IsRequired().HasMaxLength(64);
+            e.HasIndex(x => x.OrderId);
+            // The entries not yet marked complete: few, and asked for every pass of the after-commit service.
+            e.HasIndex(x => x.CompletedAtUtc).HasFilter("\"CompletedAtUtc\" IS NULL");
         });
 
         builder.Entity<AuditKey>(e =>

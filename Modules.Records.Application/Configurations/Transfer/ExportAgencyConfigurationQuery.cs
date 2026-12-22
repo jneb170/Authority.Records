@@ -10,8 +10,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <summary>
 /// The caller's agency's configuration as a document (roadmap 1.26) to import into another agency: every setting it
 /// stored, and the required ones always, at their effective value. An optional setting left at its default is absent, so
-/// the other agency follows the default too. Holds nothing sensitive: no ids, users, records, System settings,
-/// jurisdiction settings (the map key is a secret) or keys that are not settings; nor the settings that identify the agency
+/// the other agency follows the default too. Beside them, marked as inherited, it lists each value the agency has in use from
+/// its region and whether the region locked it (roadmap 3.11, D17), so the file says what the agency worked with and not only
+/// what it chose. Holds nothing sensitive: no ids, users, records, System settings,
+/// map key (a secret of the jurisdiction's) or keys that are not settings; nor the settings that identify the agency
 /// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading). With <see cref="Permissions.AdminPicklists"/>
 /// it holds every picklist the agency has, official code tables marked as such; with <see cref="Permissions.AdminRoles"/>,
 /// the roles the agency changed from their defaults. A section the caller may not change is left out.
@@ -70,6 +72,13 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             }
         }
 
+        var layers = new AgencyLayers(settings, context);
+        var inherited = SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion)
+            .Select(d => (Setting: d, InUse: layers.InUse(d)))
+            .Where(x => x.InUse is { Source: SettingSource.Region, Value: not null })
+            .Select(x => new InheritedSetting(x.Setting.Key, x.InUse.Value!, layers.LockOn(x.Setting) != RegionLock.None))
+            .ToList();
+
         var sections = new List<string> { ConfigurationSections.Settings };
         List<ExportedPicklist>? picklists = null;
         if (May(ConfigurationSections.Picklists))
@@ -110,7 +119,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             sections,
             exported,
             picklists,
-            roles)
+            roles,
+            inherited)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };
