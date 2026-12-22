@@ -11,7 +11,7 @@ On each event:
 - **CI failure** (`Build & Test`, `Front end`, `Accessibility crawl` or `PostgreSQL
   smoke`): read the failing step's lines (filter the job log; don't read it whole),
   reproduce locally where possible, fix the cause, re-verify locally (`python3 scripts/check-area-maps.py`
-  too, before any push), and push. Never
+  and `python3 scripts/check-cjis-evidence.py` too, before any push), and push. Never
   skip, disable or weaken a test to get green. A job gets one re-run at most.
 - **Independent review result** (if a round runs after a CI fix): handle it as described
   in `references/independent-review.md`.

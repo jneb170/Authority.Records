@@ -1,0 +1,3163 @@
+# The CJIS control matrix (roadmap 1.6, D34): one entry per control row of
+# .claude/skills/ncic-cjis/references/cjis-security-policy.md (CJIS Security Policy v6.1), in its order.
+# README.md beside this file says what each field and status means. scripts/check-cjis-evidence.py checks every
+# entry and reads only the YAML used here, so keep this form: quote what it asks to be quoted, and fold long text.
+controls:
+
+  # Roles and scope (Sections 1 to 4)
+
+  - id: "1.3"
+    title: The policy is the minimum; local procedures are written and kept
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "3.2.2"
+    title: The CSO sets standards, approves access and names coordinators
+    cloud: cso
+    hands: [csa]
+    status: duty
+    evidence:
+      - owner: O14
+
+  - id: "3.2.6, 3.2.7"
+    title: The agency coordinator keeps the records of contractor staff
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O15
+      - owner: O3
+      - owner: O4
+
+  - id: "3.2.9"
+    title: The agency security officer
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "4.3"
+    title: Personal information taken from CJI is used for official business only
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  # Information exchange agreements (5.1)
+
+  - id: "5.1, 5.1.1"
+    title: Formal agreements in place before CJI is exchanged
+    cloud: agency
+    hands: [agency, vendor, csa]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O14
+      - owner: O15
+
+  - id: "5.1.2"
+    title: The agency monitors the provider's services and security
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O16
+
+  - id: "5.1.2.1"
+    title: Changes to the provider's services are managed with a risk evaluation
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+
+  # Access control (AC)
+
+  - id: "AC-1"
+    title: Access control policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AC-2 a to g, i to l"
+    title: Accounts are defined, approved, managed and reviewed yearly
+    cloud: both
+    hands: [application, agency, vendor]
+    status: partly
+    stops_at: >-
+      Accounts are created, changed, moved between agencies and deactivated under permissions, and every change is
+      audited. The Users page does not show when an account was last used, and the approvals, the yearly review and
+      the termination process are the agency's procedures.
+    closed_by: [1.5 PR 8, 1.3R PR 5b, O12, O15]
+    evidence:
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+      - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
+      - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
+
+  - id: "AC-2 d.3, i.3"
+    title: The listed attributes are recorded for each account
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      An account holds a name, an email address, a local id and its agency. It holds no employer, category, sworn,
+      certification or assurance level attribute, and no federation id.
+    closed_by: [1.3R PR 5c, "4.5", unplanned, O15]
+    evidence:
+      - code: Shared.Infrastructure/Identity/ApplicationUser.cs#ApplicationUser
+
+  - id: "AC-2 h"
+    title: Account managers are told within a day of a departure, transfer or change of need
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+
+  - id: "AC-2(1)"
+    title: Automated support for account management, notifications included
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Accounts are managed on screens that enforce the rules, but the application sends no email, phone or text
+      notification about an account.
+    closed_by: [unplanned]
+    evidence:
+      - code: Modules.Records.UI/Api/UserApiEndpoints.cs
+
+  - id: "AC-2(2)"
+    title: Temporary and emergency accounts are removed within 72 hours
+    cloud: both
+    hands: [application, agency]
+    status: not-met
+    stops_at: An account cannot be marked temporary or given an end date, so nothing removes one.
+    closed_by: [1.3R PR 5b, unplanned, O15]
+
+  - id: "AC-2(3)"
+    title: Expired, unassociated, violating or inactive accounts are disabled within a week
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      An administrator can deactivate an account. Nothing disables one that has been inactive for 90 days, and nothing
+      tells the administrator.
+    closed_by: [1.5 PR 8, O15]
+    evidence:
+      - test: InactiveUserSignInTests.DeactivatingUser_InvalidatesExistingCookie
+
+  - id: "AC-2(4)"
+    title: Account changes are audited automatically
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Every change to an account of the application writes an audit row. Accounts of the hosting (the host, its
+      database, the cloud console, the repository) are outside that trail.
+    closed_by: [1.6I PR 5, 1.6 PR 7]
+    evidence:
+      - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
+      - test: AccountAuditTests.A_deactivation_that_rotates_the_stamp_reads_as_a_deactivation
+      - test: AccountAuditTests.A_deleted_account_names_the_roles_it_held
+
+  - id: "AC-2(5)"
+    title: Users log out when their work period ends
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      A session locks when idle and ends at its absolute limit whatever the activity. The rule that a user signs out
+      at the end of a shift is the agency's.
+    closed_by: [O15]
+    evidence:
+      - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
+      - test: SessionIdleLockTests.A_session_locks_at_exactly_its_idle_limit_with_one_row
+
+  - id: "AC-2(13)"
+    title: Accounts are disabled within 30 minutes of a direct threat
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Deactivating an account ends its sessions within about a minute, not at once, and acting within 30 minutes of
+      the discovery is the agency's procedure.
+    closed_by: [1.5 PR 8, O15]
+    evidence:
+      - test: InactiveUserSignInTests.DeactivatingUser_InvalidatesExistingCookie
+
+  - id: "AC-3"
+    title: Approved authorizations are enforced
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application checks a permission, the agency and the record's restrictions on every request. On the hosting,
+      one SSH key and the cloud console's account open everything, and no approved list says who may hold them.
+    closed_by: [1.6 PR 7]
+    evidence:
+      - test: CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+      - test: AgencyIsolationTests.Other_agency_cannot_see_or_change_incidents_arrests_or_citations
+      - test: SessionAgencyOnEveryRequestTests.Every_signed_in_request_has_its_agency_resolved_and_checked
+      - test: RecordVisibilityCoverageTests.Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed
+
+  - id: "AC-3(14)"
+    title: A person can have access to their own personal information
+    cloud: both
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "AC-4"
+    title: CJI is not sent unencrypted over the public network, and boundary traffic is filtered
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Everything between a browser and the host is sent over TLS, and plain HTTP is only redirected. No boundary
+      device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key set,
+      typed addresses go to Google.
+    closed_by: [1.6I PR 6, 1.6 PR 8a, unplanned]
+    evidence:
+      - code: deploy/aws/Caddyfile#Strict-Transport-Security
+      - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+
+  - id: "AC-5"
+    title: Duties are separated, and the access authorizations support it
+    cloud: both
+    hands: [application, hosting, vendor, agency]
+    status: partly
+    stops_at: >-
+      The roles, their permissions and a second person's approval are enforced, and conflicts between a user's duties
+      are shown. The agency documents its own separation, and who may operate the hosting apart from developing it is
+      not settled.
+    closed_by: [1.6 PR 7, O12, O15]
+    evidence:
+      - test: SeparationApiTests.Under_Enforce_a_role_save_that_adds_to_a_conflict_is_refused_and_one_that_leaves_it_is_not
+      - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
+
+  - id: "AC-6"
+    title: Least privilege
+    cloud: both
+    hands: [application, hosting, agency]
+    status: partly
+    stops_at: >-
+      Each request needs one named permission and a role holds only what the agency gives it. The application's
+      database role owns every table, one operator key reaches the whole host, and which user gets which role is the
+      agency's choice.
+    closed_by: [1.6 PR 7, 1.6 PR 13, O15]
+    evidence:
+      - test: CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out
+      - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
+
+  - id: "AC-6(1)"
+    title: Only named privileged users reach security functions and security information
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      In the application, accounts, roles, settings and the audit log each need their own permission. On the hosting,
+      whoever holds the one SSH key reaches everything.
+    closed_by: [1.6 PR 7]
+    evidence:
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+      - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
+
+  - id: "AC-6(2)"
+    title: Privileged users use a non-privileged account or role for other work
+    cloud: both
+    hands: [application, agency, vendor]
+    status: partly
+    stops_at: >-
+      The installation's Super role is kept out of record work. An agency administrator's permissions are always on
+      during their own record work, and whether they hold a second account is the agency's rule.
+    closed_by: [O12, O15]
+    evidence:
+      - test: CommandAuthorizationCoverageTests.No_command_admits_Super
+
+  - id: "AC-6(5), AC-6(10)"
+    title: Privileged accounts are restricted, and other users cannot run privileged functions
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      In the application, a user without the permission is refused, and nobody can give away more than they hold. On
+      the hosting, no approved list says who may hold the operator key or the console account.
+    closed_by: [1.6 PR 7]
+    evidence:
+      - test: CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out
+      - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
+      - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
+
+  - id: "AC-6(7)"
+    title: Privileges are reviewed yearly
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O15
+      - owner: O16
+      - test: AccessReadApiTests.Holders_are_the_roles_and_users_that_hold_a_permission_with_whether_it_reaches_each_today
+
+  - id: "AC-6(9)"
+    title: Privileged functions are logged
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Every administration request of the application is audited, refusals included. Nothing records what an operator
+      does on the host or in its database.
+    closed_by: [1.6I PR 5, 1.6 PR 7]
+    evidence:
+      - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+      - test: AuditApiTests.EachCall_IsAnAuditReadRow_FromTheApi_AndARefusalIsRecordedToo
+
+  - id: "AC-7"
+    title: Five failed sign-ins in 15 minutes lock the account until an administrator releases it
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Five wrong passwords or codes lock the account until an administrator releases it. Wrong recovery codes are not
+      counted, and a host setting can loosen the limit.
+    closed_by: [1.5 PR 5, 1.5 PR 7a]
+    evidence:
+      - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
+
+  - id: "AC-8"
+    title: System use notification before sign-in
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: No notice is shown before sign-in.
+    closed_by: [1.5 PR 4]
+
+  - id: "AC-11, AC-11(1)"
+    title: The session locks after at most 30 minutes idle and hides the display
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      The application covers its own pages at the agency's limit, 30 minutes at most, until the user signs in again.
+      The lock of the device itself, and locking it before walking away, are the agency's.
+    closed_by: [O15]
+    evidence:
+      - test: SessionIdleLockTests.A_session_locks_at_exactly_its_idle_limit_with_one_row
+      - test: web/src/layout/LockScreen.test.tsx#covers at the lock time after asking the server, hides the whole page, and gives it back as it was
+
+  - id: "AC-12"
+    title: A session ends when its user logs out
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: ServerSessionTests.A_cookie_replayed_after_sign_out_is_refused_on_the_api_and_on_pages_and_writes_no_more_rows
+
+  - id: "AC-14"
+    title: What can be done without signing in is identified and documented
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: The list and its reasons are kept beside this file. The agency's security plan has to carry them.
+    closed_by: [O15]
+    evidence:
+      - doc: Documents/cjis-evidence/README.md#What can be done without signing in
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+
+  - id: "AC-17"
+    title: Each type of remote access is documented and authorized before use
+    cloud: both
+    hands: [application, hosting, agency, vendor]
+    status: partly
+    stops_at: >-
+      Every use of the application is remote, over TLS and with two factors. Operators reach the host by SSH with a
+      key, which is not a documented and authorized access type yet, and the agency decides from where its users
+      connect.
+    closed_by: [1.6 PR 7, 1.6 PR 8a, O12, O15]
+    evidence:
+      - code: deploy/aws/Caddyfile#Strict-Transport-Security
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
+
+  - id: "AC-17(1), AC-17(2), AC-17(3)"
+    title: Remote access is monitored, encrypted and routed through managed points
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Sessions are encrypted and every sign-in is audited with its address. The host has two entries, the web proxy
+      and SSH, and nothing monitors either.
+    closed_by: [1.6I PR 6, 1.6 PR 8a, 1.6 PR 8b]
+    evidence:
+      - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
+      - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
+
+  - id: "AC-17(4)"
+    title: Privileged commands by remote access leave evidence and have a documented reason
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: Privileged functions of the application are audited. Commands typed over SSH are not recorded.
+    closed_by: [1.6 PR 7, 1.6 PR 9, O12]
+    evidence:
+      - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+
+  - id: "AC-18, AC-18(1), AC-18(3)"
+    title: Wireless access
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AC-19, AC-19(5)"
+    title: Mobile devices, with full-device encryption
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AC-20"
+    title: External and personally owned systems
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AC-20(1), AC-20(2)"
+    title: Limits on external systems and portable storage
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AC-21"
+    title: Sharing decisions match the partner's authorizations
+    cloud: both
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+      - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
+
+  - id: "AC-22"
+    title: Public content is reviewed before posting and every quarter
+    cloud: both
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+      - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
+
+  # Awareness and training (AT)
+
+  - id: "AT-1"
+    title: Awareness and training policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AT-2"
+    title: Security and privacy literacy training before access and yearly
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "AT-2(2), AT-2(3)"
+    title: Training on insider threat and social engineering
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "AT-3"
+    title: Role-based training before access and yearly
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "AT-3(5)"
+    title: Training on handling personal information
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "AT-4"
+    title: Training records kept three years
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  # Audit and accountability (AU)
+
+  - id: "AU-1"
+    title: Audit policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "AU-2 a, b, d, e"
+    title: The event types are chosen, justified and reviewed yearly
+    cloud: provider
+    hands: [application, hosting, agency, vendor]
+    status: partly
+    stops_at: >-
+      Every request of the application declares how it is audited, and the specification gives the reasons. The
+      hosting's events have no such list, and the yearly review is a procedure.
+    closed_by: [1.6I PR 5, O12, O15]
+    evidence:
+      - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+      - doc: Documents/architecture/audit.md#Access audit (roadmap 1.4)
+
+  - id: "AU-2 c"
+    title: Sign-ins, access, password changes, privileged actions and audit log access are logged, successful or not
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application logs all five kinds. What the privileged accounts of the host and its database (root, the
+      database superuser) do is in no audit log that is kept, and none is planned for the database itself.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
+    evidence:
+      - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+      - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
+      - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
+      - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
+
+  - id: "AU-3"
+    title: Each record says what, when, where, from where, the outcome and who
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application's records say all of it. What the host, its database and the cloud account log is not kept as an
+      audit record, and nobody has checked what it says.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
+    evidence:
+      - test: AuditBehaviorTests.A_view_writes_one_row_naming_its_record_and_the_actor
+      - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
+      - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
+
+  - id: "AU-3(1) a to d"
+    title: Duration, addresses, object names and bytes sent and received
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      A row holds the session, the duration, the client's address and the record. It holds no destination address, and
+      bytes only for exports.
+    closed_by: [1.6 PR 8a]
+    evidence:
+      - code: Modules.Records.Application/ReadModels/AuditLogReadModel.cs#ResponseBytes
+      - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
+
+  - id: "AU-3(1) e"
+    title: Criminal history queries name the operator, agency, requestor and secondary recipient
+    cloud: agency
+    hands: [application, agency]
+    status: not-applicable
+    stops_at: Applies once the application queries a state or national system. None is connected.
+    closed_by: [1G.1]
+
+  - id: "AU-3(3)"
+    title: Personal information in audit records is kept to the minimum
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      What a user searched for is stored without identifiers, and a Social Security number is in no audit row. The row
+      of a change to a name holds its new details in clear, among them the driver's license and FBI numbers, the date
+      of birth and the phone numbers.
+    closed_by: [unplanned]
+    evidence:
+      - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
+      - test: SsnPayloadTests.Ssn_is_not_stored_in_outbox_or_audit_payloads
+      - code: Modules.Records.Domain/DomainEvents/NameDetailsUpdatedDomainEvent.cs#DriversLicenseNumber
+
+  - id: "AU-4"
+    title: Storage for the audit log meets the retention requirement
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: The trail is in the database, on a disk shared with everything else. Nothing warns before it fills.
+    closed_by: [1.6I PR 6, 1.6 PR 8b]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Back up
+
+  - id: "AU-5"
+    title: Staff are alerted within an hour when audit logging fails
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      A failed write opens an alert that holders of the audit permission see, and posts to a webhook when the host has
+      one. The host has none, so nobody is told outside the application.
+    closed_by: [1.6 PR 4a, 1.6 PR 8b, O9]
+    evidence:
+      - test: AuditAlertTests.A_failed_write_opens_an_alert_on_its_log_that_survives_a_restart
+      - test: AuditBehaviorTests.A_row_that_cannot_be_written_alerts_audit_staff
+
+  - id: "AU-6"
+    title: Audit records are reviewed weekly
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O15
+      - owner: O16
+      - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
+
+  - id: "AU-6(1), AU-6(3)"
+    title: Review is supported by automated tools and correlates the different logs
+    cloud: both
+    hands: [application, hosting, vendor, agency]
+    status: partly
+    stops_at: >-
+      The Logs page searches the application's trail and the verifier checks it. The hosting's logs are in another
+      place and nothing correlates the two.
+    closed_by: [1.6 PR 8a, 1.6 PR 8b, O16, O15]
+    evidence:
+      - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
+
+  - id: "AU-7, AU-7(1)"
+    title: Records can be searched, sorted and reported without changing them
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      The trail can be searched and read in its order, and a search changes nothing. There is no report or file of the
+      results to hand to an investigator.
+    closed_by: [unplanned]
+    evidence:
+      - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
+
+  - id: "AU-8"
+    title: Time stamps to a hundredth of a second, in UTC
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application's records have them. What the host, its database and the cloud account log is not kept as an
+      audit record, and nobody has checked its time stamps.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
+    evidence:
+      - test: AuditIntegrityTests.Rows_are_MACd_when_saved_sealed_into_their_chains_and_verify
+      - code: Modules.Records.Application/ReadModels/AuditLogReadModel.cs#OccurredOnUtc
+
+  - id: "AU-9"
+    title: Audit records and tools are protected, and tampering raises an alert
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Rows carry a keyed digest and a chain, and a verifier alerts on a change or a gap. The keys are on the same host
+      as the database, and the application's database role may change and delete rows.
+    closed_by: [1.6I PR 4a, 1.6 PR 8a, 1.6 PR 13]
+    evidence:
+      - test: AuditIntegrityTests.Every_column_of_an_audit_row_is_covered_by_the_canonical_form
+      - test: AuditIntegrityTests.An_altered_column_is_found_at_its_entry
+      - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
+
+  - id: "AU-9(4)"
+    title: Only audit, security and system staff manage audit logging
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Managing the log needs its own permission. Whoever holds the host's SSH key can reach the tables and the keys.
+    closed_by: [1.6I PR 4a, 1.6 PR 7, 1.6 PR 13]
+    evidence:
+      - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+
+  - id: "AU-11"
+    title: Audit records are kept at least a year
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application keeps its trail for the agency's time, 365 days at least. The logs of the host,
+      its containers and the cloud account are kept for some weeks or up to a size, and none for a year.
+    closed_by: [1.6I PR 5, 1.6 PR 7, 1.6 PR 8a]
+    evidence:
+      - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
+      - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
+
+  - id: "AU-12"
+    title: Every system that must log generates the records
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application does, and an agency can choose to log lookups of reference data too. The host, its database and
+      the cloud account generate no audit trail that is kept, and none is planned for the database itself.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
+    evidence:
+      - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+      - test: AuditSettingsTests.Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off
+
+  # Assessment, authorization, and monitoring (CA)
+
+  - id: "CA-1"
+    title: Assessment and monitoring policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CA-2, CA-2(1)"
+    title: The controls are assessed every three years by independent assessors
+    cloud: both
+    hands: [agency, vendor, csa]
+    status: duty
+    evidence:
+      - owner: O14
+      - owner: O15
+      - owner: O16
+
+  - id: "CA-3 a.1"
+    title: Agreements between the state agency and the FBI
+    cloud: agency
+    hands: [csa, agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "CA-3 a.2"
+    title: The agency's agreement with the state
+    cloud: agency
+    hands: [agency, csa]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "CA-3 a.3"
+    title: Agreements for noncriminal justice use of criminal history
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "CA-3 b, c"
+    title: Exchange agreements document each interface and are reviewed every three years
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+
+  - id: "CA-3 d"
+    title: Secondary dissemination of criminal history is logged and the requestor validated
+    cloud: agency
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Released copies and public outputs are logged with who asked and what left. The application is connected to no
+      state system, and validating the requestor is the agency's.
+    closed_by: [1G.1, O15]
+    evidence:
+      - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
+
+  - id: "CA-5"
+    title: A plan of action for known weaknesses, updated every six months
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O15
+      - owner: O16
+
+  - id: "CA-6"
+    title: A senior official authorizes the system before it operates
+    cloud: agency
+    hands: [agency, csa]
+    status: duty
+    evidence:
+      - owner: O14
+      - owner: O15
+
+  - id: "CA-7"
+    title: Continuous monitoring with twenty named metrics, reported yearly
+    cloud: provider
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: Nothing produces the metrics, and there is no written strategy.
+    closed_by: [1.6 PR 8b, 1.6 PR 11, O12]
+
+  - id: "CA-7(1), CA-7(4)"
+    title: Independent and risk-based monitoring
+    cloud: provider
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+      - owner: O16
+
+  - id: "CA-9"
+    title: Internal connections are authorized and documented
+    cloud: provider
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: The compose file shows the connections between the parts, but nothing documents or authorizes them.
+    closed_by: [1.6 PR 12, O12]
+    evidence:
+      - code: deploy/aws/docker-compose.yml
+
+  # Configuration management (CM)
+
+  - id: "CM-1"
+    title: Configuration management policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CM-2"
+    title: A current baseline configuration and a topological drawing
+    cloud: both
+    hands: [application, hosting, agency]
+    status: partly
+    stops_at: >-
+      The application, its image and the compose file are under version control. The host is built by hand from a
+      script, there is no drawing, and the agency's own network drawing is the agency's.
+    closed_by: [1.6I PR 6, 1.6 PR 12, O15]
+    evidence:
+      - code: Dockerfile
+      - code: deploy/aws/docker-compose.yml
+      - doc: ARCHITECTURE.md#Runtime Architecture (ASCII)
+
+  - id: "CM-2(2)"
+    title: Automated tools keep the baseline current and accurate
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      What the repository describes is deployed from it. Nothing reads the host back to show that it still matches.
+    closed_by: [1.6I PR 6, 1.6 PR 11]
+    evidence:
+      - code: deploy/aws/deploy.sh
+
+  - id: "CM-2(3)"
+    title: At least one previous baseline is kept for rollback
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      A deploy that fails its health or visitor check goes back to the previous image. The host's own configuration
+      has no earlier version to return to except a snapshot.
+    closed_by: [1.6I PR 6]
+    evidence:
+      - code: deploy/aws/test-deploy.sh
+      - doc: .claude/skills/production-operations/references/runbook.md#Roll back
+
+  - id: "CM-2(7)"
+    title: Devices taken to places of significant risk
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CM-3"
+    title: Changes are reviewed, approved and recorded for two years
+    cloud: both
+    hands: [hosting, vendor]
+    status: partly
+    stops_at: >-
+      Every change is a pull request with required checks. The run logs that record each deploy expire, and nobody but
+      the author has to approve.
+    closed_by: [1.6 PR 9, O8, O12]
+    evidence:
+      - record: "2026-12-22, the rules of the master branch: pull requests and three required checks, no force push (GitHub, repository settings, Rules)"
+      - code: .github/workflows/deploy.yml
+
+  - id: "CM-3(2), CM-3(4)"
+    title: Changes are tested before they are final, and security staff take part
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      The build, the tests, the crawl and the end-to-end run block a merge. There is no staging environment, and no
+      named security role on a change board.
+    closed_by: [1.6 PR 9, O12]
+    evidence:
+      - code: .github/workflows/deploy.yml#Build & Test
+
+  - id: "CM-4, CM-4(2)"
+    title: Changes are analysed for security impact, and the controls verified afterwards
+    cloud: agency
+    hands: [application, hosting, vendor, agency]
+    status: partly
+    stops_at: >-
+      Each change gets a security review and independent review rounds before it merges, and a visitor check after a
+      deploy. The analysis is not kept with the change record, and the agency's part is its own.
+    closed_by: [1.6 PR 9, O12, O15]
+    evidence:
+      - doc: ".claude/skills/ship/references/independent-review.md#Independent review: launch, brief, results, review log"
+      - code: scripts/demo-browser/check-deploy.js
+
+  - id: "CM-5"
+    title: Who may change the system is defined and enforced
+    cloud: both
+    hands: [hosting, vendor]
+    status: partly
+    stops_at: >-
+      The main branch takes only pull requests with green checks. One person holds every right on the repository and
+      the host.
+    closed_by: [1.6 PR 7, 1.6 PR 9, O8]
+    evidence:
+      - record: "2026-12-22, the rules of the master branch: pull requests and three required checks, no force push (GitHub, repository settings, Rules)"
+
+  - id: "CM-6"
+    title: Restrictive configuration settings from a recognised guideline, deviations documented
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application sets restrictive security headers. No guideline (CIS, STIG) is applied to the host, the
+      containers or the database.
+    closed_by: [1.6 PR 8a, 1.6 PR 11]
+    evidence:
+      - test: SecurityHeadersTests.HtmlPage_CarriesEverySecurityHeader
+
+  - id: "CM-7"
+    title: Only essential functions, ports and services
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The database is on an internal network, the application runs without root, and four ports are open. SSH is one
+      of them, and the containers' file systems can be written.
+    closed_by: [1.6I PR 6, 1.6 PR 8a]
+    evidence:
+      - code: "deploy/aws/docker-compose.yml#internal: true"
+      - code: Dockerfile#USER $APP_UID
+      - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
+
+  - id: "CM-7(1)"
+    title: Unneeded functions, ports and software are looked for yearly and removed
+    cloud: both
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: No such review has been done or is scheduled.
+    closed_by: [1.6 PR 11, O12]
+
+  - id: "CM-7(2)"
+    title: Programs that break the rules of use cannot run
+    cloud: both
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      Only the image's own programs are present and the process has no root. Nothing prevents another program from
+      running in the container or on the host.
+    closed_by: [1.6 PR 8a]
+    evidence:
+      - code: Dockerfile#USER $APP_UID
+
+  - id: "CM-7(5)"
+    title: A deny-all, permit-by-exception list of programs
+    cloud: both
+    hands: [hosting]
+    status: not-met
+    stops_at: There is no list of permitted programs and nothing enforces one.
+    closed_by: [1.6 PR 8a, 1.6 PR 11]
+
+  - id: "CM-8, CM-8(1)"
+    title: An inventory of components, updated with each change
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      The repository names the packages, images and services in use. There is no inventory of the deployed components
+      with the fields the control lists.
+    closed_by: [1.6 PR 12]
+    evidence:
+      - code: web/package-lock.json
+      - code: Shared.Infrastructure/Shared.Infrastructure.csproj
+      - code: deploy/aws/docker-compose.yml
+
+  - id: "CM-8(3)"
+    title: Unauthorized components are detected at least weekly
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: Nothing looks for components that should not be there.
+    closed_by: [1.6 PR 11]
+
+  - id: "CM-9"
+    title: A configuration management plan
+    cloud: agency
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CM-10"
+    title: Software is used within its licences
+    cloud: agency
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CM-11"
+    title: Rules for software that users install
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CM-12, CM-12(1)"
+    title: Where CJI is held, and who can reach it, is documented
+    cloud: agency
+    hands: [hosting, agency]
+    status: not-met
+    stops_at: >-
+      The runbook lists what a backup must hold, but no document gives every location of CJI and who can reach it.
+    closed_by: [1.6 PR 12, O15]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Back up
+
+  # Contingency planning (CP)
+
+  - id: "CP-1"
+    title: Contingency planning policy and procedures
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CP-2"
+    title: A contingency plan with objectives and roles
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CP-2(1), CP-2(8)"
+    title: The plan is coordinated and names the critical assets
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CP-2(3)"
+    title: Essential functions resume within 24 hours
+    cloud: both
+    hands: [hosting, vendor, agency]
+    status: not-met
+    stops_at: There is one host, no stated recovery time, and no timed restore.
+    closed_by: [1.6 PR 8b, 1.6 PR 10, O12, O15]
+
+  - id: "CP-3"
+    title: Contingency training
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "CP-4, CP-4(1)"
+    title: The contingency plan is tested yearly
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O16
+      - owner: O15
+
+  - id: "CP-6, CP-6(1), CP-6(3)"
+    title: A separate alternate storage site
+    cloud: both
+    hands: [hosting]
+    status: not-met
+    stops_at: Backups are snapshots in the same account and region as the host.
+    closed_by: [1.6 PR 7, 1.6 PR 8b]
+
+  - id: "CP-7, CP-7(1), CP-7(2), CP-7(3)"
+    title: An alternate processing site
+    cloud: both
+    hands: [hosting, provider]
+    status: not-met
+    stops_at: There is one host in one zone.
+    closed_by: [1.6I PR 6, 1.6 PR 8b, O5]
+
+  - id: "CP-8, CP-8(1), CP-8(2)"
+    title: Alternate telecommunications
+    cloud: both
+    hands: [hosting, provider, agency]
+    status: not-met
+    stops_at: There is one host in one zone. The agency's own lines to it are the agency's to double.
+    closed_by: [1.6I PR 6, O5, O15]
+
+  - id: "CP-9"
+    title: Backups of data, system state and documentation, protected
+    cloud: both
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      The whole host is snapshotted daily and the databases before each deploy. The copies are in the same account,
+      under the provider's encryption.
+    closed_by: [1.6I PR 6, 1.6 PR 8b]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Back up
+      - code: deploy/aws/deploy.sh#snapshot_databases
+
+  - id: "CP-9(1)"
+    title: Backups are tested
+    cloud: both
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: No restore has been exercised.
+    closed_by: [1.6 PR 10, O16]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Restore
+
+  - id: "CP-9(8)"
+    title: Backups are encrypted against disclosure and change
+    cloud: both
+    hands: [hosting]
+    status: not-met
+    stops_at: No backup is encrypted with a key anyone here controls or can show to an auditor.
+    closed_by: [1.6 PR 7, 1.6 PR 8b]
+
+  - id: "CP-10, CP-10(2)"
+    title: Recovery to a known state, with transaction recovery
+    cloud: both
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      The database recovers its own transactions after a crash. After a loss of the host, a restore goes back to the
+      last daily snapshot, and nobody has timed one.
+    closed_by: [1.6I PR 6, 1.6 PR 10]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Restore
+
+  # Identification and authentication (IA)
+
+  - id: "IA-0"
+    title: Every transaction on a state or national system carries the agency's own ORI
+    cloud: agency
+    hands: [application, agency]
+    status: not-applicable
+    stops_at: Applies once the application sends transactions to a state or national system. None is connected.
+    closed_by: [1G.1]
+
+  - id: "IA-1"
+    title: Identification and authentication policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IA-2"
+    title: Each user is uniquely identified and authenticated
+    cloud: agency
+    hands: [application, hosting, agency]
+    status: partly
+    stops_at: >-
+      Each account of the application is one person's, and every request and audit row names it. One shared operator
+      key reaches the host, and the agency must see that people do not share accounts.
+    closed_by: [1.6 PR 7, O15]
+    evidence:
+      - test: AuditBehaviorTests.A_view_writes_one_row_naming_its_record_and_the_actor
+      - test: ServerSessionTests.A_cookie_with_no_session_id_or_an_unknown_one_is_refused_and_deleted_with_one_row
+
+  - id: "IA-2(1)"
+    title: Two factors for privileged accounts
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Every account needs an authenticator app or a recovery code, but a host setting can turn that off and demo
+      accounts are exempt even with the demo off. Operators reach the host with an SSH key alone.
+    closed_by: [1.5 PR 7a, 1.6 PR 7, O7]
+    evidence:
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected
+
+  - id: "IA-2(2)"
+    title: Two factors for other accounts
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Every account needs an authenticator app or a recovery code, but a host setting can turn that off and demo
+      accounts are exempt even with the demo off.
+    closed_by: [1.5 PR 7a]
+    evidence:
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
+      - test: SignInHardeningTests.EnrolledUser_NeedsAuthenticatorCode_AndTheSessionIsMarkedMultiFactor
+
+  - id: "IA-2(8)"
+    title: Sign-in resists replay
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: An authenticator code works again until its time passes, about two minutes.
+    closed_by: [1.5 PR 5]
+
+  - id: "IA-2(12)"
+    title: PIV credentials are accepted
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: No smart card or federated sign-in exists.
+    closed_by: ["4.5"]
+
+  - id: "IA-3"
+    title: Devices are identified and authenticated before they connect
+    cloud: both
+    hands: [application, hosting, agency]
+    status: not-met
+    stops_at: >-
+      Any device with a browser can reach the sign-in page. Nothing in the application or in front of it identifies
+      the device, and the agency's own network controls are not relied on.
+    closed_by: [unplanned, O15]
+
+  - id: "IA-4 a to c"
+    title: Identifiers are authorized, chosen and given to the right party
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Only a holder of the user administration permission creates an account, and a user name belongs to one account.
+      Approving who gets one is the agency's procedure.
+    closed_by: [O15]
+    evidence:
+      - test: UserAdministrationApiTests.Signed_out_is_401_and_a_role_without_admin_users_is_403_on_every_route
+      - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
+
+  - id: "IA-4 d"
+    title: Identifiers are not reused for a year
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: A deleted user's name is free at once.
+    closed_by: [1.5 PR 8]
+
+  - id: "IA-4(4)"
+    title: Each person is marked as agency or non-agency
+    cloud: both
+    hands: [application, agency]
+    status: not-met
+    stops_at: An account holds no such mark.
+    closed_by: [1.3R PR 5c, O15]
+
+  - id: "IA-6"
+    title: Feedback is obscured while signing in
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Passwords are masked. The authenticator code and the recovery code are shown as they are typed, which gives
+      nothing away once a code works a single time. An authenticator code still works again for about two minutes.
+    closed_by: [1.5 PR 5]
+    evidence:
+      - code: Modules.Records.UI/Pages/Account/Login.cshtml#type="password"
+
+  - id: "IA-7"
+    title: Authentication to a cryptographic module
+    cloud: both
+    hands: [hosting]
+    status: not-applicable
+    stops_at: Applies once the hosting keeps keys in a module that operators sign in to (a key management service).
+    closed_by: [1.6I PR 4a, 1.6 PR 7]
+
+  - id: "IA-8, IA-8(1), IA-8(2), IA-8(4)"
+    title: Users from other organizations, through federated sign-in
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: Every user has a local account. No outside credential, SAML or OpenID Connect sign-in is accepted.
+    closed_by: ["4.5"]
+
+  - id: "IA-11"
+    title: Users sign in again after a change of role or credential, for privileged functions and every 12 hours
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      A session ends after 12 hours and when the account's roles or credentials change. Privileged functions do not
+      ask for the password again.
+    closed_by: [1.5 PR 7b]
+    evidence:
+      - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
+      - test: UserAdministrationApiTests.A_change_of_roles_or_agencies_ends_the_users_sessions_and_a_rename_does_not
+
+  # Identification and authentication (IA): authenticators and AAL2
+
+  - id: "IA-5 a, b, d, e, g"
+    title: Authenticators are issued, replaced, revoked and protected
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      A new or reset account gets a generated temporary password, shown once and changed at first use. (For a
+      jurisdiction's administrator the Super user types it, and it is changed at first use too.) Authenticator
+      keys and recovery codes are stored in clear in the accounts database, and checking who the person is before a
+      reset is the agency's procedure.
+    closed_by: [1.5 PR 5, classic B13, O15]
+    evidence:
+      - test: UserAdministrationApiTests.A_new_account_gets_a_temporary_password_shown_once_never_in_a_later_read_the_list_or_the_audit_trail
+      - test: UserAdministrationApiTests.No_route_takes_a_password_an_administrator_chose
+      - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
+
+  - id: "IA-5 f"
+    title: Authenticators are changed yearly or on evidence of compromise
+    cloud: both
+    hands: [application]
+    status: not-met
+    stops_at: Nothing makes a password expire, and a password found on the banned list later is not looked for.
+    closed_by: [1.5 PR 6b]
+    verify: >-
+      The quoted first clause names no authenticator type, so whether every password must change yearly has to be
+      confirmed in the policy PDF (the digest's note under IA-5).
+
+  - id: "IA-5 c, h, i"
+    title: Authenticators are strong enough, and their holders protect them
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      The rules make passwords strong, and there are no group accounts. How people keep their phones and codes is the
+      agency's to teach.
+    closed_by: [O15]
+    evidence:
+      - test: RecordsPasswordValidatorTests.A_listed_password_is_refused_whatever_its_case_or_unicode_form
+
+  - id: "IA-5 j (1) to (5)"
+    title: Two factors at assurance level 2, one of them replay resistant, over a protected channel
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Sign-in uses a password and an authenticator app. A code can be replayed for about two minutes, and the last hop
+      inside the host is plain HTTP.
+    closed_by: [1.5 PR 5, 1.6 PR 4c]
+    evidence:
+      - test: SignInHardeningTests.EnrolledUser_NeedsAuthenticatorCode_AndTheSessionIsMarkedMultiFactor
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected
+
+  - id: "IA-5 j (6) to (9)"
+    title: Federal verifiers, device unlocking and biometric factors
+    cloud: both
+    hands: [agency]
+    status: not-applicable
+    stops_at: >-
+      Applies to a federal agency, or once a biometric factor is accepted. A phone's unlock is not counted as a factor
+      here.
+
+  - id: "IA-5 j (10), (11)"
+    title: Sign in again every 12 hours and after 30 minutes idle
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
+      - test: SessionIdleLockTests.From_30_minutes_an_unlock_needs_both_factors
+
+  - id: "IA-5 j (12) to (14), k"
+    title: The provider of credentials applies the policy's baseline and a retention policy
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IA-5 l"
+    title: General rules for authenticators at assurance level 2
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Guessing a password or a code is limited, and an administrator's reset revokes an authenticator at once. Wrong
+      recovery codes are not counted. Instructing users and reporting a lost phone are the agency's procedure.
+    closed_by: [1.5 PR 5, O15]
+    evidence:
+      - test: SignInHardeningTests.FiveWrongAuthenticatorCodes_LockTheAccount
+      - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
+    verify: >-
+      Item (5) is garbled in the extraction: the 112-bit figure is printed, the publication it refers to is not (the
+      digest's note under IA-5).
+
+  - id: "IA-5 m"
+    title: Biometric authentication
+    cloud: both
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies once a biometric factor is accepted. None is.
+
+  - id: "IA-5 n"
+    title: Binding authenticators to accounts
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      One authenticator app is bound to an account, and binding and removing it are audited. A signed-in user can
+      replace the app without giving the password again. After an administrator's reset the password alone is enough
+      to bind a new one, and proving identity before that reset is the agency's procedure.
+    closed_by: [1.5 PR 7b, O15]
+    evidence:
+      - test: UserSessionTests.Enrolling_an_authenticator_keeps_the_session_and_records_the_factor
+      - test: SignInHardeningTests.ResettingTheAuthenticator_EndsExistingSessions_AndTurnsOffTheSecondFactor
+
+  - id: "IA-5(2), IA-5(6)"
+    title: Public key authentication, and authenticators protected as the data they open
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      No user signs in with a key. The keys that protect sessions are unencrypted files on the host, and operators'
+      SSH keys follow no written rule.
+    closed_by: [1.6I PR 4a, 1.6 PR 7, O7, O12]
+    evidence:
+      - test: FieldProtectionTests.The_keys_are_in_the_accounts_database_wrapped_and_none_is_configured
+
+  # Identification and authentication (IA): passwords
+
+  - id: "IA-5(1)(a)(1)"
+    title: A list of common and compromised passwords, refreshed and compared quarterly
+    cloud: both
+    hands: [application, vendor]
+    status: partly
+    stops_at: >-
+      A list of more than 100,000 is bundled and checked when a password is set. Refreshing it every quarter is the
+      vendor's task, and passwords already in use are not compared again.
+    closed_by: [1.5 PR 6b, O16]
+    evidence:
+      - test: BannedPasswordListTests.The_list_has_at_least_a_hundred_thousand_entries_and_its_version_is_the_one_the_settings_page_shows
+      - doc: .claude/skills/production-operations/references/runbook.md#Refresh the banned password list
+
+  - id: "IA-5(1)(a)(2)"
+    title: A new password at once on account recovery
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: SetPasswordPageTests.A_web_sign_in_is_confined_to_setting_the_password_then_to_enrolment_in_the_same_session
+      - test: SetPasswordPageTests.The_api_refuses_an_account_that_must_set_a_new_password_with_no_session
+
+  - id: "IA-5(1)(a)(3)"
+    title: Long passwords and passphrases, spaces and all printable characters
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: RecordsPasswordValidatorTests.A_hundred_character_passphrase_with_spaces_is_accepted_and_kept_whole
+      - test: RecordsPasswordValidatorTests.No_composition_rule_applies
+
+  - id: "IA-5(1)(a)(4)"
+    title: Tools that help the user choose a strong password
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      The page shows the rules and counts as the user types, and a refusal gives every reason. It does not say how
+      strong an accepted password is.
+    closed_by: [unplanned]
+    evidence:
+      - code: Modules.Records.UI/wwwroot/js/passwordRules.js
+      - test: RecordsPasswordValidatorTests.Every_reason_is_given_at_once
+
+  - id: "IA-5(1)(a)(5)"
+    title: At least eight characters when the user chooses
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: RecordsPasswordValidatorTests.Shorter_than_the_minimum_is_refused_once_with_the_length_that_applies
+      - test: PasswordRulesTests.A_stored_minimum_outside_its_bounds_is_not_used_and_a_change_applies_after_the_cache
+
+  - id: "IA-5(1)(a)(6)"
+    title: At least six characters when generated
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: ForcedPasswordChangeTests.A_generated_temporary_password_meets_the_rules_and_the_agencys_minimum
+
+  - id: "IA-5(1)(a)(7)"
+    title: A password is never truncated
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      The server keeps a password whole or refuses it. The fields of the change password page hold 256 characters, so
+      the browser cuts a longer pasted one without a word.
+    closed_by: [1.5 PR 6b]
+    evidence:
+      - test: RecordsPasswordValidatorTests.A_hundred_character_passphrase_with_spaces_is_accepted_and_kept_whole
+      - test: RecordsPasswordValidatorTests.Up_to_256_characters_are_accepted_and_257_refused
+
+  - id: "IA-5(1)(a)(8), (9)"
+    title: No password hints and no prompts for personal facts
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - code: Modules.Records.UI/Pages/Account/SetPassword.cshtml
+      - code: Shared.Infrastructure/Identity/ApplicationUser.cs#ApplicationUser
+
+  - id: "IA-5(1)(a)(10) to (13)"
+    title: A new password is compared with the list, and a refusal says why
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: PasswordRulesTests.Creating_resetting_and_changing_each_refuse_a_listed_password_and_the_account_row_says_why
+      - test: RecordsPasswordValidatorTests.A_listed_password_is_refused_whatever_its_case_or_unicode_form
+
+  - id: "IA-5(1)(a)(14)"
+    title: At most five failed attempts
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: A host setting can raise the limit, and wrong recovery codes are not counted.
+    closed_by: [1.5 PR 5, 1.5 PR 7a]
+    evidence:
+      - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
+      - test: ForcedPasswordChangeTests.Five_wrong_current_passwords_lock_the_account_and_end_the_session
+
+  - id: "IA-5(1)(a)(15)"
+    title: A password is changed when there is evidence it was compromised
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      An administrator can reset the password, which must then be changed. Nothing finds a password that was listed
+      after it was chosen.
+    closed_by: [1.5 PR 6b, O15]
+    evidence:
+      - test: SetPasswordPageTests.A_web_sign_in_is_confined_to_setting_the_password_then_to_enrolment_in_the_same_session
+
+  - id: "IA-5(1)(a)(16), (17)"
+    title: Passwords are sent over approved encryption on an authenticated channel
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      TLS ends at the proxy on the host with its default settings, and the hop from the proxy to the application is
+      plain HTTP on the same host.
+    closed_by: [1.6 PR 4c, 1.6 PR 8a]
+    evidence:
+      - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+      - code: deploy/aws/Caddyfile#Strict-Transport-Security
+
+  - id: "IA-5(1)(a)(18) to (21)"
+    title: Passwords are stored salted and hashed with a key derivation function
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - code: Shared.Infrastructure/DependencyInjection.cs#AddIdentityCore
+      - test: AccountAuditTests.A_password_rehashed_when_checked_says_the_password_did_not_change
+
+  - id: "IA-5(1)(a)(22) to (24)"
+    title: A second derivation with a secret salt, if used
+    cloud: both
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies only if a second derivation with a secret salt is added. None is used.
+
+  # Identification and authentication (IA): other authenticators
+
+  - id: "IA-5(1)(b)"
+    title: Look-up secrets (recovery codes)
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: A recovery code works once. The codes are stored in clear and wrong ones are not counted.
+    closed_by: [1.5 PR 5]
+    evidence:
+      - test: SignInHardeningTests.RecoveryCode_SignsIn_Once
+
+  - id: "IA-5(1)(c)"
+    title: Out-of-band authenticators
+    cloud: both
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies once a code is sent by text message, voice or a push. None is.
+
+  - id: "IA-5(1)(d)"
+    title: One-time password authenticators
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Codes have six digits and change every 30 seconds, and wrong ones are counted. A code can be used again within
+      its window, and the keys are stored in clear.
+    closed_by: [1.5 PR 5]
+    evidence:
+      - test: SignInHardeningTests.FiveWrongAuthenticatorCodes_LockTheAccount
+
+  - id: "IA-5(1)(e)"
+    title: Cryptographic authenticators
+    cloud: both
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies once security keys or passkeys are accepted.
+    closed_by: ["4.5"]
+
+  # Identification and authentication (IA): sessions
+
+  - id: "IA-5 o (1) a to g"
+    title: The session secret is random, made at sign-in, and never above the sign-in's assurance level
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: SignInAuditTests.Each_sign_in_is_a_new_session
+      - code: Shared.Infrastructure/Identity/SignInAuditRecorder.cs#NewSessionId
+      - test: UserSessionTests.The_sessions_methods_say_which_factors_signed_it_in
+
+  - id: "IA-5 o (1) h to l"
+    title: The secret ends at sign-out and at its time limits, and never leaves the protected channel
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      A cookie sent after sign-out or a limit is refused, and no cookie is kept over plain HTTP. The hop from the
+      proxy to the application is plain HTTP on the same host.
+    closed_by: [1.6 PR 4c]
+    evidence:
+      - test: ServerSessionTests.A_cookie_replayed_after_sign_out_is_refused_on_the_api_and_on_pages_and_writes_no_more_rows
+      - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+
+  - id: "IA-5 o (1) m"
+    title: A session-bound identifier is verified on each action
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: ServerSessionTests.An_antiforgery_token_from_another_session_of_the_same_user_is_refused
+      - test: UserAdministrationApiTests.An_unsafe_route_needs_the_antiforgery_token
+
+  - id: "IA-5 o (1) n to q"
+    title: Cookies are secure and narrow, and their expiry is not relied on
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: ServerSessionTests.The_session_two_factor_and_antiforgery_cookies_are_host_prefixed_secure_and_scoped_to_the_host
+      - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
+
+  - id: "IA-5 o (2) a to e"
+    title: Sessions are not persistent, end after 12 hours, and are extended only by a password
+    cloud: both
+    hands: [application]
+    status: met
+    evidence:
+      - test: ServerSessionTests.The_session_cookies_ticket_does_not_slide_and_lasts_twelve_hours
+      - test: SessionIdleLockTests.Before_30_minutes_the_password_unlocks_keeping_the_session_and_its_sign_in
+      - code: "Modules.Records.UI/Pages/Account/LoginMfa.cshtml.cs#isPersistent: false"
+      - code: "Modules.Records.UI/Api/AuthApiEndpoints.cs#isPersistent: false"
+
+  - id: "IA-5 o (2) f to i"
+    title: Sessions under federation
+    cloud: both
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies once users sign in through another identity provider.
+    closed_by: ["4.5"]
+
+  # Identification and authentication (IA): identity proofing
+
+  - id: "IA-12, IA-12(2)"
+    title: Users prove who they are before they get an account
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+    verify: >-
+      The companion never says in one sentence which identity assurance level is required (the digest's note under
+      IA-12).
+
+  - id: "IA-12(3)"
+    title: Identity evidence is validated and recorded
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+    verify: >-
+      The companion never says in one sentence which identity assurance level is required (the digest's note under
+      IA-12).
+
+  - id: "IA-12(5)"
+    title: The address of record is confirmed
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+    verify: >-
+      The companion never says in one sentence which identity assurance level is required (the digest's note under
+      IA-12).
+
+  # Incident response (IR)
+
+  - id: "IR-1"
+    title: Incident response policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-2"
+    title: Incident response training
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "IR-2(3)"
+    title: Training on breaches
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "IR-3, IR-3(2)"
+    title: The response is tested yearly
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O16
+      - owner: O15
+
+  - id: "IR-4, IR-4(1)"
+    title: Incidents are handled, with automated support
+    cloud: both
+    hands: [application, hosting, vendor, agency]
+    status: partly
+    stops_at: >-
+      The runbook says what to preserve and how to cut off access. Ending every session is an SQL statement that
+      leaves no audit row, nothing collects the evidence, and the handling itself follows the vendor's and the
+      agency's plans.
+    closed_by: [1.6 PR 4b, 1.6 PR 9, O12, O15]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Suspected security incident
+
+  - id: "IR-5"
+    title: Incidents are tracked and documented
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-6"
+    title: Incidents are reported within one hour
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O9
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-6(1)"
+    title: Reporting by automated means
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O9
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-6(3)"
+    title: The supply chain is told of incidents
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-7, IR-7(1)"
+    title: Help for users with incidents
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+
+  - id: "IR-8"
+    title: An incident response plan
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "IR-8(1)"
+    title: The plan covers breaches of personal information
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  # Maintenance (MA)
+
+  - id: "MA-1"
+    title: Maintenance policy and procedures
+    cloud: both
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "MA-2"
+    title: Maintenance is scheduled, approved, documented and reviewed
+    cloud: both
+    hands: [hosting, vendor, provider]
+    status: partly
+    stops_at: >-
+      A deploy runs from the repository and leaves its log for a time. Work done over SSH leaves no record, and the
+      hardware is the provider's.
+    closed_by: [1.6 PR 9, O5, O12]
+    evidence:
+      - code: .github/workflows/deploy.yml
+
+  - id: "MA-3, MA-3(1), MA-3(2), MA-3(3)"
+    title: Maintenance tools are controlled and inspected
+    cloud: both
+    hands: [vendor, provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "MA-4"
+    title: Remote maintenance is approved, strongly authenticated and recorded
+    cloud: both
+    hands: [hosting, vendor]
+    status: partly
+    stops_at: >-
+      Operators sign in to the host with an SSH key and no second factor, from any address, and their sessions are not
+      recorded.
+    closed_by: [1.6I PR 6, 1.6 PR 7, O7, O12]
+    evidence:
+      - code: deploy/aws/provision-lightsail.ps1#fromPort=22
+
+  - id: "MA-5"
+    title: Maintenance staff are authorized and listed
+    cloud: both
+    hands: [vendor, provider, agency]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O5
+      - owner: O12
+
+  - id: "MA-6"
+    title: Support and spare parts within the recovery objectives
+    cloud: both
+    hands: [vendor, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O13
+
+  # Media protection (MP)
+
+  - id: "MP-1"
+    title: Media protection policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-2"
+    title: Only authorized people reach media
+    cloud: both
+    hands: [agency, vendor, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-3"
+    title: Media are marked
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-4"
+    title: Media are stored securely and encrypted where they must be
+    cloud: both
+    hands: [agency, vendor, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-5"
+    title: Media are protected in transport
+    cloud: both
+    hands: [agency, vendor, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-6"
+    title: Media are sanitized or destroyed
+    cloud: both
+    hands: [agency, vendor, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "MP-7"
+    title: The use of removable media is limited
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  # Physical and environmental protection (PE)
+
+  - id: "PE-1"
+    title: Physical protection policy and procedures
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "PE-2"
+    title: Who may enter the facility
+    cloud: both
+    hands: [provider, agency, vendor]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "PE-3"
+    title: Entry to the facility is controlled and logged
+    cloud: both
+    hands: [provider, agency, vendor]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O12
+      - owner: O15
+
+  - id: "PE-4"
+    title: Access to transmission lines
+    cloud: both
+    hands: [provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O15
+
+  - id: "PE-5"
+    title: Access to screens, printers and other output
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "PE-6, PE-6(1)"
+    title: Physical access is monitored
+    cloud: both
+    hands: [provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O15
+
+  - id: "PE-8, PE-8(3)"
+    title: Visitor records
+    cloud: both
+    hands: [provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O15
+
+  - id: "PE-9, PE-10, PE-11, PE-12, PE-13, PE-13(1), PE-14, PE-15"
+    title: Power, fire, climate and water protection
+    cloud: both
+    hands: [provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O15
+
+  - id: "PE-16"
+    title: Components entering and leaving the facility
+    cloud: both
+    hands: [provider, agency]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O15
+
+  - id: "PE-17"
+    title: Alternate work sites
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  # Planning (PL)
+
+  - id: "PL-1"
+    title: Planning policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "PL-2"
+    title: A system security and privacy plan
+    cloud: agency
+    hands: [agency, vendor, csa]
+    status: duty
+    evidence:
+      - owner: O14
+      - owner: O15
+
+  - id: "PL-4, PL-4(1)"
+    title: Rules of behaviour, acknowledged before access and yearly
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O4
+      - owner: O15
+
+  - id: "PL-8"
+    title: Security and privacy architectures, reviewed yearly
+    cloud: agency
+    hands: [application, hosting, agency]
+    status: not-met
+    stops_at: >-
+      The architecture documents describe the application for its builders. There is no security architecture for an
+      auditor, with the hosting in it.
+    closed_by: [1.6 PR 12, O15]
+    evidence:
+      - doc: ARCHITECTURE.md#Runtime Architecture (ASCII)
+
+  - id: "PL-9, PL-10, PL-11"
+    title: The policy is centrally managed and its baseline tailored
+    cloud: cso
+    hands: [csa]
+    status: duty
+    evidence:
+      - owner: O14
+
+  # Personnel security (PS)
+
+  - id: "PS-1"
+    title: Personnel security policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "PS-2"
+    title: Positions have a risk designation
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "PS-3 a.1"
+    title: Fingerprint-based record checks before access
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O15
+
+  - id: "PS-3 a.2, a.3"
+    title: Access is approved, and a criminal record reviewed or refused
+    cloud: agency
+    hands: [agency, csa, vendor]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O15
+
+  - id: "PS-3 a.4, a.5, a.6"
+    title: Later arrests and convictions are reviewed
+    cloud: agency
+    hands: [agency, csa, vendor]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O15
+
+  - id: "PS-3 a.7"
+    title: A list of people with unescorted access
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O15
+
+  - id: "PS-3 b"
+    title: Rescreening
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O3
+      - owner: O15
+
+  - id: "PS-4"
+    title: Access ends within 24 hours of leaving
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+      - test: InactiveUserSignInTests.DeactivatingUser_InvalidatesExistingCookie
+
+  - id: "PS-5"
+    title: Access is changed within 24 hours of a transfer
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+
+  - id: "PS-6"
+    title: Access agreements are signed
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O2
+      - owner: O15
+
+  - id: "PS-7"
+    title: Outside providers meet the personnel rules and report changes within 24 hours
+    cloud: both
+    hands: [vendor, agency, provider]
+    status: duty
+    evidence:
+      - owner: O5
+      - owner: O13
+      - owner: O15
+
+  - id: "PS-8, PS-9"
+    title: Sanctions, and security duties in position descriptions
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  # Risk assessment (RA)
+
+  - id: "RA-1"
+    title: Risk assessment policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "RA-2"
+    title: The system and its information are categorized
+    cloud: agency
+    hands: [agency, vendor, csa]
+    status: duty
+    evidence:
+      - owner: O14
+      - owner: O15
+
+  - id: "RA-3"
+    title: A risk assessment, reviewed every quarter
+    cloud: both
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O15
+      - owner: O16
+
+  - id: "RA-5 a to c, e, f"
+    title: Vulnerabilities are scanned for at least monthly
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      A build of the server or the front end fails on high and critical advisories for its packages. Nothing scans the
+      images, the host or the database, and nothing runs on a schedule: the nightly run is switched off.
+    closed_by: [1.6I PR 5, 1.6 PR 11]
+    evidence:
+      - code: .github/workflows/deploy.yml#NuGetAuditMode=all
+      - code: .github/workflows/deploy.yml#npm audit
+
+  - id: "RA-5 d"
+    title: Vulnerabilities are fixed within 15, 30, 60 or 90 days
+    cloud: provider
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: No finding has a deadline or a record of when it was fixed.
+    closed_by: [1.6 PR 11, O12, O16]
+
+  - id: "RA-5(2), RA-5(5)"
+    title: Scans use current definitions and have the access they need
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      The package advisories are read fresh whenever the packages are restored for a build. There is no other scan to
+      update or to give access to.
+    closed_by: [1.6I PR 5, 1.6 PR 11]
+    evidence:
+      - code: .github/workflows/deploy.yml#NuGetAuditMode=all
+
+  - id: "RA-5(11)"
+    title: A public channel for vulnerability reports
+    cloud: both
+    hands: [application, vendor]
+    status: not-met
+    stops_at: There is no security policy file, no security.txt and no mailbox.
+    closed_by: [1.6 PR 5, O11]
+
+  - id: "RA-7, RA-9"
+    title: Findings are answered, and critical components identified
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+      - owner: O16
+
+  # System and services acquisition (SA)
+
+  - id: "SA-1, SA-2"
+    title: Acquisition policy, and resources for security
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SA-3"
+    title: A documented development life cycle that includes security
+    cloud: both
+    hands: [application, vendor, agency]
+    status: partly
+    stops_at: >-
+      The repository documents how a change is specified, built, tested and reviewed. The vendor has no written life
+      cycle statement with its security roles.
+    closed_by: [O12, O15]
+    evidence:
+      - doc: .claude/skills/ship/SKILL.md#Rounds and reviewers by risk
+
+  - id: "SA-4"
+    title: The contract states the security requirements
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O15
+
+  - id: "SA-4(1), SA-4(2), SA-4(9), SA-4(10)"
+    title: The developer describes its controls, design, ports and services
+    cloud: agency
+    hands: [vendor, hosting, agency]
+    status: not-met
+    stops_at: No such description has been written for an agency.
+    closed_by: [1.6 PR 12, O13, O15]
+
+  - id: "SA-5"
+    title: Administrator and user documentation
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      The runbook covers installing and operating the demo. There is no administrator guide for an agency and no user
+      documentation.
+    closed_by: [unplanned, 1.6 PR 12]
+    evidence:
+      - doc: .claude/skills/production-operations/references/runbook.md#Deploy
+
+  - id: "SA-8, SA-8(33)"
+    title: Security engineering principles, and only the personal information needed
+    cloud: agency
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+      - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
+
+  - id: "SA-9 a.1"
+    title: A management control agreement with a governmental provider
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "SA-9 a.2"
+    title: The CJIS Security Addendum
+    cloud: agency
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O2
+
+  - id: "SA-9 a.3, a.4"
+    title: Outsourcing standards for channelers and noncriminal justice functions
+    cloud: agency
+    hands: [agency, vendor]
+    status: not-applicable
+    stops_at: Applies to a channeler, or to work on civil background checks. The vendor does neither.
+
+  - id: "SA-9 b, c"
+    title: The agency oversees its providers and audits them every three years
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O13
+      - owner: O16
+
+  - id: "SA-9(2)"
+    title: Providers state the ports, protocols and services they need
+    cloud: agency
+    hands: [hosting, vendor, agency]
+    status: not-met
+    stops_at: The ports are in the provisioning script. Nothing states them for an agency.
+    closed_by: [1.6 PR 12, O13]
+    evidence:
+      - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
+
+  - id: "SA-10"
+    title: The developer manages configuration, changes and flaws
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      Every change goes through a pull request with required checks. Security flaws are not tracked to a resolution,
+      and the vendor has no written configuration management plan.
+    closed_by: [1.6 PR 11, O12]
+    evidence:
+      - record: "2026-12-22, the rules of the master branch: pull requests and three required checks, no force push (GitHub, repository settings, Rules)"
+      - code: .github/workflows/deploy.yml#Build & Test
+
+  - id: "SA-11"
+    title: The developer tests and assesses security
+    cloud: both
+    hands: [application, hosting, vendor]
+    status: partly
+    stops_at: >-
+      Tests cover the security rules and block a merge, and each change gets a security review. There is no assessment
+      plan with kept results, and no fix deadlines.
+    closed_by: [1.6 PR 11, O12]
+    evidence:
+      - code: .github/workflows/deploy.yml#Build & Test
+      - doc: .claude/skills/ship/SKILL.md#3. Self-review before anyone else sees it
+
+  - id: "SA-15"
+    title: A documented development process with its tools and standards
+    cloud: both
+    hands: [application, vendor]
+    status: partly
+    stops_at: >-
+      The process and its tools are described in the repository for its builders. It is not reviewed as a control or
+      stated for an agency.
+    closed_by: [O12]
+    evidence:
+      - doc: ".claude/skills/ship/SKILL.md#Ship a feature: implement → independent review → PR → CI → merge"
+
+  - id: "SA-15(3)"
+    title: A criticality analysis
+    cloud: both
+    hands: [vendor]
+    status: duty
+    evidence:
+      - owner: O12
+
+  - id: "SA-22"
+    title: Unsupported components are replaced
+    cloud: both
+    hands: [hosting, application]
+    status: partly
+    stops_at: >-
+      The runtime and the database engine are supported versions. Nothing watches the dates on which their support
+      ends.
+    closed_by: [1.6 PR 11]
+    evidence:
+      - code: Dockerfile#mcr.microsoft.com/dotnet/aspnet:10.0
+      - code: deploy/aws/docker-compose.yml#postgres:16-bookworm
+
+  # Systems and communications protection (SC)
+
+  - id: "SC-1"
+    title: Communications protection policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SC-2"
+    title: User functions are separate from system management
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Administration pages and requests need their own permissions. They are served by the same process and address as
+      the rest, and the host is managed over the same public address.
+    closed_by: [1.6 PR 7]
+    evidence:
+      - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
+
+  - id: "SC-4"
+    title: No information passes between users through shared resources
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Every read is limited to the agency of the session, and the responses are tested for it. All agencies share one
+      database and one file volume, with no check by the database itself.
+    closed_by: [unplanned]
+    evidence:
+      - test: AgencyIsolationTests.Other_agency_cannot_see_or_change_incidents_arrests_or_citations
+      - test: ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing
+
+  - id: "SC-5"
+    title: Protection against denial of service
+    cloud: both
+    hands: [hosting, application]
+    status: not-met
+    stops_at: >-
+      Sign-in through the API is limited per address, and searches and uploads per user. The sign-in pages have no
+      limit, and nothing stands in front of the host.
+    closed_by: [1.5 PR 7a, 1.6 PR 8a]
+    evidence:
+      - code: Modules.Records.UI/Api/RecordsApi.cs#SignInRateLimitPolicy
+
+  - id: "SC-7"
+    title: The boundary is managed, and public parts are apart from internal ones
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: The proxy, the application and the database run on one host with a public address.
+    closed_by: [1.6I PR 6, 1.6 PR 8a]
+
+  - id: "SC-7(3), SC-7(7)"
+    title: Few external connections, and no split tunnelling
+    cloud: both
+    hands: [hosting, agency]
+    status: not-met
+    stops_at: The host accepts the web and SSH from any address. The devices' own connections are the agency's.
+    closed_by: [1.6I PR 6, O15]
+
+  - id: "SC-7(4)"
+    title: Each external telecommunication service has a managed interface and a traffic policy
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: There is no traffic policy and no record of exceptions.
+    closed_by: [1.6 PR 8a]
+
+  - id: "SC-7(5)"
+    title: Traffic is denied by default
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      The host's firewall opens the web ports and SSH and nothing else inbound. Outbound traffic is not limited, and
+      nothing planned limits it.
+    closed_by: [1.6I PR 6, unplanned]
+    evidence:
+      - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
+
+  - id: "SC-7(8)"
+    title: Outbound traffic goes through an authenticated proxy
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: The application and the host connect out directly.
+    closed_by: [unplanned]
+
+  - id: "SC-7(24)"
+    title: Rules for processing personal information at the boundary
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SC-8"
+    title: Information is protected in transit, and its metadata is not used commercially
+    cloud: provider
+    hands: [application, hosting, provider]
+    status: partly
+    stops_at: >-
+      Browsers reach the host over TLS only. The hop from the proxy to the application is plain HTTP on the same host,
+      and the provider's terms on metadata are not on file.
+    closed_by: [1.6 PR 4c, 1.6 PR 8a, O5]
+    evidence:
+      - code: deploy/aws/Caddyfile#Strict-Transport-Security
+      - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+
+  - id: "SC-8(1)"
+    title: Encryption in transit
+    cloud: provider
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The proxy uses its default TLS settings, which nobody has stated or checked, and one hop on the host is not
+      encrypted.
+    closed_by: [1.6 PR 4c, 1.6 PR 8a]
+    evidence:
+      - code: deploy/aws/Caddyfile#Strict-Transport-Security
+
+  - id: "SC-10"
+    title: The connection ends with the session or after an hour idle
+    cloud: both
+    hands: [application]
+    status: partly
+    stops_at: >-
+      A page left open loses its user after an hour without activity and its requests are refused. Its network
+      connection is not itself closed.
+    closed_by: [classic C2]
+    evidence:
+      - test: SessionLockTests.A_circuit_keeps_its_user_while_locked_and_loses_it_after_an_hour_without_activity
+      - test: ServerSessionTests.An_open_circuit_of_an_ended_session_fails_its_next_revalidation
+
+  - id: "SC-12"
+    title: The agency controls the encryption keys
+    cloud: both
+    hands: [application, hosting, vendor, agency, csa]
+    status: not-met
+    stops_at: The keys are files and rows on the vendor's host, and no procedure gives the agency control of them.
+    closed_by: [1.6I PR 4a, 1.6 PR 7, 1.6 PR 8a, O1, O12, O13]
+    evidence:
+      - test: FieldProtectionTests.The_keys_are_in_the_accounts_database_wrapped_and_none_is_configured
+
+  - id: "SC-13 a"
+    title: Where encryption in transit is needed is decided
+    cloud: provider
+    hands: [hosting, csa]
+    status: partly
+    stops_at: >-
+      The specification lists every hop and how each will be encrypted. The state has not accepted the reading.
+    closed_by: [1.6 PR 8a, O1]
+    evidence:
+      - doc: Documents/specs/1.6-production-readiness.md#Encryption and keys
+
+  - id: "SC-13 b"
+    title: FIPS 140-3 modules, or AES with 256-bit keys, in transit
+    cloud: provider
+    hands: [hosting, csa]
+    status: not-met
+    stops_at: No hop has a stated cipher or module.
+    closed_by: [1.6 PR 4c, 1.6 PR 8a, O1]
+
+  - id: "SC-13 note"
+    title: FIPS 140-2 certificates have not been accepted since 21 September 2026
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: Nothing says which certificate, if any, covers the modules in use.
+    closed_by: [1.6 PR 8a, 1.6 PR 12]
+
+  - id: "SC-15"
+    title: Collaborative devices such as cameras and microphones
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SC-17"
+    title: Certificates come from an approved source
+    cloud: provider
+    hands: [hosting, csa]
+    status: partly
+    stops_at: >-
+      The proxy gets its certificate from a public authority by itself. Whether that authority is an approved source
+      has not been asked.
+    closed_by: [1.6 PR 8a, O1]
+    evidence:
+      - doc: Documents/aws-deployment-guide.md#Step 2 — DNS
+
+  - id: "SC-18"
+    title: Mobile code is defined and controlled
+    cloud: both
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      The pages run only the application's own scripts and, with a maps key set, Google's. The rules for browsers and
+      other code on devices are the agency's.
+    closed_by: [O15]
+    evidence:
+      - test: SecurityHeadersTests.DefaultPolicy_AllowsNoInlineOrEvaluatedScript
+      - test: SelfHostedAssetsTests.NoPageLoadsStylesOrScriptsFromAnotherHost
+
+  - id: "SC-20, SC-21, SC-22"
+    title: Authentic and fault-tolerant name resolution
+    cloud: both
+    hands: [hosting, vendor, agency]
+    status: not-met
+    stops_at: The zone is not signed, and the vendor chose its name servers without this control in mind.
+    closed_by: [1.6 PR 7, O9, O15]
+
+  - id: "SC-23"
+    title: The authenticity of sessions is protected
+    cloud: both
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Browsers reach the host over TLS, and a session's cookie and tokens hold for that session and host alone. The
+      cookie crosses the hop from the proxy to the application over plain HTTP on the same host.
+    closed_by: [1.6 PR 4c]
+    evidence:
+      - test: ServerSessionTests.An_antiforgery_token_from_another_session_of_the_same_user_is_refused
+      - test: ServerSessionTests.The_session_two_factor_and_antiforgery_cookies_are_host_prefixed_secure_and_scoped_to_the_host
+      - test: ServerSessionTests.A_cookie_with_no_session_id_or_an_unknown_one_is_refused_and_deleted_with_one_row
+
+  - id: "SC-28 (encryption)"
+    title: CJI is encrypted at rest with 256-bit keys
+    cloud: provider
+    hands: [application, hosting]
+    status: not-met
+    stops_at: >-
+      The database, the files, the keys and the backups have only what the provider's disks give, which nobody has
+      stated. Of the records, the application encrypts only interface messages itself.
+    closed_by: [1.6 PR 3, 1.6I PR 6, 1.6 PR 7, 1.6 PR 8a]
+    evidence:
+      - test: FieldProtectionTests.A_value_round_trips_and_its_stored_form_holds_nothing_of_it
+
+  - id: "SC-28 (cloud location)"
+    title: CJI is stored only in the United States and other member countries
+    cloud: provider
+    hands: [hosting, provider]
+    status: partly
+    stops_at: >-
+      The host and its snapshots are in a region in Virginia. Nothing prevents a copy elsewhere, and the provider's
+      terms are not on file.
+    closed_by: [1.6 PR 7, O5]
+    evidence:
+      - doc: Documents/aws-deployment-guide.md#Step 1 — Provision the instance (one time)
+
+  - id: "SC-28(1)"
+    title: Encryption prevents disclosure and change of CJI at rest
+    cloud: provider
+    hands: [application, hosting]
+    status: not-met
+    stops_at: "As for SC-28: no store of CJI is encrypted with a stated key."
+    closed_by: [1.6 PR 3, 1.6I PR 6, 1.6 PR 7, 1.6 PR 8a]
+
+  - id: "SC-39"
+    title: Each process has its own execution domain
+    cloud: provider
+    hands: [hosting, provider]
+    status: partly
+    stops_at: >-
+      The proxy, the application and the database run in separate containers on one kernel. Isolation from other
+      customers is the provider's.
+    closed_by: [1.6I PR 6, O5]
+    evidence:
+      - code: deploy/aws/docker-compose.yml
+
+  # System and information integrity (SI)
+
+  - id: "SI-1"
+    title: System integrity policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SI-2 a, c"
+    title: Flaws are found, reported and corrected
+    cloud: provider
+    hands: [hosting, vendor]
+    status: partly
+    stops_at: >-
+      The host installs Ubuntu's security updates by itself. Docker's are not among them, and a new kernel waits for a
+      monthly reboot by hand. Dependabot opens a pull request for a known flaw in a package. The images are rebuilt
+      only for a deploy, which is started by hand, so a flaw in a base image can stay.
+    closed_by: [1.6 PR 11, O12, O16]
+    evidence:
+      - code: deploy/aws/cloud-init.sh#unattended-upgrades
+      - code: .github/workflows/deploy.yml#NuGetAuditMode=all
+      - code: .github/dependabot.yml
+
+  - id: "SI-2 c (time frames)"
+    title: Updates are installed within 15, 30, 60 or 90 days
+    cloud: provider
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: No update has a deadline.
+    closed_by: [1.6 PR 11, O12, O16]
+
+  - id: "SI-2 b, d"
+    title: Updates are tested before they are installed
+    cloud: provider
+    hands: [hosting, application]
+    status: partly
+    stops_at: >-
+      Updates to the application's packages run every test before they merge. The host's own updates are installed
+      untested, and there is no staging.
+    closed_by: [1.6 PR 9, 1.6 PR 11]
+    evidence:
+      - code: .github/workflows/deploy.yml#Build & Test
+
+  - id: "SI-2(2)"
+    title: Missing updates are looked for at least monthly
+    cloud: provider
+    hands: [hosting]
+    status: partly
+    stops_at: >-
+      Dependabot watches the packages for known flaws, and a build checks those it restores. Nothing checks which
+      updates the host and the running images are missing.
+    closed_by: [1.6I PR 5, 1.6 PR 11]
+    evidence:
+      - code: .github/workflows/deploy.yml#NuGetAuditMode=all
+
+  - id: "SI-3"
+    title: Protection against malicious code, with daily and real-time scans
+    cloud: provider
+    hands: [application, hosting, csa]
+    status: not-met
+    stops_at: Uploaded files are not scanned, and nothing scans the host.
+    closed_by: [1.6 PR 6, O1]
+
+  - id: "SI-4"
+    title: The system is monitored for attacks
+    cloud: provider
+    hands: [application, hosting, vendor]
+    status: not-met
+    stops_at: Nothing watches for attacks, and nobody receives the logs weekly.
+    closed_by: [1.6 PR 4a, 1.6 PR 8a, 1.6 PR 8b, 1.6 PR 11, O16]
+
+  - id: "SI-4(2), SI-4(5)"
+    title: Near-real-time analysis and alerts
+    cloud: provider
+    hands: [hosting, vendor]
+    status: not-met
+    stops_at: No tool analyses events and no alarm reaches a person.
+    closed_by: [1.6 PR 8a, 1.6 PR 8b, O9]
+
+  - id: "SI-4(4)"
+    title: Traffic is monitored continuously for unusual activity
+    cloud: provider
+    hands: [hosting]
+    status: not-met
+    stops_at: No traffic is monitored.
+    closed_by: [1.6 PR 8a, 1.6 PR 8b]
+
+  - id: "SI-5"
+    title: Security alerts and advisories are received and acted on
+    cloud: provider
+    hands: [vendor, agency]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O16
+      - owner: O15
+
+  - id: "SI-7"
+    title: Unauthorized changes to software and information are detected
+    cloud: provider
+    hands: [application, hosting]
+    status: not-met
+    stops_at: >-
+      Audit rows, custody events and attached files are checked for changes. The software, the host and the rest of
+      the data are not.
+    closed_by: [1.6 PR 11]
+    evidence:
+      - test: AuditIntegrityTests.An_altered_column_is_found_at_its_entry
+
+  - id: "SI-7(1)"
+    title: Integrity is checked at least weekly
+    cloud: provider
+    hands: [application, hosting]
+    status: not-met
+    stops_at: The audit trail is checked on a schedule. The software and the host are not.
+    closed_by: [1.6 PR 11]
+
+  - id: "SI-7(7)"
+    title: Detected changes lead to incident response
+    cloud: provider
+    hands: [application, hosting, vendor]
+    status: not-met
+    stops_at: Nothing detects a changed setting or a raised privilege on the host.
+    closed_by: [1.6 PR 4a, 1.6 PR 11, O12]
+
+  - id: "SI-8, SI-8(2)"
+    title: Protection against spam
+    cloud: provider
+    hands: [application]
+    status: not-applicable
+    stops_at: Applies once the system receives mail or messages from outside. It has no mail entry point.
+
+  - id: "SI-10"
+    title: Every input is checked
+    cloud: provider
+    hands: [application]
+    status: partly
+    stops_at: >-
+      Requests pass their validators before they run, and values reach the database as parameters. Many requests have
+      no validator of their own, some of them with typed text, and nothing proves that their input is checked
+      elsewhere.
+    closed_by: [unplanned]
+    evidence:
+      - code: Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs#ValidationBehavior
+      - test: IncidentApiTests.Save_WithTooLongNumbers_Returns400WithTheValidatorsFieldErrors
+
+  - id: "SI-11"
+    title: Errors help without revealing what could be exploited
+    cloud: provider
+    hands: [application]
+    status: partly
+    stops_at: >-
+      The API and the health checks say what went wrong without internal detail. The older administration pages show
+      the message of any exception as it is, so a database failure can name a host or a table to an administrator.
+    closed_by: [classic C2]
+    evidence:
+      - test: ApiProblemsTests.ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage
+      - test: HealthEndpointTests.EmptyDatabase_Returns503WithoutDetails
+
+  - id: "SI-12"
+    title: Information is kept and disposed of as the law requires
+    cloud: provider
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Audit records have a retention floor. There is no retention schedule for the records themselves, and its periods
+      are the agency's and the state's.
+    closed_by: [1.20R PR 2, 1.20R PR 5, O15]
+    evidence:
+      - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
+
+  - id: "SI-12(1)"
+    title: Personal information is limited to what is needed
+    cloud: provider
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      Social Security numbers are masked on screen and kept out of the audit trail. They are stored in clear, and
+      which fields an agency fills is its own choice.
+    closed_by: [1.6 PR 3, O15]
+    evidence:
+      - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
+      - code: Modules.Records.UI/Helpers/SsnMask.cs
+
+  - id: "SI-12(2)"
+    title: Real personal information is not used for testing or training
+    cloud: provider
+    hands: [application, hosting, vendor, agency]
+    status: partly
+    stops_at: >-
+      The tests and the demo use made-up people. Nothing prevents a copy of an agency's records from being put on a
+      test system, and an agency's own training is its own.
+    closed_by: [1.6 PR 8b, O12, O15]
+    evidence:
+      - code: Modules.Records.UI/Demo/DemoSeeder.cs
+
+  - id: "SI-12(3)"
+    title: Information is destroyed after its retention period
+    cloud: provider
+    hands: [application, hosting]
+    status: not-met
+    stops_at: No record is destroyed on a schedule, and backups are not part of any.
+    closed_by: [1.20R PR 5, 1.20R PR 6, 1.6 PR 8b]
+
+  - id: "SI-16"
+    title: Memory is protected from running unauthorized code
+    cloud: provider
+    hands: [hosting, provider]
+    status: partly
+    stops_at: >-
+      The host's kernel and the runtime do both by default. Nobody has checked or stated it, and the machine
+      underneath is the provider's.
+    closed_by: [1.6 PR 12, O5]
+    evidence:
+      - code: Dockerfile#mcr.microsoft.com/dotnet/aspnet:10.0
+
+  # Supply chain risk management (SR)
+
+  - id: "SR-1"
+    title: Supply chain policy and procedures
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SR-2, SR-2(1)"
+    title: A supply chain risk plan and team
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SR-5"
+    title: Suppliers that can show compliance are preferred
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O15
+
+  - id: "SR-8"
+    title: Suppliers give notice of compromises
+    cloud: agency
+    hands: [agency, vendor]
+    status: duty
+    evidence:
+      - owner: O12
+      - owner: O13
+      - owner: O15
+
+  - id: "SR-10, SR-12"
+    title: Components are inspected for tampering, and CJI on them is disposed of
+    cloud: provider
+    hands: [hosting, provider]
+    status: not-met
+    stops_at: >-
+      Only the database image and the front-end packages are pinned to a digest, and nothing checks what is deployed
+      against them.
+    closed_by: [1.6 PR 11, O5]
+    evidence:
+      - code: deploy/aws/docker-compose.yml#postgres:16-bookworm@sha256
+      - code: web/package-lock.json
+
+  # Mobile devices (5.20)
+
+  - id: "5.20"
+    title: Usage restrictions for mobile devices
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.1.1"
+    title: Wireless networks the agency runs
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.1.2.1, 5.20.1.3"
+    title: Cellular service abroad, and Bluetooth
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.1.4"
+    title: Mobile hotspots
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.2"
+    title: Mobile device management
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.3"
+    title: Minimum rules for wireless devices
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+    verify: >-
+      The section cross-references 5.20.8.1 for local device authentication, which the companion prints at 5.20.7.1,
+      and how its "advanced authentication" maps to today's two-factor rules has to be confirmed in the policy PDF
+      (the digest's note under 5.20).
+
+  - id: "5.20.4.1, 5.20.4.2, 5.20.4.3"
+    title: Patches, approved applications and personal firewalls
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.5"
+    title: Incidents with mobile devices
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.6"
+    title: The application that reaches CJI controls access
+    cloud: agency
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      This application checks every request whatever the device. Other applications on the device that reach CJI are
+      the agency's.
+    closed_by: [O15]
+    evidence:
+      - test: CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out
+
+  - id: "5.20.7.1"
+    title: Devices are unlocked with a local authenticator
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
+
+  - id: "5.20.7.2, 5.20.7.2.1"
+    title: Two factors from mobile devices, or approved compensating controls
+    cloud: agency
+    hands: [application, agency]
+    status: partly
+    stops_at: >-
+      The same two factors are asked for on every device. A compensating control, and the device management it needs,
+      are the agency's and the state's.
+    closed_by: [1.5 PR 7a, O15]
+    evidence:
+      - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
+
+  - id: "5.20.7.3"
+    title: Device certificates are protected
+    cloud: agency
+    hands: [agency]
+    status: duty
+    evidence:
+      - owner: O15
