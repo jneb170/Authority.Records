@@ -25,6 +25,7 @@ import {
   FileUp,
   Gavel,
   Home,
+  Inbox,
   KeyRound,
   Landmark,
   ListChecks,
@@ -33,6 +34,7 @@ import {
   Network,
   Newspaper,
   Package,
+  PhoneCall,
   ScrollText,
   Search,
   Settings,
@@ -46,10 +48,13 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
+import { IncomingCount } from './IncomingCount';
 
 export interface NavEntry {
   label: string;
   icon: ReactNode;
+  /** Shown beside the label: how much waits there (layout/IncomingCount.tsx). It reads its own number. */
+  count?: ReactNode;
   /** Shown when the user holds any of these. */
   anyOf: string[];
   /** When given, the user must also hold any one of these (so the entry needs both groups, each by any-of). */
@@ -89,6 +94,17 @@ export const navigation: NavSection[] = [
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
       { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
+      // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
+      { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls' },
+      {
+        label: 'Incoming review',
+        icon: icon(Inbox),
+        count: <IncomingCount />,
+        anyOf: [Permissions.interfaceReview],
+        to: '/incoming',
+        // The import is the reviewers' too, and one of them may not read calls.
+        also: [{ path: '/calls/import' }],
+      },
       // A case shows its incident: the case screens need incident.read too (cases/routes.tsx), as the classic menu's link did.
       {
         label: 'Cases',
