@@ -166,11 +166,22 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var r = await ArrestAsync();
         await VehicleAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
         await CopyPersonAsync(r);
+        var chargeId = await ChargeAsync();
         await using (var db = CreateDb())
+        {
             await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.FromMotorVehicleStop, false));
+            // Post-MVP item 5: what the arrest says of its charge, and the numbers that follow it to court.
+            var line = new ArrestChargeLink(JurisdictionId, r.ArrestId, chargeId, UserA, 1, 7, new DateOnly(2026, 1, 9), false);
+            db.Add(line);
+            var numbers = new ArrestTracking(JurisdictionId, AgencyA, r.ArrestId);
+            numbers.Set("BOOK118", "123456789X", "5123456", [line], [(line.Id, ["A001"])], StateProfile.FromConfigValue("TX").ArrestTracking, UserA);
+            db.Add(numbers);
+            await db.SaveChangesAsync();
+        }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        var rest = Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Arrest AR-26-CO1");
+        var package = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+        var rest = Rest(package, "Arrest AR-26-CO1");
 
         Holds(rest, "From a motor vehicle stop", "Arresttypelabel", "Quillfeather, Marlowe Ansel", "Sexlabel", "Racelabel", "Ethnicitylabel", "Hairlabel", "Eyelabel", "Suffixlabel", "***-**-6789",
             "Statelabel DL5550001", "FBI5550002", "LOC5550003", "1 First Ln", "2 Second Ln", "512-555-0101 ext. 11", "512-555-0102 ext. 12", "512-555-0103 ext. 13",
@@ -178,6 +189,10 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Assert.DoesNotContain("123-45-6789", rest);
         // StopDataMissing is worked out for the agency's officers and is nothing the arrest holds.
         Assert.Equal(35, typeof(ArrestDto).GetProperties().Length);
+        // The rest of the charge line and the numbers are in the arrest's own report, before this section.
+        Holds(rest, "family violence");
+        Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
+        Assert.Equal((5, 7), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
     }
 
     [Fact]

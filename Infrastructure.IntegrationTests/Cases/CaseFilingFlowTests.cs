@@ -159,6 +159,38 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task The_packet_gives_the_prosecutor_the_arrests_numbers_and_the_officers_of_record()
+    {
+        // Post-MVP item 5, D10. The arrest names no arresting officer yet, so the packet says so, not who typed it in.
+        var s = await FilingSetupAsync();
+        ArrestChargeLink first, second;
+        await using (var db = CreateDb())
+        {
+            first = new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 1, 98, new DateOnly(2026, 11, 2), true);
+            second = new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 2, 2);
+            var numbers = new ArrestTracking(JurisdictionId, AgencyA, s.ArrestId);
+            numbers.Set("B-118", "123456789X", "5123456", [first, second], [(first.Id, ["A001"])], StateProfile.FromConfigValue("TX").ArrestTracking, DetectiveA);
+            db.AddRange(first, second, numbers);
+            await db.SaveChangesAsync();
+        }
+
+        // The form lists the charge once, with the counts of both its lines, up to the most a filing takes.
+        var option = Assert.Single(Assert.Single((await FilingsAsync(s.CaseId)).Arrests!).Charges);
+        Assert.Equal((s.ChargeId, CaseFiling.MaxCounts), (option.ChargeId, option.Counts));
+
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+
+        FilingPacket packet;
+        await using (var db = CreateDb())
+            packet = FilingPacket.Deserialize((await db.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.Equal([new("Booking number", "B-118"), new("Tracking number (TRN)", "123456789X"), new("State ID number (SID)", "05123456")], packet.Arrest!.Numbers!);
+        Assert.Null(packet.Arrest.ArrestingOfficer);
+        Assert.Contains(new FilingPacketOfficer("Arresting officer", "Not named"), packet.Officers);
+        Assert.Equal(["Arrested for 98 counts, offense date 11/02/2026, TRS A001, family violence"], Assert.Single(packet.Charges).ArrestLines!);
+    }
+
+    [Fact]
     public async Task A_reader_who_cannot_read_names_gets_the_case_report_with_the_defendant_Not_shown()
     {
         var s = await FilingSetupAsync();
