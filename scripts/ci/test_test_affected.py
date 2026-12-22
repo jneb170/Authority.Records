@@ -230,8 +230,8 @@ class RegistryTests(unittest.TestCase):
 
 
 class OtherFilesTests(unittest.TestCase):
-    def test_documents_and_workflows_run_no_dotnet_test(self):
-        p = plan("Documents/rms-feature-roadmap.md", ".github/workflows/deploy.yml", "web/src/App.tsx", "CLAUDE.md")
+    def test_documents_and_the_front_end_run_no_dotnet_test(self):
+        p = plan("Documents/rms-feature-roadmap.md", "Dockerfile", "web/src/App.tsx", "CLAUDE.md")
         self.assertEqual({}, filters(p))
         self.assertEqual([], ta.commands(p, []))
         self.assertEqual(4, len(p.left_out))
