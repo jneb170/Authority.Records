@@ -5,7 +5,7 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <summary>
 /// Raised when a name's details change. Deliberately carries no SSN: events are stored in the
 /// outbox, so the value would end up in plain text there (issue #121). The other identifiers are
-/// in the outbox until the event is delivered and a week old; the audit row masks them by their
+/// in the outbox as they were typed, for the read models; the audit row masks them by their
 /// property names (<c>AuditIdentifierNames</c>, CJIS AU-3(3)).
 /// <see cref="SocialSecurityNumberChanged"/> records that it changed;
 /// projections read the value from the Name itself. The modus operandi is free text written

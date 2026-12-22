@@ -602,9 +602,10 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      A person's identifiers are stored as keyed tokens, or only as given, in the rows of searches and of changes. In
-      text a user types, such as a reason or a description, only a number shaped like a Social Security or phone number
-      is masked, so a license number typed there stays. Rows written before 22 December 2026 keep what they held.
+      In the rows of searches and of changes, a person's identifiers are stored as keyed tokens, or as the word
+      "provided". In text a user types, such as a reason or a description, only a number shaped like a Social Security
+      or phone number is masked, so a license number typed there stays. A location's own change rows keep its street
+      address. Rows of changes written before this was deployed (built 22 December 2026) keep what they held.
     closed_by: [unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
@@ -2953,8 +2954,9 @@ controls:
     status: partly
     stops_at: >-
       Audit records have a retention floor, and calls for service a period the agency may set (with a floor in Texas).
-      There is no retention schedule for the other records, and its periods are the agency's and the state's.
-    closed_by: [1.20R PR 2, 1.20R PR 5, O15]
+      There is no retention schedule for the other records, and its periods are the agency's and the state's. Nothing
+      starts the cleanup of delivered outbox messages, which hold a person's identifiers as they were typed.
+    closed_by: [1.20R PR 2, 1.20R PR 5, unplanned, O15]
     evidence:
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
 

@@ -226,7 +226,7 @@ internal static partial class AuditLogEntryFactory
     /// <summary>
     /// The event as its row's payload: each identifier in it as its token, or as "provided", and every typed-text property
     /// scrubbed as the message's is. The outbox keeps the event as it was raised, for the handlers that build the read
-    /// models from it, and deletes it once it is delivered and a week old.
+    /// models from it.
     /// </summary>
     public static string Payload(IDomainEvent domainEvent, IAuditIdentifierTokenizer? tokenizer = null)
     {
