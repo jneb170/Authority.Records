@@ -74,13 +74,14 @@ internal static class AgencyShortcuts
     private static Dictionary<string, (string Keys, SettingDefinition By)> LeftOut(Dictionary<string, string> chosen, Func<string, string> otherwise)
     {
         var standing = new Dictionary<string, string>(chosen, StringComparer.Ordinal);
-        var leftOut = new Dictionary<string, (string, SettingDefinition)>(StringComparer.Ordinal);
+        var leftOut = new Dictionary<string, (string Keys, SettingDefinition By)>(StringComparer.Ordinal);
         while (standing.Select(c => (c.Key, Keys: c.Value, By: HeldBy(c.Key, c.Value, InUse))).FirstOrDefault(c => c.By is not null) is { By: { } by } clash)
         {
             standing.Remove(clash.Key);
             leftOut[clash.Key] = (clash.Keys, by);
         }
-        return leftOut;
+        // Who has the keys once all have given way: the one each gave way to may have given way itself.
+        return leftOut.ToDictionary(c => c.Key, c => (c.Value.Keys, HeldBy(c.Key, c.Value.Keys, InUse) ?? c.Value.By), StringComparer.Ordinal);
 
         string InUse(string key) => standing.TryGetValue(key, out var keys) ? keys : otherwise(key);
     }

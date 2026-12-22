@@ -1,4 +1,7 @@
-import type { RegionAgency, RegionSetting } from './api';
+import { QueryClient } from '@tanstack/react-query';
+import { agencySettingsQuery } from '../../api/agency';
+import { mySettingsQuery } from '../../api/mySettings';
+import { refreshRegionSettings, type RegionAgency, type RegionSetting } from './api';
 import {
   agencySummary,
   agencyGroups,
@@ -162,4 +165,13 @@ it('keeps the server order of areas and settings, and names each lock', () => {
   expect(lockName(idle)).toBe('Limit for every agency');
   expect(lockName(closeRule)).toBe('Locked for every agency');
   expect(shown(closeRule, null)).toBe('None');
+});
+
+// Read a moment ago for the shell, and good for some minutes: a lock would not be on My settings until then.
+it('has the administrator’s own page and agency settings read again after a change', async () => {
+  const client = new QueryClient();
+  const keys = [['region', 'settings'], agencySettingsQuery.queryKey, mySettingsQuery.queryKey];
+  for (const key of keys) client.setQueryData(key, {});
+  await refreshRegionSettings(client);
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
 });

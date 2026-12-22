@@ -130,6 +130,19 @@ public sealed class MySettingsTests
         Assert.Equal((("F2", SettingSource.User), ("Alt+S", SettingSource.User)), (InUse(mine, Save), InUse(mine, Modify)));
     }
 
+    /// <summary>
+    /// Two of the person's own came to have the same keys (each saved on another device), which are the agency's for a third action.
+    /// Both give way, and both to the one that has the keys, not one to the other.
+    /// </summary>
+    [Fact]
+    public void The_action_named_is_the_one_that_has_the_keys_in_the_end()
+    {
+        var mine = Person([(New, "Alt+P"), (Modify, "Alt+P")], agency: [(Save, "Alt+P")]);
+
+        Assert.Equal((Save, Save), (TakenBy(mine, New), TakenBy(mine, Modify)));
+        Assert.Equal(("Alt+N", "F2", "Alt+P"), (InUse(mine, New).Item1, InUse(mine, Modify).Item1, InUse(mine, Save).Item1));
+    }
+
     /// <summary>One that gives way goes back to the agency's keys, which another of the person's own may have: that one gives way too.</summary>
     [Fact]
     public void A_shortcut_that_gives_way_can_make_another_give_way()
