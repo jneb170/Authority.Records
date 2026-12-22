@@ -68,6 +68,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <AppNavLink to={entry.to} current={entry.to === current}>
               {entry.icon}
               <span>{entry.label}</span>
+              {entry.count}
             </AppNavLink>
           ) : (
             <a href={entry.href} className={frameStyles.navLink}>

@@ -33,6 +33,8 @@ export interface LocationPickerProps {
   error?: string | undefined;
   /** What the location is, when a screen has two ("Appearance location"); "Location" by default. */
   label?: string | undefined;
+  /** What the box starts with, such as the address another system sent: searched for at once, chosen by nobody yet. */
+  initialText?: string | undefined;
   /** Marked required (the box, while none is chosen), as the other fields mark it; the form still checks it. */
   isRequired?: boolean | undefined;
 }
@@ -60,9 +62,10 @@ function LocationSearch({
   agencyState,
   error,
   label = 'Location',
+  initialText = '',
   isRequired,
 }: LocationPickerProps) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });
