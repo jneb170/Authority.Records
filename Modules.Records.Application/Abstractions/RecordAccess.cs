@@ -172,7 +172,8 @@ public sealed class RecordAccess
     public RecordUnitSources? RecordUnits { get; }
 
     private const RecordRestrictions AllRestrictions =
-        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
+        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
+        | RecordRestrictions.HeldForCourtOrder;
 
     /// <summary>
     /// The restriction categories the user sees on every record of the agency without taking part in it:
@@ -267,8 +268,21 @@ public sealed class RecordAccess
     /// <summary>The access-list entries of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RecordAccessListEntry>? AccessLists { get; }
 
-    /// <summary>True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's).</summary>
+    /// <summary>
+    /// True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's), and may open a
+    /// record held for a court order.
+    /// </summary>
     public bool QualifiesForEveryRestriction => (UnqualifiedRestrictions & ~(int)RecordRestrictions.Sealed) == 0;
+
+    /// <summary>True when the user holds the permission for every category a person or the system marks a record with in ordinary use.</summary>
+    public bool QualifiesForEveryCategory =>
+        (UnqualifiedRestrictions & ~(int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)) == 0;
+
+    /// <summary>
+    /// The mark that hides a record from the user whatever part they took in it (roadmap 1.20, D29): the bit of
+    /// <see cref="RecordRestrictions.HeldForCourtOrder"/>, or 0 for a user who may open a held record.
+    /// </summary>
+    public int HiddenWhateverTheirPart => UnqualifiedRestrictions & (int)RecordRestrictions.HeldForCourtOrder;
 
     /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
@@ -437,6 +451,8 @@ public sealed class RecordAccess
                 (Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile),
                 (Permissions.RestrictedSensitive, RecordRestrictions.Sensitive),
                 (Permissions.RestrictedInternal, RecordRestrictions.Internal),
+                // A record held for a court order (roadmap 1.20, D29) is for whoever can carry the order out.
+                (Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder),
             }
             .Where(c => hasPermission(c.Item1))
             .Select(c => (Category: c.Item2, Scope: Held(c.Item1, true)))
@@ -525,7 +541,8 @@ public sealed class RecordAccess
             AllQualified);
 
     private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
-        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal, RecordRestrictions.None, RecordRestrictions.None));
+        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder,
+        RecordRestrictions.None, RecordRestrictions.None));
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

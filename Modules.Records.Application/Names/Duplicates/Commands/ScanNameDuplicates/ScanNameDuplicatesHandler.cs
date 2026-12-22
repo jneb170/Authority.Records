@@ -89,8 +89,6 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
         {
             return result; // no user in scope: the background scan
         }
-        if (access.SeesEveryName)
-            return result;
         var hidden = await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
             [.. _scannedNames, .. _foundPairs.SelectMany(p => new[] { p.First, p.Second }), .. _closedPairs.SelectMany(p => new[] { p.First, p.Second })],
             cancellationToken);

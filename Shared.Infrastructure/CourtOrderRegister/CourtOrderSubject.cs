@@ -1,0 +1,42 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>What a removal takes away: the lines of an order being carried out, or what the journal says an order already took.</summary>
+/// <param name="Kept">Records the order keeps, or that were set aside from it: one of them reached by the walk refuses the order.</param>
+/// <param name="Again">
+/// The removal is repeated because a restored backup brought its records back (D29). What needed a person's answer was answered
+/// before it was carried out the first time, so it is not asked again; a doubt about anything the journal does not name still is.
+/// </param>
+internal sealed record CourtOrderSubject(
+    Guid OrderId, Guid JurisdictionId, Guid AgencyId, IReadOnlyList<CourtOrderSubjectLine> Lines,
+    IReadOnlyList<(string RecordType, Guid RecordId)> Kept, bool Again)
+{
+    public static CourtOrderSubject Of(CourtOrder order) => new(
+        order.Id, order.JurisdictionId, order.AgencyId,
+        order.ScopeLines.Where(l => l.Disposition == CourtOrders.Remove).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
+            .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, null)).ToList(),
+        order.ScopeLines.Where(l => l.Disposition != CourtOrders.Remove).Select(l => (l.RecordType, l.RecordId))
+            .Concat(order.SetAsides.Select(s => (s.RecordType, s.RecordId))).ToList(),
+        Again: false);
+}
+
+/// <param name="Journaled">For a removal repeated: what the journal says went with the line.</param>
+internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid RecordId, CourtOrderJournaledLine? Journaled);
+
+/// <summary>What the journal says went with one line.</summary>
+/// <param name="EntryId">The entry that says so; the latest, of a line carried out twice with a restore in between.</param>
+internal sealed record CourtOrderJournaledLine(Guid EntryId, IReadOnlyList<CourtOrderJournalContent> Contents)
+{
+    /// <summary>The rows, by table: the id of each, or where the table's rows have none, the column and the id each was found by.</summary>
+    public IEnumerable<(string Table, string? Column, Guid Id)> Rows =>
+        Contents.SelectMany(c => c.Rows.SelectMany(t => t.Value.Select(row => Read(t.Key, row)))).Distinct();
+
+    /// <summary>One row as the journal writes it: an id, or <c>Column=id</c>.</summary>
+    /// <exception cref="FormatException">It is neither.</exception>
+    public static (string Table, string? Column, Guid Id) Read(string table, string row) =>
+        row.IndexOf('=', StringComparison.Ordinal) is var at and > 0
+            ? (table, row[..at], Guid.Parse(row[(at + 1)..]))
+            : (table, null, Guid.Parse(row));
+}

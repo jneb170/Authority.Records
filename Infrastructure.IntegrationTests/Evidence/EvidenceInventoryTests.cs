@@ -220,8 +220,8 @@ public abstract class EvidenceInventoryScenarios : IDisposable
             Description = "A backpack",
         });
         db.PropertyItems.Add(property);
-        await db.SaveChangesAsync();
-        var intake = new EvidenceIntake(Jurisdiction, by.AgencyId, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+        var report = await TestReports.SaveIncidentAsync(db, Jurisdiction, by.AgencyId);
+        var intake = new EvidenceIntake(Jurisdiction, by.AgencyId, tag, property.Id, InvolvementOwnerTypes.Incident, report, 1,
             ReportPropertySnapshot.Of(property, Officer.Id),
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, EvidenceRetentionClasses.General, null, null),
             new EvidenceStateRules([], false, false), new EvidencePackage(1, "PaperBag", "S-1", null, null, null), null);

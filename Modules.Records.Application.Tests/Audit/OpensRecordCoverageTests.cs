@@ -62,8 +62,10 @@ public sealed class OpensRecordCoverageTests
             Assert.False(AuditRequestRule.For(Assert.Single(all, t => t.Name == name)).OpensRecord, name);
 
         // Every marked view answers with a whole record, is a print or export, or is one of the hand-marked views.
-        // The release workbench (1.19) and a file's content view (roadmap 1.8, D24: the record's content leaving the screen).
-        var handMarked = new HashSet<string>(StringComparer.Ordinal) { "GetReleaseCopyQuery", "GetAttachmentContentQuery" };
+        // The release workbench (1.19), a file's content view (roadmap 1.8, D24: the record's content leaving the screen), and a name
+        // record, which carries no restriction but the mark of one held for a court order (roadmap 1.20, D29).
+        var handMarked = new HashSet<string>(StringComparer.Ordinal)
+            { "GetReleaseCopyQuery", "GetAttachmentContentQuery", "GetNameByIdQuery", "GetNameByRecordNumberQuery" };
         var marked = all.Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind == AuditKind.View)
             .Where(t => AuditRequestRule.For(t).OpensRecord)
             .Where(t => !(ResponseType(t) is { } r && WholeRecords.Contains(r.Name)) && !handMarked.Contains(t.Name))
@@ -86,6 +88,9 @@ public sealed class OpensRecordCoverageTests
     [InlineData("GetReleaseCopyQuery")]
     [InlineData("GetAttachmentContentQuery")]
     [InlineData("DownloadAttachmentCommand")]
+    [InlineData("GetNameByIdQuery")]
+    [InlineData("GetNameByRecordNumberQuery")]
+    [InlineData("PrintNameReportCommand")]
     public void The_opens_of_each_record_are_marked(string requestName)
     {
         var request = Assert.Single(CommandAuthorizationCoverageTests.RequestTypes(), t => t.Name == requestName);
@@ -113,7 +118,6 @@ public sealed class OpensRecordCoverageTests
     {
         ["ExportNameListCommand"] = "the name index, a shared index (D29); no incident, arrest, citation or case",
         ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
-        ["PrintNameReportCommand"] = "a name's record, in the shared name index (D29); it lists no incident, arrest, citation or case",
         ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
         ["PrintCourtOrderReturnPackageCommand"] = "it opens every record on the order, and its own row may not name one (1.20, D21, "
             + "D25): its handler writes the row of each restricted record, without the order (CourtOrderReturnPackageTests)",

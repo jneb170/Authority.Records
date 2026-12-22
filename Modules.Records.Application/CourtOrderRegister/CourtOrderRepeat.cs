@@ -1,0 +1,107 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>A record an order removes, by the scope line that names it.</summary>
+public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Guid RecordId);
+
+/// <summary>
+/// What removing an order's records asks of this layer when no user sends it (roadmap 1.20 PR 4c, D29): a restored backup brought
+/// them back, and the check after a restore removes them again. The command shares what is the same.
+/// </summary>
+public sealed class CourtOrderRepeat
+{
+    private readonly CourtOrder _order;
+    private readonly IReadOnlyCollection<Guid> _removedLines;
+    private readonly IReadOnlyList<CourtOrderCopy> _copies;
+
+    private CourtOrderRepeat(CourtOrder order, IReadOnlyCollection<Guid> removedLines, IReadOnlyList<CourtOrderCopy> copies) =>
+        (_order, _removedLines, _copies) = (order, removedLines, copies);
+
+    /// <summary>
+    /// The order, when the backup holds it as it was just before it was carried out, with the list of the copies that left (D30),
+    /// which is read before the records it is read from are removed again. Null for an order the backup does not hold, or holds as
+    /// it was at another moment: what is true of it now is then a person's to say.
+    /// </summary>
+    /// <param name="access">Every record of the order's agency: the check works for nobody in particular.</param>
+    /// <param name="removedLines">Every line the order removed, those included that something stands in the way of now.</param>
+    public static async Task<CourtOrderRepeat?> FindAsync(
+        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyCollection<Guid> removedLines, TimeZoneInfo zone,
+        CancellationToken cancellationToken)
+    {
+        var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken);
+        if (order is null || !order.WasCarriedOutAs(removedLines))
+            return null;
+        return new CourtOrderRepeat(order, removedLines, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
+    }
+
+    /// <summary>
+    /// Writes on the order what carrying it out wrote on it the first time, for all of its lines or for those that nothing stands in
+    /// the way of. What an earlier part wrote stays and is added to: the records it was read from are gone. The caller saves.
+    /// </summary>
+    /// <param name="restricted">The removed lines whose record not everyone could open, read before anything was deleted.</param>
+    /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
+    public async Task CompleteAsync(
+        IApplicationDbContext db, CourtOrderRemovalResult done, IReadOnlySet<Guid> restricted, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
+    {
+        // A line that went with an earlier part was counted then: the journal names its rows each time, whether or not they are there.
+        var counted = _order.ScopeLines.Where(l => l.JournalEntryId is not null).Select(l => l.Id).ToHashSet();
+        db.CourtOrderStoreCounts.AddRange(done.Counts.Where(c => !counted.Contains(c.LineId)));
+        var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == _order.Id).ToListAsync(cancellationToken);
+        var left = CourtOrderCopies.NotStored(_copies, stored);
+        // The latest first, as in the list: what left since stands before what was stored.
+        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(_order.Id, left, from: stored.Count == 0 ? 0 : stored.Min(c => c.Position) - left.Count));
+        _order.CarryOutAgain(_removedLines, done.Lines, restricted, carriedOutAtUtc);
+    }
+
+    internal static IEnumerable<CourtOrderCopyLeft> CopiesLeft(Guid orderId, IReadOnlyList<CourtOrderCopy> copies, int from = 0) =>
+        copies.Select((c, i) => new CourtOrderCopyLeft(
+            orderId, from + i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId));
+
+    /// <summary>
+    /// Keeps a rebuild of the read models from starting while records are removed, which would write back what it had read of them;
+    /// null when one is running now.
+    /// </summary>
+    public static IDisposable? TryHoldRebuilds(Guid jurisdictionId)
+    {
+        try
+        {
+            return RebuildReadModelsHandler.Begin(jurisdictionId);
+        }
+        catch (DomainException ex) when (ex.Code == RebuildReadModelsHandler.AlreadyRunningCode)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes again the copies of the records that stay, in the transaction that removed the others.</summary>
+    public static Task ResyncAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CourtOrderSurvivors survivors, CancellationToken cancellationToken) =>
+        CourtOrderResync.RunAsync(db, jurisdictionId, agencyId, survivors, cancellationToken);
+
+    /// <summary>For each arrest and citation removed, by its line, its person's name record and every record merged into it.</summary>
+    public static async Task<ILookup<Guid, Guid>> PersonNamesAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrderRemovedRecord> removed, CancellationToken cancellationToken)
+    {
+        List<Guid> Of(string type) => removed.Where(l => l.RecordType == type).Select(l => l.RecordId).ToList();
+        var arrests = Of(CourtOrders.ArrestRecord);
+        var citations = Of(CourtOrders.CitationRecord);
+        var people = (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id) && a.NameId != null)
+                .Select(a => new { a.Id, NameId = a.NameId!.Value }).ToListAsync(cancellationToken))
+            .Concat(await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => citations.Contains(c.Id) && c.DefendantNameId != null)
+                .Select(c => new { c.Id, NameId = c.DefendantNameId!.Value }).ToListAsync(cancellationToken)).ToList();
+        if (people.Count == 0)
+            return Array.Empty<(Guid, Guid)>().ToLookup(x => x.Item1, x => x.Item2);
+        var standing = (await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, people.Select(p => p.NameId).Distinct().ToList(), cancellationToken))
+            .ToLookup(s => s.Value, s => s.Key);
+        return people.SelectMany(p => standing[p.NameId].Append(p.NameId).Distinct()
+                .Select(name => (Line: removed.First(l => l.RecordId == p.Id).LineId, Name: name)))
+            .ToLookup(x => x.Line, x => x.Name);
+    }
+}

@@ -11,7 +11,8 @@ GitHub push (master)
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
                                         ├── app    :8080     Blazor Server UI (Modules.Records.UI)
                                         │     ├── volume app-keys     → /data/keys     (Data Protection keys)
-                                        │     └── volume app-uploads  → /data/uploads  (mugshots, attachments; served only by authorized routes)
+                                        │     ├── volume app-uploads  → /data/uploads  (mugshots, attachments; served only by authorized routes)
+                                        │     └── volume app-court-orders → /data/court-order-journal  (which records court orders removed)
                                         └── db     :5432     PostgreSQL 16: the records and accounts, reachable from app only
                                               └── volume pg-data      → databases authority_app, authority_auth
 ```
@@ -436,6 +437,10 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   the cutover would start on them. Once the first deploy after 1.6D PR 8 has passed, delete the
   volume on the host: `cd /opt/authority-records && docker volume rm authority-records_app-db`.
   The runbook's "Back up" covers the keys and the uploads.
+- **The court order journal** (the `app-court-orders` volume, roadmap 1.20) is copied off the box apart from
+  the rest, after each order that is carried out, and is never put back to an older state: it is what tells the app, after a
+  restore, which records a court ordered removed. No deploy, rollback or reset touches it. The runbook's "Back up" and
+  "After a restore" say how.
 
 ### Scaling
 

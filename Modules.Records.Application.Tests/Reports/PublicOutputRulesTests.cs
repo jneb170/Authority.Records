@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Tests.Reports;
 /// <summary>
 /// Every record restriction is classified for outputs that leave the agency (roadmap 1.21, D37), so a value added later fails
 /// closed until it is: dropped from the blotter, and refusing public statistics. This is the spec's
-/// <c>PublicOutputRestrictionCoverageTests</c>; 3.3's nondisclosure and held marks need a row here when they are added.
+/// <c>PublicOutputRestrictionCoverageTests</c>; 3.3's nondisclosure mark needs a row here when it is added.
 /// </summary>
 public sealed class PublicOutputRestrictionCoverageTests
 {
@@ -34,6 +34,7 @@ public sealed class PublicOutputRestrictionCoverageTests
     {
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sealed));
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Internal));
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.HeldForCourtOrder));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Juvenile));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sensitive));
         // A record carrying both is dropped: dropping says nothing, leaving out is counted.
@@ -44,19 +45,21 @@ public sealed class PublicOutputRestrictionCoverageTests
     [Fact]
     public void A_restriction_no_row_classifies_fails_closed()
     {
-        const int later = 16; // a flag 3.3 might add
+        const int later = 32; // a flag 3.3's nondisclosure might add
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter(later));
         Assert.NotEqual(0, later & PublicOutputRestrictions.Unknown);
-        Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal)
+        Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
+                              | RecordRestrictions.HeldForCourtOrder)
                         & PublicOutputRestrictions.Unknown);
     }
 
     [Fact]
-    public void Public_statistics_count_every_classified_restriction_unless_the_agency_leaves_sealed_and_internal_out()
+    public void Public_statistics_count_every_restriction_but_the_held_ones_unless_the_agency_leaves_sealed_and_internal_out()
     {
-        Assert.Equal(0, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
+        // A record a court order removed, back from a restored backup (1.20, D29), is counted under no choice: it should not be there.
+        Assert.Equal((int)RecordRestrictions.HeldForCourtOrder, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
         var leftOut = PublicOutputRestrictions.NotCountedInStatistics(countRestricted: false);
-        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal), leftOut);
+        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder), leftOut);
     }
 }
 

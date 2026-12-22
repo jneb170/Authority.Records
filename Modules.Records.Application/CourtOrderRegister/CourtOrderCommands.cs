@@ -417,7 +417,7 @@ internal static class CourtOrderRules
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)
         && access.ReadScopeOf(line.RecordType) == PermissionScope.Agency
-        && (!line.WasRestricted || (access.QualifiesForEveryRestriction && access.CanSeeDeletedOwner(line.RecordType)));
+        && (!line.WasRestricted || (access.QualifiesForEveryCategory && access.CanSeeDeletedOwner(line.RecordType)));
 
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a

@@ -29,6 +29,7 @@ against this deployment when written. Rehearse them on a local instance first.
 | SQLite files | `app.db` and `auth.db` (and the `predeploy` and `prereset` copies) on volume `app-db`, mounted nowhere since 1.6D PR 8 | The demo as it was before the 1.6D cutover; nothing reads them. `auth.db` holds every account, password hash and authenticator key of that day, so the owner deletes the volume (see "Back up") |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
 | Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `incoming/` is the upload buffer, emptied of day-old files at start-up | |
+| Court order journal | Volume `app-court-orders`: small files that say which records court orders removed (roadmap 1.20), by internal id; the same entries are in the accounts database | What the app removes again after a restore. `deploy.sh` never touches it. Backed up apart from everything else: see "Back up" |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
 | Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only from the nightly run (`nightly.yml`) or a manual run, never on a push or a pull request |
 
@@ -323,6 +324,29 @@ fails closed (an interface message is tried again until its tries run out, then 
 volume or the accounts database if one can be found: a running server reads a key again once its Data Protection key
 is back, with no restart. There is no other way to read those values.
 
+**The journal of carried-out court orders (roadmap 1.20, D29) is backed up apart.** An expunction deletes records for
+good, and an old backup still has them. The only thing that knows they must go again is the journal: one entry for each
+record removed, kept in the accounts database and as files on the `app-court-orders` volume. It holds internal ids and
+digests and no name, but beside an old records backup it would show which of that backup's records were expunged, so
+protect it as you protect the backups. After each order that is carried out, and at least as often as the databases, copy it
+off the host to a place of its own:
+
+```bash
+(umask 077; docker run --rm -v authority-records_app-court-orders:/v:ro alpine tar czf - -C /v . > court-orders.tgz.new \
+  && tar tzf court-orders.tgz.new > /dev/null && mv court-orders.tgz.new court-orders.tgz)
+```
+
+- Keep only the newest copy that is complete: an entry is never changed, so the newest holds every earlier one. The command
+  replaces the copy you have only when the new one could be written and read back, and so should whatever takes it off the host.
+- **It is not part of the set above, and is never put back to the day of a database backup.** An instance snapshot holds
+  the journal as it was when the snapshot was taken, both homes of it, so after an order was carried out the snapshots
+  from before it know nothing of it. The copy taken since is then the only thing that does.
+- Keep it where few can write. The check after a restore removes records on its word, and its digests show damage, not
+  who wrote an entry: they are made without a key.
+- Lose the journal in both homes and nothing in the system knows what an old backup must not bring back, and the agency
+  cannot simply ask for the order again: the clerk of court gives a copy of an expunction order only to the person it is
+  about, unless the court orders otherwise (Code of Criminal Procedure 55A.356(c-1)).
+
 **The SQLite files from before the 1.6D cutover** are on the `app-db` volume, which nothing has mounted since 1.6D
 PR 8. They are not part of a backup: `auth.db` holds every account, password hash and authenticator key as they were on
 the cutover day, and deploying a commit from before the cutover would start on them (see "Roll back"). The owner
@@ -384,7 +408,9 @@ retention matching the agency's records schedule, and a tested restore.
 ## Restore
 
 **Whole instance (from the guide):** create a new instance from a snapshot in the
-Lightsail console, then move the static IP to it. Everything since the snapshot is lost.
+Lightsail console, then move the static IP to it. Everything since the snapshot is lost, the
+newest entries of the court order journal among it: before you move the static IP, put the
+newest copy of the journal back and check, as "After a restore" says.
 
 **A database from a dump (not yet exercised):**
 
@@ -407,15 +433,65 @@ Lightsail console, then move the static IP to it. Everything since the snapshot 
 
    The same for `authority_auth` if it is affected. If `pg_restore` fails, stop here: do
    not start the app on that database. Restoring the accounts without the records (or the
-   reverse) is fine for the demo; an agency restores both from one set. An older accounts
+   reverse) is fine for the demo; an agency restores both from one set. **Leave the court order
+   journal (the `app-court-orders` volume) as it is**: it has to be newer than the backup. An older accounts
    dump brings back the accounts as they were: an account disabled, a password changed or
    a second factor reset since then is undone, so do those again before people sign in.
 5. Restore keys and uploads from the same set if they are affected.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
    that lacks a table or column.
-7. Rebuild read models from the Admin read-model rebuild page, and verify as after a
+7. Do what "After a restore: records a court ordered removed" says, before anybody uses the system.
+8. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.
+
+### After a restore: records a court ordered removed
+
+A backup from before a court order was carried out brings the expunged records back. The app checks for that by itself
+(roadmap 1.20 PR 4c), at each start before it answers anyone, and in each maintenance window (the first request after five quiet minutes): it holds the records database
+and the files against the journal, removes again what is back, and hides what it cannot remove from everyone but the
+people who carry court orders out (`court-order.carry-out`). A rollback is a restore too (`deploy.sh` puts the databases
+of before the deploy back); the nightly reset is not (an empty database has nothing to remove).
+
+1. **Is the journal the newest there is?** After a restore of databases alone it is: the volume was not touched. On an
+   instance made from a snapshot, or when the volume was lost, lay the newest copy over what is there. That loses nothing,
+   because an entry is never changed. Then start the app again, so that it checks:
+
+   ```bash
+   cd /opt/authority-records
+   docker compose stop app
+   docker run --rm -i -v authority-records_app-court-orders:/v alpine tar xzf - -C /v < court-orders.tgz
+   docker compose start app
+   ```
+
+   That keeps each file's owner and mode. A file put there any other way must be readable by the app's user (uid 1654):
+   one it cannot read is reported as damaged, and the copy of that entry in the accounts database is used. When that
+   database was restored to before the order, it has no such copy: nothing says then which records the entry is about, so none
+   is removed or hidden until the file can be read. Make it the app user's and restart the app.
+
+2. **Read the answer.** `docker compose exec -T caddy wget -q -O - http://app:8080/health/ready` lists `restore`.
+   `Healthy`: nothing is back, or what was back is removed again. `Degraded` (the answer is still 200, so it never
+   undoes a deploy): something waits for a person, or the check did not end.
+   `docker compose logs app | grep -i "court order"` says what was done and what is left, by the order's id and in counts,
+   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`). The audit
+   alert "Records a court order removed are back" is raised for every order the check removed records for again, also when
+   nothing is left to do (records the system deletes by itself are something a person should know of), and once for
+   each order something is left of. If you restored nothing, an alert means that somebody changed the database, the files or
+   the journal: treat it as a suspected security incident.
+3. **Do what is left.** The check tries again in each maintenance window and at each start (restart the app to have it
+   check now), and `restore` is `Healthy` once nothing is left:
+
+   | What it says | What to do |
+   |---|---|
+   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first |
+   | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed, or from while it could not be matched. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
+   | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person, and so may a proposed update that waits on somebody else's name. Read them |
+   | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, the records they name are hidden, and whoever reads the entry decides. A file that cannot be read, of an entry the accounts database does not have, names none: make it readable (step 1) |
+   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
+   | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
+
+   **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not
+   understand (written by a newer image, before a rollback) hides its records until the newer image runs again.
 
 **Restore drill.** A backup that has never been restored is a hope. For any deployment
 holding real records, restore the latest backup to a scratch machine on a schedule, start
@@ -442,6 +518,8 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | `Audit alert opened: …` (critical) | An audit alert opened (1.4 PR 5e): an audit row could not be written (`WriteFailed`), rows waited more than 15 minutes for the sealer (`SealerBehind`), a break (`Break`), an audit key that cannot be read (`KeyUnavailable`), or no completed verification in 48 hours (`VerifierOverdue`). It is in `auth.AuditAlerts` and stays open until acknowledged; see "Audit alerts" below |
 | `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IntegrityKey` was changed or removed (a deliberate change logs this too): a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume, or the earlier configured key, if that was not intended |
 | `The field key …` or `The digest key … of the field key ring cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or the accounts database restored without it: a new key was made. What the old field key protected (interface message content) cannot be opened; content digested with an old digest key no longer matches a repeat of it. See "Back up", the field key ring |
+| `… are back, as after a restored backup, and could not be removed again. They are hidden …` (error), or `… could be neither removed nor hidden …` (critical) | A restored database brought back records a court ordered removed. See "After a restore: records a court ordered removed" |
+| `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
 | `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
@@ -524,7 +602,8 @@ not depend on the records database), or is refreshed (its count and when it was 
 open for the same log, for: an audit row that could not be written (`WriteFailed`, on the failed row's log: a read refused
 or a change that went on without its access row), rows waiting more than 15 minutes for the sealer (`SealerBehind`), each
 break (`Break`, one per break record), an audit key that cannot be read (`KeyUnavailable`: the integrity key at a start, or
-an identifier, user-name or evidence custody key), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
+an identifier, user-name or evidence custody key), records a court ordered removed that a restored backup brought back and
+that somebody has to deal with (`RestoredRecords`, roadmap 1.20 PR 4c: on the jurisdiction's integrity log), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
 `auth.AuditVerifierRuns`, or from the epoch's start). Each opening logs `Audit alert opened: …` as critical and, but for a
 break (whose `BreakDetected` row stands for it), writes an `AlertOpened` `Integrity` row. A failed write's alert is written
 by the alert monitor within seconds, not on the request's path. `Audit__AlertWebhookUrl` in `app.env` (an absolute http or
@@ -557,7 +636,8 @@ deletes messages delivered, and dead letters queued again, more than 7 days ago,
 the count when it deleted any; `OutboxCleanup__RetentionPeriod` (`7.00:00:00`, from a day to 365) and
 `OutboxCleanup__ExecutionInterval` (`06:00:00`, from a minute to a day) change the two times, and a message that was not delivered is never deleted), lock
 cleanup (expired record locks), scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
-until the app has been idle. The audit sealer chains audit rows, and the refusal drain
+until the app has been idle. The coordinator also runs the check for records a court ordered removed (`CourtOrderRestoreCheck`;
+see "After a restore"). The audit sealer chains audit rows, and the refusal drain
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows
 of refused attempts queued in `RestrictedRefusalChecks` within seconds of each attempt; a check
 that stays there, with a critical "could not be recorded yet" log line, is one the audit store

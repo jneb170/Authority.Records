@@ -224,8 +224,9 @@ public sealed class RecordVisibilityCoverageTests
         // arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
         ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
-        // order is refused. The refusal names the line, and says why only to who can open the record.
-        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 1,
+        // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
+        // filings, for the incidents whose evidence they hold (1.20 PR 4c).
+        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 2,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>

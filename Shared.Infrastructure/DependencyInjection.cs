@@ -91,6 +91,9 @@ public static class DependencyInjection
         services.AddSingleton<CourtOrderRegister.ICourtOrderJournalStore, CourtOrderRegister.CourtOrderJournalFileStore>();
         services.AddSingleton<CourtOrderRegister.CourtOrderAfterCommit>();
         services.AddSingleton<ICourtOrderExecutor, CourtOrderRegister.CourtOrderExecutor>();
+        // PR 4c: what a restored backup brought back is removed again or hidden, at start-up and in each maintenance window.
+        services.AddSingleton<CourtOrderRegister.CourtOrderRestoreStatus>();
+        services.AddSingleton<CourtOrderRegister.CourtOrderRestoreCheck>();
         services.AddHostedService<CourtOrderRegister.CourtOrderAfterCommitService>();
 
         var dbProvider = DatabaseProviderResolver.Resolve(configuration);
