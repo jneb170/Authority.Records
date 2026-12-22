@@ -76,37 +76,6 @@ public sealed class FieldContactReadTests : FieldContactHarness
         }
     }
 
-    private async Task LinkAsync(Guid contactId, string type, Guid recordId, string? reason = null) =>
-        await WithLockAsync(contactId, () => Send(new LinkFieldContactCommand(contactId, type, recordId, reason)));
-
-    private async Task<Guid> CitationAsync()
-    {
-        var record = await Send(new CreateCitationCommand("Speeding", TestInfrastructure.TestAgencyTime.Now.AddHours(-1), []));
-        await using var db = CreateDb();
-        return await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == record).Select(c => c.Id).SingleAsync();
-    }
-
-    private async Task<Guid> ArrestAsync(Guid nameId)
-    {
-        var record = await Send(new CreateArrestCommand(nameId, TestInfrastructure.TestAgencyTime.Now.AddHours(-1), []));
-        await using var db = CreateDb();
-        return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == record).Select(a => a.Id).SingleAsync();
-    }
-
-    private async Task<Guid> VehicleAsync()
-    {
-        var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails
-        {
-            VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
-        });
-        vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
-            new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));
-        await using var db = CreateDb();
-        db.Vehicles.Add(vehicle);
-        await db.SaveChangesAsync();
-        return vehicle.Id;
-    }
-
     /// <summary>A stop with a named driver, a passenger nobody identified, a vehicle of the index and a frisk.</summary>
     private async Task<(Guid Id, Guid Driver, Guid Vehicle, FieldContactEntry Entry)> StopAsync()
     {
@@ -914,5 +883,35 @@ public sealed class FieldContactReadTests : FieldContactHarness
             () => Send(new UpdateFieldContactCommand(contact, SentBack(form), null, form.Version))));
         Assert.Equal(before.Narrative, (await StoredAsync(contact)).Narrative);
         Assert.Contains("Alma", (await ViewAsync(contact)).Narrative);
+    }
+
+    /// <summary>The two texts among a stop's answers (PR 5) are screened, kept and refused as the contact's own are.</summary>
+    [Fact]
+    public async Task A_stops_typed_answers_that_name_the_victim_are_withheld_and_kept()
+    {
+        var (_, incident, _, _, _) = await VictimAsync();
+        var typed = StopAnswers("Arrest") with
+        {
+            Searched = true, SearchReason = "Consent", ContrabandFound = true, ContrabandKind = "Other", ContrabandLedToArrest = true,
+            ContrabandDescription = "Letters to Alma Pseudovictim", OffenseText = "Stalking Alma Pseudovictim",
+        };
+        var stop = await DraftStopAsync(typed);
+        await LinkAsync(stop, InvolvementOwnerTypes.Incident, incident);
+        var recorded = (await StoredAsync(stop)).StopData!;
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        var shown = (await ViewAsync(stop)).StopData!;
+        Assert.Equal(("Letters to [A.B.]", "Stalking [A.B.]", true), (shown.Answers.ContrabandDescription, shown.Answers.OffenseText, shown.TextWithheld));
+        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(shown), StringComparison.Ordinal);
+
+        // Sent back as shown they stay as recorded; a rewrite of one is refused, and so is a change of kind, which would drop them.
+        await RecordAsync(stop, shown.Answers with { Gender = "Male" });
+        Assert.Equal(recorded with { Gender = "Male" }, (await StoredAsync(stop)).StopData);
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => RecordAsync(stop, shown.Answers with { OffenseText = null }));
+        Assert.Equal("StopData.OffenseText", Assert.Single(refused.Errors).PropertyName);
+        refused = await Assert.ThrowsAsync<ValidationException>(async () =>
+            await SaveAsync(stop, await AsItIsAsync(stop) with { Kind = FieldContactKind.Detention }));
+        Assert.Equal("Details.Kind", Assert.Single(refused.Errors).PropertyName);
+        Assert.NotNull((await StoredAsync(stop)).StopData);
     }
 }

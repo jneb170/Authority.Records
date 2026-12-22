@@ -1336,7 +1336,8 @@ public static class SettingsCatalog
             Title = "Required to issue a citation",
             Description = "What a citation must carry before it can be issued, beyond the legal minimum (defendant name and address, " +
                           "offense with its date, time and place, officer, court and court address, and the appearance date and time), " +
-                          "which is always required and is not part of this setting. None requires nothing more.",
+                          "which is always required and is not part of this setting. The motor vehicle stop is asked for only where the " +
+                          "state has stop data recorded and field contacts are switched on. None requires nothing more.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = CitationIssueRequirements.Optional.Select(o => new SettingChoice(o.Code, o.Label)).ToList(),
             DefaultFor = _ => string.Join(",", CitationIssueRequirements.RecommendedOptional),

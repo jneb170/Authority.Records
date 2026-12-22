@@ -118,17 +118,24 @@ public sealed class RecordStopContactCommandValidator : AbstractValidator<Record
     {
         RuleFor(x => x.RecordType).Must(StopRecords.MayComeFromStop).WithMessage(StopRecords.RecordTypeMessage);
         RuleFor(x => x.RecordId).NotEmpty();
-        RuleFor(x => x.Details).NotNull().ChildRules(d =>
+        RuleFor(x => x.Details).NotNull();
+        // Named as the caller sends them, which is beside each other and not within "Details".
+        When(x => x.Details is not null, () =>
         {
-            d.RuleFor(x => x.StopData).NotNull().SetValidator(new FieldContactStopDataValidator());
-            d.RuleFor(x => x.ContactedAt).NotEqual(default(DateTimeOffset)).WithMessage("The date and time of the stop are not valid.");
-            d.RuleFor(x => x.EndedAt).GreaterThanOrEqualTo(x => x.ContactedAt).When(x => x.EndedAt is not null && x.ContactedAt is not null)
-                .WithMessage("The stop cannot end before it began.");
-            d.RuleFor(x => x.LocationId).NotEqual(Guid.Empty).WithMessage("The place of the stop is not known.");
-            d.RuleFor(x => x.LocationDetail).MaximumLength(FieldContact.LocationDetailMaxLength);
-            d.RuleFor(x => x.LegalBasis).MaximumLength(FieldContact.LegalBasisMaxLength);
-            d.RuleFor(x => x.Narrative).MaximumLength(FieldContact.NarrativeMaxLength);
-            d.RuleFor(x => x.Vehicle!).SetValidator(new FieldContactVehicleEntryValidator()).When(x => x.Vehicle is not null);
+            RuleFor(x => x.Details.StopData).NotNull().WithMessage("Give the stop data.")
+                .SetValidator(new FieldContactStopDataValidator()).OverridePropertyName(nameof(StopContactEntry.StopData));
+            RuleFor(x => x.Details.ContactedAt).NotEqual(default(DateTimeOffset)).WithMessage("The date and time of the stop are not valid.")
+                .OverridePropertyName(nameof(StopContactEntry.ContactedAt));
+            RuleFor(x => x.Details.EndedAt).GreaterThanOrEqualTo(x => x.Details.ContactedAt)
+                .When(x => x.Details.EndedAt is not null && x.Details.ContactedAt is not null)
+                .WithMessage("The stop cannot end before it began.").OverridePropertyName(nameof(StopContactEntry.EndedAt));
+            RuleFor(x => x.Details.LocationId).NotEqual(Guid.Empty).WithMessage("The place of the stop is not known.")
+                .OverridePropertyName(nameof(StopContactEntry.LocationId));
+            RuleFor(x => x.Details.LocationDetail).MaximumLength(FieldContact.LocationDetailMaxLength).OverridePropertyName(nameof(StopContactEntry.LocationDetail));
+            RuleFor(x => x.Details.LegalBasis).MaximumLength(FieldContact.LegalBasisMaxLength).OverridePropertyName(nameof(StopContactEntry.LegalBasis));
+            RuleFor(x => x.Details.Narrative).MaximumLength(FieldContact.NarrativeMaxLength).OverridePropertyName(nameof(StopContactEntry.Narrative));
+            RuleFor(x => x.Details.Vehicle!).SetValidator(new FieldContactVehicleEntryValidator()).When(x => x.Details.Vehicle is not null)
+                .OverridePropertyName(nameof(StopContactEntry.Vehicle));
         });
     }
 }

@@ -1085,6 +1085,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
             foreach (var kind in Enum.GetNames<FieldContactKind>())
                 AssertRows(PageItems(await GetOkAsync(client, $"{contacts}?kind={kind}&{max}")).Count, kind != nameof(FieldContactKind.Observation), $"contacts of kind {kind}");
+            // The seeded stop holds its stop data, so no citation or arrest that says it came from one is missing any.
+            Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}?stopReason=MovingTrafficViolation&hasStopData=true&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?hasStopData=false&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/citations?stopDataMissing=true&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?stopDataMissing=true&{max}")));
             Assert.Equal(4, PageItems(await GetOkAsync(client, $"{contacts}?status=Submitted&{max}")).Count);
             Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?status=Draft&{max}")));
             Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?deleted=true&{max}")));
@@ -1098,8 +1103,13 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 var id = item.GetProperty("id").GetGuid();
                 var contact = await GetOkAsync(client, $"{contacts}/{id}");
                 Assert.Equal(id, (await GetOkAsync(client, $"{contacts}/by-number/{item.GetProperty("recordNumber").GetInt64()}")).GetProperty("id").GetGuid());
-                Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reasonId={item.GetProperty("reasonId").GetGuid()}&{max}")),
-                    i => i.GetProperty("id").GetGuid() == id);
+                // A stop's reason is in its stop data, not one of the agency's.
+                if (item.GetProperty("reasonId") is { ValueKind: not JsonValueKind.Null } reason)
+                    Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reasonId={reason.GetGuid()}&{max}")),
+                        i => i.GetProperty("id").GetGuid() == id);
+                else
+                    Assert.Equal((nameof(FieldContactKind.MotorVehicleStop), "Moving traffic violation"),
+                        (item.GetProperty("kind").GetString(), item.GetProperty("reason").GetString()));
                 var officer = contact.GetProperty("officers")[0].GetProperty("userId").GetGuid();
                 Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reportingOfficerUserId={officer}&{max}")), i => i.GetProperty("id").GetGuid() == id);
                 foreach (var link in contact.GetProperty("links").EnumerateArray())

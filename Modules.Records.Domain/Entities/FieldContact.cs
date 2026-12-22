@@ -101,8 +101,8 @@ public sealed record FieldContactSubmitRules(
     /// <summary>The items of <see cref="ActionsNeedingBasis"/> that are a search and not a frisk, which the stop data asks about too.</summary>
     public IReadOnlySet<Guid> SearchActions { get; init; } = new HashSet<Guid>();
 
-    /// <summary>An arrest the contact is linked to has charges, which are the offense charged that a stop's data asks for.</summary>
-    public bool LinkedArrestHasCharges { get; init; }
+    /// <summary>The arrests the contact is linked to that have charges, which are the offense charged that a stop's data asks for.</summary>
+    public IReadOnlySet<Guid> ChargedArrests { get; init; } = new HashSet<Guid>();
 }
 
 /// <summary>
@@ -369,6 +369,12 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         EnsureChangeable(context);
         if (ContactStatus != FieldContactStatus.Draft)
             throw new DomainException(StatusCode, "This contact is already submitted.");
+        if (rules.StopCodes is not null)
+        {
+            // Asked again: a record that was deleted when the result was changed may have been restored since.
+            foreach (var link in LiveLinks(rules))
+                EnsureResultAgrees(StopData, link.RecordType);
+        }
         EnsureComplete(rules);
 
         ContactStatus = FieldContactStatus.Submitted;
@@ -530,7 +536,9 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     {
         if (StopData is not { } answers)
             return ["Record the stop data."];
-        var missing = answers.Missing(codes, rules.LinkedArrestHasCharges).ToList();
+        // Asked of the ties as they are now: taking away the arrest whose charges answered it leaves it unanswered.
+        var charged = LiveLinks(rules).Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && rules.ChargedArrests.Contains(l.RecordId));
+        var missing = answers.Missing(codes, charged).ToList();
         var searches = _actions.Where(a => rules.SearchActions.Contains(a.ActionId)).ToList();
         if (answers.Searched == false && searches.Count > 0)
             missing.Add("The actions list a search and the stop data says none was made. Correct one of them.");

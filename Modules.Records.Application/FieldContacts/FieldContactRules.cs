@@ -58,8 +58,9 @@ internal static class FieldContactRules
         {
             StopCodes = settings.State.StopDataCodes,
             SearchActions = actions.Where(a => a.Value != FieldContactActions.Frisk).Select(a => a.Id).ToHashSet(),
-            LinkedArrestHasCharges = arrests.Count > 0
-                && await db.ArrestChargeLinks.AsNoTracking().AnyAsync(l => arrests.Contains(l.ArrestId), cancellationToken),
+            ChargedArrests = arrests.Count == 0 ? new HashSet<Guid>()
+                : (await db.ArrestChargeLinks.AsNoTracking().Where(l => arrests.Contains(l.ArrestId)).Select(l => l.ArrestId)
+                    .Distinct().ToListAsync(cancellationToken)).ToHashSet(),
         };
     }
 

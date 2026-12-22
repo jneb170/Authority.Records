@@ -1801,7 +1801,8 @@ public sealed record RecordStopDataRequest(
 /// The motor vehicle stop a citation or an arrest came from (roadmap 1.17): recorded now, or, with <paramref name="StopNumber"/>,
 /// one already recorded.
 /// </summary>
-/// <param name="StopData">The answers known so far, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>.</param>
+/// <param name="StopData">The answers known so far, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>; required
+/// unless a stop is linked.</param>
 /// <param name="ContactedAt">When the vehicle was stopped: an instant, sent with its offset or Z. Left out, the record's own time.</param>
 /// <param name="LocationId">Where the vehicle was stopped, a record of the location index. Left out, the record's own place.</param>
 /// <param name="Vehicle">Left out, the vehicle on the citation; an arrest has none.</param>
@@ -1829,7 +1830,7 @@ public sealed record StopContactRequest(
 
     public Modules.Records.Application.FieldContacts.StopContactEntry ToEntry() => new()
     {
-        StopData = StopData ?? new(),
+        StopData = StopData!, // left out, it is refused as a field of the request
         ContactedAt = ContactedAt,
         EndedAt = EndedAt,
         LocationId = LocationId,

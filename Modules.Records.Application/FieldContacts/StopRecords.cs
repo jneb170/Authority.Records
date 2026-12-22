@@ -24,7 +24,6 @@ internal static class StopRecords
     /// <summary>The refusal of an answer to "from a motor vehicle stop" that the state does not ask or a recorded stop contradicts.</summary>
     public const string AnswerCode = "motor-vehicle-stop.answer";
 
-
     public const string NotAskedMessage = "Your agency's state does not ask for stop data.";
     public const string RecordTypeMessage = "Stop data is recorded from a citation or an arrest.";
 

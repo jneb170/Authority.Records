@@ -1,4 +1,3 @@
-using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
@@ -373,7 +372,7 @@ public sealed record StateProfile(string Code)
     /// What the state asks an officer to record about each motor vehicle stop, and the answers it takes (roadmap 1.17, amendments
     /// A2 and A3); null where no state's set is on file, and stop data is then not offered at all (ruled 20 December 2026).
     /// </summary>
-    public StopDataCodes? StopDataCodes => FieldContacts.StopDataCodes.For(this);
+    public FieldContacts.StopDataCodes? StopDataCodes => FieldContacts.StopDataCodes.For(this);
 
     /// <summary>The state's law has every motor vehicle stop's data recorded: true exactly where <see cref="StopDataCodes"/> is set.</summary>
     public bool RequiresMotorVehicleStopData => StopDataCodes is not null;
