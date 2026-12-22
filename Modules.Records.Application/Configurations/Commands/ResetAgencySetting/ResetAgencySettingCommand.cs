@@ -11,8 +11,9 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 
 /// <summary>
-/// Returns a setting to its recommended default (roadmap 1.26) by removing the agency's stored value, so the agency
-/// follows the default from then on, including when a later release changes it. A required setting can't be reset.
+/// Returns a setting to what the agency has without a value of its own, its region's value or else the recommended default
+/// (roadmaps 1.26 and 3.11), by removing the stored value, so the agency follows that from then on, including when the region
+/// or a later release changes it. A required setting can't be reset.
 /// Audited as a reset, with the value it had.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]

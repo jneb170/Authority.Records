@@ -7,16 +7,17 @@ namespace Shared.Infrastructure.Identity;
 
 /// <summary>
 /// How long a session may last, and stay idle before it locks (roadmap 1.5): the strictest value among the agencies its
-/// account belongs to (D8), from the "Sign-in and sessions" settings. An account in no agency (Super) gets the catalog's
-/// default.
+/// account belongs to (D8), from the "Sign-in and sessions" settings. An agency's value is its own where its region lets it
+/// be, or its region's (roadmap 3.11, D8); an account of a region that belongs to no agency gets the region's. An account in
+/// neither (Super) gets the catalog's default.
 /// </summary>
 public interface ISessionLimits
 {
-    /// <summary>How long after its full sign-in a session of an account in <paramref name="agencyIds"/> ends (D6).</summary>
-    Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default);
+    /// <summary>How long after its full sign-in a session of an account in <paramref name="agencies"/> ends (D6).</summary>
+    Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default);
 
-    /// <summary>How long without activity a session of an account in <paramref name="agencyIds"/> stays unlocked (PR 3a, D5).</summary>
-    Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default);
+    /// <summary>How long without activity a session of an account in <paramref name="agencies"/> stays unlocked (PR 3a, D5).</summary>
+    Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The catalog's defaults, for a host with no records database (the identity tests).</summary>
@@ -26,15 +27,15 @@ public sealed class DefaultSessionLimits : ISessionLimits
 
     public static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(ConfigurationKeys.DefaultSessionIdleLockMinutes);
 
-    public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+    public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
         Task.FromResult(AbsoluteLimit);
 
-    public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+    public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
         Task.FromResult(IdleLock);
 }
 
 /// <summary>
-/// The agencies' stored values, read across every agency and kept for <see cref="CacheLifetime"/>, so a change reaches
+/// The agencies' and the regions' stored values, read across every one and kept for <see cref="CacheLifetime"/>, so a change reaches
 /// open sessions at their next check, within a minute (D8), without a records query on every request.
 /// </summary>
 public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvider time) : ISessionLimits
@@ -43,25 +44,25 @@ public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvide
 
     private volatile Snapshot? _snapshot;
 
-    public async Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
+    public async Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default)
     {
         var settings = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromHours(Strictest(settings, ConfigurationKeys.SessionAbsoluteLimitHours, agencyIds, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
+        return TimeSpan.FromHours(Strictest(settings, ConfigurationKeys.SessionAbsoluteLimitHours, agencies, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
     }
 
-    public async Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
+    public async Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default)
     {
         var settings = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromMinutes(Strictest(settings, ConfigurationKeys.SessionIdleLockMinutes, agencyIds, ConfigurationKeys.DefaultSessionIdleLockMinutes));
+        return TimeSpan.FromMinutes(Strictest(settings, ConfigurationKeys.SessionIdleLockMinutes, agencies, ConfigurationKeys.DefaultSessionIdleLockMinutes));
     }
 
     /// <summary>
-    /// The smallest value among <paramref name="agencyIds"/> (D8): each agency's as the catalog resolves it, so an agency that
-    /// stores none, or one outside the setting's bounds, counts with the default. An account in no agency gets
-    /// <paramref name="fallback"/>.
+    /// The smallest value among <paramref name="agencies"/> (D8): each agency's as the catalog resolves it, so an agency that
+    /// stores none, or one outside the setting's bounds, counts with its region's, or the default. An account in no agency and
+    /// no region gets <paramref name="fallback"/>.
     /// </summary>
-    private static int Strictest(AgencySettingsByAgency settings, string key, IReadOnlyCollection<Guid> agencyIds, int fallback) =>
-        agencyIds.Count == 0 ? fallback : agencyIds.Min(a => settings.For(a).EffectiveInt(key));
+    private static int Strictest(AgencySettingsByAgency settings, string key, IReadOnlyCollection<AgencyInRegion> agencies, int fallback) =>
+        agencies.Count == 0 ? fallback : agencies.Min(a => settings.For(a.JurisdictionId, a.AgencyId).EffectiveInt(key));
 
     private async Task<AgencySettingsByAgency> CurrentAsync(CancellationToken cancellationToken)
     {

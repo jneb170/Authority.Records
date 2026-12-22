@@ -158,6 +158,9 @@ internal sealed class UserAdministrationFakes
         public Task<AgencyListing?> FindAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Names.TryGetValue(agencyId, out var name) ? new AgencyListing(agencyId, Jurisdiction, name, "AG", true) : null);
 
+        public Task<IReadOnlyList<AgencyListing>> ListActiveAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgencyListing>>([.. Names.Select(n => new AgencyListing(n.Key, Jurisdiction, n.Value, "AG", true))]);
+
         public Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) => Task.FromResult<string?>("TX");
         public Task<bool> IsCodeInUseAsync(Guid jurisdictionId, string code, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task CreateAsync(Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -8,9 +8,8 @@ namespace Modules.Records.Domain.Entities;
 /// and the product's and under the agency's own row (<see cref="AgencyConfiguration"/>). One row a jurisdiction and key; a
 /// value taken away soft-deletes it, as a reset does an agency's.
 /// <para>
-/// It raises no event: a region's change is recorded by the command that makes it. The keyboard shortcuts' change row has no
-/// agency, so every agency of the region sees it (D16); name auto-linking's is filed under the agency of the person who
-/// made the change, as before, until PR 5.
+/// It raises no event: a region's change is recorded by the command that makes it, in a change row with no agency, so that
+/// every agency of the region sees it (D16).
 /// </para>
 /// </summary>
 public sealed class JurisdictionSetting : AggregateRoot, IMultiTenant
@@ -23,8 +22,7 @@ public sealed class JurisdictionSetting : AggregateRoot, IMultiTenant
     public string Value { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Whether the region's value stops an agency's own from being used (D7). Nothing places a lock before the region's
-    /// commands (PR 5).
+    /// Whether the region's value stops an agency's own from being used (D7), or, on a bounded setting, a looser one (D8).
     /// </summary>
     public bool Locked { get; private set; }
 
@@ -40,16 +38,21 @@ public sealed class JurisdictionSetting : AggregateRoot, IMultiTenant
     }
 
     /// <summary>
-    /// Sets the region's value. After a reset the unique index still holds the deleted row, so the row is restored rather
-    /// than a second one added; a lock it had does not come back with it.
+    /// Sets the region's value and whether it is locked. After a reset the unique index still holds the deleted row, so the
+    /// row is restored rather than a second one added.
     /// </summary>
-    public void SetValue(string value, Guid userId)
+    public void SetValue(string value, bool locked, Guid userId)
     {
         if (IsDeleted)
-        {
             Restore(userId);
-            Locked = false;
-        }
         Value = value;
+        Locked = locked;
+    }
+
+    /// <summary>Takes the region's value away, and its lock with it.</summary>
+    public override void SoftDelete(Guid userId)
+    {
+        base.SoftDelete(userId);
+        Locked = false;
     }
 }

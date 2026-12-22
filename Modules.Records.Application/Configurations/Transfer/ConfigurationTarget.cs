@@ -72,8 +72,8 @@ internal sealed record ConfigurationTarget(
         CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : Roles.RoleGrants.StoredDefaults(role);
 
     /// <summary>
-    /// A hash of the agency's configuration (System settings aside, which the application changes on its own) and of what
-    /// the import was asked to do with it: the file, the sections chosen and the choice of state and time zone.
+    /// A hash of the agency's configuration (System settings aside, which the application changes on its own), of the region's
+    /// shortcuts the plan judges it by, and of what the import was asked to do with it: the file, the sections chosen and the choice of state and time zone.
     /// </summary>
     /// <param name="importer">What the plan took from the importer: the agency permissions they hold, which decide the sections they may change and the roles they may grant.</param>
     public string Fingerprint(AgencyConfigurationDocument? document, IReadOnlyCollection<string> sections, bool changeStateAndTimeZone, string? importer = null)
@@ -93,6 +93,10 @@ internal sealed record ConfigurationTarget(
                      .Where(s => SettingsCatalog.Find(s.Key)?.Scope is not (SettingScope.System or SettingScope.Audit))
                      .OrderBy(s => s.Key, StringComparer.Ordinal))
             Part("setting", row.Key, row.Value);
+        // What decides which shortcuts are left out (ConfigurationImportPlan.LeaveOutSharedShortcuts) beside the agency's own.
+        foreach (var (_, setting) in Hotkeys.AgencyShortcuts.All)
+            if (Settings.Region(setting) is { } region)
+                Part("region", region.Key, region.Value, region.Locked);
         foreach (var item in PicklistItems)
             Part("item", item.Type, item.Value, item.Label, item.SortOrder, item.IsActive);
         foreach (var (type, isRequired) in PicklistRequired.OrderBy(p => p.Key, StringComparer.Ordinal))

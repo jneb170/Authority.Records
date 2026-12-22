@@ -609,6 +609,12 @@ in the image, `Shared.Infrastructure/Identity/BannedPasswords/` (`passwords.txt.
 The list applies to passwords set from then on: a change, a reset or a new account. Passwords already set are compared
 again at their next sign-in once roadmap 1.5 PR 6b ships (D14's `Listed`); until then a refresh does not reach them.
 
+### Give an installation a region administrator
+
+Name auto-linking, the Google Maps key and the region's own values and locks (roadmap 3.11 PR 5) are changed only by a region
+administrator, an Admin with no home agency. An installation from before that version, or with one agency, may have none:
+add one as the Super user (`Documents/aws-deployment-guide.md`, "First region administrator").
+
 ### Restore an agency's role to its default
 
 Under D37 (`Documents/specs/1.3-permissions-remaining.md`) nobody gives a role a permission they

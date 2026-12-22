@@ -61,7 +61,7 @@ public static class RegionSettingsCopy
                         key, config.JurisdictionId, value.Length);
                     continue;
                 }
-                rows.Set(key, value, Guid.Empty);
+                rows.Set(key, value, locked: false, Guid.Empty);
             }
         }
     }

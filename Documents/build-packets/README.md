@@ -400,7 +400,8 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20-pr4](1.20-pr4.md) | Remove | L | Opus `xhigh` | 4a, 4b, 4c | nothing unmerged |
+| [1.20-pr4b](1.20-pr4b.md) | Remove, the executor (4a, the copies-that-left list and the return package, is built) | L | Opus `xhigh` |  | 1.20 PR 4a |
+| [1.20-pr4c](1.20-pr4c.md) | Remove, the restore check | M | Opus `xhigh` |  | 1.20 PR 4b |
 | [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
@@ -597,7 +598,7 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
   before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
   ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
-  `Documents/rulings/3.11.md`, so no PR waits for an answer). PRs 1 to 4a are built
+  `Documents/rulings/3.11.md`). PRs 1 to 5 are built, but for the citation close rule, which waits for the owner's word
   ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
   `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).

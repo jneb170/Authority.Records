@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Common.Audit;
 /// Writes the access rows of roadmap 1.3's D22: <see cref="Opened"/> for every open of a restricted record (by id or
 /// number, a print, an export) and <see cref="Refused"/> for every attempt at one its user does not qualify for, who is
 /// told "not found" (D17). Called by <c>AuditBehavior</c> for the outermost request only, so a print's or an export's own
-/// reads are covered by its row (D4, D28).
+/// reads are covered by its row (D4, D28); and by the court order's return package (1.20 PR 4a), whose own row may not name
+/// the records it opens.
 /// </summary>
 /// <remarks>
 /// <para>

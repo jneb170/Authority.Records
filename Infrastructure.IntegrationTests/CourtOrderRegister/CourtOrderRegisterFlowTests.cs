@@ -284,6 +284,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(CancelCourtOrderCloseCommand)] = Permissions.CourtOrderWrite,
             [typeof(ConfirmCourtOrderScopeCommand)] = Permissions.CourtOrderConfirm,
             [typeof(ConfirmCourtOrderCloseCommand)] = Permissions.CourtOrderConfirm,
+            [typeof(GetCourtOrderCopiesThatLeftQuery)] = Permissions.CourtOrderCarryOut,
+            [typeof(PrintCourtOrderReturnPackageCommand)] = Permissions.CourtOrderCarryOut,
         };
         var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
             .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace

@@ -603,6 +603,17 @@ internal static class CourtOrderCandidateSearch
         return sealedRecords;
     }
 
+    /// <summary>
+    /// <paramref name="names"/> and every name record merged into one of them, each with the one of them it stands for: a copy
+    /// or a filing made before a merge names the record as it was then.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> NamesStandingForAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> names, CancellationToken cancellationToken)
+    {
+        var all = await WithMergedAsync(db, access, names, cancellationToken);
+        return all.ToDictionary(id => id, id => all.SurvivorOf.GetValueOrDefault(id, id));
+    }
+
     /// <summary><paramref name="names"/> with every name record merged into one of them, through a chain of merges.</summary>
     private static async Task<MergedNames> WithMergedAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> names, CancellationToken cancellationToken)
