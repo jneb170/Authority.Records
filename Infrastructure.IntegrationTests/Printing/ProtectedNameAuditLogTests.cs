@@ -14,6 +14,7 @@ using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtecte
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
+using Modules.Records.Application.Attachments.Queries.GetAttachment;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
@@ -38,6 +39,7 @@ using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Shared.Infrastructure.Attachments;
@@ -157,10 +159,20 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     private static bool Names(AuditLogEntryDto row, params Guid[] ids) =>
         ids.Any(id => row.AggregateId == id || row.Payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The requests whose row is filed under the first name they found.</summary>
+    private static readonly string[] Finds =
+    [
+        nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(ExportNameListCommand),
+        nameof(GetNameDuplicateCandidatesQuery), nameof(CreateNameCommand),
+    ];
+
     /// <summary>The row as a holder reads it, but for what it says and the request it was written in.</summary>
     private static void AssertDetailsWithheld(AuditLogEntryDto full, AuditLogEntryDto shown)
     {
         Assert.False(full.NameDetailsWithheld);
+        // A search, a list or a refused creation is filed under the first name it found: a holder's finds are not everybody's.
+        if (Finds.Contains(full.EventType))
+            full = full with { RecordNumber = null, NavigationUrl = null, AggregateId = Guid.Empty };
         Assert.Equal(full with { Message = AuditLogNameRows.WithheldMessage, Payload = string.Empty, CorrelationId = null, NameDetailsWithheld = true }, shown);
     }
 
@@ -264,8 +276,20 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         await Assert.ThrowsAsync<DomainException>(() => Send(new UnclearAttachmentOfProtectedNamesCommand(victims[3], "Cleared by mistake")));
         var bystanders = await WorkOnAsync(bystander, "Bystanderson", "Lee");
         await CreateNameAsync("Afterward", "Ann", Adult);
-        // One search that returned both, whichever it lists first.
+        // One search that returned both, whichever it lists first; and those of a user who may not see the victim, whose searches
+        // return the bystander alone, whose attempts at the victim's file are refused, and who is stopped at a likely duplicate.
         await Send(new GetNamesPageQuery(new NameSearchCriteria(DateOfBirthFrom: Adult, DateOfBirthTo: Adult)));
+        ActWith(NonHolder);
+        await Send(new GetNamesPageQuery(new NameSearchCriteria()));
+        await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria())));
+        foreach (var surname in new[] { Surname, "Bystanderson" })
+        {
+            await Send(new SearchNamesQuery(NameContains: surname));
+            await Send(new SearchAllQuery(surname));
+        }
+        await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(victims[3])));
+        await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new DownloadAttachmentCommand(victims[3])));
+        await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new UpdateAttachmentDetailsCommand(victims[3], "ScenePhotograph", "Mine", null, null, version)));
 
         AsCommand();
         var shown = await RowsAsync();
@@ -292,6 +316,11 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         Assert.True(ofVictim.Count > 40, $"{ofVictim.Count} rows");
         Assert.Equal(await AboutAsync(bystanders), ofVictim);
 
+        // No search shows the name it found first: the newest name's number missing from one would say whose it is.
+        Assert.All(shown.Values.Where(r => Finds.Contains(r.EventType)), r => Assert.Equal((null, null, Guid.Empty), (r.RecordNumber, r.NavigationUrl, r.AggregateId)));
+        Assert.Equal(Finds.Order(), shown.Values.Select(r => r.EventType).Intersect(Finds).Order());
+        // A file refused as a protected victim's is not listed, and so not counted.
+        Assert.Equal(0, (await Send(new GetJurisdictionAuditLogsQuery(Search() with { RecordType = "Attachment", Outcome = AuditOutcomes.Denied }))).TotalCount);
         // Nor do the counts, or the lists the filters offer.
         Assert.DoesNotContain(shown.Values, r => r.EventType.Contains("OfProtectedNames"));
         Assert.Equal(0, (await Send(new GetJurisdictionAuditLogsQuery(Search() with
@@ -335,19 +364,22 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     }
 
     [Fact]
-    public async Task Who_searched_a_plate_is_still_found_and_who_searched_a_person_is_not()
+    public async Task No_identifier_finds_a_search_of_names_and_a_plate_still_finds_a_search_of_vehicles()
     {
+        // The search box reads any short word as a plate as well, so a surname's token is among its plate tokens.
         await VictimAsync();
-        AuditLogReadModel Searched(string recordType, string request = nameof(SearchAllQuery)) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        AuditLogReadModel Searched(string request, string? found) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Of(AuditKind.Search), ActionType = "Search", EventType = request, RequestName = request,
             Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId,
             AgencyId = AgencyA, UserId = UserA, Source = "Web", Message = "Searched.", Payload = $$"""{"Token":"{{OneToken.Token}}"}""",
-            Subjects = recordType == string.Empty ? [] : [AuditSubject.ById(recordType, Guid.NewGuid())],
+            Subjects = found is null ? [] : [AuditSubject.ById(found, Guid.NewGuid())],
         }, "User A");
         AuditLogReadModel[] rows =
         [
-            Searched(string.Empty), Searched(AuditSubjects.Vehicle), Searched(AuditSubjects.Name), Searched(string.Empty, nameof(GetNamesPageQuery)),
+            Searched(nameof(GetVehiclesPageQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), null),
+            Searched(nameof(SearchAllQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), AuditSubjects.Name),
+            Searched(nameof(GetNamesPageQuery), null),
         ];
         var ids = rows.Select(r => r.Id).ToArray();
         await using (var db = CreateDb())
@@ -355,22 +387,16 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             db.AuditLogReadModels.AddRange(rows);
             await db.SaveChangesAsync();
         }
-        async Task<List<AuditLogEntryDto>> LookUpAsync(AuditIdentifier kind) =>
-            [.. (await RowsAsync(Search() with { IdentifierKind = kind.ToString(), Identifier = "4085551234" })).Values.Where(r => ids.Contains(r.Id))];
+        async Task<List<Guid>> LookUpAsync(AuditIdentifier kind) =>
+            [.. (await RowsAsync(Search() with { IdentifierKind = kind.ToString(), Identifier = "ALVAREZ" })).Keys.Intersect(ids)];
 
         AsCommand();
-        foreach (var kind in new[] { AuditIdentifier.PlateNumber, AuditIdentifier.SerialNumber })
-        {
-            var found = await LookUpAsync(kind);
-            Assert.Equal(ids[..2].Order(), found.Select(r => r.Id).Order());
-            Assert.All(found, r => Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty), (r.Message, r.Payload)));
-        }
-        Assert.Empty(await LookUpAsync(AuditIdentifier.Phone));
-        Assert.Empty(await LookUpAsync(AuditIdentifier.SearchTerm));
+        foreach (var kind in new[] { AuditIdentifier.PlateNumber, AuditIdentifier.SerialNumber, AuditIdentifier.Phone, AuditIdentifier.SearchTerm })
+            Assert.Equal(ids[0], Assert.Single(await LookUpAsync(kind)));
 
         ActAs(UserA, AgencyA);
         ActWith(Holder);
-        Assert.Equal(4, (await LookUpAsync(AuditIdentifier.Phone)).Count);
+        Assert.Equal(ids.Order(), (await LookUpAsync(AuditIdentifier.PlateNumber)).Order());
     }
 
     [Fact]
@@ -550,13 +576,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     }
 
     [Fact]
-    public async Task A_photo_taken_off_a_name_keeps_the_rows_that_say_whose_it_was_withheld()
+    public async Task A_photo_taken_off_a_name_keeps_its_rows_withheld()
     {
         var (victim, _, _) = await VictimAsync();
-        var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, victim, "front.png", "image/png", Png));
+        var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, victim, "Alma Pseudovictim.png", "image/png", Png));
         await Send(new UnlinkMugshotFromOwnerCommand(photo, MugshotOwnerTypes.Name, victim));
-        var rows = (await InFullAsync()).Values.Where(r => r.EventType.Contains("Mugshot") && Names(r, victim)).ToList();
+        // Its link is deleted, so nothing says any more that the photo was the victim's; its own rows hold the file's name.
+        var rows = (await InFullAsync()).Values.Where(r => r.EventType.Contains("Mugshot")).ToList();
         Assert.Contains(rows, r => r.EventType.Contains("Unlinked"));
+        Assert.Contains(rows, r => r.ActionType == "Created" && !r.Payload.Contains(victim.ToString()) && r.Payload.Contains(Surname));
 
         AsCommand();
         var shown = await RowsAsync();
@@ -591,6 +619,24 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         var shown = (await RowsAsync()).Values.Where(r => r.RecordType == "Name" && r.AggregateId == victim).ToList();
         Assert.NotEmpty(shown);
         Assert.All(shown, r => Assert.False(r.NameDetailsWithheld));
+    }
+
+    [Fact]
+    public async Task A_name_held_for_a_court_order_stays_marked_and_unlinked()
+    {
+        // Restricted itself, which says nothing of a pseudonym; a name's row that only names a restricted report is not marked.
+        await VictimAsync();
+        var held = await CreateNameAsync("Bystanderson", "Lee", Adult);
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, held);
+        static void AssertMarked(AuditLogEntryDto row) => Assert.Equal(
+            (true, true, null, AuditLogNameRows.WithheldMessage), (row.RecordRestricted, row.NameDetailsWithheld, row.NavigationUrl, row.Message));
+
+        AsCommand();
+        AssertMarked((await RowsAsync()).Values.Single(r => r.ActionType == "Created" && r.AggregateId == held));
+        ActAs(UserB, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        AssertMarked((await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Single(r => r.ActionType == "Created" && r.AggregateId == held));
     }
 
     [Fact]

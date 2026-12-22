@@ -1,10 +1,11 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Query;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
+using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
@@ -36,8 +37,14 @@ internal static class AuditLogNameRows
     public const string WithheldMessage =
         "This entry is about a name record or a search for one. What it says is shown only to those who may see a protected victim's name.";
 
+    /// <summary>
+    /// A name and the parts of one. A photo is always of a person, and one taken off its last name keeps nothing that says whose
+    /// it was (its link is deleted), so every photo's rows are a person's, an arrest's included.
+    /// </summary>
     private static readonly string[] NameTypes =
-        [AuditSubjects.Name, AuditSubjects.NameMerge, AuditSubjects.NameDuplicate, AuditSubjects.NameProposedUpdate];
+    [
+        AuditSubjects.Name, AuditSubjects.NameMerge, AuditSubjects.NameDuplicate, AuditSubjects.NameProposedUpdate, AuditSubjects.Mugshot,
+    ];
 
     /// <summary>
     /// The searches and lists of the name index (<c>NameRowTests</c> holds them to those there are). What was typed is a person's
@@ -49,6 +56,16 @@ internal static class AuditLogNameRows
         nameof(SearchAllQuery), nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(GetNamesByJurisdictionQuery),
         nameof(FindNameMatchesQuery), nameof(GetNameDuplicateCandidatesQuery), nameof(ExportNameListCommand),
     ];
+
+    /// <summary>
+    /// The requests whose row is filed under the first name they found, not one they were asked about: the lookups, and a name's
+    /// creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
+    /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
+    /// </summary>
+    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand)];
+
+    /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
+    private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
 
     /// <summary>What is asked only of a file that a victim's pseudonym withholds: to clear it, or to take the clearance back.</summary>
     private static readonly string[] ClearancesOfProtectedNames =
@@ -76,48 +93,38 @@ internal static class AuditLogNameRows
     private const string OutputOfAName = "\"SubjectRecordType\":\"" + AuditSubjects.Name + "\"";
     private const string OutputOfTheNameList = "\"OutputType\":\"" + RecordOutputs.NameList + "\"";
 
-    /// <summary>A search of the search box whose first result, if any, is no name.</summary>
-    private static readonly Expression<Func<AuditLogReadModel, bool>> SearchForAThing =
-        x => x.EventType == nameof(SearchAllQuery) && !NameTypes.Contains(x.RecordType);
-
     /// <summary><paramref name="query"/> without the rows about a name: for a filter that would say what one holds.</summary>
-    /// <param name="keepSearchesForThings">
-    /// Keeps the search box's rows that found no name first: who searched a plate or a serial number is asked by that alone, and
-    /// a row found by one says no more of a name.
-    /// </param>
-    public static IQueryable<AuditLogReadModel> LeftOutOf(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, bool keepSearchesForThings = false)
+    public static IQueryable<AuditLogReadModel> LeftOutOf(IApplicationDbContext db, IQueryable<AuditLogReadModel> query)
     {
         var about = AboutAName(db);
-        return query.Where(Not(keepSearchesForThings ? Both(about, Not(SearchForAThing)) : about));
+        return query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(Expression.Not(about.Body), about.Parameters));
     }
 
     /// <summary>
-    /// <paramref name="query"/> without the rows about a name that a protected one gets and another does not. A request that
-    /// showed a holder a protected victim's true name is always recorded (roadmap 1.27), so a change that wrote its change rows
-    /// has a second, succeeded row only then, and a reference read has a row only then; and only a file a pseudonym withholds is
-    /// cleared, or refused it. A change that succeeded and changed nothing, of any name, goes with them.
+    /// <paramref name="query"/> without the rows about a name, or a file on one, that a protected one gets and another does not:
+    /// <list type="bullet">
+    /// <item>A request that showed a holder a protected victim's true name is always recorded (roadmap 1.27), so a change that
+    /// wrote its change rows has a second, succeeded row only then, and a reference read has a row only then. A change that
+    /// succeeded and changed nothing, of any name, goes with them.</item>
+    /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
+    /// refused that.</item>
+    /// </list>
+    /// Every page of the log runs this over every row its filters leave, so it asks for a row's own columns and the files on
+    /// names (a set PostgreSQL reads once), never for the records each row lists.
     /// </summary>
     public static IQueryable<AuditLogReadModel> WithoutThoseOnlyAProtectedNameGets(
         IApplicationDbContext db, IQueryable<AuditLogReadModel> query)
     {
+        var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var reference = AuditCategories.Of(AuditKind.Reference);
-        // The cheap conditions first: every page of the log runs this over every row its filters leave.
-        return query.Where(Not(Both(
-            x => clearances.Contains(x.EventType)
-                || ((x.Category == AuditCategories.Command || x.Category == reference) && x.Outcome == AuditOutcomes.Succeeded),
-            AboutAName(db))));
+        var files = FilesOnNames(db);
+        return query.Where(x => !(
+            (clearances.Contains(x.EventType)
+                || ((x.Category == AuditCategories.Command || x.Category == reference) && x.Outcome == AuditOutcomes.Succeeded)
+                || (x.Outcome == AuditOutcomes.Denied && x.Payload.Contains(RefusedAsWithheld)))
+            && (nameTypes.Contains(x.RecordType) || (x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId)))));
     }
-
-    private static Expression<Func<AuditLogReadModel, bool>> Not(Expression<Func<AuditLogReadModel, bool>> rule) =>
-        Expression.Lambda<Func<AuditLogReadModel, bool>>(Expression.Not(rule.Body), rule.Parameters);
-
-    private static Expression<Func<AuditLogReadModel, bool>> Both(
-        Expression<Func<AuditLogReadModel, bool>> first, Expression<Func<AuditLogReadModel, bool>> second) =>
-        Expression.Lambda<Func<AuditLogReadModel, bool>>(
-            Expression.AndAlso(first.Body, ReplacingExpressionVisitor.Replace(second.Parameters[0], first.Parameters[0], second.Body)),
-            first.Parameters);
 
     /// <summary>The ids of the rows among <paramref name="rows"/> about a name, by the same rule as <see cref="LeftOutOf"/>.</summary>
     public static async Task<HashSet<Guid>> AmongAsync(
@@ -130,24 +137,21 @@ internal static class AuditLogNameRows
             .Select(r => r.Id).ToListAsync(cancellationToken)];
     }
 
-    /// <summary>The rule, with the files and photos on a name read past the filters: a removed or unlinked one's rows stay.</summary>
-    public static Expression<Func<AuditLogReadModel, bool>> AboutAName(IApplicationDbContext db)
-    {
-        string[] filters = [QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency];
-        var photos = db.MugshotLinks.IgnoreQueryFilters(filters).Where(l => l.OwnerType == MugshotOwnerTypes.Name);
-        return AboutAName(
-            db.Attachments.IgnoreQueryFilters(filters).Where(a => a.OwnerType == AttachmentOwnerTypes.Name).Select(a => a.Id),
-            photos.Select(l => l.Id),
-            photos.Select(l => l.MugshotId));
-    }
+    /// <summary>The files on a name, read past the filters: a removed one's rows stay.</summary>
+    private static IQueryable<Guid> FilesOnNames(IApplicationDbContext db) =>
+        db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+            .Where(a => a.OwnerType == AttachmentOwnerTypes.Name).Select(a => a.Id);
+
+    /// <summary>The rule, with the files on a name.</summary>
+    public static Expression<Func<AuditLogReadModel, bool>> AboutAName(IApplicationDbContext db) => AboutAName(FilesOnNames(db));
 
     /// <summary>
-    /// A row about a name: typed as one or as a part of one; a lookup of the name index, or its list exported; about a file or a
-    /// photo on one; saying that a name owns or is the subject of what it is about; or, for a refused change or a comparison,
-    /// listing a name among its records. A list of other records is theirs, though it was asked for by a person's name.
+    /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name index, or its
+    /// list exported; about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
+    /// a person's name.
     /// </summary>
-    internal static Expression<Func<AuditLogReadModel, bool>> AboutAName(
-        IQueryable<Guid> files, IQueryable<Guid> photoLinks, IQueryable<Guid> photos)
+    internal static Expression<Func<AuditLogReadModel, bool>> AboutAName(IQueryable<Guid> files)
     {
         var nameTypes = NameTypes;
         var lookups = NameLookups;
@@ -156,7 +160,6 @@ internal static class AuditLogNameRows
             || lookups.Contains(x.EventType)
             || (!others.Contains(x.RecordType)
                 && ((x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId))
-                    || (x.RecordType == AuditSubjects.Mugshot && (photos.Contains(x.AggregateId) || photoLinks.Contains(x.AggregateId)))
                     || x.Payload.Contains(OwnedByAName)
                     || x.Payload.Contains(OutputOfAName)
                     || x.Payload.Contains(OutputOfTheNameList)

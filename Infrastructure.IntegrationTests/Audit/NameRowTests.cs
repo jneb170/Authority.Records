@@ -5,6 +5,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Audit;
@@ -25,6 +26,8 @@ public sealed class NameRowTests
         // The arrested person and the cited one: the arrest and the citation keep the true name (the owner, 7 December 2026).
         "ArrestCreatedDomainEvent.NameId", "ArrestDetailsUpdatedDomainEvent.NameId", "CitationDetailsUpdatedDomainEvent.DefendantNameId",
         // A person on a report: withheld with the report where it is the protected one (AuditLogPseudonyms), and named by it elsewhere.
+        // The same when one of theirs is moved to another name: the row is the arrest's, the citation's, the filing's or the report's.
+        "NameLinkMovedDomainEvent.FromNameId", "NameLinkMovedDomainEvent.ToNameId",
         "InvolvementLinkedDomainEvent.IndexEntryId", "InvolvementUnlinkedDomainEvent.IndexEntryId",
         "ReportPersonDetailsUpdatedDomainEvent.NameId", "ReportPersonSnapshotRefreshedDomainEvent.NameId",
         // The parties of an order, the subject of a warrant and the people of a vehicle, each shown by its own page.
@@ -46,9 +49,9 @@ public sealed class NameRowTests
     [Fact]
     public void A_row_that_names_a_name_is_the_names_unless_it_is_another_records()
     {
-        // No file or photo is known to be on a name: the row itself says so.
+        // No file is known to be on a name: the row itself says so.
         var none = Array.Empty<Guid>().AsQueryable();
-        var isAbout = AuditLogNameRows.AboutAName(none, none, none).Compile();
+        var isAbout = AuditLogNameRows.AboutAName(none).Compile();
         var carrying = new List<string>();
         var readable = new List<string>();
         foreach (var eventType in typeof(DomainEvent).Assembly.GetTypes()
@@ -68,7 +71,7 @@ public sealed class NameRowTests
         Assert.Superset(new HashSet<string>
         {
             "AttachmentMovedDomainEvent.PreviousOwnerId", "NameMergedDomainEvent.RetiredNameId", "MugshotUnlinkedFromOwnerDomainEvent.OwnerId",
-            "RecordOutputRecordedDomainEvent.SubjectId", "NameLinkMovedDomainEvent.FromNameId", "NameDuplicateDismissedDomainEvent.SecondNameId",
+            "RecordOutputRecordedDomainEvent.SubjectId", "NameDuplicateDismissedDomainEvent.SecondNameId",
         }, carrying.ToHashSet());
     }
 
@@ -102,6 +105,7 @@ public sealed class NameRowTests
             var field = p.DeclaringType!.GetField($"<{p.Name}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
             object? value = p.Name == property.Name || p.PropertyType == typeof(Guid) ? Guid.NewGuid()
                 : (p.Name, property.Name) is ("OwnerType", "OwnerId" or "PreviousOwnerId") or ("SubjectRecordType", "SubjectId") ? "Name"
+                : p.Name == "RecordType" && eventType == typeof(NameLinkMovedDomainEvent) ? NameLinkRecordTypes.Arrest
                 : p.PropertyType == typeof(string) ? "Text"
                 : p.PropertyType.IsAssignableFrom(typeof(string[])) && p.PropertyType != typeof(object) ? Array.Empty<string>()
                 : null;
