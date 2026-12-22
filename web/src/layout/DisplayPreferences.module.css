@@ -27,6 +27,11 @@
   gap: var(--space-2);
 }
 
+/* The label sits on the navigation's ground, as the field labels above it do. */
+.keep .only {
+  color: var(--color-nav-text);
+}
+
 .note {
   margin: 0;
   color: var(--color-text-muted);

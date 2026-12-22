@@ -124,6 +124,7 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
       <div className={styles.keep}>
         {canSave ? (
           <CheckboxField
+            className={styles.only}
             label="Only on this device"
             help="Theme and density changes are kept as your default, used on any device where you have not chosen. Tick this to keep a change on this device alone. A choice made on a device always comes first there."
             isSelected={onlyHere}
