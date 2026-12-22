@@ -4,6 +4,7 @@ import {
   agencyGroups,
   asKept,
   byArea,
+  canonical,
   changeLines,
   lockName,
   savedNotice,
@@ -111,6 +112,24 @@ describe('what a change says', () => {
       'The limit is lifted: each agency may use its own value.',
     ]);
     expect(changeLines(idle, to(null), to(null))).toEqual(['The region has no value of its own to take away.']);
+  });
+
+  it('reads what was typed as the server stores it, and leaves what it cannot read', () => {
+    expect(asKept(idle, { value: canonical(idle, ' 030 '), locked: false })).toEqual(to(null));
+    expect(canonical(idle, 'ten')).toBe('ten');
+    const keys: RegionSetting = { ...idle, kind: 'KeyCombination' };
+    expect(['alt+n', 'shift + ctrl+s', 'f2', 'esc'].map((v) => canonical(keys, v))).toEqual([
+      'Alt+N',
+      'Ctrl+Shift+S',
+      'F2',
+      'Escape',
+    ]);
+    expect(['Meta+N', 'Alt+Alt+N', 'Alt+', 'F13'].map((v) => canonical(keys, v))).toEqual([
+      'Meta+N',
+      'Alt+Alt+N',
+      'Alt+',
+      'F13',
+    ]);
   });
 
   it('says what was saved', () => {

@@ -12,6 +12,25 @@ export const heldNow = (s: RegionSetting): Held => ({ value: s.value, locked: s.
 
 export const sameHeld = (a: Held, b: Held) => a.value === b.value && a.locked === b.locked;
 
+const modifiers = ['Ctrl', 'Alt', 'Shift'];
+
+/** A shortcut as the server stores it (HotkeyRules.Normalize); one it could not read is left as typed, for it to refuse. */
+function canonicalKeys(typed: string): string {
+  const parts = typed.split('+').map((p) => p.trim());
+  const key = parts.pop() ?? '';
+  const held = parts.map((p) => modifiers.find((m) => m.toLowerCase() === p.toLowerCase()));
+  if (held.includes(undefined) || new Set(held).size !== held.length) return typed;
+  const name = /^([a-z0-9]|f[1-9]|f1[0-2])$/i.test(key) ? key.toUpperCase() : /^esc(ape)?$/i.test(key) ? 'Escape' : '';
+  return name ? [...modifiers.filter((m) => held.includes(m)), name].join('+') : typed;
+}
+
+/** What was typed, written as the server stores it, so "030" or "alt+n" is known for the default it is. */
+export function canonical(s: RegionSetting, typed: string): string {
+  const value = typed.trim();
+  if (s.kind === 'WholeNumber') return /^[+-]?\d+$/.test(value) ? String(Number(value)) : value;
+  return s.kind === 'KeyCombination' ? canonicalKeys(value) : value;
+}
+
 /**
  * What the region ends up holding: an unlocked value equal to the product's default is none, as the server keeps it (D36),
  * so the review says it goes, not that it becomes the default.

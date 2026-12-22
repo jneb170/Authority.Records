@@ -19,7 +19,16 @@ import {
   type RegionSetting,
   type RegionSettingEffect,
 } from './api';
-import { asKept, changeLines, heldNow, sameHeld, savedNotice, stricterWord, type Held } from './regionSettings';
+import {
+  asKept,
+  canonical,
+  changeLines,
+  heldNow,
+  sameHeld,
+  savedNotice,
+  stricterWord,
+  type Held,
+} from './regionSettings';
 import styles from './region.module.css';
 
 export interface Review {
@@ -81,7 +90,7 @@ export function RegionSettingDialog({
   const toReview = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const to = asKept(base, { value: value.trim(), locked });
+    const to = asKept(base, { value: canonical(base, value), locked });
     if (sameHeld(to, heldNow(base))) {
       setRefusal(
         to.value === null
@@ -125,14 +134,22 @@ export function RegionSettingDialog({
       } else {
         setProblem(err);
         // Somebody saved at the same moment: the review is made again from what the region holds now.
-        if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency)
-          setReview(await loadReview(queryClient, base, review.to).catch(() => review));
+        if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency) {
+          const next = await loadReview(queryClient, base, review.to).catch(() => review);
+          setBase(next.latest);
+          setReview(next);
+        }
       }
     } finally {
       setBusy(false);
     }
   };
 
+  // A save under way cannot be called off, so the dialog stays until it is known how it ended.
+  const saving = busy && reviewing;
+  const cancel = () => {
+    if (!saving) onClose();
+  };
   const back = () => {
     setProblem(undefined);
     setReview(undefined);
@@ -142,7 +159,7 @@ export function RegionSettingDialog({
     <FormDialog
       isOpen
       title={reset ? `Reset ${setting.title} to the default` : `Change ${setting.title}`}
-      onCancel={onClose}
+      onCancel={cancel}
     >
       {review ? (
         <form onSubmit={(e) => void save(e)} noValidate className={styles.dialogForm}>
@@ -150,9 +167,19 @@ export function RegionSettingDialog({
             Check before you save
           </h3>
           <ReviewBody review={review} />
-          {problem !== undefined && <ProblemMessage error={problem} action="Could not save the region's setting" />}
+          {problem !== undefined &&
+            (refusalOf(problem) ? (
+              // A reset has no field to put the reason on, such as default keys the region uses for another action.
+              <StatusMessage kind="error" title="Could not save the region's setting">
+                <p>{refusalOf(problem)}</p>
+              </StatusMessage>
+            ) : (
+              <ProblemMessage error={problem} action="Could not save the region's setting" />
+            ))}
           <div className={styles.dialogActions}>
-            <Button onPress={reset ? onClose : back}>{reset ? 'Cancel' : 'Back'}</Button>
+            <Button onPress={reset ? cancel : back} isDisabled={saving}>
+              {reset ? 'Cancel' : 'Back'}
+            </Button>
             <Button type="submit" variant="primary" isPending={busy}>
               Save for the region
             </Button>

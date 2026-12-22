@@ -231,6 +231,30 @@ describe('the region settings screen', () => {
 
     expect(await within(dialog).findByText('The region’s value changes from 10 to 15.')).toBeInTheDocument();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Someone else changed these settings.');
+
+    // Back starts from the colleague's 10 too: the 20 the page had is a change again.
+    await u.click(within(dialog).getByRole('button', { name: 'Back' }));
+    const again = within(dialog).getByRole('textbox', { name: /Value for the region/ });
+    await u.clear(again);
+    await u.type(again, '20');
+    await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
+    expect(await within(dialog).findByText('The region’s value changes from 10 to 20.')).toBeInTheDocument();
+  });
+
+  it('stays open while a save is under way', async () => {
+    let finish: (value: unknown) => void = () => {};
+    mock.set.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const u = userEvent.setup();
+    show();
+    const dialog = await change(u, idle.title);
+    await u.click(within(dialog).getByRole('checkbox', { name: 'Make it a limit' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
+    await u.click(await within(dialog).findByRole('button', { name: 'Save for the region' }));
+    expect(within(dialog).getByRole('button', { name: 'Back' })).toBeDisabled();
+    await u.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
+    finish(undefined);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('takes the region’s value away after the same review', async () => {
@@ -244,6 +268,17 @@ describe('the region settings screen', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
     await waitFor(() => expect(mock.reset).toHaveBeenCalledWith(idle.key));
     expect(await screen.findByText(/the region’s value is taken away/)).toBeInTheDocument();
+  });
+
+  it('says why a reset is refused', async () => {
+    mock.read.mockResolvedValue([{ ...shortcut, value: 'Alt+M' }]);
+    mock.reset.mockRejectedValueOnce(refused('Alt+N is already used for Save. Choose another shortcut.'));
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await card(shortcut.title)).getByRole('button', { name: /Reset to the default/ }));
+    const dialog = await screen.findByRole('dialog', { name: `Reset ${shortcut.title} to the default` });
+    await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
+    expect(await within(dialog).findByText(/Alt\+N is already used for Save/)).toBeInTheDocument();
   });
 
   it('names the agencies a lock turns off, those it does not reach, and those with the keys in use', async () => {
