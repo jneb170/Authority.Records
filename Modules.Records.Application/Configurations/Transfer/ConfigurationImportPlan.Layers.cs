@@ -57,8 +57,8 @@ internal static partial class ConfigurationImportPlan
     private sealed record WithoutOwn(string? Value, bool FromRegion, bool Locked);
 
     /// <summary>
-    /// A value of the agency's own that the file leaves out is kept where it is what the file's agency had in use and this
-    /// agency's region would give another: removing it would make the two differ, and undo what the preview asked for
+    /// A value of the agency's own that the file leaves out is kept, for a setting a region may hold, where it is what the file's
+    /// agency had in use and this agency would otherwise have another, from its region or by default: removing it would make the two differ, and undo what the preview asked for
     /// (<see cref="CompareRegions"/>). One the region's lock has put aside is removed like any other.
     /// </summary>
     private static ImportRow KeptWhereTheRegionsDiffer(ImportRow row, AgencyConfigurationDocument document, AgencyLayers layers)

@@ -16,8 +16,9 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <summary>
 /// Applies a configuration document to the caller's agency (roadmap 1.26), as its preview showed: all or nothing, in one
 /// save. Each value in the file is set, each stored setting the file leaves out is removed (the agency then has its region's
-/// value, or the default) unless it is what the file's agency had in use and the region gives another, and required settings are never removed, so an export from one agency imported into another gives
-/// the same settings where their regions agree; where they do not, the preview says so (roadmap 3.11, D17). Every change is
+/// value, or the default) unless a region may hold the setting and the stored value is in use, is what the file's agency
+/// had in use, and is not what the agency would otherwise have; and required settings are never removed. So an export from one agency imported into another gives the same settings
+/// where their regions agree; where they do not, the preview says so (roadmap 3.11, D17). Every change is
 /// audited as its own entry, with the old and the new value, under the caller's agency.
 /// </summary>
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>

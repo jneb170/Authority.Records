@@ -1086,7 +1086,7 @@ public sealed class SettingsCatalogTests
         var refusals = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = "is set for the whole region",
-            [ConfigurationKeys.MustCloseAllCitations] = "what it asks for is not settled",
+            [ConfigurationKeys.MustCloseAllCitations] = "a citation can't be closed yet",
         };
         Assert.Equal(refusals.Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
