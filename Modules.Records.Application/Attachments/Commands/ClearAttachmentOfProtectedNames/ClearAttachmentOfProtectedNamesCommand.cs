@@ -1,6 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 
@@ -15,9 +16,14 @@ namespace Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProt
 /// The file's <c>pseudonymsRecordedUpToUtc</c> as the holder saw it: the latest pseudonym they weighed. Refused when one was
 /// recorded since, so a clearance never covers a victim the holder did not know of.
 /// </param>
+/// <param name="ExpectedVersion">
+/// The <see cref="AttachmentDto.Version"/> the holder read: a file changed since (a new title, say) is not the one they confirm,
+/// so the clearing is refused (409).
+/// </param>
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Attachment, SubjectKey = nameof(AttachmentId))]
-public sealed record ClearAttachmentOfProtectedNamesCommand(Guid AttachmentId, DateTime PseudonymsRecordedUpToUtc) : IRequest, ITargetsRecords
+public sealed record ClearAttachmentOfProtectedNamesCommand(
+    Guid AttachmentId, DateTime PseudonymsRecordedUpToUtc, long ExpectedVersion) : IRequest, ITargetsRecords
 {
     /// <summary>The record the file is on, whose scope the permission must cover (D33).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Attachment(AttachmentId)];

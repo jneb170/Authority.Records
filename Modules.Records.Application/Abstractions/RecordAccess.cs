@@ -22,7 +22,7 @@ namespace Modules.Records.Application.Abstractions;
 /// soft-deletable type and the permission that sees it; a case follows its incident.
 /// </para>
 /// <para>
-/// Record restrictions (D11 to D21): an incident, arrest or citation carrying a restriction (<see cref="RestrictedRecord"/>)
+/// Record restrictions (D11 to D21): an incident, arrest, citation or field contact carrying a restriction (<see cref="RestrictedRecord"/>)
 /// is visible only to a user who holds the permission for each of its categories at a scope that reaches the record (see
 /// "Restricted access at a scope" below), or who took part in it (a <see cref="RecordAccessGrant"/>); a case and the
 /// children of a record follow it. Anyone else gets "not
@@ -135,7 +135,7 @@ public sealed class RecordAccess
 
     /// <summary>
     /// The scope at which the user reads records of <paramref name="recordType"/> (<c>Incident</c>, <c>Arrest</c>,
-    /// <c>Citation</c> or <c>Case</c>), as it applies in the agency (roadmap 1.3, PR 5): unit and division become agency
+    /// <c>Citation</c>, <c>FieldContact</c> or <c>Case</c>), as it applies in the agency (roadmap 1.3, PR 5): unit and division become agency
     /// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8). Agency for a type the user does not read at
     /// all (the type's read permission keeps them out of it) and for any other type.
     /// </summary>
@@ -144,6 +144,7 @@ public sealed class RecordAccess
         RestrictableRecordTypes.Incident => _readScopes.Value.Incident,
         RestrictableRecordTypes.Arrest => _readScopes.Value.Arrest,
         RestrictableRecordTypes.Citation => _readScopes.Value.Citation,
+        RestrictableRecordTypes.FieldContact => _readScopes.Value.FieldContact,
         CaseRecordType => _readScopes.Value.Case,
         _ => PermissionScope.Agency,
     };
@@ -292,19 +293,6 @@ public sealed class RecordAccess
     /// juvenile-only names or restriction tables to decide with (design time, hand-built test contexts).
     /// </summary>
     public bool SeesEveryName => QualifiesForJuvenile || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
-
-    /// <summary>The agency-owned record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
-    public IReadOnlyList<string> DeletedReportTypesSeen
-    {
-        get
-        {
-            var types = new List<string>(3);
-            if (CanSeeDeletedIncidents) types.Add("Incident");
-            if (CanSeeDeletedArrests) types.Add("Arrest");
-            if (CanSeeDeletedCitations) types.Add("Citation");
-            return types;
-        }
-    }
 
     /// <summary>
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
@@ -458,7 +446,8 @@ public sealed class RecordAccess
             Held(Permissions.IncidentRead, incidents),
             Held(Permissions.ArrestRead, arrests),
             Held(Permissions.CitationRead, citations),
-            Held(Permissions.CaseRead, cases));
+            Held(Permissions.CaseRead, cases),
+            Held(Permissions.FieldContactRead, fieldContacts));
         var units = new Lazy<ScopeUnits>(() => scopeUnits?.Invoke() ?? ScopeUnits.Unknown);
         // Unit and division reach agency-wide until the agency organises access by unit (D8); the agency's setting is read
         // only for a user who holds a read at one of them.
@@ -467,7 +456,8 @@ public sealed class RecordAccess
         var readScopes = heldScopes == ReadScopes.AgencyWide
             ? AgencyWideScopes
             : new Lazy<ReadScopes>(() => new ReadScopes(
-                Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case)));
+                Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case),
+                Effective(heldScopes.FieldContact)));
 
         // Agency-wide restricted grants decide alone; the agency's setting is read only for a user who holds one at unit or
         // division scope, as for reads.
@@ -553,6 +543,7 @@ public sealed class RecordAccess
         "Location" => CanReadLocations,
         "Property" => CanReadProperty,
         "Vehicle" => CanReadVehicles,
+        RestrictableRecordTypes.FieldContact => CanReadFieldContacts,
         _ => false,
     };
 
@@ -570,10 +561,14 @@ public sealed class RecordAccess
         "Name" => CanSeeDeletedNames,
         "Location" => CanSeeDeletedLocations,
         "Property" => CanSeeDeletedPropertyItems,
+        RestrictableRecordTypes.FieldContact => CanSeeDeletedFieldContacts,
         _ => false,
     };
 
-    /// <summary>The agency-owned owner types the user can read, for an <c>IN</c> list in SQL.</summary>
+    /// <summary>
+    /// The report types (incident, arrest, citation: what a narrative, mugshot or involvement hangs off) the user can read, for
+    /// an <c>IN</c> list in SQL. Every restrictable type, field contacts included, is <see cref="ReadableRestrictableTypes"/>.
+    /// </summary>
     public IReadOnlyList<string> ReadableReportTypes
     {
         get
@@ -585,6 +580,16 @@ public sealed class RecordAccess
             return types;
         }
     }
+
+    /// <summary>
+    /// The restrictable record types (<see cref="RestrictableRecordTypes.All"/>) the user can read, for an <c>IN</c> list in SQL:
+    /// what a record that names a juvenile (D15) or carries a restriction may be. Wider than <see cref="ReadableReportTypes"/>
+    /// by the field contact (roadmap 1.17, D18), which no narrative, mugshot or involvement hangs off.
+    /// </summary>
+    public IReadOnlyList<string> ReadableRestrictableTypes => [.. RestrictableRecordTypes.All.Where(CanReadOwner)];
+
+    /// <summary>The restrictable record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
+    public IReadOnlyList<string> DeletedRestrictableTypesSeen => [.. RestrictableRecordTypes.All.Where(CanSeeDeletedOwner)];
 
     [Flags]
     private enum DeletedRecordTypes
@@ -607,11 +612,12 @@ public sealed class RecordAccess
 /// The scope at which a user reads each record type (roadmap 1.3, PR 5), as it applies in the agency: unit and division only
 /// where the agency's <c>OrganizationScope</c> is <c>Units</c>.
 /// </summary>
-public sealed record ReadScopes(PermissionScope Incident, PermissionScope Arrest, PermissionScope Citation, PermissionScope Case)
+public sealed record ReadScopes(
+    PermissionScope Incident, PermissionScope Arrest, PermissionScope Citation, PermissionScope Case, PermissionScope FieldContact)
 {
     /// <summary>Every type read agency-wide: what every user had before scopes.</summary>
     public static readonly ReadScopes AgencyWide =
-        new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
+        new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
 }
 
 /// <summary>
@@ -637,12 +643,13 @@ public sealed record ScopeUnits(bool ByUnit, IReadOnlyList<Guid> UnitSubtree, IR
 
 /// <summary>
 /// The read models of the context an access was taken from, in which a scope looks up the unit that owns an incident,
-/// arrest or citation when the row being filtered does not carry it (roadmap 1.3, PR 5).
+/// arrest, citation or field contact when the row being filtered does not carry it (roadmap 1.3, PR 5).
 /// </summary>
 public sealed record RecordUnitSources(
     IQueryable<IncidentReadModel> Incidents,
     IQueryable<ArrestReadModel> Arrests,
-    IQueryable<CitationReadModel> Citations);
+    IQueryable<CitationReadModel> Citations,
+    IQueryable<FieldContactReadModel> FieldContacts);
 
 /// <summary>Supplies the current user's <see cref="RecordAccess"/> to the database context.</summary>
 public interface IRecordAccessContext

@@ -58,13 +58,15 @@ public static class CourtOrders
     public const string WarrantRecord = "Warrant";
     /// <summary>A protection order (roadmap 1.18) that names the person as a party.</summary>
     public const string ProtectionOrderRecord = "ProtectionOrder";
+    /// <summary>A field contact (roadmap 1.17) that names the person in any role.</summary>
+    public const string FieldContactRecord = RestrictableRecordTypes.FieldContact;
 
     /// <summary>
     /// Records the search lists beside the candidates as the person's other records: each is set aside or handled by hand,
     /// never put on a scope line; those the order reaches (handled by hand) the certificate lists as not covered (3.3 PR 3b
     /// and PR 10).
     /// </summary>
-    public static readonly IReadOnlyList<string> OtherRecordTypes = [WarrantRecord, ProtectionOrderRecord];
+    public static readonly IReadOnlyList<string> OtherRecordTypes = [WarrantRecord, ProtectionOrderRecord, FieldContactRecord];
 
     /// <summary>The record types a set-aside can name: a candidate, or one of the person's other records.</summary>
     public static readonly IReadOnlyList<string> SetAsideRecordTypes = [.. CandidateRecordTypes, .. OtherRecordTypes];

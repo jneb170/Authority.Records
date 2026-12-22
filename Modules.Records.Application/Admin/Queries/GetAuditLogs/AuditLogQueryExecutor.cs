@@ -150,10 +150,9 @@ internal static class AuditLogQueryExecutor
             && (row.Category == AuditCategories.Change
                 || (link!.JurisdictionId == row.JurisdictionId && (link.AgencyId is null || link.AgencyId == row.AgencyId)));
 
-        // A row may name an incident by number only (an access row, D17), so it never links; a deleted incident's number
-        // is withheld from it too (D30), as from the rows that link.
-        var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: reader.CanSeeDeletedIncidents,
-            cancellationToken);
+        // A row may name an incident or a field contact by number only (an access row, D17), so it never links; a deleted one's
+        // number is withheld from it too (D30), as from the rows that link.
+        var deletedNumbers = await DeletedNumbersAsync(db, rows, reader, cancellationToken);
         var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
         var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
@@ -169,8 +168,7 @@ internal static class AuditLogQueryExecutor
             var linked = LinkFor(x, out var link);
             var withheld = linked
                 ? link!.Deleted && link.RecordNumber is null
-                : x.RecordType == IncidentRecordType && x.RecordNumber is { } number
-                  && deletedIncidentNumbers.Contains((x.AgencyId ?? Guid.Empty, number));
+                : x.RecordNumber is { } number && deletedNumbers.Contains((x.RecordType, x.AgencyId ?? Guid.Empty, number));
             // A restricted record the reader may not see (PR 4c): its number stays, its text, payload and link do not.
             var restricted = !withheld && restrictedRows.Contains(x.Id);
             // Tied to an incident with a victim pseudonym in force whose victim's name the reader may not see (roadmap
@@ -276,13 +274,9 @@ internal static class AuditLogQueryExecutor
             var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
 
             // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
-            // incident's number finds none of its rows for a reader who may not see deleted incidents (D30), those that
-            // name it by number included.
-            var agencyId = db.Access.AgencyId;
-            var deletedIncident = (subjectType is null || subjectType == IncidentRecordType)
-                && !db.Access.CanSeeDeletedIncidents && await db.IncidentReadModels.AsNoTracking()
-                .AnyAsync(i => i.RecordNumber == recordNumber && i.IsDeleted && (agencyId == Guid.Empty || i.AgencyId == agencyId),
-                    cancellationToken);
+            // incident's or field contact's number finds none of its rows for a reader who may not see deleted ones (D30),
+            // those that name it by number included.
+            var withheldTypes = await DeletedTypesNumberedAsync(db, recordNumber, subjectType, cancellationToken);
 
             // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
             // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
@@ -294,11 +288,11 @@ internal static class AuditLogQueryExecutor
             var listed = seen.Count > 0;
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)
-                                   || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
+                                   || (x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType))
                                    || (listed && listingRows.Contains(x.Id)))
                 : query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordType == subjectType && x.RecordNumber == recordNumber
-                                       && !(deletedIncident && x.RecordType == IncidentRecordType))
+                                       && !withheldTypes.Contains(x.RecordType))
                                    || (listed && listingRows.Contains(x.Id)));
         }
 
@@ -373,7 +367,12 @@ internal static class AuditLogQueryExecutor
         AuditLogPseudonyms pseudonyms,
         CancellationToken cancellationToken)
     {
-        if (reader.SeesEveryRestriction && !pseudonyms.MayHide && reader.CanSeeDeletedIncidents)
+        // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
+        // role holds no fieldcontact.delete, still searches every row until then.
+        var agencyId = reader.AgencyId;
+        if (reader is { SeesEveryRestriction: true, CanSeeDeletedIncidents: true } && !pseudonyms.MayHide
+            && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
+                .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
 
         var candidates = await query
@@ -540,6 +539,8 @@ internal static class AuditLogQueryExecutor
                     .Select(i => new { Number = (long)i.RecordNumber, i.Id }).ToListAsync(cancellationToken),
                 RestrictableRecordTypes.Arrest => await db.Arrests.ReadToDecide(access).Where(a => list.Contains(a.RecordNumber))
                     .Select(a => new { Number = (long)a.RecordNumber, a.Id }).ToListAsync(cancellationToken),
+                RestrictableRecordTypes.FieldContact => await db.FieldContacts.ReadToDecide(access).Where(c => list.Contains(c.RecordNumber))
+                    .Select(c => new { Number = (long)c.RecordNumber, c.Id }).ToListAsync(cancellationToken),
                 _ => await db.Citations.ReadToDecide(access).Where(c => list.Contains(c.RecordNumber))
                     .Select(c => new { Number = (long)c.RecordNumber, c.Id }).ToListAsync(cancellationToken),
             };
@@ -780,8 +781,8 @@ internal static class AuditLogQueryExecutor
         var ids = new List<(string Type, Guid Id)>();
         bool Wants(string type) => recordType is null || recordType == type;
 
-        // A deleted incident's number is withheld from a reader who may not see deleted incidents (D30), so it finds
-        // nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
+        // A deleted incident's or field contact's number is withheld from a reader who may not see deleted ones (D30), so it
+        // finds nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
         // models, so their numbers find nothing for anyone.
         var seeDeletedIncidents = db.Access.CanSeeDeletedIncidents;
         if (Wants(AuditSubjects.Incident))
@@ -799,6 +800,14 @@ internal static class AuditLogQueryExecutor
         if (Wants(AuditSubjects.Citation))
             await AddAggregateIdsAsync(AuditSubjects.Citation,
                 db.CitationReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
+
+        // Field contacts (roadmap 1.17, D18), whose read model keeps the deleted ones as the incidents' does.
+        var seeDeletedFieldContacts = db.Access.CanSeeDeletedFieldContacts;
+        if (Wants(AuditSubjects.FieldContact))
+            await AddAggregateIdsAsync(AuditSubjects.FieldContact,
+                db.FieldContactReadModels.Where(x => x.RecordNumber == recordNumber && (seeDeletedFieldContacts || !x.IsDeleted)).Select(x => x.Id),
                 ids,
                 cancellationToken);
 
@@ -917,27 +926,53 @@ internal static class AuditLogQueryExecutor
     public const string WithheldMessage = "The record was deleted. Its details are shown only to those who may see deleted records.";
 
     /// <summary>
-    /// The (agency, number) of each deleted incident that a row on the page names by number, for a reader who may not see
-    /// deleted incidents; empty for one who may.
+    /// The (type, agency, number) of each deleted incident and field contact that a row on the page names by number, for a
+    /// reader who may not see deleted ones of the type; none of a type whose deleted records they may see.
     /// </summary>
-    private static async Task<HashSet<(Guid AgencyId, long RecordNumber)>> DeletedIncidentNumbersAsync(
-        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, bool seeDeleted, CancellationToken cancellationToken)
+    private static async Task<HashSet<(string Type, Guid AgencyId, long RecordNumber)>> DeletedNumbersAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess reader, CancellationToken cancellationToken)
     {
-        if (seeDeleted)
-            return [];
-        var numbers = rows
-            .Where(x => x.RecordType == IncidentRecordType && x.RecordNumber.HasValue)
+        List<long> Numbers(string type) => rows
+            .Where(x => x.RecordType == type && x.RecordNumber.HasValue)
             .Select(x => x.RecordNumber!.Value)
             .Distinct()
             .ToList();
-        if (numbers.Count == 0)
-            return [];
-        return (await db.IncidentReadModels.AsNoTracking()
-                .Where(i => i.IsDeleted && numbers.Contains(i.RecordNumber))
-                .Select(i => new { i.AgencyId, i.RecordNumber })
-                .ToListAsync(cancellationToken))
-            .Select(i => (i.AgencyId, i.RecordNumber))
-            .ToHashSet();
+
+        var deleted = new HashSet<(string, Guid, long)>();
+        if (!reader.CanSeeDeletedIncidents && Numbers(IncidentRecordType) is { Count: > 0 } incidents)
+            deleted.UnionWith((await db.IncidentReadModels.AsNoTracking()
+                    .Where(i => i.IsDeleted && incidents.Contains(i.RecordNumber))
+                    .Select(i => new { i.AgencyId, i.RecordNumber })
+                    .ToListAsync(cancellationToken))
+                .Select(i => (IncidentRecordType, i.AgencyId, i.RecordNumber)));
+        if (!reader.CanSeeDeletedFieldContacts && Numbers(AuditSubjects.FieldContact) is { Count: > 0 } contacts)
+            deleted.UnionWith((await db.FieldContactReadModels.AsNoTracking()
+                    .Where(c => c.IsDeleted && contacts.Contains(c.RecordNumber))
+                    .Select(c => new { c.AgencyId, c.RecordNumber })
+                    .ToListAsync(cancellationToken))
+                .Select(c => (AuditSubjects.FieldContact, c.AgencyId, c.RecordNumber)));
+        return deleted;
+    }
+
+    /// <summary>
+    /// The record types, incident and field contact, of which <paramref name="recordNumber"/> is a deleted record's that the
+    /// reader may not see (D30), so a search by it finds none of its rows.
+    /// </summary>
+    private static async Task<List<string>> DeletedTypesNumberedAsync(
+        IApplicationDbContext db, long recordNumber, string? subjectType, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var agencyId = access.AgencyId;
+        var types = new List<string>();
+        if ((subjectType is null || subjectType == IncidentRecordType) && !access.CanSeeDeletedIncidents
+            && await db.IncidentReadModels.AsNoTracking()
+                .AnyAsync(i => i.RecordNumber == recordNumber && i.IsDeleted && (agencyId == Guid.Empty || i.AgencyId == agencyId), cancellationToken))
+            types.Add(IncidentRecordType);
+        if ((subjectType is null || subjectType == AuditSubjects.FieldContact) && !access.CanSeeDeletedFieldContacts
+            && await db.FieldContactReadModels.AsNoTracking()
+                .AnyAsync(c => c.RecordNumber == recordNumber && c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken))
+            types.Add(AuditSubjects.FieldContact);
+        return types;
     }
 
     private static async Task<Dictionary<Guid, RecordLink>> LoadRecordLinksAsync(
@@ -1000,6 +1035,21 @@ internal static class AuditLogQueryExecutor
             links,
             cancellationToken);
 
+        // Roadmap 1.17: field contacts, whose read model keeps the deleted ones, by the incidents' rules. No link until their
+        // screen is built (PR 8a), only the number.
+        await AddLinksAsync(
+            rows, AuditSubjects.FieldContact,
+            ids => Visible(db.FieldContactReadModels, static (q, a) => a.CanReadFieldContacts && a.AgencyId != Guid.Empty
+                    ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id, x => x.OwningUnitId)
+                        .WhereInReadScope(a, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
+                    : q.Where(_ => false))
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),
+            routePrefix: null,
+            links,
+            cancellationToken,
+            seeDeleted: (access ?? db.Access).CanSeeDeletedFieldContacts);
+
         await AddLinksAsync(
             rows, "Name",
             ids => Visible(db.NameReadModels, static (q, a) => q.WhereVisibleTo(a))
@@ -1047,7 +1097,7 @@ internal static class AuditLogQueryExecutor
         IReadOnlyList<AuditLogReadModel> rows,
         string recordType,
         Func<List<Guid>, IQueryable<RecordLinkProjection>> queryFactory,
-        string routePrefix,
+        string? routePrefix,
         IDictionary<Guid, RecordLink> links,
         CancellationToken cancellationToken,
         bool seeDeleted = true)
@@ -1066,7 +1116,7 @@ internal static class AuditLogQueryExecutor
         {
             links[match.Id] = match.IsDeleted && !seeDeleted
                 ? new RecordLink(null, null, match.JurisdictionId, match.AgencyId, Deleted: true)
-                : new RecordLink(match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId, match.IsDeleted);
+                : new RecordLink(match.RecordNumber, routePrefix is null ? null : $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId, match.IsDeleted);
         }
     }
 

@@ -5,7 +5,7 @@ namespace Modules.Records.Domain.Entities;
 
 /// <summary>
 /// A name of the shared index that is only a juvenile subject (roadmap 1.3, D15), and one record it is on: a row per such
-/// name and per incident, arrest or citation the name appears on. A name is juvenile-only when it is a juvenile subject of
+/// name and per incident, arrest, citation or field contact the name appears on. A name is juvenile-only when it is a juvenile subject of
 /// at least one record (a subject under the juvenile age on the conduct date, the person whose part made the record
 /// Juvenile) and, on every record it is on that is not deleted, it is such a subject; so a name that is also a victim, a
 /// witness or an adult subject anywhere has no row. A name retired by a merge follows the name it was merged into, with
@@ -23,7 +23,7 @@ public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
     /// <summary>The name (or a name retired into it) that is only a juvenile subject.</summary>
     public Guid NameId { get; private set; }
 
-    /// <summary>The incident, arrest or citation the name is on (ids are unique across types).</summary>
+    /// <summary>The incident, arrest, citation or field contact the name is on (ids are unique across types).</summary>
     public Guid RecordId { get; private set; }
 
     /// <summary>See <see cref="RestrictableRecordTypes"/>.</summary>

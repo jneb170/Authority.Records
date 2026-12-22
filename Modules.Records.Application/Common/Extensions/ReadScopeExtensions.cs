@@ -51,7 +51,7 @@ internal static class ReadScopeExtensions
     }
 
     /// <summary>
-    /// Keeps the rows whose record, an incident, arrest or citation of the type <paramref name="recordType"/> names, the
+    /// Keeps the rows whose record, an incident, arrest, citation or field contact of the type <paramref name="recordType"/> names, the
     /// user's read scope for that type covers, the owning unit looked up in the type's read model. Rows of any other type
     /// pass. No test for a type read at agency scope.
     /// </summary>
@@ -227,14 +227,14 @@ internal static class ReadScopeExtensions
     }
 
     /// <summary>
-    /// The test on the id of a record of <paramref name="recordType"/> (an incident, arrest or citation) for the user's read
+    /// The test on the id of a record of <paramref name="recordType"/> (an incident, arrest, citation or field contact) for the user's read
     /// scope of that type, its owning unit looked up in the type's read model; null at agency scope.
     /// </summary>
     internal static Expression<Func<Guid, bool>>? ByIdTest(RecordAccess access, string recordType)
         => ByIdTest(access, recordType, access.ReadScopeOf(recordType));
 
     /// <summary>
-    /// The test on the id of a record of <paramref name="recordType"/> (an incident, arrest or citation) for
+    /// The test on the id of a record of <paramref name="recordType"/> (an incident, arrest, citation or field contact) for
     /// <paramref name="scope"/> (as it applies in the agency), its owning unit looked up in the type's read model; null at
     /// agency scope.
     /// </summary>
@@ -252,6 +252,7 @@ internal static class ReadScopeExtensions
             ({ } sources, RestrictableRecordTypes.Incident) => id => sources.Incidents.Any(r => r.Id == id && (r.OwningUnitId == null || units.Contains(r.OwningUnitId.Value))),
             ({ } sources, RestrictableRecordTypes.Arrest) => id => sources.Arrests.Any(r => r.Id == id && (r.OwningUnitId == null || units.Contains(r.OwningUnitId.Value))),
             ({ } sources, RestrictableRecordTypes.Citation) => id => sources.Citations.Any(r => r.Id == id && (r.OwningUnitId == null || units.Contains(r.OwningUnitId.Value))),
+            ({ } sources, RestrictableRecordTypes.FieldContact) => id => sources.FieldContacts.Any(r => r.Id == id && (r.OwningUnitId == null || units.Contains(r.OwningUnitId.Value))),
             // No read model to look in: covered only by the user's grants (fails closed).
             _ => null,
         };
@@ -262,8 +263,8 @@ internal static class ReadScopeExtensions
     }
 
     /// <summary>
-    /// The test on a record's type and id: each of the three restrictable types the user reads at a narrower scope must pass
-    /// <see cref="ByIdTest"/>; any other type passes. Null when the user reads all three agency-wide.
+    /// The test on a record's type and id: each of the restrictable types the user reads at a narrower scope must pass
+    /// <see cref="ByIdTest"/>; any other type passes. Null when the user reads them all agency-wide.
     /// </summary>
     internal static Expression<Func<string, Guid, bool>>? ByTypeTest(RecordAccess access)
     {

@@ -87,8 +87,9 @@ start-up step `EditedRoleInterfaceGrant`), the field contacts' `fieldcontact.rea
 `.manage` (1.17 PR 2, module `field-contacts`, switchable: officers and investigators read and write; the patrol supervisor
 reviews and deletes as well; Records and the records supervisor hold contacts past their retention and dispose of them;
 Command and the analyst read; Admin holds all five; the dispatcher, the evidence technician, internal affairs and the auditor
-hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; no request asks
-for one before 1.17 PR 4a), `case.read`,
+hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; since 1.17 PR 3
+a contact is a restrictable record like a report, and all but `.manage` take a scope; the first request that asks for one
+comes with 1.17 PR 4a, but for `.write`, asked with `records.route` to move a contact to another unit), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
@@ -338,8 +339,8 @@ order's candidate search matches the whole index. The warrant and order checks o
 have held the name on are one restricted item on its warrant section, marker and order section, naming neither. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
 unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
 agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
-citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
-or officer-of-record grant, the latter an incident's reporting or an arrest's arresting officer's since post-MVP item 1; assigned: those, or an
+citations, field contacts and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
+or officer-of-record grant, the latter an incident's or field contact's reporting or an arrest's arresting officer's since post-MVP item 1; assigned: those, or an
 investigator or task assignee grant; unit and division: those, or an owning unit in the user's
 unit or division subtree, or none, and only once `OrganizationScope` is `Units`). Since its second part `restricted.juvenile`,
 `restricted.sensitive` and `restricted.internal` take unit, division or agency scope (not own or assigned, which a part in the

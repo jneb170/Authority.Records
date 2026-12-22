@@ -164,7 +164,7 @@ public static class Permissions
     /// <summary>Delete and restore narratives.</summary>
     public const string RecordsDelete = "records.delete";
     /// <summary>
-    /// Move an incident, arrest or citation to another unit (roadmap 1.3, D38). Supervisory once scopes apply: a move
+    /// Move an incident, arrest, citation or field contact to another unit (roadmap 1.3, D38). Supervisory once scopes apply: a move
     /// changes who sees and supervises the record under unit and division scope, so the mover's scope must cover both the
     /// record's unit and the new one. The record type's own write permission is needed as well.
     /// </summary>

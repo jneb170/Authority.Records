@@ -1,7 +1,7 @@
 // The attachments section mounted with the API replaced (roadmap 1.8, PR 6): permissions decide the actions, withheld
 // and removed files, the browser's hints before anything is sent, the server's problem on its field, and an axe check.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -16,7 +16,6 @@ const mock = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
-  read: vi.fn(),
   clear: vi.fn(),
   unclear: vi.fn(),
   content: vi.fn(),
@@ -37,7 +36,6 @@ vi.mock('../api/attachments', async (original) => {
     updateAttachment: mock.update,
     removeAttachment: mock.remove,
     restoreAttachment: mock.restore,
-    readAttachment: mock.read,
     clearAttachment: mock.clear,
     unclearAttachment: mock.unclear,
     readAttachmentContent: mock.content,
@@ -629,8 +627,6 @@ describe('a name, whose list leaves files out (PR 6b, the ruling of 21 December 
 });
 
 describe('clearing a file of protected names (D13)', () => {
-  beforeEach(() => mock.read.mockResolvedValue(file()));
-
   const holder = userWith('records.pseudonym');
   const protectedFile = file({
     mayNameProtectedVictim: true,
@@ -670,7 +666,7 @@ describe('clearing a file of protected names (D13)', () => {
     await client.invalidateQueries();
     mock.list.mockResolvedValue(answer([cleared]));
     await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
-    await waitFor(() => expect(mock.clear).toHaveBeenCalledWith('a1', '2026-12-09T10:00:00.1234567'));
+    await waitFor(() => expect(mock.clear).toHaveBeenCalledWith('a1', '2026-12-09T10:00:00.1234567', 3));
     expect(await screen.findByText(/File INC-A1 cleared\./)).toBeInTheDocument();
     expect(await screen.findByText(/by Sgt\. Ortiz/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: /INC-A1/ })).toHaveFocus());
@@ -689,35 +685,21 @@ describe('clearing a file of protected names (D13)', () => {
     expect(mock.clear).not.toHaveBeenCalled();
   });
 
-  it('reads the file again before clearing, and does not clear one retitled since the list was read', async () => {
+  it('takes no second confirmation of a file the server says was retitled since the list was read', async () => {
     mock.list.mockResolvedValue(answer([protectedFile]));
-    mock.read.mockResolvedValue(file({ ...protectedFile, version: 4, title: 'Statement of the victim' }));
+    mock.clear.mockRejectedValue(
+      new ApiProblem(409, { status: 409, code: 'concurrency', detail: 'Changed after you opened it.' }),
+    );
     show({ isEditing: false }, holder);
     await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
     const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    const reads = mock.list.mock.calls.length;
     await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
     expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Changed after you opened it.')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
-    expect(mock.clear).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing once the dialog is cancelled while the file is read again', async () => {
-    let answerRead: (a: Attachment) => void = () => undefined;
-    mock.list.mockResolvedValue(answer([protectedFile]));
-    mock.read.mockReturnValue(new Promise<Attachment>((resolve) => (answerRead = resolve)));
-    show({ isEditing: false }, holder);
-    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
-    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
-    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
-    await waitFor(() => expect(mock.read).toHaveBeenCalled());
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await act(async () => {
-      answerRead(protectedFile);
-      await Promise.resolve();
-    });
-    expect(mock.clear).not.toHaveBeenCalled();
-    expect(screen.queryByText(/cleared\./)).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    await waitFor(() => expect(mock.list.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it('cannot be cancelled once sent, and shows a refusal that comes back', async () => {

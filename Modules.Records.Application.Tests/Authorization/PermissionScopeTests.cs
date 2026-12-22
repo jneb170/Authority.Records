@@ -91,6 +91,10 @@ public sealed class PermissionScopeTests
     [InlineData(Permissions.RecordsWrite)]
     [InlineData(Permissions.RecordsPrint)]
     [InlineData(Permissions.NibrsReport)]
+    [InlineData(Permissions.FieldContactRead)]
+    [InlineData(Permissions.FieldContactWrite)]
+    [InlineData(Permissions.FieldContactReview)]
+    [InlineData(Permissions.FieldContactDelete)]
     public void The_reads_and_the_commands_on_records_take_every_scope(string permission)
     {
         // PR 5: the reads join the visibility rule (first part); every request on a record checks its permission's scope
@@ -102,6 +106,7 @@ public sealed class PermissionScopeTests
     [Theory]
     [InlineData(Permissions.RecordsRead, true)]
     [InlineData(Permissions.RecordsExport, true)]
+    [InlineData(Permissions.FieldContactManage, true)]
     [InlineData(Permissions.NameRead, false)]
     [InlineData(Permissions.AdminRoles, false)]
     [InlineData(Permissions.AdminConfig, false)]

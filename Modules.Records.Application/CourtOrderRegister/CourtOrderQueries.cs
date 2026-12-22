@@ -91,8 +91,8 @@ public sealed record CourtOrderScopeLineDto(
 /// False when the caller cannot open the record: counted, and nothing of it shown but its id, not even when or by whom,
 /// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
-/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
-/// <param name="Reason">One of DifferentPerson, NotCoveredByOrder, Other, HandledByHand (a warrant or protection order dealt with outside the register).</param>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
+/// <param name="Reason">One of DifferentPerson, NotCoveredByOrder, Other, HandledByHand (a warrant, protection order or field contact dealt with outside the register).</param>
 public sealed record CourtOrderSetAsideDto(
     Guid Id,
     bool Readable,
@@ -173,8 +173,8 @@ public sealed record CourtOrderDto(
 /// <summary>
 /// The records the candidate search proposes for an order (decision D8), each with why it matched, where the order's
 /// effect would start it, and whether it is in the scope, set aside or still undecided; and beside them the person's other
-/// records no scope line can carry (warrants and protection orders naming the person, PR 3b), each set aside or handled by
-/// hand. A record the caller cannot open (its type's or module's read permission, a sealed warrant without the sealed
+/// records no scope line can carry (warrants, protection orders and field contacts naming the person, PR 3b), each set aside or
+/// handled by hand. A record the caller cannot open (its type's or module's read permission, a sealed warrant without the sealed
 /// read, or a juvenile, sensitive or internal restriction) is counted and never shown; a sealed record is neither shown
 /// nor counted (D25). Nothing is in scope until a person adds it.
 /// </summary>
@@ -195,8 +195,8 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// <param name="Persons">The name records the name index matches to the order's subject; null when the caller cannot read name records.</param>
 /// <param name="Candidates">The records a scope line can carry: arrests, citations, incidents and cases.</param>
 /// <param name="OtherRecords">
-/// The person's other records, which no scope line can carry (PR 3b): warrants on a matched name record and protection
-/// orders naming one, each shown to the readers of its own module (a sealed warrant only with <c>warrant.confidential</c>).
+/// The person's other records, which no scope line can carry (PR 3b): warrants on a matched name record, protection orders
+/// naming one, and field contacts with one on them or with a person whose recorded name matches the subject's, each shown to the readers of its own module (a sealed warrant only with <c>warrant.confidential</c>).
 /// Each is decided by a set-aside (<c>HandledByHand</c> where the order reaches it and the agency deals with it outside the
 /// register); those handled by hand the certificate lists as not covered.
 /// </param>
@@ -252,12 +252,12 @@ public sealed record CourtOrderCandidateDto(
     string? SetAsideNote);
 
 /// <summary>
-/// One of the person's other records (PR 3b): a warrant on a matched name record, or a protection order naming one. No
-/// scope line can carry it; it is set aside (another person's, not covered, other) or handled by hand.
+/// One of the person's other records (PR 3b): a warrant on a matched name record, a protection order naming one, or a field
+/// contact with the person on it. No scope line can carry it; it is set aside (another person's, not covered, other) or handled by hand.
 /// </summary>
-/// <param name="RecordType">Warrant or ProtectionOrder.</param>
-/// <param name="On">The day it was issued; null for a deleted one, which is shown by its number only.</param>
-/// <param name="Roles">How it names a matched person: Subject (a warrant), Restrained or Protected (a protection order).</param>
+/// <param name="RecordType">Warrant, ProtectionOrder or FieldContact.</param>
+/// <param name="On">The day it was issued, or the contact happened; null for a deleted one the caller may not see, which is shown by its number only.</param>
+/// <param name="Roles">How it names a matched person: Subject (a warrant), Restrained or Protected (a protection order), Contacted, Driver, Passenger or Companion (a field contact).</param>
 /// <param name="PersonNameIds">The matched name records it names (see <c>persons</c>).</param>
 /// <param name="Decision">SetAside or Undecided.</param>
 /// <param name="SetAsideReason">DifferentPerson, NotCoveredByOrder, Other or HandledByHand.</param>
@@ -503,6 +503,7 @@ public sealed class GetCourtOrderCandidatesHandler(
             CourtOrders.ArrestRecord => access.CanSeeDeletedArrests,
             CourtOrders.CitationRecord => access.CanSeeDeletedCitations,
             CourtOrders.IncidentRecord => access.CanSeeDeletedIncidents,
+            CourtOrders.FieldContactRecord => access.CanSeeDeletedFieldContacts,
             _ => false,
         };
 
@@ -545,7 +546,7 @@ public sealed class GetCourtOrderCandidatesHandler(
             var setAside = order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId);
             return new CourtOrderOtherRecordDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
-                deleted.Contains(c.RecordId) ? null : c.On,
+                deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType) ? null : c.On,
                 c.Roles.ToList(),
                 shownPersons is null ? [] : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
                 setAside is not null ? SetAside : Undecided,
@@ -565,7 +566,7 @@ public sealed class GetCourtOrderCandidatesHandler(
     private static readonly string[] TypeOrder =
     [
         CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord,
-        CourtOrders.WarrantRecord, CourtOrders.ProtectionOrderRecord,
+        CourtOrders.WarrantRecord, CourtOrders.ProtectionOrderRecord, CourtOrders.FieldContactRecord,
     ];
 
     /// <summary>
@@ -596,6 +597,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         var incidents = Of(CourtOrders.IncidentRecord);
         var warrants = Of(CourtOrders.WarrantRecord);
         var protectionOrders = Of(CourtOrders.ProtectionOrderRecord);
+        var contacts = Of(CourtOrders.FieldContactRecord);
         var deleted = new HashSet<Guid>();
         if (arrests.Count > 0)
             deleted.UnionWith(await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id) && a.IsDeleted).Select(a => a.Id).ToListAsync(cancellationToken));
@@ -607,6 +609,8 @@ public sealed class GetCourtOrderCandidatesHandler(
             deleted.UnionWith(await db.Warrants.AsNoTracking().ReadToDecide(access).Where(w => warrants.Contains(w.Id) && w.IsDeleted).Select(w => w.Id).ToListAsync(cancellationToken));
         if (protectionOrders.Count > 0)
             deleted.UnionWith(await db.ProtectionOrders.AsNoTracking().ReadToDecide(access).Where(o => protectionOrders.Contains(o.Id) && o.IsDeleted).Select(o => o.Id).ToListAsync(cancellationToken));
+        if (contacts.Count > 0)
+            deleted.UnionWith(await db.FieldContacts.AsNoTracking().ReadToDecide(access).Where(c => contacts.Contains(c.Id) && c.IsDeleted).Select(c => c.Id).ToListAsync(cancellationToken));
         return deleted;
     }
 }
