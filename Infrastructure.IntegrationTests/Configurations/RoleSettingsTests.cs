@@ -252,6 +252,25 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await Assert.ThrowsAsync<ValidationException>(() => AgencyAsync(ConfigurationKeys.HotkeyNew, "Alt+J", locked: true));
     }
 
+    /// <summary>A lock on keys the agency only inherits makes them its own while it lasts: lifted, a change its region makes reaches it again.</summary>
+    [Fact]
+    public async Task Lifting_a_lock_from_the_inherited_keys_leaves_the_agency_following_its_region()
+    {
+        await ShortcutsAsync(new(null, null, null, null, new AgencyHotkeyLocks(Save: true)));
+        Assert.Equal((SettingSource.Agency, "Alt+S", true), await SaveKeysAsync());
+
+        // As the page sends it: the keys the agency has now, and the lock lifted.
+        await ShortcutsAsync(new(null, null, "Alt+S", null, new AgencyHotkeyLocks(Save: false)));
+        Assert.Equal((SettingSource.Default, "Alt+S", false), await SaveKeysAsync());
+        await AsRegionAdminAsync(() => Send(new SetRegionSettingCommand(ConfigurationKeys.HotkeySave, "Alt+V", Locked: false)));
+        Assert.Equal((SettingSource.Region, "Alt+V", false), await SaveKeysAsync());
+
+        // Keys of the agency's own stay its own, also once unlocked.
+        await ShortcutsAsync(new(null, null, "Alt+J", null, new AgencyHotkeyLocks(Save: true)));
+        await ShortcutsAsync(new(null, null, "Alt+J", null, new AgencyHotkeyLocks(Save: false)));
+        Assert.Equal((SettingSource.Agency, "Alt+J", false), await SaveKeysAsync());
+    }
+
     /// <summary>The page sends the lock with no keys when they went back and the box was ticked again: the inherited keys are the agency's own then, locked.</summary>
     [Fact]
     public async Task A_lock_asked_for_with_no_keys_locks_the_inherited_ones()
@@ -378,6 +397,8 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         var shown = (await RoleSettingsAsync()).Order;
         Assert.Equal(standard, shown.Select(r => r.Role));
         Assert.Equal([Cadet], shown.Where(r => r.IsRetired).Select(r => r.Role));
+        // Saved as it is shown, the retired role with it.
+        await OrderAsync([.. shown.Select(r => r.Role)]);
 
         await RetireAsync(Cadet, retired: false);
         Assert.Equal(standard, (await RoleSettingsAsync()).Order.Select(r => r.Role));

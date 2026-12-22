@@ -419,6 +419,27 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal(ImportRowKind.Skipped, without.Kind);
     }
 
+    /// <summary>The agency's own role keeps its place, also when the file changes a role and the settings are judged by the roles as they will be.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_order_of_the_roles_keeps_the_roles_the_agency_has(bool changesARole)
+    {
+        const string key = ConfigurationKeys.RoleOrder, own = "custom-abcdef123456";
+        var file = File((key, $"{own},Records,Officer")) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Roles = changesARole ? [new ExportedRole(RoleNames.Officer, [Permissions.RecordsRead, Permissions.IncidentRead])] : [],
+        };
+
+        var preview = ConfigurationImportPlan.Build(file, null, false,
+            new ConfigurationTarget(Agency([]), [], new Dictionary<string, bool>(), new Dictionary<string, IReadOnlySet<string>>()),
+            Guid.NewGuid(), new DefaultRoles(own), new Administrator());
+
+        Assert.Equal(changesARole, preview.Rows.Any(r => r is { Section: ConfigurationSections.Roles, Kind: ImportRowKind.Change }));
+        Assert.Equal((ImportRowKind.Add, $"{own},Records,Officer", null), (Row(preview, key).Kind, Row(preview, key).IncomingValue, Row(preview, key).Reason));
+    }
+
     [Fact]
     public void The_fingerprint_follows_the_agencys_locks_and_the_files()
     {
@@ -490,9 +511,10 @@ public sealed class ConfigurationImportLayersTests
         public bool IsDemoUser => false;
     }
 
-    private sealed class DefaultRoles : IAgencyRolePermissions
+    private sealed class DefaultRoles(params string[] own) : IAgencyRolePermissions
     {
         public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        public bool HasRole(Guid agencyId, string role) => RoleNames.Agency.Contains(role) || own.Contains(role);
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
         public void Invalidate(Guid agencyId) { }
     }

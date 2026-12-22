@@ -42,8 +42,8 @@ public static class ConfigurationApiEndpoints
             .WithSummary("Change one setting")
             .WithDescription("The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 "
                 + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused "
-                + "the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is, and "
-                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, it is a 400. The change is audited with the old and new value.");
+                + "the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; "
+                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value.");
 
         configuration.MapDelete("/settings/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
