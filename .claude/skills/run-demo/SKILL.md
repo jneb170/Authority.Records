@@ -85,8 +85,8 @@ create forms, each record in Modify mode and a few dialogs, at 1280x800 and 390x
 1.23 (R1 to R5, `scripts/demo-browser/layout-checks.js`) on the `/app/` pages at those two and three touch profiles
 (1366x768, 1024x768, 768x1024) and R1 at 320x640: about 11 minutes for all five on a four-core session.
 `A11Y_VIEWPORTS=desktop` (or `phone`, `laptop`, `tablet-landscape`, `tablet-portrait`) crawls fewer, and
-`A11Y_CHECKS=layout` or `axe` runs one set; CI's jobs are `A11Y_VIEWPORTS=desktop`, `phone`, and
-`laptop,tablet-landscape,tablet-portrait` with `A11Y_CHECKS=layout`, each on a fresh database. Run
+`A11Y_CHECKS=layout` or `axe` runs one set; CI's jobs are `A11Y_VIEWPORTS=desktop`, `phone`, and, with
+`A11Y_CHECKS=layout`, `laptop,tablet-landscape` and `tablet-portrait`, each on a fresh database. Run
 `(cd scripts/demo-browser && npm ci)` once first for axe-core. Admin pages are checked as the admin account;
 start the demo with `Authentication__RequireMfa=false` exported, or let the script enrol the admin's
 two-step sign-in on a `--fresh` database (it keeps the key in `$DEMO_WORK_DIR/a11y/`). It writes
