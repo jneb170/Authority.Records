@@ -101,6 +101,9 @@ export function changeStatus(id: string, change: StatusChange, expectedVersion: 
 
 /** After a change: the connection as it was answered, and everything a change touches read again. */
 export async function connectionChanged(queryClient: QueryClient, connection: Connection): Promise<void> {
+  // A read already on its way (coming back to the window starts one) may hold the connection as it was: it must not land on
+  // top of the answer.
+  await queryClient.cancelQueries({ queryKey: interfaceKeys.detail(connection.id), exact: true });
   queryClient.setQueryData(interfaceKeys.detail(connection.id), connection);
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: interfaceKeys.lists }),

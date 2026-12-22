@@ -81,7 +81,7 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
       id: 'needs',
       header: 'Needs a person',
       cell: (c) => {
-        const needs = needsAPerson(trafficOf(c), c.agreementReviewIsDue);
+        const needs = needsAPerson(trafficOf(c), c.agreementReviewIsDue, c.status);
         if (needs.length === 0) return activity.data ? 'Nothing' : '—';
         return (
           <ul className={styles.needs}>

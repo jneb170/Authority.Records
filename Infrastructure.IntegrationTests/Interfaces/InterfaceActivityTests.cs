@@ -83,6 +83,21 @@ public sealed class InterfaceActivityTests : InterfaceMessageHarness
         static (int, int, DateTime?) Of(InterfaceConnectionActivityDto a) => (a.Days, a.Waiting, a.LastMessageUtc);
     }
 
+    /// <summary>Test messages are deleted after 7 days (D4), so a test connection's counts never claim to cover more.</summary>
+    [Fact]
+    public async Task Test_messages_are_counted_over_the_days_they_are_kept()
+    {
+        ActInRole(RoleNames.Admin);
+        var connection = await ConnectionAsync();
+        await ReceivedAtAsync(await ReceiveAsync(connection, "old"), Now.AddDays(-8));
+        var old = await ActivityAsync(connection);
+        Assert.Equal((true, 7, 0, (DateTime?)null), (old.TestMode, old.Days, old.Waiting, old.LastMessageUtc));
+
+        await ReceivedAtAsync(await ReceiveAsync(connection, "newer"), Now.AddDays(-6));
+        var newer = await ActivityAsync(connection);
+        Assert.Equal((7, 1, Now.AddDays(-6)), (newer.Days, newer.Waiting, newer.LastMessageUtc));
+    }
+
     [Fact]
     public async Task Codes_without_an_answer_are_counted_for_each_connection()
     {

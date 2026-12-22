@@ -100,12 +100,20 @@ export const exchanges = (connector: Connector) => [...new Set(connector.message
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-/** What on a connection needs a person, each in a few words; empty when nothing does. */
-export function needsAPerson(activity: ConnectionActivity | undefined, reviewIsDue: boolean): string[] {
+/**
+ * What on a connection needs a person, each in a few words; empty when nothing does. A retired connection's messages are
+ * never applied, so they wait for nobody; its codes still count, since who sees its calls follows their answers.
+ */
+export function needsAPerson(
+  activity: ConnectionActivity | undefined,
+  reviewIsDue: boolean,
+  status: ConnectionStatus,
+): string[] {
+  const retired = status === 'Retired';
   const needs: string[] = [];
   if (reviewIsDue) needs.push('Agreement review overdue');
-  if (activity?.failed) needs.push(`${count(activity.failed, 'message', 'messages')} failed`);
-  if (activity?.held) needs.push(`${count(activity.held, 'message', 'messages')} held`);
+  if (activity?.failed && !retired) needs.push(`${count(activity.failed, 'message', 'messages')} failed`);
+  if (activity?.held && !retired) needs.push(`${count(activity.held, 'message', 'messages')} held`);
   if (activity?.codesToAnswer) needs.push(`${count(activity.codesToAnswer, 'code', 'codes')} to answer`);
   return needs;
 }

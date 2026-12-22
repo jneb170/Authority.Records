@@ -3,7 +3,7 @@
 // steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
 // The field mapper and the crosswalks (PR 7), the queue (PR 8) and the monitor (PR 9) hang from here when they are built.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckCircle2, CircleArrowRight, CircleDashed, Pause, Power } from 'lucide-react';
@@ -14,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -34,6 +35,7 @@ import {
   type Connection,
   type ConnectionActivity,
   type ConnectionChange,
+  type ConnectionStatus,
   type StatusChange,
 } from './api';
 import { ConnectionNameDialog } from './ConnectionNameDialog';
@@ -96,8 +98,10 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const activity = useQuery(activityQuery);
   const mapped = connection.connector?.mapped === true;
   const mappings = useQuery({ ...mappingsQuery(connection.id), enabled: mapped });
-  const [asking, setAsking] = useState<Exclude<StatusChange, 'start-testing'>>();
-  const [editing, setEditing] = useState<'name' | 'agreement'>();
+  // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
+  // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
+  const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
+  const [editing, setEditing] = useState<{ what: 'name' | 'agreement'; version: number }>();
   const [busy, setBusy] = useState<StatusChange>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
@@ -105,6 +109,12 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   useEffect(() => {
     document.title = `${connection.name} — Authority Records`;
   }, [connection.name]);
+
+  // What became of a change takes the focus: the button that asked for it is often gone with the status it changed.
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice || problem) focusAfterDialog(() => outcomeRef.current);
+  }, [notice, problem]);
 
   const { status } = connection;
   const retired = status === 'Retired';
@@ -119,14 +129,18 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
     what();
   };
 
-  const change = async (to: StatusChange) => {
+  const ask = (to: Exclude<StatusChange, 'start-testing'>) =>
+    start(() => setAsking({ to, version: connection.version }));
+  const edit = (what: 'name' | 'agreement') => start(() => setEditing({ what, version: connection.version }));
+
+  const change = async (to: StatusChange, version: number) => {
     setAsking(undefined);
     if (busy) return;
     setBusy(to);
     setNotice(undefined);
     setProblem(undefined);
     try {
-      await connectionChanged(queryClient, await changeStatus(connection.id, to, connection.version));
+      await connectionChanged(queryClient, await changeStatus(connection.id, to, version));
       setNotice(doneNotices[to](connection.name));
     } catch (error) {
       setProblem({ error, action: refusals[to] });
@@ -165,24 +179,20 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         }
         actions={
           <>
-            {canConfigure && !retired && <Button onPress={() => start(() => setEditing('name'))}>Rename</Button>}
+            {canConfigure && !retired && <Button onPress={() => edit('name')}>Rename</Button>}
             {canActivate && !retired && (
-              <Button isDisabled={busy !== undefined} onPress={() => start(() => setAsking('retire'))}>
+              <Button isDisabled={busy !== undefined} onPress={() => ask('retire')}>
                 Retire
               </Button>
             )}
             {canActivate && status === 'Live' && (
-              <Button isPending={busy === 'pause'} onPress={() => start(() => setAsking('pause'))}>
+              <Button isPending={busy === 'pause'} onPress={() => ask('pause')}>
                 <Pause aria-hidden="true" />
                 Pause
               </Button>
             )}
             {canTurnOn && (
-              <Button
-                variant="primary"
-                isPending={busy === 'activate'}
-                onPress={() => start(() => setAsking('activate'))}
-              >
+              <Button variant="primary" isPending={busy === 'activate'} onPress={() => ask('activate')}>
                 <Power aria-hidden="true" />
                 Turn on
               </Button>
@@ -190,9 +200,13 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
           </>
         }
       />
-      {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-      {problem && (
-        <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
+      {(notice || problem) && (
+        <div ref={outcomeRef} tabIndex={-1}>
+          {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
+          {problem && (
+            <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
+          )}
+        </div>
       )}
       {!connection.connectorAvailable && !retired && (
         <StatusMessage kind="warning" title="Its connector is not available to your agency">
@@ -227,7 +241,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
       {activity.error ? (
         <ProblemMessage error={activity.error} action="Could not count its messages" />
       ) : (
-        <Traffic traffic={traffic} settings={settings} />
+        <Traffic traffic={traffic} status={status} settings={settings} />
       )}
 
       {!retired && (
@@ -240,7 +254,10 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
             status === 'Setup' &&
             connection.connectorAvailable &&
             connection.outstandingSteps.length === 0 ? (
-              <Button isPending={busy === 'start-testing'} onPress={() => void change('start-testing')}>
+              <Button
+                isPending={busy === 'start-testing'}
+                onPress={() => void change('start-testing', connection.version)}
+              >
                 Start testing
               </Button>
             ) : undefined
@@ -250,18 +267,18 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
 
       <AgreementSection
         connection={connection}
-        onEdit={canConfigure && !retired ? () => start(() => setEditing('agreement')) : undefined}
+        onEdit={canConfigure && !retired ? () => edit('agreement') : undefined}
       />
       <History connectionId={connection.id} settings={settings} />
 
       <StatusQuestion
-        asking={asking}
+        asking={asking?.to}
         connection={connection}
         other={other}
         onCancel={() => setAsking(undefined)}
-        onConfirm={(to) => void change(to)}
+        onConfirm={(to) => asking && void change(to, asking.version)}
       />
-      {editing === 'name' && (
+      {editing?.what === 'name' && (
         <ConnectionNameDialog
           title="Rename the connection"
           initialName={connection.name}
@@ -270,7 +287,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
           onCancel={() => setEditing(undefined)}
           onSubmit={async (name) => {
             try {
-              const next = await renameConnection(connection.id, name, connection.version);
+              const next = await renameConnection(connection.id, name, editing.version);
               await saved(next, `The connection is now called ${next.name}.`);
             } catch (e) {
               readAgain();
@@ -279,7 +296,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
           }}
         />
       )}
-      {editing === 'agreement' && (
+      {editing?.what === 'agreement' && (
         <AgreementDialog
           connection={connection}
           onCancel={() => setEditing(undefined)}
@@ -368,17 +385,35 @@ function StatusQuestion({
   );
 }
 
-function Traffic({ traffic, settings }: { traffic: ConnectionActivity | undefined; settings: AgencyTimes }) {
+/** What becomes of the messages waiting, and of those held or failed: a retired connection's are never applied. */
+const waitingNotes: Record<ConnectionStatus, string> = {
+  Setup: 'go on once it is testing',
+  Test: 'go on by themselves',
+  Live: 'go on by themselves',
+  Paused: 'go on once it is turned on',
+  Retired: 'will not be applied',
+};
+
+function Traffic({
+  traffic,
+  status,
+  settings,
+}: {
+  traffic: ConnectionActivity | undefined;
+  status: ConnectionStatus;
+  settings: AgencyTimes;
+}) {
   if (!traffic) return <p role="status">Counting its messages…</p>;
   const last = traffic.lastMessageUtc
     ? formatInstant(utcInstant(traffic.lastMessageUtc), settings.timeZoneId, settings.timeDisplayFormat)
     : 'None';
+  const stoppedNote = status === 'Retired' ? 'will not be applied' : 'need a person';
   const tiles: [label: string, value: string, note: string][] = [
     ['Last message', last, `in the last ${traffic.days} days`],
     ['Today', traffic.today.toLocaleString('en-US'), 'since midnight'],
-    ['Waiting', traffic.waiting.toLocaleString('en-US'), 'go on by themselves'],
-    ['Held', traffic.held.toLocaleString('en-US'), 'need a person'],
-    ['Failed', traffic.failed.toLocaleString('en-US'), 'need a person'],
+    ['Waiting', traffic.waiting.toLocaleString('en-US'), waitingNotes[status]],
+    ['Held', traffic.held.toLocaleString('en-US'), stoppedNote],
+    ['Failed', traffic.failed.toLocaleString('en-US'), stoppedNote],
   ];
   return (
     <section aria-labelledby="traffic-title" className={styles.section}>

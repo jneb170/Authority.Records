@@ -15,7 +15,10 @@ namespace Modules.Records.Application.Interfaces.Connections;
 /// test never reads as traffic.
 /// </summary>
 /// <param name="TestMode">The counts are of test messages: the connection is in set-up or test.</param>
-/// <param name="Days">How far back the counts and the last message look: the days the agency keeps a message's content.</param>
+/// <param name="Days">
+/// How far back the counts and the last message look: the days the agency keeps a message's content or, for test messages,
+/// the days those are kept at all (D4).
+/// </param>
 /// <param name="LastMessageUtc">When the newest message in those days came; null when none did.</param>
 /// <param name="Today">Messages since midnight on the agency's clock.</param>
 /// <param name="Waiting">Stored and not yet processed, or waiting for the next try. They go on by themselves.</param>
@@ -40,7 +43,8 @@ public sealed record InterfaceConnectionActivityDto(
 /// <remarks>
 /// It looks back as far as the agency keeps content (<see cref="InterfaceSettings.ContentDays"/>): a message whose content is
 /// gone cannot be processed again, so it no longer waits for anyone, and the read stays bounded by the agency's index on the
-/// time received however long the store is kept.
+/// time received however long the store is kept. Test messages are deleted sooner (<see cref="InterfaceMessage.TestMessagesKept"/>),
+/// so their counts look back only that far: "none in 90 days" would be untrue of a test made last week.
 /// </remarks>
 [RequiresPermission(Permissions.InterfaceRead)]
 [Audited(AuditKind.Reference)]
@@ -54,7 +58,10 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var days = InterfaceSettings.From(settings).ContentDays;
-        var from = clock.GetUtcNow().UtcDateTime.AddDays(-days);
+        var testDays = Math.Min(days, InterfaceMessage.TestMessagesKept.Days);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var from = now.AddDays(-days);
+        var testFrom = now.AddDays(-testDays);
         var midnight = StartOf(InterfaceConnectionRules.AgencyToday(settings, clock), AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
 
         var connections = await db.InterfaceConnections.AsNoTracking()
@@ -62,7 +69,7 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
             .Select(c => new { c.Id, c.Status })
             .ToListAsync(cancellationToken);
         var traffic = await db.InterfaceMessages.AsNoTracking()
-            .Where(m => m.AgencyId == agencyId && m.ReceivedUtc >= from)
+            .Where(m => m.AgencyId == agencyId && m.ReceivedUtc >= from && (!m.TestMode || m.ReceivedUtc >= testFrom))
             .GroupBy(m => new { m.ConnectionId, m.TestMode })
             .Select(g => new
             {
@@ -88,7 +95,7 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
             {
                 var test = c.Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
                 var t = traffic.FirstOrDefault(m => m.ConnectionId == c.Id && m.TestMode == test);
-                return new InterfaceConnectionActivityDto(c.Id, test, days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
+                return new InterfaceConnectionActivityDto(c.Id, test, test ? testDays : days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
                     t?.Failed ?? 0, codes.GetValueOrDefault(c.Id));
             })
             .ToList();

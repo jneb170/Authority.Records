@@ -1,5 +1,7 @@
 // The interface screens' rules without a screen: the words, the set-up steps, the agreement's form and the URL.
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { agreementRequest, agreementSchema, agreementValues, hasAgreement } from './agreementForm';
+import { connectionChanged, interfaceKeys, type Connection } from './api';
 import { cameras, directionText, kindOrder, needsAPerson, otherSystem, reviewIsComing, systemKinds } from './labels';
 import { interfacesSearch } from './listSearch';
 import { mappingLine, setUpSteps } from './steps';
@@ -26,13 +28,17 @@ describe('the words', () => {
   });
 
   it('says what needs a person, in counts, and nothing when nothing does', () => {
-    expect(needsAPerson(undefined, false)).toEqual([]);
-    expect(needsAPerson(traffic({ waiting: 4 }), false)).toEqual([]);
-    expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1200 }), true)).toEqual([
+    expect(needsAPerson(undefined, false, 'Live')).toEqual([]);
+    expect(needsAPerson(traffic({ waiting: 4 }), false, 'Live')).toEqual([]);
+    expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1200 }), true, 'Live')).toEqual([
       'Agreement review overdue',
       '1 message failed',
       '2 messages held',
       '1,200 codes to answer',
+    ]);
+    // A retired connection's messages are never applied: only its codes can still be answered.
+    expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1 }), false, 'Retired')).toEqual([
+      '1 code to answer',
     ]);
   });
 
@@ -89,6 +95,13 @@ describe('the set-up steps', () => {
     expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), dateOf)).toContainEqual(['fields', false]);
   });
 
+  it('never calls a connection ready to test when its connector is not available', () => {
+    const gone = aConnection({ connector: null, connectorAvailable: false });
+    expect(setUpSteps(gone, undefined, traffic(), dateOf)[1]?.details).toEqual([
+      'Its connector is not available to your agency, so it cannot be tested',
+    ]);
+  });
+
   it('says a mapping’s live version, since when, and an open draft', () => {
     expect(mappingLine('Call', [], dateOf)).toBe('Call: not matched yet');
     expect(mappingLine('Call', [mapping(), mapping({ number: 2, status: 'Draft' })], dateOf)).toBe(
@@ -126,6 +139,9 @@ describe('the agreement form', () => {
   it('knows an agreement nobody has started', () => {
     expect(hasAgreement(noAgreement)).toBe(false);
     expect(hasAgreement(signed)).toBe(true);
+    // One part is enough, whichever it is.
+    expect(hasAgreement({ ...noAgreement, reviewDue: '2028-01-05' })).toBe(true);
+    expect(hasAgreement({ ...noAgreement, vendorCloud: true })).toBe(true);
   });
 });
 
@@ -134,5 +150,28 @@ describe('the list’s URL', () => {
     expect(interfacesSearch.parse({})).toEqual({});
     expect(interfacesSearch.parse({ retired: true })).toEqual({ retired: true });
     expect(interfacesSearch.parse({ retired: 'yes' }).retired).toBeUndefined();
+  });
+});
+
+describe('after a change', () => {
+  it('keeps the connection as the change answered it, whatever an older read still on its way says', async () => {
+    const client = new QueryClient();
+    const before = aConnection();
+    const queryKey = interfaceKeys.detail(before.id);
+    client.setQueryData(queryKey, before);
+    let answer: (c: Connection) => void = () => undefined;
+    const observer = new QueryObserver(client, {
+      queryKey,
+      queryFn: () => new Promise<Connection>((resolve) => (answer = resolve)),
+    });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(client.isFetching({ queryKey })).toBe(1));
+
+    await connectionChanged(client, aConnection({ status: 'Test', version: 2 }));
+    answer(before);
+    await vi.waitFor(() => expect(client.isFetching({ queryKey })).toBe(0));
+    expect(client.getQueryData<Connection>(queryKey)?.version).toBe(2);
+    stop();
+    client.clear();
   });
 });

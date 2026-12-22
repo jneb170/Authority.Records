@@ -72,4 +72,12 @@ export const agreementRequest = (v: AgreementValues, expectedVersion: number): A
 
 /** Whether anything of an agreement has been recorded. */
 export const hasAgreement = (a: Agreement) =>
-  Boolean(a.otherParty || a.otherPartyOri || a.signedOn || a.kindConfirmedBy || a.destinationKind !== 'Unspecified');
+  Boolean(
+    a.otherParty ||
+    a.otherPartyOri ||
+    a.signedOn ||
+    a.reviewDue ||
+    a.kindConfirmedBy ||
+    a.vendorCloud ||
+    a.destinationKind !== 'Unspecified',
+  );

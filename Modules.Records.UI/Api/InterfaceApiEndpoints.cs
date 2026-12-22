@@ -37,7 +37,7 @@ public static class InterfaceApiEndpoints
             .WithDescription("Needs interface.read. Every connection of the agency, retired ones included: when its last message came, how "
                 + "many came today on the agency's clock, how many wait to be processed, are held for a person or failed, and how many of "
                 + "its codes have no answer. Of test messages while the connection is in set-up or test (testMode), otherwise of live ones, "
-                + "over the days the agency keeps a message's content (days). Counts only: no message is named.");
+                + "over the days the agency keeps a message's content, or the 7 days a test message is kept (days). Counts only: no message is named.");
 
         var connections = interfaces.MapGroup("/connections");
 

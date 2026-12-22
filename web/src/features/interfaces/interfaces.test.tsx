@@ -2,7 +2,7 @@
 // change asks first and sends the version on screen, and that a refusal is told in the server's words.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -39,6 +39,7 @@ let connectionFails: unknown;
 const changeStatus = vi.fn();
 const createConnection = vi.fn();
 const recordAgreement = vi.fn();
+const renameConnection = vi.fn();
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   const answers = (queryKey: readonly unknown[], answer: () => unknown) => ({
@@ -69,6 +70,7 @@ vi.mock('./api', async (original) => {
     changeStatus: (...args: unknown[]) => changeStatus(...args) as unknown,
     createConnection: (...args: unknown[]) => createConnection(...args) as unknown,
     recordAgreement: (...args: unknown[]) => recordAgreement(...args) as unknown,
+    renameConnection: (...args: unknown[]) => renameConnection(...args) as unknown,
   };
 });
 
@@ -207,6 +209,57 @@ describe('a connection', () => {
     await userEvent.click(within(question).getByRole('button', { name: 'Pause' }));
     expect(await screen.findByText(/Could not pause it/)).toBeInTheDocument();
     expect(await screen.findByText('Paused')).toBeInTheDocument();
+  });
+
+  /** Someone else's change, read when the user comes back to the window. */
+  async function changedMeanwhile(change: Connection) {
+    connection = change;
+    act(() => void window.dispatchEvent(new Event('visibilitychange')));
+    await screen.findByRole('heading', { level: 1, name: change.name, hidden: true });
+  }
+
+  it('renames and answers a question at the version they were opened on, not one read meanwhile', async () => {
+    renameConnection.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'conflict', title: 'Changed.' }));
+    changeStatus.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'conflict', title: 'Changed.' }));
+    await open(aConnection({ status: 'Live', version: 4 }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    await changedMeanwhile(aConnection({ status: 'Live', version: 5, name: 'Theirs' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    expect(renameConnection).toHaveBeenCalledWith(connection.id, 'Practice', 4);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    const question = await screen.findByRole('alertdialog');
+    await changedMeanwhile(aConnection({ status: 'Live', version: 6, name: 'Theirs again' }));
+    await userEvent.click(within(question).getByRole('button', { name: 'Pause' }));
+    expect(changeStatus).toHaveBeenCalledWith(connection.id, 'pause', 5);
+  });
+
+  it('puts the focus on what became of a change of status, whose button is gone', async () => {
+    await open(aConnection());
+    connection = aConnection({ status: 'Test', version: 2 });
+    changeStatus.mockResolvedValue(connection);
+    await userEvent.click(screen.getByRole('button', { name: 'Start testing' }));
+    const said = await screen.findByText(/is in test\. Its messages add nothing/);
+    await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
+
+    changeStatus.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'conflict', title: 'Changed.' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const question = await screen.findByRole('alertdialog');
+    await userEvent.click(within(question).getByRole('button', { name: 'Turn on' }));
+    const refused = await screen.findByText(/Could not turn it on/);
+    await waitFor(() => expect(refused.closest('[tabindex="-1"]')).toHaveFocus());
+  });
+
+  it('says what becomes of waiting and held messages by the connection’s status', async () => {
+    const { unmount } = await open(aConnection({ status: 'Paused' }));
+    expect(await screen.findByText('go on once it is turned on')).toBeInTheDocument();
+    unmount();
+    await open(aConnection({ status: 'Retired' }));
+    expect(await screen.findAllByText('will not be applied')).toHaveLength(3);
+    expect(screen.queryByText('need a person')).toBeNull();
   });
 
   it('says what is still to do before a mapped connection can be tested or turned on', async () => {

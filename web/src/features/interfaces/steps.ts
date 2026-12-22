@@ -82,9 +82,11 @@ export function setUpSteps(
     isDone: status !== 'Setup',
     details: [
       status === 'Setup'
-        ? connection.outstandingSteps.length
-          ? `First: ${connection.outstandingSteps.join('; ')}`
-          : 'Ready to test. Test messages add nothing to your records.'
+        ? !connection.connectorAvailable
+          ? 'Its connector is not available to your agency, so it cannot be tested'
+          : connection.outstandingSteps.length
+            ? `First: ${connection.outstandingSteps.join('; ')}`
+            : 'Ready to test. Test messages add nothing to your records.'
         : status === 'Test'
           ? 'Test messages add nothing to your records, and are deleted after 7 days.'
           : 'Tested before it went live',
