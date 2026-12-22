@@ -20,6 +20,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -91,8 +92,15 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
     private async Task<AttachmentDto> ListedAsync(string ownerType, Guid ownerId) =>
         Assert.Single((await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId))).Items);
 
-    /// <summary>A clearing that has weighed every pseudonym recorded so far.</summary>
-    private Task ClearAsync(Guid attachmentId) => Send(new ClearAttachmentOfProtectedNamesCommand(attachmentId, DateTime.UtcNow));
+    /// <summary>A clearing that has weighed every pseudonym recorded so far, of the file as it is now.</summary>
+    private async Task ClearAsync(Guid attachmentId) =>
+        await Send(new ClearAttachmentOfProtectedNamesCommand(attachmentId, DateTime.UtcNow, await VersionAsync(attachmentId)));
+
+    private async Task<long> VersionAsync(Guid attachmentId)
+    {
+        await using var db = CreateDb();
+        return await db.Attachments.IgnoreQueryFilters().Where(a => a.Id == attachmentId).Select(a => a.Version).SingleAsync();
+    }
 
     private Task UnclearAsync(Guid attachmentId) =>
         Send(new UnclearAttachmentOfProtectedNamesCommand(attachmentId, "The second photo shows the victim's face."));
@@ -173,13 +181,40 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         await PseudonymAsync(involvement, "E.F.");
 
         Assert.Equal("attachment.clear.changed", await RefusedCodeAsync(() =>
-            Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, seen!.Value))));
+            Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, seen!.Value, file.Version))));
         var now = (await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).PseudonymsRecordedUpToUtc;
         Assert.True(now > seen);
-        await Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, now!.Value));
+        await Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, now!.Value, file.Version));
 
         // Cleared, there is nothing to weigh, and a reader without the permission is never told the time.
         Assert.Null((await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).PseudonymsRecordedUpToUtc);
+    }
+
+    [Fact]
+    public async Task A_clearing_of_a_file_changed_since_the_holder_read_it_is_refused_and_clears_nothing()
+    {
+        var report = await ReportAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+        await PseudonymAsync(report.VictimInvolvement);
+        var seen = await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+
+        // Retitled after the holder looked: the pseudonyms are the same, the file is not the one they confirm.
+        await Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "Alma at the door", null, null, seen.Version));
+        var stale = await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, seen.PseudonymsRecordedUpToUtc!.Value, seen.Version)));
+        Assert.Equal(RecordVersionConflictException.ConflictCode, stale.Code);
+        var now = await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+        Assert.True(now.MayNameProtectedVictim);
+        Assert.Null(now.ClearedAtUtc);
+        ActWith(NonHolder);
+        Assert.True((await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).Withheld);
+
+        // Read again, it is cleared; without a version, nothing is.
+        ActWith(Holder);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, now.PseudonymsRecordedUpToUtc!.Value, 0)));
+        await Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, now.PseudonymsRecordedUpToUtc!.Value, now.Version));
+        Assert.NotNull((await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).ClearedAtUtc);
     }
 
     [Fact]
@@ -381,6 +416,43 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         ActWith(NonHolder);
         Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, survivor))).Items);
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(file.Id)));
+    }
+
+    [Fact]
+    public async Task The_reference_a_file_had_on_a_protected_victims_name_is_told_only_to_an_agency_wide_holder()
+    {
+        // The victim's name has two files. Another record is merged into it by mistake, and the merge undone: its file comes
+        // back having been "NAME-A3" there, which says two files are on a name whose list shows none.
+        var report = await ReportAsync();
+        await AddAsync(AttachmentOwnerTypes.Name, report.VictimNameId, "Injury photo");
+        await AddAsync(AttachmentOwnerTypes.Name, report.VictimNameId, "Second injury photo");
+        await PseudonymAsync(report.VictimInvolvement);
+        var other = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        var file = await AddAsync(AttachmentOwnerTypes.Name, other, "Statement card");
+        var merged = await Send(new MergeNamesCommand(report.VictimNameId, other, [], "Same person"));
+        await Send(new UnmergeNameCommand(merged.MergeId, "Different people after all"));
+
+        async Task AssertToldAsync(string? previousReference)
+        {
+            var listed = await ListedAsync(AttachmentOwnerTypes.Name, other);
+            Assert.Equal((file.Id, "NAME-A1", previousReference), (listed.Id, listed.Reference, listed.PreviousReference));
+            Assert.False(listed.Withheld);
+            Assert.Equal(previousReference, (await Send(new GetAttachmentQuery(file.Id))).PreviousReference);
+            Assert.Equal(previousReference, (await Send(new UpdateAttachmentDetailsCommand(
+                file.Id, Photo, listed.Title + ".", null, null, listed.Version))).PreviousReference);
+        }
+
+        await AssertToldAsync("NAME-A3");
+
+        ActWith(NonHolder);
+        Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, report.VictimNameId))).Items);
+        await AssertToldAsync(null);
+
+        // A holder whose grant does not reach the victim's report has her files left out too, so is told no more.
+        ActAs(OtherUser, AgencyA);
+        ActWith(Holder, OwnOnly);
+        Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, report.VictimNameId))).Items);
+        await AssertToldAsync(null);
     }
 
     [Fact]
