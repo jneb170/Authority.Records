@@ -115,7 +115,7 @@ internal sealed class EvidencePeople(
             return true;
         var access = (await userAccess.ForAsync(agencyId, userId, cancellationToken))
             .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
-                recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
+                recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels, db.FieldContactReadModels));
         return await db.RestrictedRecords.Where(r => r.RecordId == reportId).WhereEvidenceReportAllows(access, r => r.RecordId)
             .AnyAsync(cancellationToken);
     }

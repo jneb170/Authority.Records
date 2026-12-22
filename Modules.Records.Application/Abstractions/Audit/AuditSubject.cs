@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+
 namespace Modules.Records.Application.Abstractions.Audit;
 
 /// <summary>
@@ -66,6 +68,9 @@ public static class AuditSubjects
     /// <summary>A warrant (roadmap 1.16), by its id or record number.</summary>
     public const string Warrant = "Warrant";
 
+    /// <summary>A field contact (roadmap 1.17), by its id or record number: the record type its change rows carry.</summary>
+    public const string FieldContact = RestrictableRecordTypes.FieldContact;
+
     /// <summary>An agency, by its id: what an administration call on agencies is about.</summary>
     public const string Agency = "Agency";
 
@@ -130,7 +135,7 @@ public static class AuditSubjects
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
+        CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, PicklistItem, NameNickname, Attachment,
         CallForService,

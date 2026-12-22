@@ -68,7 +68,7 @@ internal static partial class AuditLogEntryFactory
             metadata = metadata with
             {
                 Message = Truncate(
-                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
+                    $"{RestrictableRecordTypes.Title(metadata.RecordType)} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
                     AuditMessageMaxLength)
             };
         }
@@ -306,7 +306,7 @@ internal static partial class AuditLogEntryFactory
             recordType: recordType,
             actionType: "LockExpired",
             userId: null,
-            message: $"System released an expired {recordType.ToLowerInvariant()} lock.",
+            message: $"System released an expired {RestrictableRecordTypes.Noun(recordType)} lock.",
             payload: payload,
             agencyId: agencyId);
     }
@@ -321,13 +321,13 @@ internal static partial class AuditLogEntryFactory
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockAcquiredDomainEvent<>))
         {
             var recordType = type.GenericTypeArguments[0].Name;
-            return new AuditLogMetadata("Information", recordType, "LockAcquired", $"{recordType} lock acquired.");
+            return new AuditLogMetadata("Information", recordType, "LockAcquired", $"{RestrictableRecordTypes.Title(recordType)} lock acquired.");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockReleasedDomainEvent<>))
         {
             var recordType = type.GenericTypeArguments[0].Name;
-            return new AuditLogMetadata("Information", recordType, "LockReleased", $"{recordType} lock released.");
+            return new AuditLogMetadata("Information", recordType, "LockReleased", $"{RestrictableRecordTypes.Title(recordType)} lock released.");
         }
 
         if (IsLockOverridden(type))
@@ -335,7 +335,7 @@ internal static partial class AuditLogEntryFactory
             // CreateFromDomainEvent rewrites the message with the previous holder's name.
             var recordType = type.GenericTypeArguments[0].Name;
             return new AuditLogMetadata("Warning", recordType, "LockOverridden",
-                $"{recordType} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}");
+                $"{RestrictableRecordTypes.Title(recordType)} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LifecycleStatusChangedDomainEvent<>))
@@ -808,7 +808,7 @@ internal static partial class AuditLogEntryFactory
             var from = owning.PreviousUnitId is null ? "from no unit "
                 : owning.PreviousUnitName is { } previousName ? $"from unit {previousName} " : "";
             return new AuditLogMetadata("Warning", owning.RecordType, "OwningUnitChanged",
-                Truncate($"{owning.RecordType} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
+                Truncate($"{RestrictableRecordTypes.Title(owning.RecordType)} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyModuleUnitsChangedDomainEvent limited)
@@ -1333,7 +1333,7 @@ internal static partial class AuditLogEntryFactory
                 suffix.Value.Severity,
                 recordType,
                 suffix.Value.ActionType,
-                $"{recordType} {suffix.Value.MessageVerb}.");
+                $"{RestrictableRecordTypes.Title(recordType)} {suffix.Value.MessageVerb}.");
         }
 
         return new AuditLogMetadata(

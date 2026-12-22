@@ -94,8 +94,8 @@ internal static class RecordScopeCheck
         IApplicationDbContext db, ICurrentUserContext currentUser, string permission, RecordTarget target, CancellationToken cancellationToken)
         => currentUser.HasPermission(permission) && await CoversAsync(db, permission, target, cancellationToken);
 
-    /// <summary>What a target comes down to: incidents, arrests, citations and cases, records of the shared index, or a unit.</summary>
-    internal enum ScopedKind { Incident, Arrest, Citation, Case, Index, Unit }
+    /// <summary>What a target comes down to: incidents, arrests, citations, field contacts and cases, records of the shared index, or a unit.</summary>
+    internal enum ScopedKind { Incident, Arrest, Citation, FieldContact, Case, Index, Unit }
 
     internal readonly record struct ScopedRecord(ScopedKind Kind, Guid Id);
 
@@ -103,13 +103,14 @@ internal static class RecordScopeCheck
     internal static async Task<IReadOnlyList<ScopedRecord>> ResolveAsync(IApplicationDbContext db, RecordTarget target, CancellationToken cancellationToken)
     {
         var id = target.Id;
-        // A deleted incident, arrest or citation is found for a user who sees deleted ones of its type (D30), as its
+        // A deleted incident, arrest, citation or field contact is found for a user who sees deleted ones of its type (D30), as its
         // restore finds it past the soft-delete filter, or where the target says its handler reads it deleted or not (a NIBRS
         // report's source, D42); for anyone else it is "not found", as before.
         var access = db.Access;
         var deletedIncidents = access.CanSeeDeletedIncidents || target.DeletedOrNot;
         var deletedArrests = access.CanSeeDeletedArrests || target.DeletedOrNot;
         var deletedCitations = access.CanSeeDeletedCitations || target.DeletedOrNot;
+        var deletedFieldContacts = access.CanSeeDeletedFieldContacts || target.DeletedOrNot;
         switch (target.Kind)
         {
             case RecordTargetKind.Incident:
@@ -121,6 +122,9 @@ internal static class RecordScopeCheck
             case RecordTargetKind.Citation:
                 return [await Existing(ScopedKind.Citation, db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                     .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedCitations), cancellationToken), "Citation")];
+            case RecordTargetKind.FieldContact:
+                return [await Existing(ScopedKind.FieldContact, db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedFieldContacts), cancellationToken), "Field contact")];
             case RecordTargetKind.Case:
                 return [await Existing(ScopedKind.Case, db.Cases.AnyAsync(r => r.Id == id, cancellationToken), "Case")];
             case RecordTargetKind.Owner:
@@ -202,6 +206,7 @@ internal static class RecordScopeCheck
         InvolvementOwnerTypes.Arrest => await ResolveAsync(db, RecordTarget.Arrest(ownerId), cancellationToken),
         InvolvementOwnerTypes.Citation => await ResolveAsync(db, RecordTarget.Citation(ownerId), cancellationToken),
         RecordAccess.CaseRecordType => await ResolveAsync(db, RecordTarget.Case(ownerId), cancellationToken),
+        RestrictableRecordTypes.FieldContact => await ResolveAsync(db, RecordTarget.FieldContact(ownerId), cancellationToken),
         // A name, location, item or vehicle: the shared index, which no unit owns (D25). Its handler finds it.
         _ => [new ScopedRecord(ScopedKind.Index, ownerId)],
     };
@@ -209,13 +214,15 @@ internal static class RecordScopeCheck
     private static async Task<ScopedRecord> ByNumberAsync(IApplicationDbContext db, string? type, long number, CancellationToken cancellationToken)
     {
         // A name by its number: the shared index, which no unit owns (D25). Its handler finds it.
-        if (type is not (InvolvementOwnerTypes.Incident or InvolvementOwnerTypes.Arrest or InvolvementOwnerTypes.Citation or RecordAccess.CaseRecordType))
+        if (type is not (InvolvementOwnerTypes.Incident or InvolvementOwnerTypes.Arrest or InvolvementOwnerTypes.Citation or RecordAccess.CaseRecordType
+            or RestrictableRecordTypes.FieldContact))
             return new ScopedRecord(ScopedKind.Index, Guid.Empty);
         // As by id: a deleted record for a user who sees deleted ones of its type (D30).
         var access = db.Access;
         var deletedIncidents = access.CanSeeDeletedIncidents;
         var deletedArrests = access.CanSeeDeletedArrests;
         var deletedCitations = access.CanSeeDeletedCitations;
+        var deletedFieldContacts = access.CanSeeDeletedFieldContacts;
         var caseIncidents = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted);
         Guid? id = type switch
         {
@@ -225,6 +232,8 @@ internal static class RecordScopeCheck
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedArrests)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             InvolvementOwnerTypes.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedCitations)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
+            RestrictableRecordTypes.FieldContact => await db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedFieldContacts)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             // A case is found by its incident's number, as its print and its page find it. The case's own Visibility filter
             // decides; its incident is read to decide (past its own, which a reader of the case may not pass) (a case is covered by
             // the unit it is assigned to as well as by its incident's: owner, 6 December 2026, 15:41 UTC).
@@ -237,11 +246,12 @@ internal static class RecordScopeCheck
             InvolvementOwnerTypes.Arrest => ScopedKind.Arrest,
             InvolvementOwnerTypes.Citation => ScopedKind.Citation,
             RecordAccess.CaseRecordType => ScopedKind.Case,
+            RestrictableRecordTypes.FieldContact => ScopedKind.FieldContact,
             _ => ScopedKind.Incident,
         };
         return id is { } found
             ? new ScopedRecord(kind, found)
-            : throw new InvalidOperationException($"{(kind == ScopedKind.Case ? "Case" : type ?? "Incident")} record not found.");
+            : throw new InvalidOperationException($"{(kind == ScopedKind.Case ? "Case" : RestrictableRecordTypes.Title(type ?? "Incident"))} record not found.");
     }
 
     private static async Task<bool> CoveredAsync(
@@ -256,6 +266,8 @@ internal static class RecordScopeCheck
             ScopedKind.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
                 .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
             ScopedKind.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
+                .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
+            ScopedKind.FieldContact => await db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
                 .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
             ScopedKind.Case => await db.Cases.Where(c => c.Id == id)
                 .WhereCaseInScope(access, scope, c => c.IncidentId, c => c.AssignedUnitId).AnyAsync(cancellationToken),
@@ -301,6 +313,7 @@ internal static class RecordScopeCheck
         {
             ScopedKind.Unit => "That unit is",
             ScopedKind.Index => "A record of the shared index is",
+            ScopedKind.FieldContact => "This field contact is",
             _ => $"This {kind.ToString().ToLowerInvariant()} is",
         };
         return $"Your {permission} permission reaches {reach}. {what} outside it.";

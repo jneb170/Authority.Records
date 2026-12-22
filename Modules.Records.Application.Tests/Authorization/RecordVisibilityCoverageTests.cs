@@ -114,6 +114,9 @@ public sealed class RecordVisibilityCoverageTests
     [
         "IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "InvolvementReadModels",
         "IncidentArrestLinkReadModels", "IncidentCitationLinkReadModels", "CaseTasks", "CaseActivities", "CaseFilings",
+        // Roadmap 1.17 PR 3: the contacts' read model, which has no filter and keeps the deleted ones; FieldContacts itself
+        // carries the Visibility filter, as Incidents does.
+        "FieldContactReadModels",
         // Roadmap 1.11 PR 3c (D24): the evidence items carry only the Agency filter; a reader's scope and a restricted report
         // are applied by WhereVisibleTo, so a read that does not apply it decides (a rule's check, answering with a code) or
         // is listed below.
@@ -132,14 +135,14 @@ public sealed class RecordVisibilityCoverageTests
     private static readonly IReadOnlyDictionary<string, int> UnfilteredReadsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         // System mode (D19): the rebuild repopulates every projection.
-        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 19,
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 21,
         // The rule itself: WhereVisibleTo and WhereReadableDeletedOrNot are defined here.
         ["Common/Extensions/AgencyScopeExtensions.cs"] = 3,
-        // The audit viewer resolves a record number to its rows' ids and names deleted incidents; audit readers see that an
+        // The audit viewer resolves a record number to its rows' ids and names deleted incidents and field contacts; audit readers see that an
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
         // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it, and a case task's
         // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it.
-        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 8,
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 12,
         // Links read only after AgencyRecordAccess.CanAccessOwnerAsync found the incident visible; the linked arrests or
         // citations are then read through WhereVisibleTo.
         ["Arrests/Queries/GetArrestsByIncident/GetArrestsByIncidentHandler.cs"] = 1,
@@ -195,17 +198,17 @@ public sealed class RecordVisibilityCoverageTests
         // WhereVisibleTo (D24). An audit's independence check answers with a rule's code.
         ["Evidence/Inventories/EvidenceInventoryRequests.cs"] = 2,
         ["Evidence/Inventories/EvidenceInventoryRules.cs"] = 2,
-        // The incident, arrest and citation read models handed to another user's access as the sources its restriction test looks
+        // The incident, arrest, citation and field contact read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.
-        ["Evidence/Items/EvidencePeople.cs"] = 3,
+        ["Evidence/Items/EvidencePeople.cs"] = 4,
         // The receipt of a hand-off (1.11 PR 7a) reads past the caller's scope the items whose hand-off they recorded themselves:
         // whoever gave an item to a court clerk no longer holds it. The report's restrictions are applied (WhereEvidenceReportAllows).
         ["Evidence/Prints/EvidencePrintRequests.cs"] = 1,
         // The same for a reporting or arresting officer a save names (post-MVP item 1, D21): the read models are the sources
         // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
         // of those rows is shown.
-        ["Officers/OfficersOfRecordWriter.cs"] = 3,
+        ["Officers/OfficersOfRecordWriter.cs"] = 4,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
     };
@@ -273,8 +276,8 @@ public sealed class RecordVisibilityCoverageTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, int> VisibilityLiftsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        // ReadToDecide itself: incidents, arrests, citations, cases and names, read to decide only.
-        ["Common/Extensions/AgencyScopeExtensions.cs"] = 5,
+        // ReadToDecide itself: incidents, arrests, citations, field contacts, cases and names, read to decide only.
+        ["Common/Extensions/AgencyScopeExtensions.cs"] = 6,
         // A business merged, or its merge undone: the employer rows of every name naming it move, hidden names' included
         // (D15, as D44 for records), and so do the contact rows of every organization naming a merged name (roadmap 1.13,
         // D14); nothing of those names is shown.
@@ -296,7 +299,7 @@ public sealed class RecordVisibilityCoverageTests
         ["PropertyItems/PropertyStolenNotices.cs"] = 1,
         // A restriction's change releases the lock of a holder who may no longer see the record, even when the user making
         // it lost sight of the record by it (PR 4c); the record is read for its lock only, and nothing of it is shown.
-        ["Restrictions/RecordRestrictionRequests.cs"] = 3,
+        ["Restrictions/RecordRestrictionRequests.cs"] = 4,
         // The audit viewers find the incidents an arrest is linked to, whatever the reader may see, only to decide whether a
         // row about a part of the arrest is withheld for a victim pseudonym (roadmap 1.27 PR 3); only ids are read.
         ["Admin/Queries/GetAuditLogs/AuditLogPseudonyms.cs"] = 1,

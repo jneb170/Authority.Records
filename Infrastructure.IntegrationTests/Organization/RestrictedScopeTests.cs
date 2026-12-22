@@ -31,6 +31,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetCasesPage;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
@@ -804,6 +805,56 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             Assert.Equal(seen, await db.Citations.AnyAsync(c => c.Id == citationId));
         }
         AsAdminA();
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Agency, true, true, true)]
+    [InlineData(PermissionScope.Division, true, false, true)]
+    [InlineData(PermissionScope.Unit, false, false, true)]
+    [InlineData(null, false, false, false)]
+    public async Task Field_contacts_the_names_only_on_them_and_their_audit_rows_follow_the_restricted_grants_scope(
+        PermissionScope? scope, bool sameDivision, bool otherDivision, bool unowned)
+    {
+        await LayoutAsync();
+        var bySouth = await JuvenileContactByAsync(OfficerA2);
+        var byVice = await JuvenileContactByAsync(OfficerA3);
+        var byNoUnit = await JuvenileContactByAsync(SupervisorA, RoleNames.Supervisor);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedJuvenile, scope, Permissions.AuditRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "FieldContact", PageSize: 200)))).Items;
+        await using (var db = CreateDb())
+        {
+            foreach (var ((contactId, childId), seen) in new[] { (bySouth, sameDivision), (byVice, otherDivision), (byNoUnit, unowned) })
+            {
+                Assert.Equal(seen, await db.FieldContacts.AnyAsync(c => c.Id == contactId));
+                Assert.Equal(seen, await db.FieldContactReadModels.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == contactId));
+                Assert.Equal(seen, await db.Names.AnyAsync(n => n.Id == childId));
+                Assert.Equal(seen, await db.NameReadModels.WhereVisibleTo(db.Access).AnyAsync(n => n.Id == childId));
+                var about = rows.Where(r => r.AggregateId == contactId).ToList();
+                Assert.NotEmpty(about);
+                Assert.All(about, r => Assert.Equal(!seen, r.RecordRestricted));
+            }
+        }
+        AsAdminA();
+    }
+
+    /// <summary>A contact <paramref name="author"/> records with a fifteen-year-old, whose name is on nothing else.</summary>
+    private async Task<(Guid ContactId, Guid ChildId)> JuvenileContactByAsync(Guid author, string role = RoleNames.Officer)
+    {
+        var childId = await NewNameAsync(DateTime.UtcNow.Date.AddYears(-15).AddDays(-10));
+        ActAs(author, AgencyA, role);
+        await using var db = CreateDb();
+        var child = await db.Names.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == childId);
+        var place = new Location(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin", streetNumber: "100");
+        db.Locations.Add(place);
+        await db.SaveChangesAsync();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place.Id, author, TestFieldContacts.Named(child, author));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        AsAdminA();
+        return (contact.Id, childId);
     }
 
     [Fact]

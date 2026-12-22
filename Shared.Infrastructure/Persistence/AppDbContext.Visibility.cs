@@ -14,7 +14,7 @@ namespace Shared.Infrastructure.Persistence;
 public partial class AppDbContext
 {
     /// <summary>
-    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
+    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest, citation or field contact (roadmap 1.17, D18) carrying a restriction the user does not
     /// qualify for, and that they took no part in, is not found; a case follows its incident's restrictions (a unit or division
     /// grant covering it by its incident's unit or by the unit it is assigned to). From PR 5 the user's read scope
     /// for the type must also cover the record (<see cref="InReadScopeTemplate"/>), and a case needs both the user's incident
@@ -29,6 +29,9 @@ public partial class AppDbContext
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityArrestScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
         modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Citation>(e => VisibilityOff
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityCitationScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
+        // Its people, vehicles, actions and links are owned rows, read only through it, so this covers them too.
+        modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Visibility, Inline<FieldContact>(e => VisibilityOff
+            || (InReadScope(e.Id, e.OwningUnitId, VisibilityFieldContactScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
 
         // A case shows its incident, so the user's incident scope must cover the incident (whose unit its read model holds), and
         // their case scope the case: by its assigned unit, else its incident's. Its own and assigned are its incident's grants,
@@ -76,7 +79,8 @@ public partial class AppDbContext
                                 && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value, WithinUnits(r), WithinDivisions(r))))))
                 && (j.RecordType != RestrictableRecordTypes.Incident || InReadScopeById(RestrictableRecordTypes.Incident, j.RecordId))
                 && (j.RecordType != RestrictableRecordTypes.Arrest || InReadScopeById(RestrictableRecordTypes.Arrest, j.RecordId))
-                && (j.RecordType != RestrictableRecordTypes.Citation || InReadScopeById(RestrictableRecordTypes.Citation, j.RecordId)))));
+                && (j.RecordType != RestrictableRecordTypes.Citation || InReadScopeById(RestrictableRecordTypes.Citation, j.RecordId))
+                && (j.RecordType != RestrictableRecordTypes.FieldContact || InReadScopeById(RestrictableRecordTypes.FieldContact, j.RecordId)))));
     }
 
     // ---- The parts the filters share, written once and inlined into each before EF Core sees it ----
@@ -134,6 +138,15 @@ public partial class AppDbContext
             && (r.OwningUnitId == null || VisibilityDivisionSubtree.Contains(r.OwningUnitId.Value))))
         || ScopeGrant(recordId, VisibilityCitationScope);
 
+    /// <summary>The read scope's test on a field contact's id, its owning unit looked up in its read model.</summary>
+    private Expression<Func<Guid, bool>> FieldContactInReadScopeTemplate => recordId =>
+        VisibilityFieldContactScope == (int)PermissionScope.Agency
+        || (VisibilityFieldContactScope == (int)PermissionScope.Unit && Set<FieldContactReadModel>().Any(r => r.Id == recordId
+            && (r.OwningUnitId == null || VisibilityUnitSubtree.Contains(r.OwningUnitId.Value))))
+        || (VisibilityFieldContactScope == (int)PermissionScope.Division && Set<FieldContactReadModel>().Any(r => r.Id == recordId
+            && (r.OwningUnitId == null || VisibilityDivisionSubtree.Contains(r.OwningUnitId.Value))))
+        || ScopeGrant(recordId, VisibilityFieldContactScope);
+
     /// <summary>
     /// The restriction test on a record's id (PR 4): it carries no restriction the user does not qualify for, or they hold a
     /// grant on it, or a unit on its access list covers them. A unit on the list covers the user when it is one of their
@@ -152,7 +165,7 @@ public partial class AppDbContext
                     && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value, WithinUnits(r), WithinDivisions(r)))));
 
     /// <summary>
-    /// <see cref="RestrictionsAllowTemplate"/> on an incident, arrest or citation, whose own owning unit decides a unit or
+    /// <see cref="RestrictionsAllowTemplate"/> on an incident, arrest, citation or field contact, whose own owning unit decides a unit or
     /// division grant (no lookup, so a deleted record is decided as a live one).
     /// </summary>
     private Expression<Func<Guid, Guid?, bool>> RestrictionsAllowOwnedTemplate => (recordId, unit) =>
@@ -207,7 +220,9 @@ public partial class AppDbContext
             || (r.RecordType == RestrictableRecordTypes.Arrest && Set<ArrestReadModel>().Any(a => a.Id == r.RecordId
                 && (a.OwningUnitId == null || VisibilityUnitSubtree.Contains(a.OwningUnitId.Value))))
             || (r.RecordType == RestrictableRecordTypes.Citation && Set<CitationReadModel>().Any(c => c.Id == r.RecordId
-                && (c.OwningUnitId == null || VisibilityUnitSubtree.Contains(c.OwningUnitId.Value)))));
+                && (c.OwningUnitId == null || VisibilityUnitSubtree.Contains(c.OwningUnitId.Value))))
+            || (r.RecordType == RestrictableRecordTypes.FieldContact && Set<FieldContactReadModel>().Any(f => f.Id == r.RecordId
+                && (f.OwningUnitId == null || VisibilityUnitSubtree.Contains(f.OwningUnitId.Value)))));
 
     /// <summary>As <see cref="WithinUnitsTemplate"/>, for the user's division subtree.</summary>
     private Expression<Func<RestrictedRecord, bool>> WithinDivisionsTemplate => r =>
@@ -217,7 +232,9 @@ public partial class AppDbContext
             || (r.RecordType == RestrictableRecordTypes.Arrest && Set<ArrestReadModel>().Any(a => a.Id == r.RecordId
                 && (a.OwningUnitId == null || VisibilityDivisionSubtree.Contains(a.OwningUnitId.Value))))
             || (r.RecordType == RestrictableRecordTypes.Citation && Set<CitationReadModel>().Any(c => c.Id == r.RecordId
-                && (c.OwningUnitId == null || VisibilityDivisionSubtree.Contains(c.OwningUnitId.Value)))));
+                && (c.OwningUnitId == null || VisibilityDivisionSubtree.Contains(c.OwningUnitId.Value))))
+            || (r.RecordType == RestrictableRecordTypes.FieldContact && Set<FieldContactReadModel>().Any(f => f.Id == r.RecordId
+                && (f.OwningUnitId == null || VisibilityDivisionSubtree.Contains(f.OwningUnitId.Value)))));
 
     // Markers: each is replaced by its template before EF Core sees the filter, and never runs.
     private static bool InReadScope(Guid recordId, Guid? unit, int scope) => throw new InvalidOperationException("Replaced before translation.");
@@ -256,6 +273,7 @@ public partial class AppDbContext
                     RestrictableRecordTypes.Incident => db.IncidentInReadScopeTemplate,
                     RestrictableRecordTypes.Arrest => db.ArrestInReadScopeTemplate,
                     RestrictableRecordTypes.Citation => db.CitationInReadScopeTemplate,
+                    RestrictableRecordTypes.FieldContact => db.FieldContactInReadScopeTemplate,
                     var other => throw new InvalidOperationException($"No read scope for {other}."),
                 },
                 _ => null,
