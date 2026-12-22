@@ -42,6 +42,7 @@ import {
 } from './accept';
 import {
   acceptSuggestion,
+  queueChanged,
   rejectSuggestion,
   suggestionQuery,
   undoSuggestion,
@@ -64,6 +65,8 @@ export interface PanelActions {
   accept: () => void;
   reject: () => void;
   edit: () => void;
+  /** Whether an answer is on its way: leaving now would lose what the server says to it. */
+  isAnswering: () => boolean;
 }
 
 interface PanelProps {
@@ -152,6 +155,13 @@ function Panel({
   const [answer, setAnswer] = useState<Answer>();
   const root = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const locked = busy !== undefined || answer !== undefined;
 
   const blocker = useUnsavedGuard(item.canAnswer && isDirty(form, started) && !answer);
@@ -168,7 +178,10 @@ function Panel({
     setBusy(what);
     setRefused(undefined);
     try {
-      setAnswer(await send());
+      const answered = await send();
+      setAnswer(answered);
+      // Left meanwhile (another view, another page): nobody is here to go on, but the queue and its count have changed.
+      if (gone.current) void queueChanged(queryClient);
     } catch (error) {
       setRefused({ error, action });
       // Changed, answered or being answered by someone else meanwhile: the page shows it as it now stands. The message
@@ -209,6 +222,7 @@ function Panel({
     accept,
     reject,
     edit: () => canAccept && focusIn(root.current),
+    isAnswering: () => inFlight.current,
   }));
 
   const change = <F extends FormField>(field: F, value: AcceptForm[F]) => {

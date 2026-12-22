@@ -506,21 +506,16 @@
   font-size: var(--font-size-200);
 }
 
-/* A report started from a call: the form, and the call to write from beside it. */
+/* A report started from a call: the call to write from, first on every screen (R7), and the form beside or under it. */
 .besideCall {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20rem;
+  grid-template-columns: 20rem minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
 }
 
 @media (max-width: 64rem) {
-  /* The call first: it is what the report is written from. */
   .besideCall {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .besideCall > aside {
-    order: -1;
   }
 }

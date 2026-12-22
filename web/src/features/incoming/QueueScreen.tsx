@@ -76,6 +76,11 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
 
   // Past an end of the page the next page is read first, then its nearest one is opened.
   const pick = useRef<{ page: number; which: 'first' | 'last' }>(undefined);
+  /** The reviewer turns to another page, kind or view themselves: a jump they called off opens nothing there. */
+  const turnTo = (change: Partial<QueueSearch>) => {
+    pick.current = undefined;
+    void go({ ...change, item: undefined });
+  };
   useEffect(() => {
     const wanted = pick.current;
     if (!wanted || !list.data || list.isPlaceholderData || list.data.pageNumber !== wanted.page) return;
@@ -87,7 +92,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
   }, [list.data, list.isPlaceholderData]);
 
   const move = (step: 1 | -1) => {
-    if (!list.data || list.isPlaceholderData) return;
+    if (!list.data || list.isPlaceholderData || panel.current?.isAnswering()) return;
     setAnswer(undefined);
     const next = at < 0 ? (step === 1 ? items[0] : items.at(-1)) : items[at + step];
     if (next) {
@@ -123,12 +128,24 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
     return () => element?.removeEventListener('keydown', listen);
   }, []);
 
+  // What is on screen now, for an answer that waits for the list: undefined once the queue is left.
+  const shown = useRef<QueueSearch>(undefined);
+  useEffect(() => {
+    shown.current = search;
+    return () => {
+      shown.current = undefined;
+    };
+  }, [search]);
+
   const onAnswered = async (done: Answer) => {
     const before = items;
     const answered = openId;
     setAnswer(done);
     setAtEnd(undefined);
     await queueChanged(queryClient);
+    // The reviewer went somewhere else while the list was read (the report, another one, another view): they stay there.
+    const now = shown.current;
+    if (!now || now.item !== answered || (now.view ?? 'Open') !== view) return;
     const after = queryClient.getQueryData(queueQuery(params).queryKey)?.items ?? [];
     const next = view === 'Open' && answered ? nextAfter(before, answered, after) : undefined;
     // The last of the last page went: the page before it holds what is left.
@@ -174,7 +191,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
         onSelect={(key) => {
           setAnswer(undefined);
           setAtEnd(undefined);
-          void go({ view: key === 'Open' ? undefined : (key as View), page: undefined, item: undefined });
+          turnTo({ view: key === 'Open' ? undefined : (key as View), page: undefined });
         }}
         tabs={views.map((v) => ({
           key: v,
@@ -196,7 +213,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
               ]}
               selectedKey={params.kind ?? ''}
               onSelectionChange={(k) =>
-                void go({ kind: (k || undefined) as SuggestionKind | undefined, page: undefined, item: undefined })
+                turnTo({ kind: (k || undefined) as SuggestionKind | undefined, page: undefined })
               }
             />
             {withheld > 0 && view === 'Open' && (
@@ -219,7 +236,12 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
                       search={{ ...search, item: s.id }}
                       className={styles.item}
                       aria-current={s.id === openId ? 'true' : undefined}
-                      onClick={() => {
+                      onClick={(event) => {
+                        // The router's link follows no prevented click: the open one's answer is still on its way.
+                        if (panel.current?.isAnswering()) {
+                          event.preventDefault();
+                          return;
+                        }
                         setAnswer(undefined);
                         setAtEnd(undefined);
                       }}
@@ -236,8 +258,8 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
                 page={list.data.pageNumber}
                 pageSize={list.data.pageSize}
                 totalCount={list.data.totalCount}
-                onPageChange={(page) => void go({ page, item: undefined })}
-                onPageSizeChange={(size) => void go({ size, page: undefined, item: undefined })}
+                onPageChange={(page) => turnTo({ page })}
+                onPageSizeChange={(size) => turnTo({ size, page: undefined })}
               />
             )}
             <div className={styles.keys}>

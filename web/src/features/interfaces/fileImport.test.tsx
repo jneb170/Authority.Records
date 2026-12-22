@@ -1,6 +1,6 @@
 // Importing a file with the router and the API replaced: which files are refused before they are sent, that the file goes to
 // the connection chosen as it is, what each outcome is called, and that following it stops.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -47,15 +47,17 @@ vi.mock('../../api/client', async (original) => ({
 }));
 
 const { ImportCallsScreen } = await import('./ImportCallsScreen');
-const { dayFileProblem, fileBatchQuery, outcomeLines } = await import('./fileImport');
+const { batchPolls, dayFileProblem, fileBatchQuery, outcomeLines } = await import('./fileImport');
 
 function Host({ start }: { start: string | undefined }) {
   const [batch, set] = useState(start);
-  setBatch = set;
+  useEffect(() => {
+    setBatch = set;
+  }, []);
   return <ImportCallsScreen batchId={batch} />;
 }
-const mount = (start?: string) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const mount = (start?: string, client = newClient()) => {
   return render(
     <QueryClientProvider client={client}>
       <Host start={start} />
@@ -137,6 +139,15 @@ it('stops following when the work is done, or has gone on too long', () => {
   expect(after(1, aBatch())).toBe(false);
   expect(after(1000, aBatch({ finished: false }))).toBe(false);
   expect(after(0)).toBe(false);
+});
+
+it('offers to check again once it stopped following an upload whose counts never move', async () => {
+  const paused = aBatch({ finished: false, counts: [{ outcome: 'Waiting', heldCause: null, messages: 3 }] });
+  batches = [paused];
+  const client = newClient();
+  for (let read = 1; read < batchPolls; read++) client.setQueryData(fileBatchQuery('live', 'b1').queryKey, paused);
+  mount('b1', client);
+  expect(await screen.findByRole('button', { name: 'Check again' })).toBeInTheDocument();
 });
 
 it('takes no file from a demo visitor, and says why', async () => {

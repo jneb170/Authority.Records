@@ -35,7 +35,8 @@ export const callKeys = {
   all: ['calls'] as const,
   list: (params: CallListParams) => ['calls', 'list', params] as const,
   detail: (id: string) => ['calls', 'detail', id] as const,
-  remarks: (id: string) => ['calls', 'remarks', id] as const,
+  /** Not under `all`: reading the calls again (`callGotReport`) must not record a reading of the remarks nobody asked for. */
+  remarks: (id: string) => ['call-remarks', id] as const,
   ofIncident: (incidentId: string) => ['calls', 'incident', incidentId] as const,
 };
 

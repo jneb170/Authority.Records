@@ -13,8 +13,8 @@ import type { Call, CallListItem } from './api';
 import { withDefaults } from './listSearch';
 import { aCall } from './testCall';
 
-const navigate = vi.fn((_to: { search: (prev: object) => object; state: (prev: object) => object }) =>
-  Promise.resolve(),
+const navigate = vi.fn<(to: { search: (prev: object) => object; state: (prev: object) => object }) => Promise<void>>(
+  () => Promise.resolve(),
 );
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
@@ -79,10 +79,7 @@ function mount(children: ReactNode) {
   return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
 }
 
-const listed = (change: Partial<CallListItem> = {}): CallListItem => {
-  const { reports: _reports, ...rest } = aCall();
-  return { ...rest, reports: 0, ...change };
-};
+const listed = (change: Partial<CallListItem> = {}): CallListItem => ({ ...aCall(), reports: 0, ...change });
 const source = (change: Partial<RecordSource> = {}): RecordSource => ({
   id: 'r1',
   connectionId: 'c1',
@@ -186,6 +183,40 @@ describe('a call', () => {
     expect(screen.queryByText('Pat Example')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show the caller and remarks' }));
     await waitFor(() => expect(remarks).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not read the remarks again when a report is linked while they are open', async () => {
+    remarks.mockReturnValue({
+      callId: call.id,
+      callerName: 'Pat Example',
+      callerPhone: null,
+      callerAddress: null,
+      remarks: null,
+    });
+    duplicates = [
+      {
+        incidentId: 'a',
+        incidentNum: 'N-a',
+        recordNumber: 1,
+        status: 'Open',
+        cfsNumber: '26-1001',
+        location: null,
+        minutesApart: null,
+        occurredOnUtc: null,
+        sameCfsNumber: true,
+        sameLocationNearTime: false,
+      },
+    ];
+    mount(<CallScreen callId={call.id} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Show the caller and remarks' }));
+    expect(await screen.findByText('Pat Example')).toBeInTheDocument();
+    call = aCall({ typeClosed: 'ROBBERY' });
+    await user.click(await screen.findByRole('button', { name: 'This is its report: N-a' }));
+    await user.click(await screen.findByRole('button', { name: 'Link them' }));
+    // The call itself is read again, and shows it.
+    expect(await screen.findByText(/^ROBBERY, received/)).toBeInTheDocument();
+    expect(remarks).toHaveBeenCalledTimes(1);
   });
 
   it('only says that they were sent to a role that may not read them', async () => {

@@ -304,6 +304,15 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
       />
 
       <div className={call ? styles.besideCall : undefined}>
+        {call && (
+          <CallBeside
+            call={call}
+            settings={settings}
+            canSearchPlaces={hasPermission(user, Permissions.locationRead)}
+            chosenPlace={location.value}
+            onUsePlace={location.onChange}
+          />
+        )}
         <Form id={formId} label="New incident" onSubmit={(e) => void submit(e)} className={styles.column}>
           <section className={styles.card} aria-labelledby="new-sec-numbers">
             <h2 id="new-sec-numbers" className={styles.cardTitle}>
@@ -449,15 +458,6 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
             </Link>
           </div>
         </Form>
-        {call && (
-          <CallBeside
-            call={call}
-            settings={settings}
-            canSearchPlaces={hasPermission(user, Permissions.locationRead)}
-            chosenPlace={location.value}
-            onUsePlace={location.onChange}
-          />
-        )}
       </div>
 
       <ConfirmDialog

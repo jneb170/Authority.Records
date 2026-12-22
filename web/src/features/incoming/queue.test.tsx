@@ -1,6 +1,6 @@
 // The review queue with the router and the API replaced: what each view and permission shows, what an answer sends, where
 // the queue goes on to, and that nothing is opened, answered or left without being asked for.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -30,7 +30,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
     className?: string;
     to: string;
     search?: QueueSearch;
-    onClick?: () => void;
+    onClick?: (e: MouseEvent) => void;
     'aria-current'?: 'true';
   }) => (
     <a
@@ -38,8 +38,9 @@ vi.mock('@tanstack/react-router', async (original) => ({
       className={className}
       aria-current={current}
       onClick={(e) => {
+        onClick?.(e);
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        onClick?.();
         if (to === '/incoming' && search) setSearch(() => search);
       }}
     >
@@ -79,6 +80,8 @@ vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings 
 let waiting: SuggestionItem[] = [];
 let details: Record<string, Suggestion> = {};
 let counts = { open: 0, overdue: 0, withheld: 0 };
+/** Holds the list's next reads back, for what happens meanwhile. */
+let listWaits = Promise.resolve();
 const opened = vi.fn();
 const accept = vi.fn();
 const reject = vi.fn();
@@ -97,13 +100,13 @@ vi.mock('./api', async (original) => {
     queueQuery: (params: import('./api').QueueParams) => ({
       ...real.queueQuery(params),
       queryFn: () =>
-        Promise.resolve({
+        listWaits.then(() => ({
           items: waiting.slice((params.page - 1) * params.size, params.page * params.size),
           totalCount: waiting.length,
           pageNumber: params.page,
           pageSize: params.size,
           withheld: counts.withheld,
-        }),
+        })),
     }),
     suggestionQuery: (id: string) => ({
       ...real.suggestionQuery(id),
@@ -129,7 +132,9 @@ const { ApiProblem } = await import('../../api/problems');
 
 function Host({ start }: { start: QueueSearch }) {
   const [search, set] = useState(start);
-  setSearch = (change) => set((s) => change(s));
+  useEffect(() => {
+    setSearch = (change) => set((s) => change(s));
+  }, []);
   return <QueueScreen search={search} />;
 }
 
@@ -162,6 +167,7 @@ beforeEach(() => {
   permissions = reviewer;
   counts = { open: 0, overdue: 0, withheld: 0 };
   waiting = [];
+  listWaits = Promise.resolve();
   details = {};
   setKeysEnabled(true);
   vi.clearAllMocks();
@@ -217,6 +223,36 @@ describe('the keys', () => {
     expect(await panel('THEFT, call 26-2025')).toBeInTheDocument();
   });
 
+  it('open nothing on a page turned to later, once leaving was thought better of', async () => {
+    holds(...Array.from({ length: 26 }, (_, i) => aNewReport({}, { id: `n${i}`, callNumber: `26-${2000 + i}` })));
+    mount({ item: 'n24' });
+    const user = userEvent.setup();
+    await panel('THEFT, call 26-2024');
+    // "Leave this one without saving your choices?" answered with Cancel: the router stays where it was.
+    navigate.mockImplementationOnce(() => Promise.resolve());
+    await user.keyboard('j');
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByRole('link', { name: /26-2025/ })).toBeInTheDocument();
+    expect(await screen.findByText(/Choose one to compare it/)).toBeInTheDocument();
+    expect(opened).not.toHaveBeenCalledWith('n25');
+  });
+
+  it('do not leave one that is still being accepted, so its answer is not lost', async () => {
+    holds(aNewReport(), second());
+    let refuse: (e: unknown) => void = () => undefined;
+    accept.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    await panel('THEFT, call 26-1001');
+    await user.keyboard('aj');
+    await user.click(screen.getByRole('link', { name: /26-1003/ }));
+    expect(opened).not.toHaveBeenCalledWith('s3');
+    refuse(new ApiProblem(422, { code: 'x', detail: 'The demo allows 10 reports.' }));
+    expect(await screen.findByText('The demo allows 10 reports.')).toBeInTheDocument();
+    await user.keyboard('j');
+    expect(await panel('ALARM, call 26-1003')).toBeInTheDocument();
+  });
+
   it('do nothing once turned off', async () => {
     holds(aNewReport());
     mount({ item: 's1' });
@@ -242,6 +278,25 @@ describe('a new report', () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith('s1', { revision: 1 });
     expect(screen.getByText('THEFT, call 26-1001: a draft report was started')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open incident ID 90' })).toBeInTheDocument();
+  });
+
+  it('does not take the reviewer from what they opened while the queue was read again', async () => {
+    holds(aNewReport(), second(), aNewReport({}, { id: 's4', callNumber: '26-1004' }));
+    accept.mockImplementation(answers('s1', accepted('s1')));
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    await panel('THEFT, call 26-1001');
+    let land: () => void = () => undefined;
+    listWaits = new Promise((resolve) => (land = resolve));
+    await user.keyboard('a');
+    await screen.findByText('THEFT, call 26-1001: a draft report was started');
+    await user.click(screen.getByRole('link', { name: /26-1004/ }));
+    expect(await panel('THEFT, call 26-1004')).toBeInTheDocument();
+    navigate.mockClear();
+    land();
+    await waitFor(() => expect(screen.queryByRole('link', { name: /26-1001/ })).toBeNull());
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await panel('THEFT, call 26-1004')).toBeInTheDocument();
   });
 
   it('puts the focus on what was done when it was the last one', async () => {

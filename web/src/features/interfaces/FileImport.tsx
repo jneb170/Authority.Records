@@ -2,7 +2,7 @@
 // (ImportCallsScreen) and the test file of a connection in test (TestFileScreen) are this with other words around it. The
 // upload being followed is in the URL, so its result can be come back to.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { isProblem, ProblemCodes } from '../../api/problems';
@@ -96,21 +96,26 @@ export function BatchResult({
   /** What to go on to, once every item is worked through. */
   actions?: (batch: FileBatch) => ReactNode;
 }) {
-  const { data: batch, error, isFetching, refetch } = useQuery(fileBatchQuery(kind, batchId));
+  const queryClient = useQueryClient();
+  const {
+    data: batch,
+    error,
+    isFetching,
+    refetch,
+    // Read so that every read that lands renders this again, also one whose counts have not moved.
+    dataUpdatedAt,
+  } = useQuery(fileBatchQuery(kind, batchId));
   const { data: settings } = useAgencySettings();
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (isNew) focusWhenPresent(() => section.current);
   }, [isNew, batchId]);
 
-  // How many reads this page made: the query stops asking after `batchPolls`, and then the person does.
-  const reads = useRef(0);
-  const [stopped, setStopped] = useState(false);
-  useEffect(() => {
-    if (!batch || batch.finished) return;
-    reads.current += 1;
-    if (reads.current >= batchPolls) setStopped(true);
-  }, [batch]);
+  // The query's own count, which it stops asking by (`batchPolls`); from then on the person asks.
+  const reads = dataUpdatedAt
+    ? (queryClient.getQueryState(fileBatchQuery(kind, batchId).queryKey)?.dataUpdateCount ?? 0)
+    : 0;
+  const stopped = reads >= batchPolls;
 
   if (isProblem(error, ProblemCodes.notFound))
     return (
