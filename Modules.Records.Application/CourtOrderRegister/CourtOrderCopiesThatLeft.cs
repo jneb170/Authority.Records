@@ -84,10 +84,8 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
 
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         // Once the order is carried out the list is the one stored then: the rows it was read from are gone. Of one whose records are
-        // removed again after a restore, some can be: then both.
-        var stored = order.CarriedOutAtUtc is null && !order.IsFinishedBySystem
-            ? []
-            : await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
+        // removed again after a restore, some can be: then both. Before that nothing is stored.
+        var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
         IReadOnlyList<CourtOrderCopy> now = order.CarriedOutAtUtc is not null
             ? []
             : await CourtOrderCopies.ReadAsync(
@@ -163,8 +161,8 @@ internal static class CourtOrderCopies
     ];
 
     /// <summary>
-    /// Those of <paramref name="found"/> that the order does not have stored yet: all of them until a part of it was removed again
-    /// after a restore. A copy that names one of the records still there is found a second time then, and is listed once.
+    /// Those of <paramref name="found"/> that the order does not have stored yet: all of them until a restored backup brought its
+    /// records back (<see cref="CourtOrder.IsFinishedBySystem"/>). A copy that names one of the records still there is found a second time then, and is listed once.
     /// </summary>
     public static IReadOnlyList<CourtOrderCopy> NotStored(IReadOnlyList<CourtOrderCopy> found, IReadOnlyList<CourtOrderCopyLeft> stored)
     {

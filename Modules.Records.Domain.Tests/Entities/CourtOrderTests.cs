@@ -698,9 +698,6 @@ public sealed class CourtOrderTests
     {
         var (order, line) = Ready();
         Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id, Guid.NewGuid()], Now));
-        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
-        Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id], Now));
-        order.ReleaseHold();
         Assert.False(order.IsFinishedBySystem);
 
         order.AwaitRemovalAgain([line.Id], Now);
@@ -709,13 +706,14 @@ public sealed class CourtOrderTests
         Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id], Now));
     }
 
-    /// <summary>The backup can hold a withdrawal that somebody proposed and took back before the order was carried out.</summary>
+    /// <summary>The backup can have a hold that was released, or a withdrawal that was taken back, before the order was carried out.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_close_proposed_in_the_backup_ends_when_the_order_is_left_to_the_system(bool partGone)
+    public void A_hold_and_a_proposed_close_in_the_backup_end_when_the_order_is_left_to_the_system(bool partGone)
     {
         var order = ReadyWithTwoLines();
+        order.Hold(CourtOrders.OtherHold, "Waiting for the clerk.", Clerk, Now);
         order.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0);
 
         if (partGone)
@@ -724,6 +722,7 @@ public sealed class CourtOrderTests
             order.AwaitRemovalAgain(order.ScopeLines.Select(l => l.Id).ToList(), Now);
 
         Assert.Null(order.ProposedOutcome);
+        Assert.Equal((false, null, null, null), (order.IsOnHold, order.HoldNote, order.HeldAtUtc, order.HeldByUserId));
         Assert.Equal("court-order.status", Code(() => order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0)));
         Assert.Equal("court-order.status", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0)));
         Assert.Equal(CourtOrders.Confirmed, order.Status);
@@ -733,7 +732,6 @@ public sealed class CourtOrderTests
     [InlineData("nothing removed")]
     [InlineData("a line it does not have")]
     [InlineData("a line nobody removed")]
-    [InlineData("on hold")]
     [InlineData("its scope open again")]
     public void An_order_that_is_not_as_it_was_carried_out_is_left_to_a_person(string how)
     {
@@ -744,7 +742,6 @@ public sealed class CourtOrderTests
             case "nothing removed": removed = []; break;
             case "a line it does not have": removed = [line.Id, Guid.NewGuid()]; break;
             case "a line nobody removed": removed = [Guid.NewGuid()]; break;
-            case "on hold": order.Hold(CourtOrders.HoldReasons[0], null, Clerk, Now); break;
             default: order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 42, CourtOrders.Remove, null, null, null, Clerk, Now); break;
         }
 

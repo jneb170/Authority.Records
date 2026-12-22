@@ -736,6 +736,63 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
     }
 
+    /// <summary>The backup can be from while the order was on hold: it was released since, or the order would not have been carried out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_that_was_on_hold_in_the_backup_is_finished_with_its_copies(bool blocked)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await PrintedAsync(RecordOutputs.ArrestReport, AuditSubjects.Arrest, r.ArrestId, "Pasadena PD", 9002);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await Send(new HoldCourtOrderCommand(orderId, null, CourtOrders.AppealPending));
+        BackUp();
+        await Send(new ReleaseCourtOrderHoldCommand(orderId, null));
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        if (blocked)
+        {
+            await TakeEvidenceAsync(r.ArrestId);
+            Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+            Assert.Null((await GetAsync(orderId)).HoldReason);
+            await ClearTheWayAsync();
+        }
+
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal((CourtOrders.CarriedOut, (string?)null), ((await GetAsync(orderId)).Status, (await GetAsync(orderId)).HoldReason));
+        await AssertCopiesAsync(orderId, "Pasadena PD");
+    }
+
+    /// <summary>
+    /// The lines were removed as one. A part removed on the word of the entry that can be read would leave an order that neither the
+    /// check nor a person can finish; whole, a person still can.
+    /// </summary>
+    [Fact]
+    public async Task One_entry_that_is_not_understood_keeps_the_whole_order_which_a_person_can_still_carry_out()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(r.NameId, "CT-26-ODD");
+        await PrintedAsync(RecordOutputs.CitationForm, AuditSubjects.Citation, citation, "Harris County DA", 9001);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        var line = (await GetAsync(orderId)).ScopeLines.Single(l => l.RecordId == r.ArrestId).Id;
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.Where(e => e.LineId == line).ExecuteUpdateAsync(s => s.SetProperty(e => e.Format, 99));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 0, Unresolved: 2, Held: 2, Damaged: 1), await CheckAsync());
+
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(citation));
+        await CarryOutAsync(orderId);
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        await AssertCopiesAsync(orderId, "Harris County DA");
+    }
+
     /// <summary>A rebuild that only puts the removal off leaves the order to the system all the same.</summary>
     [Fact]
     public async Task While_a_rebuild_puts_it_off_the_order_cannot_be_put_on_hold()

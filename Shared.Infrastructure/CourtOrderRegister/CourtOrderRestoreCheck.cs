@@ -188,18 +188,22 @@ public sealed class CourtOrderRestoreCheck(
         var back = await CameBackAsync(known, cancellationToken);
         var toFinish = apply ? await AwaitedAsync(known.Where(e => !doubted.Contains(e.Id)), cancellationToken) : [];
 
+        // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
+        // leave an order that neither the check nor a person can finish.
+        var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0].OrderId).ToHashSet();
+        bool CanRepeat(IEnumerable<CourtOrderJournaled> order) => !order.Any(e => doubted.Contains(e.Id) || notUnderstood.Contains(e.Entry!.OrderId));
+
         var (again, unresolved, held) = (0, 0, 0);
         // An order carried out later can have found the traces of an earlier one gone: in the order they were carried out in.
-        // One entry in doubt keeps the others of its order too: they were removed as one.
         foreach (var order in known.GroupBy(e => e.Entry!.OrderId).Where(g => g.Any(e => back.Contains(e.Id)) || toFinish.Contains(g.Key)).OrderBy(g => g.Min(e => e.Entry!.WrittenAtUtc)))
         {
             var left = order.OrderBy(e => e.Entry!.WrittenAtUtc).ToList();
             if (!apply)
                 left.RemoveAll(e => !back.Contains(e.Id));
-            else if (left.Any(e => doubted.Contains(e.Id)))
+            else if (!CanRepeat(left))
                 logger.LogError(
-                    "Records that court order {OrderId} removed are back, and its entry in the journal cannot be relied on: its end cannot be read, or the "
-                    + "register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
+                    "Records that court order {OrderId} removed are back, and an entry of its in the journal cannot be relied on: it or its end cannot be read, "
+                    + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
                 (var removed, left) = await RepeatAsync(left, back, cancellationToken);
@@ -208,7 +212,7 @@ public sealed class CourtOrderRestoreCheck(
             // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
             if (left.Count == 0 || !order.Any(e => back.Contains(e.Id)))
                 continue;
-            if (apply && !order.Any(e => doubted.Contains(e.Id)))
+            if (apply && CanRepeat(order)) // otherwise it is a person's to carry out again
                 await LeaveToTheSystemAsync(order.ToList(), cancellationToken);
             unresolved += left.DistinctBy(e => e.Entry!.LineId).Count();
             held += (await KeepAsync(left, isBack: true, apply, cancellationToken)).Hidden;

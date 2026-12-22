@@ -734,10 +734,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <summary>
     /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
-    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it.
+    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it. A hold does not
+    /// count: the journal says that the order was carried out, so one in the backup had been released by then.
     /// </summary>
     public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
-        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && !IsOnHold && removedLines.Count > 0
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && removedLines.Count > 0
         && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (l.Disposition == CourtOrders.Remove && removedLines.Contains(l.Id)))
         && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
 
@@ -761,6 +762,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             line.FoundRestricted();
         foreach (var line in _scopeLines.Where(l => removals.ContainsKey(l.Id)))
             line.DoneAgain(removals[line.Id], carriedOutAtUtc);
+        ClearHold();
         ClearProposedClose();
         MarkContentChanged();
         if (_scopeLines.Any(l => removedLines.Contains(l.Id) && l.JournalEntryId is null))
@@ -786,7 +788,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (!WasCarriedOutAs(removedLines) || RemovalAwaitedSinceUtc is not null)
             throw new InvalidOperationException("The order is not as it was when it was carried out, or is waited for already.");
         RemovalAwaitedSinceUtc = nowUtc;
-        ClearProposedClose(); // a close says that nothing was done
+        ClearHold();
+        ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("left to the system after a restored backup"));
     }
@@ -794,10 +797,10 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// <summary>
     /// The order was carried out once, and the system is removing its records again after a restore (<see cref="AwaitRemovalAgain"/>,
     /// <see cref="CarryOutAgain"/>): nobody else changes or ends it. A change to its scope would lose which copies left, a close would say
-    /// that nothing was done and leave the records, and an order on hold is not marked carried out with them.
+    /// that nothing was done and leave the records, and there is nothing left to hold.
     /// </summary>
     public bool IsFinishedBySystem =>
-        CarriedOutAtUtc is null && (RemovalAwaitedSinceUtc is not null || _scopeLines.Any(l => l.JournalEntryId is not null));
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && (RemovalAwaitedSinceUtc is not null || _scopeLines.Any(l => l.JournalEntryId is not null));
 
     /// <summary>Refuses a step of a person's on an order that is the system's to finish (<see cref="IsFinishedBySystem"/>).</summary>
     private void EnsureNotFinishedBySystem()
@@ -851,10 +854,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!IsOnHold)
             throw new DomainException("court-order.hold", "The order is not on hold.");
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("hold released"));
@@ -1002,15 +1002,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
     {
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         ClosedAtUtc = nowUtc;
         ClosedByUserId = byUserId;
         ClosedNote = note;
         SetStatus(outcome);
+    }
+
+    private void ClearHold()
+    {
+        HoldReason = null;
+        HoldNote = null;
+        HeldAtUtc = null;
+        HeldByUserId = null;
     }
 
     private void ClearProposedClose()
