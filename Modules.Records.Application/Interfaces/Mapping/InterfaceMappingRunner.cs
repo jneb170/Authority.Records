@@ -23,6 +23,12 @@ public enum InterfaceValueState
 /// <summary>One field of ours as a mapping made it: its value in our form (an instant as UTC ISO 8601, a code as ours), or none.</summary>
 public sealed record InterfaceMappedValue(string? Value, InterfaceValueState State)
 {
+    /// <summary>
+    /// For a code a crosswalk made: their value as the crosswalk matched it (<see cref="InterfaceCrosswalkEntry.MatchKeyOf"/>),
+    /// so what is stored can follow the crosswalk's answer when it changes (a call's type, D11).
+    /// </summary>
+    public string? TheirKey { get; init; }
+
     public static readonly InterfaceMappedValue Empty = new(null, InterfaceValueState.Empty);
 
     /// <summary>The field is answered: a value, or "unknown" or "not recorded" on purpose.</summary>
@@ -152,6 +158,8 @@ public static class InterfaceMappingRunner
             var made = lines.Select(l => l.To).ToHashSet(StringComparer.Ordinal);
             foreach (var field in type.Fields.Where(f => f.Required && !made.Contains(f.Key)))
                 problems.Add($"{field.Name} is required, and no line makes it");
+            foreach (var field in type.Fields.Where(f => f.RequiredWith is { } with && made.Contains(with) && !made.Contains(f.Key)))
+                problems.Add($"{field.Name} is required with {type.Field(field.RequiredWith)!.Name}, and no line makes it");
             if (lines.Count == 0)
                 problems.Add("it has no lines");
         }
@@ -163,6 +171,8 @@ public static class InterfaceMappingRunner
     {
         (InterfaceFieldKind.Instant, InterfaceDateTimeChange) => null,
         (InterfaceFieldKind.Instant, _) => "a date and time is made by the date and time change",
+        (InterfaceFieldKind.Code, not InterfaceCrosswalkChange) when field.CrosswalkOnly =>
+            "this code is made by a crosswalk only, so a person answers each value",
         (_, InterfaceDateTimeChange) => "the date and time change makes a date and time field only",
         (InterfaceFieldKind.Code, InterfaceCrosswalkChange or InterfaceCopyChange or InterfaceCaseAndSpacingChange or InterfaceConstantChange) => null,
         (InterfaceFieldKind.Code, _) => "a code is made by a crosswalk, or copied when the source sends our codes",
@@ -222,7 +232,8 @@ public static class InterfaceMappingRunner
         if (skipped)
             return new InterfaceMappedItem { Values = values, Problems = [], Unmatched = [], Skipped = true };
 
-        foreach (var field in type.Fields.Where(f => f.Required && !values[f.Key].Answered))
+        foreach (var field in type.Fields.Where(f => !values[f.Key].Answered
+                                                     && (f.Required || (f.RequiredWith is { } with && values[with].Answered))))
             if (problems.All(p => p.Field != field.Key))
                 problems.Add(new(InterfaceMappingProblemKind.RequiredFieldMissing, field.Key, $"{field.Name} is required and came out empty."));
 
@@ -324,17 +335,17 @@ public static class InterfaceMappingRunner
     {
         if (theirValue.Length == 0)
             return new Made.Value(InterfaceMappedValue.Empty);
-        if (InterfaceCrosswalkEntry.MatchKeyOf(theirValue) is null)
+        if (InterfaceCrosswalkEntry.MatchKeyOf(theirValue) is not { } theirKey)
             return new Made.NotRead($"a code is at most {InterfaceCrosswalkEntry.TheirValueMaxLength} characters, with no control character");
         var list = field.CodeList!;
         return crosswalks.Find(list.Key, theirValue) switch
         {
             null or { Disposition: InterfaceCrosswalkDisposition.NoneYet } => new Made.NoAnswer(theirValue),
             { Disposition: InterfaceCrosswalkDisposition.MapTo, OurValue: var ours } => list.Ours(ours) is { } code
-                ? new Made.Value(new(code, InterfaceValueState.Given))
+                ? new Made.Value(new(code, InterfaceValueState.Given) { TheirKey = theirKey })
                 : new Made.NotRead("the crosswalk's answer is not one of our codes"),
-            { Disposition: InterfaceCrosswalkDisposition.Unknown } => new Made.Value(new(null, InterfaceValueState.Unknown)),
-            { Disposition: InterfaceCrosswalkDisposition.NotRecorded } => new Made.Value(new(null, InterfaceValueState.NotRecorded)),
+            { Disposition: InterfaceCrosswalkDisposition.Unknown } => new Made.Value(new(null, InterfaceValueState.Unknown) { TheirKey = theirKey }),
+            { Disposition: InterfaceCrosswalkDisposition.NotRecorded } => new Made.Value(new(null, InterfaceValueState.NotRecorded) { TheirKey = theirKey }),
             _ => new Made.Skip(), // Skip this message; for an import project, reject the row.
         };
     }

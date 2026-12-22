@@ -1,0 +1,16 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Shared.Infrastructure.Persistence;
+
+/// <summary>
+/// The calls for service and what the interface engine keeps of the records its messages name (roadmap 1G.0 PR 5a). In a file
+/// of their own, as the mapping tables are, so adding them moved no line of <c>AppDbContext.cs</c> that other documents cite.
+/// </summary>
+public partial class AppDbContext
+{
+    public DbSet<CallForService> CallsForService => Set<CallForService>();
+    public DbSet<CallRemarks> CallRemarks => Set<CallRemarks>();
+    public DbSet<CallIncidentLink> CallIncidentLinks => Set<CallIncidentLink>();
+    public DbSet<InterfaceMessageRecord> InterfaceMessageRecords => Set<InterfaceMessageRecord>();
+}

@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
@@ -267,11 +268,12 @@ internal static class InterfaceMappingRules
     }
 
     /// <summary>The agency's connection, tracked, not retired: the mapping, crosswalk and sample changes all touch it (two at once conflict).</summary>
+    /// <param name="retiredToo">For an answer about records the connection brought, which are kept after it is retired (<see cref="CallTypeMark"/>).</param>
     public static async Task<InterfaceConnection> ConnectionForChangeAsync(
-        IApplicationDbContext db, Guid agencyId, Guid connectionId, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, Guid connectionId, CancellationToken cancellationToken, bool retiredToo = false)
     {
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, connectionId, cancellationToken);
-        if (connection.Status == InterfaceConnectionStatus.Retired)
+        if (connection.Status == InterfaceConnectionStatus.Retired && !retiredToo)
             throw new DomainException("interface.connection.retired", "This connection is retired: nothing about it changes again.");
         db.TouchConcurrencyToken(connection);
         return connection;
@@ -422,11 +424,13 @@ public sealed class PutInterfaceMappingLiveHandler(
             throw new DomainException("interface.mapping.incomplete", "The mapping cannot go live yet: " + string.Join("; ", problems) + ".");
 
         var now = clock.GetUtcNow().UtcDateTime;
-        mapping.PutLive(InterfaceConnectionRules.SecondPersonRequired(settings), tenant.GetUserId(), now);
         var live = await db.InterfaceMappings
             .Where(m => m.ConnectionId == connection.Id && m.AgencyId == agencyId && m.MessageTypeKey == type.Key
                         && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live && m.Id != mapping.Id)
             .ToListAsync(cancellationToken);
+        await CallTypeMark.EnsureMayPutLiveAsync(
+            db, connection, type, live.SelectMany(m => m.Lines).ToList(), mapping.Lines, cancellationToken);
+        mapping.PutLive(InterfaceConnectionRules.SecondPersonRequired(settings), tenant.GetUserId(), now);
         foreach (var before in live)
             before.Supersede(now);
 

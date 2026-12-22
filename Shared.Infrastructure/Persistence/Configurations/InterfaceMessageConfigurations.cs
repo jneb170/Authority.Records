@@ -52,6 +52,9 @@ public sealed class InterfaceMessageConfiguration : IEntityTypeConfiguration<Int
                .HasFilter("\"Outcome\" = 'Waiting'")
                .HasDatabaseName("IX_InterfaceMessages_Waiting");
         builder.HasIndex(x => new { x.AgencyId, x.ReceivedUtc });
+        builder.HasIndex(x => x.BatchId)
+               .HasFilter("\"BatchId\" IS NOT NULL")
+               .HasDatabaseName("IX_InterfaceMessages_Batch");
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

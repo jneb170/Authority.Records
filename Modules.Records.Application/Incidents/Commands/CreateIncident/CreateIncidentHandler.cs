@@ -1,10 +1,12 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 
@@ -12,6 +14,9 @@ namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 
 public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentCommand, long>
 {
+    /// <summary>The refusal of a call to start from that the user may not see, or that does not exist.</summary>
+    public const string CallNotFound = "Call not found.";
+
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IncidentFactory _factory;
@@ -46,6 +51,16 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
 
         var details = request.Details;
 
+        // Roadmap 1G.0, D12: a report started from a call for service. Found first, as its reader sees it, so a call the user
+        // may not see (or another agency's) is not found and takes no number from the sequence.
+        var call = request.FromCallId is { } callId
+            ? await _dbContext.CallsForService.AsNoTracking().WhereVisibleTo(_dbContext.Access, _dbContext)
+                  .FirstOrDefaultAsync(c => c.Id == callId, cancellationToken)
+              ?? throw new InvalidOperationException(CallNotFound)
+            : null;
+        if (call is not null && string.IsNullOrWhiteSpace(details.CFSNum))
+            details = details with { CFSNum = call.CallNumber };
+
         // Auto-generate IncidentNum if the user left it blank (uses agency config or system default)
         if (string.IsNullOrWhiteSpace(details.IncidentNum))
         {
@@ -54,7 +69,8 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         }
 
         // Post-MVP item 2: reported when the writer says, else the minute the report is started. To the minute, as the
-        // screen enters and sends back times, so a report saved again unchanged does not seem to change it.
+        // screen enters and sends back times, so a report saved again unchanged does not seem to change it. One started from a
+        // call was reported when dispatch received the call.
         var now = _time.GetUtcNow().UtcDateTime;
         var incident = _factory.Create(new CreateIncidentRequest
         {
@@ -62,16 +78,31 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             AgencyId       = agencyId,
             Details        = details,
             TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
-            ReportedOnUtc  = request.ReportedOn ?? new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc),
+            ReportedOnUtc  = request.ReportedOn ?? ToTheMinute(call is not null && call.CallReceivedUtc < now ? call.CallReceivedUtc : now),
         });
 
         _dbContext.Incidents.Add(incident);
         if (_officers is not null)
             await _officers.NameCreatorAsync(_dbContext, incident, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // In the same save as the report: neither is kept without the other.
+        if (call is not null)
+            _dbContext.CallIncidentLinks.Add(new CallIncidentLink(call, incident, _tenantProvider.GetUserId(), now));
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (call is not null)
+        {
+            // Deleted since it was read, by the agency's own period for calls: nothing of the report was kept.
+            if (await _dbContext.CallsForService.AsNoTracking().AnyAsync(c => c.Id == call.Id, cancellationToken))
+                throw;
+            throw new InvalidOperationException(CallNotFound, ex);
+        }
 
         return incident.RecordNumber;
     }
+
+    private static DateTime ToTheMinute(DateTime utc) => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
 
     /// <summary>
     /// Atomically reserves the next sequence number using the agency's IncidentFormat configuration.

@@ -236,6 +236,17 @@ public sealed record StateProfile(string Code)
     /// <summary>The law that sets <see cref="LegalAdultCriminalAge"/>, where it is on file.</summary>
     public string? LegalAdultCriminalAgeAuthority => IsTexas ? "Family Code 51.02(2)" : null;
 
+    /// <summary>
+    /// The least days the state's records schedule has a dispatch record kept, where it is on file: two years in Texas, counted
+    /// as 731 days so that a leap year never makes them fewer. Null elsewhere: the agency confirms its own state's schedule.
+    /// </summary>
+    public int? MinimumCallRetentionDays => IsTexas ? 731 : null;
+
+    /// <summary>The schedule that sets <see cref="MinimumCallRetentionDays"/>, where it is on file.</summary>
+    public string? CallRetentionAuthority => IsTexas
+        ? "Texas State Library, Local Schedule PS (Revised Fourth Edition), PS4100-05, dispatch reports: 2 years"
+        : null;
+
     /// <summary>The law that requires the notice of alternatives to paying the fine on a citation, where it is on file.</summary>
     public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
 

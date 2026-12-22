@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Shared.Infrastructure.Persistence;
 
@@ -44,7 +45,12 @@ internal static class InterfaceEngineSaveGuard
     };
 
     /// <summary>Rows that name one of <see cref="Records"/> and are not part of what it says, which an engine worker may write.</summary>
-    internal static readonly IReadOnlySet<Type> NotRecordContent = new HashSet<Type>();
+    internal static readonly IReadOnlySet<Type> NotRecordContent = new HashSet<Type>
+    {
+        // Says which record a message was about, for a later search or hold (D36, PR 5a). It adds nothing to the record, and no
+        // reader of the record reads it.
+        typeof(InterfaceMessageRecord),
+    };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation or case.</summary>
     private static readonly IReadOnlySet<string> PartOfRecordTables = CourtOrderStoreCatalog.All
