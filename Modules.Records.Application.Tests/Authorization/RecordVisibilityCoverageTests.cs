@@ -168,6 +168,7 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
         ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
         ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,
+        ["Printing/Reports/PrintCaseReportCommand.cs"] = 1,
         // The report facts are built in system mode from a case already read (roadmap 1.21); what a report shows is
         // filtered when it runs (ReportFactVisibility).
         ["Reports/Facts/ReportFactBuilder.cs"] = 1,

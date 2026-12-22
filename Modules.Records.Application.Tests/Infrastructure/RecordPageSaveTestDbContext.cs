@@ -40,6 +40,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<IncidentArrestLink> IncidentArrestLinks { get; set; } = null!;
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks { get; set; } = null!;
+    public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
     public DbSet<IncidentChargeLink> IncidentChargeLinks { get; set; } = null!;
     public DbSet<Case> Cases => throw new NotImplementedException();

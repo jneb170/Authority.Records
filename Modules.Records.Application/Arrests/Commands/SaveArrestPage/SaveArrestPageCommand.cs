@@ -42,7 +42,11 @@ public sealed record SaveArrestPageCommand(
     IReadOnlyList<Modules.Records.Domain.Entities.OfficerChoice>? Officers = null,
     // Whether the record came from a motor vehicle stop (roadmap 1.17, A4), where the agency's state asks. Null leaves the answer as
     // it is, so a client that does not ask it never takes one away.
-    bool? FromMotorVehicleStop = null) : IRequest, ITargetsRecords
+    bool? FromMotorVehicleStop = null,
+    // Post-MVP item 5: the arrest's charges, all of them, in order, each with its counts, offense date and family violence
+    // answer; a line left out is taken off. Null leaves them as they are. Not with ChargeIdsToAdd or ChargeIdsToRemove, which
+    // link and unlink whole catalog charges.
+    IReadOnlyList<ArrestChargeInput>? Charges = null) : IRequest, ITargetsRecords
 {
     /// <summary>
     /// The arrest, which its permission's scope must cover, and the incidents the save adds or removes, which the user must be

@@ -1060,6 +1060,7 @@ public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
 /// <param name="ArrestTypeId">The arrest type, one of the agency's active choices (1.25 PR 8), so a create is one call.</param>
 /// <param name="ChargeIds">The charges to link, active and offered to the agency, as the save adds them (1.25 PR 8).</param>
 /// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, as the save takes it.</param>
+/// <param name="Charges">The charges as lines, in order, as the save takes them (post-MVP item 5), with no <c>lineId</c>. Not with chargeIds.</param>
 public sealed record CreateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -1072,11 +1073,12 @@ public sealed record CreateArrestRequest(
     bool ArrestedAtTimeUnknown = false,
     Guid? ArrestTypeId = null,
     IReadOnlyList<Guid>? ChargeIds = null,
-    bool? FromMotorVehicleStop = null)
+    bool? FromMotorVehicleStop = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.ArrestChargeInput>? Charges = null)
 {
     public Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand ToCommand() => new(
         NameId, ArrestedAt, IncidentRecordNumbers ?? [], ArrestNum ?? string.Empty, PrimaryIncidentId, LocationId,
-        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds, FromMotorVehicleStop);
+        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds, FromMotorVehicleStop, Charges);
 }
 
 /// <summary>
@@ -1104,6 +1106,14 @@ public sealed record CreateArrestRequest(
 /// </param>
 /// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data
 /// recorded (Texas); elsewhere an answer is refused. Left out, the answer stays as it is: it can be corrected, not taken back.</param>
+/// <param name="Charges">
+/// The arrest's charges (post-MVP item 5), all of them, in order, most serious first by custom. Left out (null), they stay as
+/// they are; a line left out of the list is taken off, with its tracking numbers. A line the arrest has already is named by its
+/// <c>lineId</c> (GET <c>/arrests/{id}/charges</c>, <c>arrestLine</c>); a new one has none. The same charge may stand on two
+/// lines when the offense date or the family violence answer differs; otherwise give it more <c>counts</c> (1 to 99, 1 when
+/// left out). An <c>offenseDate</c> is not after the arrest's date, and the charge must have been in effect on it (else on the
+/// arrest's date). Not with chargeIdsToAdd or chargeIdsToRemove, which link and unlink whole charges. Needs charge.read.
+/// </param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -1122,7 +1132,8 @@ public sealed record UpdateArrestRequest(
     bool? ArrestedAtTimeUnknown = null,
     bool RefreshAtTimeOfName = false,
     IReadOnlyList<OfficerOfRecordRequest>? Officers = null,
-    bool? FromMotorVehicleStop = null)
+    bool? FromMotorVehicleStop = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.ArrestChargeInput>? Charges = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
@@ -1130,7 +1141,30 @@ public sealed record UpdateArrestRequest(
         AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion,
         ArrestedAtTimeUnknown, RefreshAtTimeOfName,
         Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
-        FromMotorVehicleStop);
+        FromMotorVehicleStop, Charges);
+}
+
+/// <summary>
+/// The arrest's booking and state numbers, all of them (post-MVP item 5): one left out is cleared, except the charges'.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the numbers were read with, null while the arrest had none. A save over newer
+/// ones is a 409 <c>concurrency</c>.</param>
+/// <param name="BookingNumber">The jail's number for the booking, up to 30 characters.</param>
+/// <param name="StateTrackingNumber">In Texas the TRN: nine digits and a check digit (a digit or X), refused when the check digit is
+/// wrong. Spaces and hyphens are dropped. Elsewhere letters, digits and hyphens, up to 20.</param>
+/// <param name="StateIdNumber">The person's state ID number. In Texas up to eight digits, stored with its leading zeros.</param>
+/// <param name="ChargeNumbers">Each charge line's numbers within the tracking number, at most one for each count and none twice on
+/// the arrest: in Texas the TRS, A001 and on. Every line is sent, one left out loses its numbers; the whole list left out (null)
+/// stays as it is. Needs charge.read.</param>
+public sealed record ArrestTrackingRequest(
+    Guid? ExpectedVersion = null,
+    string? BookingNumber = null,
+    string? StateTrackingNumber = null,
+    string? StateIdNumber = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.Tracking.ArrestChargeNumbersInput>? ChargeNumbers = null)
+{
+    public Modules.Records.Application.Arrests.Tracking.SaveArrestTrackingCommand ToCommand(Guid arrestId) =>
+        new(arrestId, ExpectedVersion, BookingNumber, StateTrackingNumber, StateIdNumber, ChargeNumbers);
 }
 
 /// <summary>

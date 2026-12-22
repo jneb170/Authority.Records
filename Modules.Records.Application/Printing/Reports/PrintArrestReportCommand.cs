@@ -7,8 +7,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
@@ -114,11 +116,11 @@ internal sealed class ArrestReportBuilder(
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
-        // name's), at the arrest or at the primary incident's occurred date.
+        // name's), at the arrest, the primary incident's occurred date or a charge's offense date.
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
@@ -133,6 +135,13 @@ internal sealed class ArrestReportBuilder(
             : null;
         var transporting = Officers(OfficerOfRecordRoles.Transporting);
         var assisting = Officers(OfficerOfRecordRoles.Assisting);
+
+        // Post-MVP item 5: the booking and tracking numbers, by the state's names; one that is not recorded has no line. They lead
+        // to the person, so a pseudonym in force withholds them. The SID identifies the person in the state's criminal history
+        // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
+        var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
+        ReportField[] Number(string label, string? value) =>
+            value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
 
         var built = new List<ReportSection>
         {
@@ -149,6 +158,8 @@ internal sealed class ArrestReportBuilder(
                     .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
+                    .. Number("Booking number", tracking?.BookingNumber),
+                    .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
                 ]),
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
@@ -190,11 +201,27 @@ internal sealed class ArrestReportBuilder(
         {
             var charges = await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken);
             var dps = p.State.HasDpsOffenseCodeList;
-            IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
+            var numbers = (tracking?.ChargeNumbers ?? []).ToDictionary(n => n.LineId, n => n.Numbers);
+            string? Tracked(RecordChargeDto c) => c.ArrestLine is not { } line || !numbers.TryGetValue(line.LineId, out var suffixes) ? null
+                : personPseudonym is null ? string.Join(", ", suffixes) : PseudonymSubstitution.WithheldCell;
+            // The offense date and tracking columns only where a charge has one, so a print without them reads as it did.
+            var dated = charges.Any(c => c.ArrestLine?.OffenseDate is not null);
+            var tracked = charges.Any(c => Tracked(c) is not null);
+            IReadOnlyList<string> headers =
+            [
+                "Charge", "Statute", "Level", .. dps ? ["DPS code"] : Array.Empty<string>(), "Counts",
+                .. dated ? ["Offense date"] : Array.Empty<string>(),
+                .. tracked ? [tracking!.Labels.ShortChargeNumber] : Array.Empty<string>(),
+            ];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
-                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
-                    : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
+                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)
+                [
+                    c.ArrestLine?.FamilyViolence is true ? $"{c.OffenseName} (family violence)" : c.OffenseName, c.StatuteLabel, c.LevelLabel,
+                    .. dps ? [string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode] : Array.Empty<string?>(),
+                    (c.ArrestLine?.Counts ?? 1).ToString(CultureInfo.InvariantCulture),
+                    .. dated ? [c.ArrestLine?.OffenseDate is { } on ? on.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) : ""] : Array.Empty<string?>(),
+                    .. tracked ? [Tracked(c) ?? ""] : Array.Empty<string?>(),
+                ]).ToList(), "No charges linked."),
             ]));
         }
 

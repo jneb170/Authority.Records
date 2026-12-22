@@ -1473,6 +1473,124 @@
         ],
         "type": "object"
       },
+      "ArrestChargeInput": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "counts": {
+            "default": 1,
+            "format": "int32",
+            "type": "integer"
+          },
+          "familyViolence": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "chargeId"
+        ],
+        "type": "object"
+      },
+      "ArrestChargeLineDto": {
+        "properties": {
+          "counts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "familyViolence": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "sequence",
+          "counts",
+          "offenseDate",
+          "familyViolence"
+        ],
+        "type": "object"
+      },
+      "ArrestChargeNumbersDto": {
+        "properties": {
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "numbers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lineId",
+          "numbers"
+        ],
+        "type": "object"
+      },
+      "ArrestChargeNumbersInput": {
+        "properties": {
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "numbers": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "numbers"
+        ],
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -2151,6 +2269,153 @@
           "returnedAtUtc",
           "returnComments"
         ],
+        "type": "object"
+      },
+      "ArrestSameNumberDto": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "arrestId",
+          "recordNumber",
+          "arrestNum"
+        ],
+        "type": "object"
+      },
+      "ArrestTrackingDto": {
+        "properties": {
+          "bookingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeNumbers": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestChargeNumbersDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ArrestTrackingLabels"
+          },
+          "sameNumber": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestSameNumberDto"
+            },
+            "type": "array"
+          },
+          "stateIdNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateTrackingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "bookingNumber",
+          "stateTrackingNumber",
+          "stateIdNumber",
+          "chargeNumbers",
+          "version",
+          "labels",
+          "sameNumber"
+        ],
+        "type": "object"
+      },
+      "ArrestTrackingLabels": {
+        "properties": {
+          "chargeNumber": {
+            "type": "string"
+          },
+          "shortChargeNumber": {
+            "type": "string"
+          },
+          "shortStateTrackingNumber": {
+            "type": "string"
+          },
+          "stateIdNumber": {
+            "type": "string"
+          },
+          "stateTrackingNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stateTrackingNumber",
+          "shortStateTrackingNumber",
+          "stateIdNumber",
+          "chargeNumber",
+          "shortChargeNumber"
+        ],
+        "type": "object"
+      },
+      "ArrestTrackingRequest": {
+        "properties": {
+          "bookingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeNumbers": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestChargeNumbersInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateIdNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateTrackingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "AssessCaseSolvabilityRequest": {
@@ -8850,6 +9115,15 @@
               "array"
             ]
           },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "entryTimeZoneId": {
             "type": [
               "null",
@@ -15388,6 +15662,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "counts": {
+            "default": 1,
+            "format": "int32",
+            "type": "integer"
+          },
           "dpsOffenseCode": {
             "type": [
               "null",
@@ -15740,6 +16019,15 @@
               "null",
               "string"
             ]
+          },
+          "numbers": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketNumber"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -15752,6 +16040,15 @@
       },
       "FilingPacketCharge": {
         "properties": {
+          "arrestLines": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "counts": {
             "format": "int32",
             "type": "integer"
@@ -15857,6 +16154,21 @@
           "lastChangedAt",
           "content",
           "changeNote"
+        ],
+        "type": "object"
+      },
+      "FilingPacketNumber": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
         ],
         "type": "object"
       },
@@ -34722,6 +35034,16 @@
       },
       "RecordChargeDto": {
         "properties": {
+          "arrestLine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArrestChargeLineDto"
+              }
+            ]
+          },
           "chargeId": {
             "format": "uuid",
             "type": "string"
@@ -43947,6 +44269,15 @@
               "array"
             ]
           },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "entryTimeZoneId": {
             "type": [
               "null",
@@ -51185,6 +51516,7 @@
     },
     "/api/v1/arrests/{id}/charges": {
       "get": {
+        "description": "arrestLine is what the arrest says of the charge: its line (lineId names it in a save), place, counts, offense date and family violence answer. The same charge may stand on more than one line.",
         "parameters": [
           {
             "in": "path",
@@ -51211,7 +51543,7 @@
             "description": "OK"
           }
         },
-        "summary": "The charges on the arrest",
+        "summary": "The charges on the arrest, in its own order",
         "tags": [
           "Arrests"
         ]
@@ -52320,6 +52652,81 @@
         "summary": "Record the motor vehicle stop this arrest came from, or link one already recorded",
         "tags": [
           "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/tracking": {
+      "get": {
+        "description": "labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other arrests you may see with the same state tracking number: one arrest has one, so it is worth a look.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestTrackingDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's booking number, state tracking number (TRN), state ID number (SID) and each charge's number (TRS)",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "put": {
+        "description": "The numbers come from the jail or the Livescan station, often after the report is approved or closed, so they are not part of the report: any arrest but an archived one takes them. Needs arrest.write. Refusals are 422s: arrest.tracking.number, arrest.tracking.state-id, arrest.tracking.booking-number, arrest.tracking.suffix, arrest.tracking.suffix-count, arrest.tracking.suffix-twice and arrest.tracking.archived.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrestTrackingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestTrackingDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record the arrest's booking and state numbers (needs no lock, and changes no approval)",
+        "tags": [
+          "Arrests"
         ]
       }
     },

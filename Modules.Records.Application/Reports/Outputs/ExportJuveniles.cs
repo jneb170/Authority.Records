@@ -43,8 +43,8 @@ internal static class ExportJuveniles
     /// <summary>
     /// The arrests among <paramref name="arrests"/> (each with its arrest date) that are a juvenile's: restricted as juvenile,
     /// or of a person under <paramref name="adultCriminalAge"/> by 1.7's test, every known date of birth (the arrest's own copy
-    /// of the person and the name record's) at the arrest date and the primary incident's occurred date, since juvenile
-    /// status follows the age at the conduct; or by the age entered on its NIBRS arrestee segment (DE 47).
+    /// of the person and the name record's) at the arrest date, the primary incident's occurred date and its charges' earliest
+    /// offense date, since juvenile status follows the age at the conduct; or by the age entered on its NIBRS arrestee segment (DE 47).
     /// </summary>
     public static async Task<HashSet<Guid>> ArrestsAsync(
         IApplicationDbContext db, IReadOnlyCollection<(Guid ArrestId, DateOnly ArrestDate)> arrests, IReadOnlySet<Guid> restricted,
@@ -72,7 +72,7 @@ internal static class ExportJuveniles
             if (!names.TryGetValue(id, out var arrest) || restricted.Contains(id) || ReportedAgeUnder(arrest.NibrsAge, adultCriminalAge)
                 || ExportContext.WasJuvenile(
                     [.. copies[id], facts.BirthOf(arrest.NameId)],
-                    [date.ToDateTime(TimeOnly.MinValue), facts.OccurredOnOfArrest(id, agencyZone)],
+                    [date.ToDateTime(TimeOnly.MinValue), facts.ConductOfArrest(id, agencyZone)],
                     adultCriminalAge))
                 juveniles.Add(id);
         }
