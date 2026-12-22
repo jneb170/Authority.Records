@@ -9,8 +9,8 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// The interface engine's connections over HTTP (roadmap 1G.0 PR 1, D1 to D6, D35; <c>Documents/specs/1G.0-interface-engine.md</c>,
 /// "HTTP API"): the connectors the agency may set up, its connections, one connection, its history, and the acts that make
-/// and change one. For signed-in people only: the systems' own routes (<c>/api/v1/systems</c>, with a key) are PR 3's and
-/// are not in this group. Each endpoint sends MediatR requests and decides nothing: reading takes <c>interface.read</c>,
+/// and change one. For signed-in people only: the systems' own routes (<c>/api/v1/systems</c>, with a key) are a group of
+/// their own (<see cref="Systems.SystemsApi"/>). Each endpoint sends MediatR requests and decides nothing: reading takes <c>interface.read</c>,
 /// making and changing <c>interface.configure</c>, turning on, pausing and retiring <c>interface.activate</c>, and another
 /// agency's connection is a 404.
 /// </summary>
@@ -119,6 +119,8 @@ public static class InterfaceApiEndpoints
 
         // A connection's mappings, crosswalks and sample (PR 4).
         connections.MapInterfaceMappingApi();
+        // The keys a connection's system calls in with (PR 3).
+        connections.MapInterfaceKeyApi();
         // Files uploaded to a connection, and what became of them (PR 5a).
         interfaces.MapInterfaceFileApi(connections);
         // What became of the messages, "process again" and the alert (PR 9).
@@ -136,6 +138,8 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSystemKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceTransport>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceMessageOutcome>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceKeyMode>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceKeyState>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }

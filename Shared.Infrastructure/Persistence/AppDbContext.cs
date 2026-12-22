@@ -38,9 +38,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public Guid CurrentTenantId => _tenantProvider.GetJurisdictionId();
 
     /// <summary>
-    /// True when a signed-in user is executing this context's work, so agency-owned aggregates
-    /// are limited to <see cref="CurrentAgencyId"/>. False for background work with no user
-    /// (startup seeding, lock cleanup, the outbox processor), which is jurisdiction-wide.
+    /// True when a signed-in user is executing this context's work, or an outside system with its key
+    /// (<see cref="ITenantProvider.WorksForOneAgency"/>), so agency-owned aggregates are limited to
+    /// <see cref="CurrentAgencyId"/>. False for background work with no user (startup seeding, lock cleanup, the outbox
+    /// processor), which is jurisdiction-wide.
     /// </summary>
     public bool IsAgencyScoped => ResolveAgencyScope().IsScoped;
 
@@ -1226,7 +1227,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
         // Not cached until a user is known: a context created before sign-in state is
         // available must not stay unscoped for the rest of its life.
-        if (TryGetCurrentUserId() is null)
+        if (TryGetCurrentUserId() is null && !_tenantProvider.WorksForOneAgency)
             return (false, Guid.Empty);
 
         Guid agencyId;

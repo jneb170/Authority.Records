@@ -73,7 +73,7 @@ public sealed class RequestPermissionBaselineTests
     {
         // One that asks for no permission is on the closed list of CommandAuthorizationCoverageTests instead.
         var missing = CommandAuthorizationCoverageTests.RequestTypes()
-            .Where(t => !CommandAuthorizationCoverageTests.IsOwnAccount(t))
+            .Where(t => !CommandAuthorizationCoverageTests.IsOwnAccount(t) && !CommandAuthorizationCoverageTests.IsForSystems(t))
             .Select(t => t.FullName!)
             .Where(n => !Baseline.ContainsKey(n))
             .ToList();

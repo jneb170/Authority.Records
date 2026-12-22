@@ -101,6 +101,20 @@ public enum InterfaceDestinationKind
 /// <summary>Plain words for the kinds, as screens and audit rows show them.</summary>
 public static class InterfaceKindLabels
 {
+    public static string Of(InterfaceKeyState state) => state switch
+    {
+        InterfaceKeyState.Working => "Works",
+        InterfaceKeyState.WorkingUntilReplaced => "Replaced, still works for now",
+        InterfaceKeyState.WaitingForConnection => "Waits for the connection",
+        InterfaceKeyState.Revoked => "Revoked",
+        InterfaceKeyState.Replaced => "Replaced",
+        InterfaceKeyState.Expired => "Expired",
+        InterfaceKeyState.Unused => $"Disabled: not used for {InterfaceKey.UnusedDays} days",
+        InterfaceKeyState.TestingIsOver => "Test is over",
+        InterfaceKeyState.ConnectionRetired => "The connection is retired",
+        _ => state.ToString(),
+    };
+
     public static string Of(InterfaceDestinationKind kind) => kind switch
     {
         InterfaceDestinationKind.ReceivesNothing => "Receives nothing from us",

@@ -1,0 +1,80 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Interfaces.Keys;
+
+namespace Modules.Records.UI.Api.Systems;
+
+/// <summary>
+/// The sign-in scheme of the systems routes (roadmap 1G.0, D25, D28): <c>Authorization: Bearer</c> with a connection's key, on
+/// every call. A key let in gives the request its <see cref="Application.Interfaces.Systems.InterfaceCall"/>, and a principal
+/// that names no user. Any other call gets one answer, <c>key-invalid</c>, whatever was wrong with it; why is in the audit
+/// trail (<see cref="InterfaceKeyCallLog"/>). It is asked only on the systems routes, where the app's cookie is not read
+/// (<see cref="SystemsApi"/>).
+/// </summary>
+public sealed class InterfaceKeyAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    InterfaceKeyAuthenticator keys,
+    InterfaceKeyCallLog calls)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string SchemeName = "InterfaceKey";
+
+    private const string Bearer = "Bearer ";
+
+    private InterfaceKeyRefusal? _refusal;
+
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var address = Context.Connection.RemoteIpAddress;
+        var check = await keys.CheckAsync(Presented(), address,
+            Request.IsHttps || SessionCookies.IsLoopbackHost(Request.Host.Host), Context.RequestAborted);
+        if (check.Call is not { } call)
+        {
+            _refusal = check.Refusal;
+            return AuthenticateResult.Fail("The call carried no key that works.");
+        }
+
+        // First the trail, then the call: one that cannot be recorded is not let in.
+        await calls.AcceptedAsync(call, address);
+        if (check.UseIsStale)
+            await keys.NoteUseAsync(call, Context.RequestAborted);
+        Context.Features.Set(call);
+        // Authenticated, and nobody: no user id, role or agency claim for anything that reads a person's to find.
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(SchemeName)), SchemeName));
+    }
+
+    /// <summary>The refusal, recorded here so that it is counted once however often the request is authenticated.</summary>
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        var retryAfter = await calls.RefusedAsync(
+            _refusal ?? new InterfaceKeyRefusal(InterfaceKeyRefusalReason.NoKey), Context.Connection.RemoteIpAddress);
+        if (retryAfter is { } wait)
+        {
+            Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            await ApiProblems.ForStatus(StatusCodes.Status429TooManyRequests).ExecuteAsync(Context);
+            return;
+        }
+        Response.Headers.WWWAuthenticate = "Bearer";
+        await ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.KeyInvalidCode, "The key is not valid",
+            "Send the connection's key in the Authorization header, as Bearer and the key. If it was working before, ask the agency "
+            + "whether it has been replaced or revoked.").ExecuteAsync(Context);
+    }
+
+    /// <summary>What the call gave as its key: null for no <c>Authorization</c> header, and never from anywhere else in the call.</summary>
+    private string? Presented()
+    {
+        var header = Request.Headers[HeaderNames.Authorization];
+        if (header.Count == 0)
+            return null;
+        // Two headers, or another scheme's credentials, are no key: read as something that is not one.
+        var value = header.Count == 1 ? header[0] ?? "" : "";
+        return value.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase) ? value[Bearer.Length..].Trim() : value.Length == 0 ? "-" : value;
+    }
+}

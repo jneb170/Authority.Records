@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Services;
 
 /// <summary>
 /// Where a request in the UI host came from, for the audit row (roadmap 1.4, CJIS AU-3 and AU-3(1)): <c>Api</c> for
-/// <c>/api/v1</c>, <c>Web</c> for pages and the Blazor circuit, <c>System</c> for work with neither (startup seeding,
+/// <c>/api/v1</c>, <c>Interface</c> for an outside system on <c>/api/v1/systems</c>, <c>Web</c> for pages and the Blazor circuit, <c>System</c> for work with neither (startup seeding,
 /// the nightly reset, background services), with the client's address and the session's <c>sid</c> claim.
 /// </summary>
 /// <remarks>
@@ -54,7 +54,7 @@ public sealed class UiAuditOrigin(
         if (http is not null)
         {
             var fromRequest = (
-                ApiRoutes.IsApiRequest(http) ? AuditSources.Api : AuditSources.Web,
+                ApiRoutes.IsSystemsRequest(http) ? AuditSources.Interface : ApiRoutes.IsApiRequest(http) ? AuditSources.Api : AuditSources.Web,
                 AddressOf(http),
                 http.User.FindFirst(SessionIdClaim)?.Value);
             _captured = fromRequest;

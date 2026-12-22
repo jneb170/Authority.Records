@@ -25,6 +25,17 @@ public sealed class UiAuditOriginTests
         Assert.Equal("s-1", origin.SessionId);
     }
 
+    /// <summary>Roadmap 1G.0, D28: a call with a system's key is told apart from a person's use of the API.</summary>
+    [Fact]
+    public void An_outside_systems_call_is_Interface_with_its_address_and_no_session()
+    {
+        var origin = Origin(Request("/api/v1/systems/ping", "10.0.0.9"));
+
+        Assert.Equal(AuditSources.Interface, origin.Source);
+        Assert.Equal("10.0.0.9", origin.ClientAddress);
+        Assert.Null(origin.SessionId);
+    }
+
     [Fact]
     public void A_page_request_is_Web_and_an_IPv4_mapped_address_is_written_as_IPv4()
     {

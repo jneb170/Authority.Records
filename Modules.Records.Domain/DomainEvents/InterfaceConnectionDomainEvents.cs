@@ -22,3 +22,16 @@ public sealed record InterfaceConnectionStatusChangedDomainEvent(
 public sealed record InterfaceMessagesSentBackDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, bool TestMode, InterfaceMessageOutcome Outcome, InterfaceHeldCause HeldCause,
     int Messages) : DomainEvent;
+
+/// <summary>
+/// A key was made for a system to call in with (PR 3, D28; CJIS IA-5, AC-2(4)): by its identifier, never the key or its hash.
+/// <paramref name="NetworkRanges"/> is how many ranges it is held to, 0 for none.
+/// </summary>
+public sealed record InterfaceKeyMadeDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, Guid KeyId, string KeyIdentifier, InterfaceKeyMode Mode, DateTime ExpiresUtc,
+    int NetworkRanges, string? Replaces) : DomainEvent;
+
+/// <summary>A key was revoked, replaced (it may work until <paramref name="StopsUtc"/>) or disabled because it was not used (PR 3, D28, D29).</summary>
+public sealed record InterfaceKeyStoppedDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, Guid KeyId, string KeyIdentifier, InterfaceKeyMode Mode, InterfaceKeyStop Why,
+    DateTime StopsUtc, int WorksForHours) : DomainEvent;

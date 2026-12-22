@@ -111,6 +111,9 @@ public static class AuditSources
     public const string Web = "Web";
     public const string Api = "Api";
     public const string System = "System";
+
+    /// <summary>An outside system calling with its key on <c>/api/v1/systems</c> (roadmap 1G.0 PR 3): no user, no session.</summary>
+    public const string Interface = "Interface";
 }
 
 /// <summary>The claims the audit trail reads from a signed-in principal.</summary>
@@ -158,6 +161,18 @@ public static class AuthenticationActions
     /// API issued no session. The web app's sign-in issues one confined to <c>/account/set-password</c>, recorded as a sign-in.
     /// </summary>
     public const string PasswordChangeRequired = "PasswordChangeRequired";
+
+    /// <summary>
+    /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address and hour: a system signs on
+    /// with every call it makes.
+    /// </summary>
+    public const string KeyAccepted = "KeyAccepted";
+
+    /// <summary>
+    /// An outside system's calls were refused at the door (roadmap 1G.0, D29): the first for each address, key and minute as it
+    /// happens, and how many followed when the minute is over. The message says why; what was presented is never kept.
+    /// </summary>
+    public const string KeyRefused = "KeyRefused";
 
     /// <summary>The user signed out.</summary>
     public const string SignOut = "SignOut";
