@@ -939,6 +939,24 @@ public sealed record SignOffEvidenceDispositionRequest(
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/decisions</c>: approve or deny the items; a denial says why.</summary>
 public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Approve, IReadOnlyList<Guid>? ItemIds, string? Note = null);
 
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-dispositions/{id}/carry-out</c> (roadmap 1.11, D14 to D16): the approved items; for a destruction the
+/// witness, and for items that go to an outside party who took them; when it was done, if not now, and then why it is recorded late.
+/// </summary>
+public sealed record CarryOutEvidenceDispositionRequest(
+    int TermsVersion,
+    IReadOnlyList<Guid>? ItemIds,
+    Guid? WitnessUserId = null,
+    EvidencePartyReceiptRequest? Receipt = null,
+    DateTimeOffset? OccurredAt = null,
+    string? Reason = null);
+
+/// <summary>Who took an item for the outside party: their name and staff or badge number, never a government identity document's, and the party's reference.</summary>
+public sealed record EvidencePartyReceiptRequest(string? PersonName, string? PersonNumber = null, string? Reference = null)
+{
+    public Modules.Records.Domain.Evidence.EvidencePartyReceipt ToReceipt() => new(PersonName, PersonNumber, Reference);
+}
+
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/cancel</c>: why.</summary>
 public sealed record CancelEvidenceDispositionRequest(string? Reason);
 

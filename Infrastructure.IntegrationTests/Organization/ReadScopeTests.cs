@@ -29,6 +29,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Organization;
 
@@ -384,7 +385,7 @@ public sealed class ReadScopeTests : OrganizationHarness
     {
         ActAs(author, AgencyA, role);
         await using var db = CreateDb();
-        var place = new Location(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin", streetNumber: "100");
+        var place = new LocationFactory().Create(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin", streetNumber: "100");
         db.Locations.Add(place);
         await db.SaveChangesAsync();
         var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place.Id, author, TestFieldContacts.Unidentified(30, 40));

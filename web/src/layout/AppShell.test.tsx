@@ -16,6 +16,7 @@ import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { mySettingsQuery, type MySettings } from '../api/mySettings';
+import { mySettingsOf } from '../test/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { DRAWER_QUERY } from './AppFrame';
 import {
@@ -207,7 +208,7 @@ describe('command palette', () => {
     const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
     expect(box).toHaveFocus();
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations']);
+    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations', 'My settings']);
     await user.type(box, 'nam');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/names'));
@@ -506,13 +507,7 @@ describe('AppShell display preferences', () => {
     }));
     try {
       mountAt('/app/', undefined, undefined, null, {
-        mine: {
-          canSave: true,
-          settings: [
-            { key: 'Density', value: 'compact', source: 'User', lockedBy: null },
-            { key: 'Theme', value: 'dark', source: 'User', lockedBy: null },
-          ],
-        },
+        mine: mySettingsOf({ Density: 'compact', Theme: 'dark' }),
       });
       await screen.findByRole('heading', { level: 1, name: 'Home' });
       expect(screen.queryByRole('group', { name: 'Display' })).not.toBeInTheDocument();

@@ -54,7 +54,8 @@ internal sealed class EvidenceEligibility
         EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow));
 
     /// <summary>
-    /// Of <paramref name="items"/>, those in storage, not reported missing, under no hold, whose day has come (D13). The whole query loses the soft-delete and
+    /// Of <paramref name="items"/>, those in storage, not reported missing, under no hold, whose day has come (D13), but for one kept until a
+    /// later day and one whose destruction waits for its witness. The whole query loses the soft-delete and
     /// visibility filters, as with <see cref="EvidenceHoldFacts.WhereOnHold"/>.
     /// </summary>
     public IQueryable<EvidenceItem> WhereEligible(IQueryable<EvidenceItem> items)
@@ -91,7 +92,8 @@ internal sealed class EvidenceEligibility
                 && !ended.Any(e => e.PropertyItemId == i.PropertyItemId && (e.AtUtc == null || e.AtUtc >= endedBefore))
                 && !concluded.Any(c => c.PropertyItemId == i.PropertyItemId && c.On > endedBy)));
         }
-        return EvidenceHoldFacts.WhereNotOnHold(_db, items.Where(i => i.Status == EvidenceStatus.InStorage && i.PendingMissingEventId == null))
+        return EvidenceHoldFacts.WhereNotOnHold(_db, items.Where(i => i.Status == EvidenceStatus.InStorage && i.PendingMissingEventId == null
+                && i.DisposedKind == null && (i.ReviewOn == null || i.ReviewOn <= _today)))
             .Where(SearchPredicates.Any(branches));
     }
 

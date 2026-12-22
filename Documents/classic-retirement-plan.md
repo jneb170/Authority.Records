@@ -84,7 +84,7 @@ sequence"; B3 added `/app/names/by-number/{n}` and `/app/locations/by-number/{n}
 | `Admin/Roles` | Role permissions per agency | None; API exists (`RoleApiEndpoints`) | AdminRoles | NAV, `RolesPageScopeTests` | PORT-THEN-REMOVE, M: packet 1.3R-pr6 already does it |
 | `Admin/Agencies` | Agency list, edit, set up | Partial: guided setup `/app/agencies/setup` only | AdminAgencies; also AgencySetUp | A11Y, NAV, `AgencySetupScreen.tsx:190,584` | PORT-THEN-REMOVE, M |
 | `Admin/Configurations` | Agency settings, print logo, transfer | None; API exists (`ConfigurationApiEndpoints`) | AdminConfig | A11Y, SMOKE, NAV, `ConfigurationsPrintSectionsTests`, `AdministrativePanel.tsx:131` | PORT-THEN-REMOVE, L (settings catalogue is large) |
-| `Admin/HotkeySettings` | Agency shortcut defaults | Partial: a user's own shortcuts `/app/settings/shortcuts` | AdminConfig | A11Y, NAV | PORT-THEN-REMOVE, S |
+| `Admin/HotkeySettings` | Agency shortcut defaults | Partial: a user's own shortcuts, on My settings (`/app/settings`) | AdminConfig | A11Y, NAV | PORT-THEN-REMOVE, S |
 | `Admin/LocationSettings` | Location index settings | None | AdminConfig | A11Y, NAV | PORT-THEN-REMOVE, S |
 | `Admin/NameIndexSettings` | Match thresholds | None; API exists | AdminNameIndex | A11Y, NAV | PORT-THEN-REMOVE, S |
 | `Admin/Nicknames` | Nickname pairs | None; API built (1.25 PR 14, `/admin/nicknames`; the standard list's load is not exposed) | AdminNameIndex | A11Y x2, NAV | PORT-THEN-REMOVE, S |

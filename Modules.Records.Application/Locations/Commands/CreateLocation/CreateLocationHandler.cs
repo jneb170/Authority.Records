@@ -2,6 +2,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Modules.Records.Application.Locations.Commands.CreateLocation;
 
@@ -18,7 +19,7 @@ public sealed class CreateLocationHandler : IRequestHandler<CreateLocationComman
 
     public async Task<long> Handle(CreateLocationCommand request, CancellationToken cancellationToken)
     {
-        var location = new Location(
+        var location = new LocationFactory().Create(
             jurisdictionId: _tenantProvider.GetJurisdictionId(),
             streetAddress:  request.StreetAddress,
             city:           request.City,

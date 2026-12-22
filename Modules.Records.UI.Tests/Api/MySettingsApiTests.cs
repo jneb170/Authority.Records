@@ -11,8 +11,8 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// What a person chose for themselves (<c>/api/v1/me/settings</c>, roadmap 3.11 PR 8, D25 to D29) over the real host: the theme
-/// and density a new device starts with, the same in every agency and in none, never another person's, changed one at a time,
+/// What a person chose for themselves (<c>/api/v1/me/settings</c>, roadmap 3.11 PRs 8 and 9a, D25 to D29) over the real host: the theme
+/// and density a new device starts with and their keyboard shortcuts, the same in every agency and in none, never another person's, changed one at a time,
 /// audited, and kept from the demo account that visitors share.
 /// </summary>
 public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
@@ -43,9 +43,46 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var mine = await ReadAsync(officer);
 
         Assert.True(mine.GetProperty("canSave").GetBoolean());
-        Assert.Equal(["Density", "Theme"], mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "Theme"], mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(("system", "Default"), Setting(mine, ConfigurationKeys.Theme));
         Assert.Equal(("auto", "Default"), Setting(mine, ConfigurationKeys.Density));
+        Assert.Equal(("Alt+S", "Default"), Setting(mine, ConfigurationKeys.HotkeySave));
+    }
+
+    /// <summary>A shortcut is set here or by the older route, kept once, and is what the screens are given to listen for.</summary>
+    [Fact]
+    public async Task A_shortcut_is_one_value_whichever_route_set_it()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        var set = await SaveAsync(officer, (ConfigurationKeys.HotkeySave, "ctrl+shift+s"));
+
+        Assert.Equal(("Ctrl+Shift+S", "User"), Setting(set, ConfigurationKeys.HotkeySave));
+        var save = Assert.Single(set.GetProperty("settings").EnumerateArray(), s => s.GetProperty("key").GetString() == ConfigurationKeys.HotkeySave);
+        Assert.Equal(
+            ("Ctrl+Shift+S", "Alt+S", "Default", JsonValueKind.Null),
+            (save.GetProperty("ownValue").GetString(), save.GetProperty("inheritedValue").GetString(), save.GetProperty("inheritedSource").GetString(), save.GetProperty("keysTakenBy").ValueKind));
+        Assert.Equal("Ctrl+Shift+S", (await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("hotkeys").GetProperty("save").GetString());
+        Assert.Equal("Ctrl+Shift+S", (await JsonAsync(await officer.GetAsync("/api/v1/me/hotkeys"))).GetProperty("overrides").GetProperty("save").GetString());
+
+        await JsonAsync(await officer.PutAsync("/api/v1/me/hotkeys", new { modify = "Alt+M" }));
+        var after = await ReadAsync(officer);
+        Assert.Equal(("Alt+S", "Default"), Setting(after, ConfigurationKeys.HotkeySave));
+        Assert.Equal(("Alt+M", "User"), Setting(after, ConfigurationKeys.HotkeyModify));
+    }
+
+    /// <summary>Two actions cannot have the same keys: refused on the shortcut that was sent, by its place in the list, and nothing is saved.</summary>
+    [Fact]
+    public async Task A_shortcut_whose_keys_another_action_has_is_refused_on_its_value()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        var refused = await Problem.ReadAsync(
+            await officer.PutAsync(Route, Body((ConfigurationKeys.Theme, "dark"), (ConfigurationKeys.HotkeySave, "Alt+N"))), HttpStatusCode.BadRequest);
+
+        var error = Assert.Single(refused.GetProperty("errors").EnumerateObject());
+        Assert.Equal(("Settings[1].Value", "Alt+N is already used for New. Choose another shortcut."), (error.Name, error.Value[0].GetString()));
+        Assert.Equal(("system", "Default"), Setting(await ReadAsync(officer), ConfigurationKeys.Theme));
     }
 
     /// <summary>Each save changes what it names, so one device never takes back what another has just changed.</summary>
@@ -71,7 +108,8 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
     [Theory]
     [InlineData("Theme", "sepia", "settings[0].value")]
     [InlineData("Theme", "<script>", "settings[0].value")]
-    [InlineData("HotkeySave", "Alt+P", "settings[0].key")] // a shortcut: PUT /me/hotkeys
+    [InlineData("HotkeySave", "Ctrl+T", "settings[0].value")] // the browser's own keys
+    [InlineData("HotkeySave", "Garcia, Maria", "settings[0].value")]
     [InlineData("SessionIdleLockMinutes", "600", "settings[0].key")] // a rule: never a person's
     [InlineData("TimeZoneId", "UTC", "settings[0].key")]
     [InlineData("NoSuchSetting", "on", "settings[0].key")]
@@ -215,6 +253,7 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
                  {
                      await demo.PutAsync(Route, Body((ConfigurationKeys.Theme, "dark"))),
                      await demo.PutAsync(Route, Body((ConfigurationKeys.Theme, null))),
+                     await demo.PutAsync(Route, Body((ConfigurationKeys.HotkeySave, "Ctrl+Shift+S"))),
                      await demo.PutAsync("/api/v1/me/hotkeys", new { save = "Ctrl+Shift+S" }),
                  })
         {

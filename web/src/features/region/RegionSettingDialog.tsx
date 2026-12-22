@@ -249,7 +249,9 @@ export function RegionSettingDialog({
                 (setting.lockMeans === 'Limit'
                   ? `An agency may still set a ${stricterWord(setting)} value. A looser one it has is kept but not used until the limit is lifted.`
                   : 'No agency can use a value of its own. One it has is kept, and comes back when the lock is lifted.') +
-                (setting.kind === 'KeyCombination' ? ' People who chose a shortcut for themselves keep it.' : '')
+                (setting.kind === 'KeyCombination'
+                  ? ' The same goes for people who chose a shortcut for themselves: tell them first.'
+                  : '')
               }
               isSelected={locked}
               onChange={setLocked}

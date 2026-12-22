@@ -77,6 +77,15 @@ export const kindLabels: Record<CustodyKind, string> = {
   MissingConfirmed: 'Missing confirmed',
   Found: 'Found',
   Corrected: 'Correction',
+  ReleasedToOwner: 'Returned to its owner',
+  Destroyed: 'Destroyed',
+  Sold: 'Sold',
+  Delivered: 'Delivered for disposition',
+  Converted: 'Converted to agency use',
+  TransferredPermanently: 'Transferred for good',
+  KeptByParty: 'Kept by an outside party',
+  WrittenOff: 'Written off',
+  Retained: 'Kept until a later day',
 };
 
 /** The units a gross weight is given in (EvidenceWeightUnits). */

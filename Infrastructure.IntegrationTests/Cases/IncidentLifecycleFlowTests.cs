@@ -518,7 +518,7 @@ public sealed partial class CaseManagementFlowTests
     private async Task CompleteAsync(Guid incidentId, string narrative = "Rear door forced overnight.")
     {
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
-        var location = new Location(JurisdictionId, "2300 Park", "Plano");
+        var location = new LocationFactory().Create(JurisdictionId, "2300 Park", "Plano");
         await using (var db = CreateDb())
         {
             db.Locations.Add(location);

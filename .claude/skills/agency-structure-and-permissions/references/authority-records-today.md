@@ -402,11 +402,11 @@ MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issu
 and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
 does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
-are a person's own theme and density (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
+are a person's own theme, density and shortcuts (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
 that somebody is signed in.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
-every records query, their own theme and density aside. The record pages hide what the server would refuse, asking the same permission:
+every records query, their own theme, density and shortcuts aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
 `ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
@@ -463,7 +463,7 @@ settings (D20, CJIS AU-9(4)).
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
 | `Admin` doubles as "sees everything" only where an agency lets it | The Admin default holds no restricted access, and `user-admin-restricted` lists (Warn) or refuses (Enforce) a role or user that administers users or roles and holds restricted access |
-| Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
+| Evidence custody is partly built | 1.11 has the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module, the evidence item with its chain, holds and retention, and a disposal asked for, signed off, approved and carried out with the separation rules of D15 (by user id, with no exception for a role: `EvidenceSeparation`, `EvidenceDispositionRequest.CarryOutProblems`); the state's rules and the return to the owner come with PR 5b, the disposal screens with PR 10 |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the

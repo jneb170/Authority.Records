@@ -201,6 +201,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -213,8 +215,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
 
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
-
-    public DbSet<UserHotkeyOverride> UserHotkeyOverrides => Set<UserHotkeyOverride>();
 
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
@@ -435,7 +435,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private static readonly string[] DispositionTables =
-        ["EvidenceDispositionItems", "EvidenceDispositionTerms"];
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceDispositionOutcomes"];
 
     /// <summary>
     /// True for two saves of one arrest's numbers at once (post-MVP item 5, D4): the second's first set of numbers, or a suffix the
@@ -1652,6 +1652,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, d => d.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
             .HasQueryFilter(QueryFilterNames.Agency, d => !IsAgencyScoped || d.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, o => o.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Agency, o => !IsAgencyScoped || o.AgencyId == CurrentAgencyId);
 
         // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
         modelBuilder.Entity<RecordOutputSubject>()
@@ -1701,12 +1705,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<PinnedRecord>()
-            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
-
-        // The shortcuts each user set for themselves (roadmap 5.3): the same filters by hand.
-        modelBuilder.Entity<UserHotkeyOverride>()
-            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<UserHotkeyOverride>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.
