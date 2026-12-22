@@ -129,6 +129,8 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
             db.AddRange(new ArrestChargeLink(JurisdictionId, arrestId, disorderly, UserA), new ArrestChargeLink(JurisdictionId, arrestId, dwi, UserA));
             await db.SaveChangesAsync();
         }
+        // The page's first save fills in what a bare arrest lacks; from here only the charges could change it.
+        await SaveAsync(arrestId, null);
         var lines = await LinesAsync(arrestId);
         var version = await VersionAsync(arrestId);
 
