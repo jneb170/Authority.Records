@@ -48,8 +48,9 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
-    /// The files that may ask <see cref="AgencySettings.StoredValue"/>, the agency's own row. A reader that acts on a value
-    /// asks <see cref="AgencySettings.Effective(string)"/>, which the region's value joins.
+    /// The files that may ask for the agency's own row, by <see cref="AgencySettings.StoredValue"/> or in the list of them
+    /// (<see cref="AgencySettings.StoredRows"/>). A reader that acts on a value asks
+    /// <see cref="AgencySettings.Effective(string)"/>, which the region's value joins.
     /// </summary>
     private static readonly Dictionary<string, string> StoredValueFiles = new(StringComparer.Ordinal)
     {
@@ -59,6 +60,7 @@ public sealed partial class SettingsTableAccessTests
             "Checks the agency's other rows against the state it moves to.",
         ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "Exports the agency's own rows.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Compares the agency's own rows with the file's.",
+        ["Modules.Records.Application/Configurations/Transfer/ConfigurationTarget.cs"] = "Fingerprints the agency's own rows, to see a change since the preview.",
         ["Modules.Records.Application/Reports/Queries/GetAnalyticsHotSpotsQuery.cs"] =
             "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
     };
@@ -99,6 +101,8 @@ public sealed partial class SettingsTableAccessTests
     [InlineData("            .Concat(_dbContext?.AgencyConfigurations.Select(c => c.Value))", true)]
     [InlineData("        var rows = db.Set<AgencyConfiguration>().AsNoTracking();", true)]
     [InlineData("        var row = await db.FindAsync<AgencyConfiguration>(id);", true)]
+    [InlineData("        var rows = db.Set<Modules.Records.Domain.Entities.AgencyConfiguration>();", true)]
+    [InlineData("        var rows = db.Set<global::Modules.Records.Domain.Entities.AgencyConfiguration>();", true)]
     [InlineData("        db.Database.SqlQueryRaw<string>(\"SELECT \\\"Value\\\" FROM \\\"AgencyConfigurations\\\"\")", true)]
     [InlineData("using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;", false)]
     [InlineData("        _sender.Send(new GetAgencyConfigurationsQuery());", false)]
@@ -110,6 +114,7 @@ public sealed partial class SettingsTableAccessTests
 
     [Theory]
     [InlineData("            AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),", true)]
+    [InlineData("        var row = settings.StoredRows.FirstOrDefault(s => s.Key == key)?.Value;", true)]
     [InlineData("            .Where(row => row.StoredValue is not null)", false)]
     public void The_scan_finds_a_call_for_the_stored_row_and_nothing_else(string line, bool found) =>
         Assert.Equal(found, StoredValueCall().IsMatch(WithoutComments([line])));
@@ -152,10 +157,10 @@ public sealed partial class SettingsTableAccessTests
     /// The table's name on its own (the context's property, or quoted in SQL) or its entity as a type argument
     /// (<c>Set</c>, <c>FindAsync</c>); a longer name that ends the same way, such as the query that lists the rows, is not it.
     /// </summary>
-    [GeneratedRegex(@"\bAgencyConfigurations\b|<AgencyConfiguration>")]
+    [GeneratedRegex(@"\bAgencyConfigurations\b|<\s*(global::)?([\w.]+\.)?AgencyConfiguration\s*>")]
     private static partial Regex SettingsTable();
 
-    [GeneratedRegex(@"\.StoredValue\(")]
+    [GeneratedRegex(@"\.StoredValue\(|\.StoredRows\b")]
     private static partial Regex StoredValueCall();
 
     [GeneratedRegex(@"\b(GetAsync|new GetAgencyConfigurationQuery)\(ConfigurationKeys\.(?<key>\w+)\)")]

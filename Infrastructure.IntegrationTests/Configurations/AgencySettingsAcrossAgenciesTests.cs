@@ -184,9 +184,10 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
     // ---- The lock sweep ----
 
     /// <summary>
-    /// Every lock is two minutes old. The sweep frees one only when its own agency's time is up, in either region: a
-    /// one-minute agency's is freed; a town on the default, an agency that went back to it and one whose stored value is no
-    /// number keep theirs.
+    /// The sweep frees a lock only when its own agency's time is up, in either region. After two minutes a one-minute
+    /// agency's is freed, while a town on the default (ten minutes), an agency that went back to it and one whose stored
+    /// value is no number keep theirs. After half an hour the default's is freed too, and an agency that gives its officers
+    /// an hour keeps its own.
     /// </summary>
     [Fact]
     public async Task The_lock_sweep_takes_each_agencys_own_time_in_every_region_with_nobody_signed_in()
@@ -199,16 +200,52 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
         await StoreAsync(Region, wentBack, (ConfigurationKeys.LockTimeoutSeconds, "60"));
         await ResetAsync(Region, wentBack, ConfigurationKeys.LockTimeoutSeconds);
         await StoreAsync(Region, unreadable, (ConfigurationKeys.LockTimeoutSeconds, "ten minutes"));
-        var locks = new Dictionary<Guid, Guid>();
-        foreach (var (region, agency) in new[]
-                 { (Region, _town), (Region, _sheriff), (OtherRegion, _otherRegionsCity), (Region, wentBack), (Region, unreadable) })
-            locks[agency] = await LockedCitationAsync(region, agency, DateTime.UtcNow.AddMinutes(-2), $"CT-{locks.Count}");
+        var anHour = Guid.NewGuid();
+        await StoreAsync(Region, anHour, (ConfigurationKeys.LockTimeoutSeconds, "3600"));
+        var number = 0;
+        foreach (var (region, agency, minutesAgo) in new[]
+                 {
+                     (Region, _town, 2), (Region, _sheriff, 2), (OtherRegion, _otherRegionsCity, 2), (Region, wentBack, 2), (Region, unreadable, 2),
+                     (Region, anHour, 30), (Region, _neverSetUp, 30),
+                 })
+            await LockedCitationAsync(region, agency, DateTime.UtcNow.AddMinutes(-minutesAgo), $"CT-{number++}");
 
         await _nobodySignedIn.GetRequiredService<LockCleanupService>().ReleaseExpiredLocksAsync(CancellationToken.None);
 
         await using var db = ContextIn(Region);
         var held = await db.Citations.IgnoreQueryFilters().Where(c => c.LockedAtUtc != null).Select(c => c.AgencyId).ToListAsync();
-        Assert.Equal(new[] { _town, wentBack, unreadable }.Order(), held.Order());
+        Assert.Equal(new[] { _town, wentBack, unreadable, anHour }.Order(), held.Order());
+    }
+
+    /// <summary>
+    /// A narrative locked five hours ago is past the default four, but not past the eight a large office gives a long report;
+    /// the time is the agency's of the officer who is writing.
+    /// </summary>
+    [Fact]
+    public async Task The_lock_sweep_leaves_a_long_narrative_to_an_agency_that_gives_it_longer_than_the_default()
+    {
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.NarrativeLockTimeoutSeconds, "28800"));
+        await StoreAsync(Region, _town, (ConfigurationKeys.LockTimeoutSeconds, "86400"));
+        await using (var db = ContextIn(Region))
+        {
+            foreach (var agency in new[] { _sheriff, _town })
+            {
+                var narrative = new Narrative(Region, "Homicide supplement", "The scene, room by room.");
+                db.Narratives.Add(narrative);
+                await db.SaveChangesAsync();
+                await db.Narratives.IgnoreQueryFilters().Where(n => n.Id == narrative.Id).ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.LockedByUserId, User)
+                    .SetProperty(n => n.LockedByAgencyId, agency)
+                    .SetProperty(n => n.LockedAtUtc, DateTime.UtcNow.AddHours(-5)));
+            }
+        }
+
+        await _nobodySignedIn.GetRequiredService<LockCleanupService>().ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        // The town's record lock runs a day; its narratives have a time of their own, the default.
+        await using var after = ContextIn(Region);
+        var held = await after.Narratives.IgnoreQueryFilters().Where(n => n.LockedAtUtc != null).Select(n => n.LockedByAgencyId).ToListAsync();
+        Assert.Equal([_sheriff], held);
     }
 
     // ---- The filing clock ----

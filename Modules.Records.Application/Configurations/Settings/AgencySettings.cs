@@ -34,8 +34,11 @@ public sealed class AgencySettings
     /// <summary>The agency's state, which some defaults and legal floors follow.</summary>
     public StateProfile State { get; }
 
-    /// <summary>Every stored row, the keys the catalog does not declare included (of a bulk read, the rows of the keys it named).</summary>
-    public IEnumerable<StoredSetting> Stored => _stored.Values;
+    /// <summary>
+    /// Every row the agency stores, the keys the catalog does not declare included (of a bulk read, the rows of the keys it
+    /// named): for the settings page and the import. Never a value to act on, as <see cref="StoredValue"/> is not.
+    /// </summary>
+    internal IEnumerable<StoredSetting> StoredRows => _stored.Values;
 
     /// <summary>
     /// The settings of an agency of the signed-in user's jurisdiction. An agency of another jurisdiction reads as one with

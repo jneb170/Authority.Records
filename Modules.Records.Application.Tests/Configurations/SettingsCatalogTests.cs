@@ -480,8 +480,9 @@ public sealed class SettingsCatalogTests
 
     /// <summary>
     /// The readers that acted on the agency's own row until roadmap 3.11 PR 3, and now on the value in use, answer as they
-    /// did: the warrants', protection orders' and court orders' adult age and time zone, the orders' warning window, and the
-    /// hot spots' floor, which a stored value above the range raises to the largest and never lowers to the default.
+    /// did: the warrants', protection orders' and court orders' adult age and time zone, the orders' warning window, the
+    /// hot spots' floor, which a stored value above the range raises to the largest and never lowers to the default, and the
+    /// day an interface's agreement is judged on: at half past midnight in Dallas it is still the day before further west.
     /// </summary>
     [Theory]
     [InlineData("TX", null, null, 17, "America/Chicago")]
@@ -520,6 +521,15 @@ public sealed class SettingsCatalogTests
         Assert.Equal(
             (500, ConfigurationKeys.DefaultHotSpotWindowDays, ConfigurationKeys.MaxHotSpotMinimumCount),
             Modules.Records.Application.Reports.Queries.HotSpotSettings.Read(await AgencySettings.ReadAsync(db, agencyId, ct)));
+        Assert.Equal(
+            new DateOnly(2026, 1, zone == "America/Chicago" ? 15 : 14),
+            Modules.Records.Application.Interfaces.Connections.InterfaceConnectionRules.AgencyToday(
+                await AgencySettings.ReadAsync(db, agencyId, ct), new HalfPastMidnightInDallas()));
+    }
+
+    private sealed class HalfPastMidnightInDallas : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 1, 15, 6, 30, 0, TimeSpan.Zero);
     }
 
     private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
