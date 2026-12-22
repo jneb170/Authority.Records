@@ -72,7 +72,7 @@ internal static class ExportJuveniles
             if (!names.TryGetValue(id, out var arrest) || restricted.Contains(id) || ReportedAgeUnder(arrest.NibrsAge, adultCriminalAge)
                 || ExportContext.WasJuvenile(
                     [.. copies[id], facts.BirthOf(arrest.NameId)],
-                    [date.ToDateTime(TimeOnly.MinValue), facts.OccurredOnOfArrest(id, agencyZone)],
+                    [date.ToDateTime(TimeOnly.MinValue), facts.ConductOfArrest(id, agencyZone)],
                     adultCriminalAge))
                 juveniles.Add(id);
         }

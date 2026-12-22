@@ -120,7 +120,7 @@ internal sealed class ArrestReportBuilder(
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
@@ -136,8 +136,9 @@ internal sealed class ArrestReportBuilder(
         var transporting = Officers(OfficerOfRecordRoles.Transporting);
         var assisting = Officers(OfficerOfRecordRoles.Assisting);
 
-        // Post-MVP item 5: the booking and state numbers, by the state's names; one that is not recorded has no line. They name
-        // the person, so a pseudonym in force withholds them.
+        // Post-MVP item 5: the booking and tracking numbers, by the state's names; one that is not recorded has no line. They lead
+        // to the person, so a pseudonym in force withholds them. The SID identifies the person in the state's criminal history
+        // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
         var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
         ReportField[] Number(string label, string? value) =>
             value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
@@ -159,7 +160,6 @@ internal sealed class ArrestReportBuilder(
                     new("Primary incident", arrest.PrimaryIncidentNum),
                     .. Number("Booking number", tracking?.BookingNumber),
                     .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
-                    .. Number(tracking?.Labels.StateIdNumber ?? "", tracking?.StateIdNumber),
                 ]),
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),

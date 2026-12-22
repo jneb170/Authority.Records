@@ -390,7 +390,10 @@ public static class ArrestApiEndpoints
             : TypedResults.Ok(await sender.Send(new GetChargesByArrestQuery(id), ct));
 
     private static async Task<IResult> GetTrackingAsync(Guid id, ISender sender, CancellationToken ct) =>
-        await sender.Send(new GetArrestTrackingQuery(id), ct) is { } numbers ? TypedResults.Ok(numbers) : ApiProblems.NotFound("arrest");
+        // The arrest first, as for its charges: opening a sealed or juvenile one is audited as such, and so is being refused it.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestTrackingQuery(id), ct) is not { } numbers
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(numbers);
 
     private static Task<IResult> SaveTrackingAsync(Guid id, ArrestTrackingRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestTrackingQuery(id), c), sender, users, user, ct);

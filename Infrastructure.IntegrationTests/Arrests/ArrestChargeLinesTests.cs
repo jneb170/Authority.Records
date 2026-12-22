@@ -174,6 +174,14 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
             SaveAsync(arrestId, [new(june, line.LineId, 1, new DateOnly(2026, 5, 31))]))).Code);
         await SaveAsync(arrestId, [new(june, line.LineId, 4)]);
         Assert.Equal(4, Assert.Single(await LinesAsync(arrestId)).ArrestLine!.Counts);
+
+        // In force on the offense's date and no longer on the arrest's: its date may not be taken away again.
+        var may = await ChargeAsync("IN FORCE TO MAY");
+        await using (var db = CreateDb())
+            await db.Charges.Where(c => c.Id == may).ExecuteUpdateAsync(s => s.SetProperty(c => c.EffectiveTo, new DateOnly(2026, 5, 31)));
+        await SaveAsync(arrestId, [new(may, OffenseDate: new DateOnly(2026, 5, 20))]);
+        var dated = Assert.Single(await LinesAsync(arrestId)).ArrestLine!;
+        Assert.Equal("charge.not-in-effect", (await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, [new(may, dated.LineId)]))).Code);
     }
 
     [Fact]
@@ -267,7 +275,9 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
             await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Closed));
         var version = await VersionAsync(arrestId);
 
+        ActAs(UserB, AgencyA);
         await SaveNumbersAsync(arrestId, null, charges: (line, ["A001", "A002"]));
+        ActAs(UserA, AgencyA);
 
         var numbers = (await Send(new GetArrestTrackingQuery(arrestId)))!;
         Assert.Equal(("118", Trn, "05123456"), (numbers.BookingNumber, numbers.StateTrackingNumber, numbers.StateIdNumber));
@@ -278,9 +288,15 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
         await using (var db = CreateDb())
             Assert.Empty(await db.ArrestContributors.Where(c => c.ArrestId == arrestId && c.UserId == UserB).ToListAsync());
 
-        // Made from older numbers: refused. From these: saved, and the two suffixes trade nothing.
+        // Made from older numbers: refused. From these: saved, while the report waits for its review and someone else works on it.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => SaveNumbersAsync(arrestId, null, booking: "119"));
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Open)
+                .SetProperty(a => a.ReviewStatus, ReviewStatuses.Pending).SetProperty(a => a.LockedByUserId, UserB).SetProperty(a => a.LockedAtUtc, DateTime.UtcNow));
         await SaveNumbersAsync(arrestId, numbers.Version, booking: "119", charges: (line, ["A002"]));
+        await using (var db = CreateDb())
+            Assert.Equal((ReviewStatuses.Pending, (Guid?)UserB),
+                await db.Arrests.Where(a => a.Id == arrestId).Select(a => ValueTuple.Create(a.ReviewStatus, a.LockedByUserId)).SingleAsync());
         Assert.Equal(["A002"], Assert.Single((await Send(new GetArrestTrackingQuery(arrestId)))!.ChargeNumbers!).Numbers);
 
         await using (var db = CreateDb())
@@ -303,6 +319,50 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
 
         var left = Assert.Single((await Send(new GetArrestTrackingQuery(arrestId)))!.ChargeNumbers!);
         Assert.Equal((lines[1].LineId, "A001"), (left.LineId, Assert.Single(left.Numbers)));
+    }
+
+    [Fact]
+    public async Task Two_saves_of_the_numbers_at_once_end_in_a_conflict_not_a_fault()
+    {
+        var arrestId = await ArrestAsync();
+        await SaveNumbersAsync(arrestId, null);
+
+        // As the second of two that both found no numbers writes its own.
+        await using var db = CreateDb();
+        db.Add(new ArrestTracking(JurisdictionId, AgencyA, arrestId));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task An_offense_date_from_the_persons_childhood_makes_the_arrest_a_juveniles()
+    {
+        // Eighteen at the arrest (15 June 2026), sixteen on 1 June 2024; no incident is linked to say so.
+        var nameId = await CreateNameAsync("LINESYOUNG", "PAT", new DateTime(2008, 1, 1));
+        Guid theft = await ChargeAsync("THEFT"), arrestId;
+        await using (var db = CreateDb())
+        {
+            var arrest = new Arrest(JurisdictionId, AgencyA, nameId, ArrestedAt, "A26-0930", null);
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+        }
+        await SaveAsync(arrestId, [new(theft)]);
+        Assert.Equal(RecordRestrictions.None, await FlagsAsync());
+        Assert.DoesNotContain("JUVENILE", Printed(await Send(new PrintArrestReportCommand(arrestId))));
+
+        await SaveAsync(arrestId, [new(theft), new(theft, OffenseDate: new DateOnly(2024, 6, 1))]);
+        Assert.Equal(RecordRestrictions.Juvenile, await FlagsAsync());
+        Assert.Contains("(JUVENILE)", Printed(await Send(new PrintArrestReportCommand(arrestId))));
+
+        // Taking the charge off by itself, without the arrest's page, is seen too.
+        await Send(new UnlinkChargeFromArrestCommand(arrestId, theft));
+        Assert.Equal(RecordRestrictions.None, await FlagsAsync());
+
+        async Task<RecordRestrictions> FlagsAsync()
+        {
+            await using var db = CreateDb();
+            return await db.RestrictedRecords.Where(r => r.RecordId == arrestId).Select(r => r.Flags).SingleOrDefaultAsync();
+        }
     }
 
     [Fact]
@@ -378,7 +438,8 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
         var printed = Printed(await Send(new PrintArrestReportCommand(arrestId)));
         Assert.Contains("Booking number: 118", printed);
         Assert.Contains("Tracking number (TRN): 123456789X", printed);
-        Assert.Contains("State ID number (SID): 05123456", printed);
+        // The SID identifies the person: it is in the filing packet and a court order's return package, not on the report.
+        Assert.DoesNotContain("5123456", printed);
         Assert.Contains("Charge|Statute|Level|DPS code|Counts|Offense date|TRS", printed);
         Assert.Matches(@"THEFT\|.*\|2\|06/01/2026\|A001, A002", printed);
         Assert.Matches(@"ASSAULT \(family violence\)\|.*\|1\|\|", printed);

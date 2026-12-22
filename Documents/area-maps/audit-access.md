@@ -86,10 +86,10 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 715-864 | `SaveChangesAsync` (715), `Collect` (843), `ApplyAsync` (859) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1479-1523 | `ApplyGlobalFilters` (1512) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 733-882 | `SaveChangesAsync` (733), `Collect` (861), `ApplyAsync` (877) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1501-1545 | `ApplyGlobalFilters` (1534) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-64 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 151-312 | `Collect` (151), `ApplyAsync` (312) | Digest. |
+| `Persistence/RecordRestrictionStamper.cs` | 151-316 | `Collect` (151), `ApplyAsync` (316) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

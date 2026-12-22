@@ -58,7 +58,7 @@ Builder decisions; the owner may change any of them.
 | D7 | **State-neutral.** The names TRN and TRS and their formats are the Texas profile's (`StateProfile.ArrestTracking`). Elsewhere the fields are "State tracking number" and "Charge tracking number", take letters, digits and hyphens, and name no Texas form |
 | D8 | **The same TRN on two arrests is shown, not refused.** One person's one arrest has one TRN, but two reports of it can exist, and refusing would tell a user that an arrest they may not see holds it. The answer lists the other arrests the reader may see |
 | D9 | **What another system sends back stays an outside reference** (the interface engine's D24), shown beside these. When a jail or Livescan connection sends a number, a person still types or accepts it here |
-| D10 | **The filing packet carries the numbers to the prosecutor**: booking number, TRN and SID on the cover, the TRS and offense dates with each charge. The filing form's charges start from the arrest's counts. A packet already sent keeps the copy that was sent |
+| D10 | **The filing packet carries the numbers to the prosecutor**: booking number, TRN and SID on the cover, the TRS and offense dates with each charge. The filing form's charges start from the arrest's counts (the form does so from PR 2). A packet already sent keeps the copy that was sent |
 
 ## Design
 
@@ -94,13 +94,23 @@ null keeps the suffixes as they are and is the only thing a user without `charge
 
 - **Not stopped, on purpose:** a report save that removes a line with a suffix, or lowers its counts below its
   suffixes. The next save of the numbers refuses the extra one. PR 2's screen warns first.
-- **Read with `arrest.read`,** as the rest of the arrest. In the audit log the SID is a token; the booking number and
+- **Two saves at once** end in the same conflict for the second, also where the database sees the collision first (its own
+  first set of numbers, a suffix just given to another charge, a charge line just removed: `IsArrestTrackingRace`).
+- **Read with `arrest.read`,** as the rest of the arrest, and opening them is audited as opening the arrest. In the audit log the SID is a token; the booking number and
   the TRN stay readable, because they name an event, not a person, and an auditor looks an arrest up by them. The
   event names the fields that changed, not their values ("Arrest numbers changed: State ID number.").
 
 **Prints.** The arrest report shows the numbers under the arrest. Its charge table has a counts column, and an offense
 date and a TRS column where a charge has one; "(family violence)" follows a charge answered yes. Under a pseudonym the
-three numbers are withheld. The return package for a court order prints them all, and each family violence answer.
+numbers are withheld. The SID is not on it, as no other identifier of the person is: it is in the filing packet and in the
+return package for a court order, which prints everything, each family violence answer included. A release copy names a
+charge once, with its counts when there are more than one.
+
+**Juveniles.** An offense date is conduct the juvenile rules read, beside the dates of the arrest and of its incidents:
+a person arrested as an adult for what they did as a child makes the arrest a juvenile's. It restricts the record
+(`RecordRestrictionStamper`), marks the prints, holds the row back from exports (`LinkedRecordFacts.ConductOfArrest`)
+and refuses a release copy. A save that moves the earliest offense date is treated as one that may make the arrest a
+juvenile's when it also names officers.
 
 **Filing packet (D10).** The numbers are on the cover and the TRS with each charge. **One fix beside it:** the packet
 named the user who entered the incident and the arrest as the reporting and arresting officer. It now names the

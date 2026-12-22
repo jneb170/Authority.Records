@@ -20,7 +20,7 @@ Findings P8 and P9 of the Patrol review.
 - `Modules.Records.Domain/Entities/ArrestTracking.cs`, `Modules.Records.Application/Arrests/Tracking/ArrestTrackingRequests.cs` and `Shared.Infrastructure/Persistence/Configurations/ArrestTrackingConfiguration.cs` (PR 1): the closest model, whole.
 - `Modules.Records.Domain/Common/PicklistDefaults.cs:20-35` (`ArrestType`), `Modules.Records.Domain/Common/NibrsSettings.cs:80-165` (`NibrsArrestTypeMap`), `Modules.Records.Application/Nibrs/Arrestees/NibrsArresteeSources.cs:30-90` (how a type becomes the arrestee's NIBRS type).
 - `Modules.Records.Domain/Common/AgencyStates.cs` (`StateProfile`): where a state's hours go.
-- `Modules.Records.Application/Arrests/ArrestWallClock` uses: grep `EnteredRecordTime.Read` in `SaveArrestPageHandler.cs`; every typed time here is read the same way, in the arrest's zone, and must not come before the arrest or after now.
+- `Modules.Records.Application/Arrests/Commands/SaveArrestPage/SaveArrestPageHandler.cs:125-150` (`EnteredRecordTime`): every typed time here is read the same way, in the arrest's zone, and must not come before the arrest or after now.
 
 ## Files
 **Create**

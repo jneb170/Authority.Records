@@ -1034,7 +1034,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(supervisor);
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
-        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
+        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/tracking", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
             Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync(route)).StatusCode);
 
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/restore"));
@@ -1258,6 +1258,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}"),
             await otherAgency.GetAsync($"/api/v1/arrests/by-number/{recordNumber}"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/tracking"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
             await otherAgency.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),

@@ -88,15 +88,32 @@ public sealed class PostgresArrestTrackingTests
         }
         Assert.Equal([$"{first.Id} A002", $"{second.Id} A001"], database.Query("SELECT \"ArrestChargeLinkId\"::text || ' ' || \"Suffix\" FROM \"ArrestChargeSuffixes\" ORDER BY \"Suffix\" DESC"));
 
-        // One set of numbers per arrest, whoever saves first.
+        // One set of numbers per arrest, whoever saves first: the other is a conflict to read again, not a fault.
         await using (var db = database.CreateAppContext())
         {
             db.Add(new ArrestTracking(database.TenantId, database.AgencyId, arrest.Id));
-            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+        }
+        // So is a suffix another save has just given to a charge, and one for a charge another save has just taken off.
+        ArrestChargeLink third = new(database.TenantId, arrest.Id, Guid.NewGuid(), user, 3), gone = new(database.TenantId, arrest.Id, Guid.NewGuid(), user, 4);
+        await using (var db = database.CreateAppContext())
+        {
+            db.Add(third);
+            await db.SaveChangesAsync();
+        }
+        foreach (var (line, suffix) in new[] { (third, "A003"), (gone, "A004") })
+        {
+            await using var db = database.CreateAppContext();
+            var stored = await db.ArrestTrackings.SingleAsync();
+            // As they stood when this save read them, before the other's.
+            Assert.True(stored.Set("118", "123456789X", "5123456", [first, second, line], [(first.Id, ["A002"]), (second.Id, ["A001"]), (line.Id, [suffix])], rules, user));
+            if (line == third)
+                database.Query($"INSERT INTO \"ArrestChargeSuffixes\" (\"Id\", \"ArrestTrackingId\", \"ArrestChargeLinkId\", \"Suffix\") VALUES ('{Guid.NewGuid()}', '{stored.Id}', '{second.Id}', 'A003')");
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
         }
 
         database.Query($"DELETE FROM \"ArrestChargeLinks\" WHERE \"Id\" = '{first.Id}'");
-        Assert.Equal(["A001"], database.Query("SELECT \"Suffix\" FROM \"ArrestChargeSuffixes\""));
+        Assert.Equal(["A001", "A003"], database.Query("SELECT \"Suffix\" FROM \"ArrestChargeSuffixes\" ORDER BY \"Suffix\""));
         database.Query($"DELETE FROM \"ArrestTrackings\" WHERE \"ArrestId\" = '{arrest.Id}'");
         Assert.Equal(["0"], database.Query("SELECT count(*)::text FROM \"ArrestChargeSuffixes\""));
     }

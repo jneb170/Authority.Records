@@ -191,6 +191,33 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task The_packet_names_each_reports_answering_officer_and_not_the_others()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            var arrest = OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == s.ArrestId));
+            var incident = OfficerOwner.Of(await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id));
+            await db.OfficersOfRecord.Where(o => o.OwnerId == arrest.Id || o.OwnerId == incident.Id).ExecuteDeleteAsync();
+            OfficerOfRecord Named(OfficerOwner owner, string role, string name, string badge, int position) =>
+                OfficerOfRecord.ForUser(owner, role, Guid.NewGuid(), name, badge, position, DetectiveA, DateTime.UtcNow);
+            db.OfficersOfRecord.AddRange(
+                Named(incident, OfficerOfRecordRoles.Assisting, "Ann Assisting", "11", 0), Named(incident, OfficerOfRecordRoles.Reporting, "Rae Reporting", "12", 1),
+                Named(arrest, OfficerOfRecordRoles.Transporting, "Tom Transporting", "13", 0), Named(arrest, OfficerOfRecordRoles.Arresting, "Ari Arresting", "14", 1));
+            await db.SaveChangesAsync();
+        }
+
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+
+        await using var read = CreateDb();
+        var packet = FilingPacket.Deserialize((await read.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.Equal("Ari Arresting (#14)", packet.Arrest!.ArrestingOfficer);
+        Assert.Contains(new FilingPacketOfficer("Reporting officer", "Rae Reporting (#12)"), packet.Officers);
+        Assert.Contains(new FilingPacketOfficer("Arresting officer", "Ari Arresting (#14)"), packet.Officers);
+    }
+
+    [Fact]
     public async Task A_reader_who_cannot_read_names_gets_the_case_report_with_the_defendant_Not_shown()
     {
         var s = await FilingSetupAsync();

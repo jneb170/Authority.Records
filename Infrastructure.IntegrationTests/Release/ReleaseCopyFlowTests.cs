@@ -148,6 +148,32 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_linked_arrests_charges_are_named_once_with_their_counts_and_refuse_the_copy_when_dated_in_childhood()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, YearsAgo(19), "AR-26-REL9");
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-20));
+            db.AddRange(charge, new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 1, 2, day),
+                new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 2, 1, day.AddDays(1)));
+            await db.SaveChangesAsync();
+        }
+        var arrests = (await WorkbenchAsync(await CopyAsync(report))).Sections.Single(s => s.Title == IncidentReleaseBuilder.Arrests).Elements;
+        Assert.Matches(@"^BURGLARY OF BUILDING \([^;]+\), 3 counts$", arrests.Single(e => e.Label == "Arrest 1, charges").Value!);
+
+        // Nineteen now, and fifteen at the offense: the copy is refused, whoever recorded no other date that says so.
+        await using (var db = CreateDb())
+        {
+            (await db.ArrestChargeLinks.FirstAsync(l => l.ArrestId == arrestId)).Change(2, DateOnly.FromDateTime(YearsAgo(4)), null, UserA);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
     public async Task A_linked_arrest_gives_its_elements_unless_the_preparer_cannot_read_arrests_or_the_module_is_off()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));

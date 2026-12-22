@@ -72,6 +72,7 @@ internal sealed class ArrestChargeLines
     private readonly Arrest _arrest;
     private readonly Guid _agencyId;
     private readonly Guid _userId;
+    private readonly DateOnly? _earliestOffense;
     private IReadOnlyList<ArrestChargeLink> _stored;
 
     private ArrestChargeLines(IApplicationDbContext db, Arrest arrest, Guid agencyId, Guid userId, IReadOnlyList<ArrestChargeLink> stored)
@@ -81,12 +82,16 @@ internal sealed class ArrestChargeLines
         _agencyId = agencyId;
         _userId = userId;
         _stored = stored;
+        _earliestOffense = stored.Min(l => l.OffenseDate);
     }
 
-    /// <summary>What a save did to the charges: whether anything changed, and the catalog charges now on the arrest that were not, or no longer.</summary>
-    public sealed record Change(bool Any, IReadOnlyCollection<Guid> Added, IReadOnlyCollection<Guid> Removed)
+    /// <summary>
+    /// What a save did to the charges: whether anything changed, the catalog charges now on the arrest that were not, or no longer,
+    /// and whether its earliest offense date, which the juvenile rule reads, is another.
+    /// </summary>
+    public sealed record Change(bool Any, IReadOnlyCollection<Guid> Added, IReadOnlyCollection<Guid> Removed, bool EarliestOffenseMoved)
     {
-        public static readonly Change None = new(false, [], []);
+        public static readonly Change None = new(false, [], [], false);
     }
 
     /// <summary>The arrest's lines in the order it shows them: by their place, then those with none by the charge's name.</summary>
@@ -138,9 +143,10 @@ internal sealed class ArrestChargeLines
             wanted.Add(line);
         }
 
-        // Each new line's charge is one the page's picker offers, and each new or changed offense date one its statute was in force on (D2).
+        // Each new line's charge is one the page's picker offers. Its statute, and that of a line whose offense date changes, was in
+        // force on that date, or on the arrest's when the line has none or has lost it (D2).
         var fresh = lines.Where((_, i) => wanted[i] is null).ToList();
-        var redated = lines.Where((input, i) => wanted[i] is { } line && input.OffenseDate is not null && line.OffenseDate != input.OffenseDate).ToList();
+        var redated = lines.Where((input, i) => wanted[i] is { } line && line.OffenseDate != input.OffenseDate).ToList();
         await EnsureLinkableAsync(_db, _arrest.JurisdictionId, _agencyId, DateOnly.FromDateTime(_arrest.ArrestedAt), fresh, redated, cancellationToken);
 
         var changed = false;
@@ -225,6 +231,6 @@ internal sealed class ArrestChargeLines
         var before = _stored.Select(l => l.ChargeId).ToHashSet();
         var now = lines.Select(l => l.ChargeId).ToHashSet();
         _stored = lines;
-        return new Change(true, now.Except(before).ToList(), before.Except(now).ToList());
+        return new Change(true, now.Except(before).ToList(), before.Except(now).ToList(), lines.Min(l => l.OffenseDate) != _earliestOffense);
     }
 }

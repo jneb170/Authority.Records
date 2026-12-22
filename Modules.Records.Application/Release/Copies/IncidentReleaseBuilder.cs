@@ -4,6 +4,7 @@ using System.Text;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
@@ -331,7 +332,7 @@ public sealed class IncidentReleaseBuilder(
             {
                 var charges = await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken);
                 elements.Add(Plain($"{key}.charges", Arrests, $"{label}, charges",
-                    charges.Count == 0 ? "None entered." : string.Join("; ", charges.Select(c => string.IsNullOrWhiteSpace(c.LevelLabel) ? c.OffenseName : $"{c.OffenseName} ({c.LevelLabel})")),
+                    charges.Count == 0 ? "None entered." : string.Join("; ", charges.GroupBy(c => c.ChargeId).Select(ChargeText)),
                     basic: true));
             }
             else
@@ -346,6 +347,15 @@ public sealed class IncidentReleaseBuilder(
         return wanted.Count == 0
             ? new Dictionary<Guid, string>()
             : await db.PicklistItems.AsNoTracking().Where(x => wanted.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Label, cancellationToken);
+    }
+
+    /// <summary>A charge once, whatever number of lines it has on the arrest, with their counts when there is more than one.</summary>
+    private static string ChargeText(IEnumerable<RecordChargeDto> lines)
+    {
+        var all = lines.ToList();
+        var counts = all.Sum(c => c.ArrestLine?.Counts ?? 1);
+        return (string.IsNullOrWhiteSpace(all[0].LevelLabel) ? all[0].OffenseName : $"{all[0].OffenseName} ({all[0].LevelLabel})")
+            + (counts > 1 ? $", {counts} counts" : "");
     }
 
     private static string? Label(IReadOnlyDictionary<Guid, string> labels, Guid? id) => id is { } value ? labels.GetValueOrDefault(value) : null;
@@ -522,6 +532,7 @@ internal sealed class ReleaseProtections
             .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.IsDeleted })
             .ToListAsync(cancellationToken);
         var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
+        var arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, arrests.Select(a => a.Id).ToList(), cancellationToken);
         var citationIds = await db.IncidentCitationLinks.AsNoTracking().Where(l => l.IncidentId == incidentId).Select(l => l.CitationId).ToListAsync(cancellationToken);
         var citations = await db.Citations.AsNoTracking().ReadToDecide(access)
             .Where(c => citationIds.Contains(c.Id))
@@ -555,6 +566,7 @@ internal sealed class ReleaseProtections
             .OfType<Guid>().Distinct().ToList();
         var (names, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, nameIds, cancellationToken);
         Guid Person(Guid nameId) => survivorOf.GetValueOrDefault(nameId, nameId);
+        DateTime? OffenseOf(Guid? arrestId) => arrestId is { } id && arrestOffenses.TryGetValue(id, out var on) ? on : null;
         ReleaseDecideReads.NameFacts? NameOf(Guid? nameId) => nameId is { } id ? names.GetValueOrDefault(Person(id)) ?? names.GetValueOrDefault(id) : null;
 
         // Every recorded licence, ID and social security number of anyone on the record, and the linked citations'
@@ -671,7 +683,7 @@ internal sealed class ReleaseProtections
             var arrest = onArrest ? arrests.FirstOrDefault(a => a.Id == x.OwnerId) : null;
             var citation = onArrest ? null : citations.FirstOrDefault(c => c.Id == x.OwnerId);
             var recordDeleted = arrest?.IsDeleted ?? citation?.IsDeleted ?? true;
-            DateTime?[] dates = [x.InvolvedOn?.Date, arrest?.ArrestedAt.Date ?? citation?.IssueDate.Date, occurred];
+            DateTime?[] dates = [x.InvolvedOn?.Date, arrest?.ArrestedAt.Date ?? citation?.IssueDate.Date, occurred, OffenseOf(arrest?.Id)];
             var births = BirthsOf(x.NameId, x.Snapshot?.DateOfBirth);
             if (role is null || !VictimPseudonyms.NonOffenderRoles.Contains(role))
             {
@@ -791,7 +803,7 @@ internal sealed class ReleaseProtections
             if (IsBusiness(snapshot?.NameType, name))
                 continue;
             var key = RecordKey("arrest", arrest.Id, arrest.NameId);
-            var status = AgeStatus(births, [arrest.ArrestedAt.Date, occurred], null, null, adultAge);
+            var status = AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
             if (status == Age.Under)
                 result.Refusal = "release.juvenile";
             else if (status == Age.Unknown && !arrest.IsDeleted)
@@ -851,6 +863,7 @@ internal sealed class ReleaseProtections
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("The protections on this arrest cannot be read.");
         var snapshot = (await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, [arrestId], cancellationToken)).GetValueOrDefault(arrestId);
+        DateTime? offense = (await ArrestOffenseDates.EarliestAsync(db, [arrestId], cancellationToken)).TryGetValue(arrestId, out var earliest) ? earliest : null;
         var onArrest = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
             .Where(x => x.OwnerType == InvolvementOwnerTypes.Arrest && x.OwnerId == arrestId && x.UnlinkedAtUtc == null && !x.IsDeleted)
             .Select(x => new { x.Id, x.NameId, x.RoleId, x.InvolvedOn, x.EstimatedAgeLow, x.EstimatedAgeHigh, x.Snapshot })
@@ -886,7 +899,7 @@ internal sealed class ReleaseProtections
             if (IsBusiness(x.Snapshot?.NameType, NameOf(x.NameId)))
                 continue;
             var role = roles.GetValueOrDefault(x.RoleId);
-            DateTime?[] dates = [x.InvolvedOn?.Date, arrest.ArrestedAt.Date];
+            DateTime?[] dates = [x.InvolvedOn?.Date, arrest.ArrestedAt.Date, offense];
             var births = BirthsOf(x.NameId, x.Snapshot?.DateOfBirth);
             if (role is null || !VictimPseudonyms.NonOffenderRoles.Contains(role))
             {
@@ -914,7 +927,7 @@ internal sealed class ReleaseProtections
 
         if (!IsBusiness(snapshot?.NameType, NameOf(arrest.NameId)))
         {
-            switch (AgeStatus(BirthsOf(arrest.NameId, snapshot?.DateOfBirth), [arrest.ArrestedAt.Date], null, null, adultAge))
+            switch (AgeStatus(BirthsOf(arrest.NameId, snapshot?.DateOfBirth), [arrest.ArrestedAt.Date, offense], null, null, adultAge))
             {
                 case Age.Under:
                     result.Refusal = "release.juvenile";
