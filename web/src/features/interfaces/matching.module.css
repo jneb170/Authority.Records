@@ -1,0 +1,299 @@
+/* The pages under a connection that match its fields and codes and test them (MatchFieldsScreen.tsx, MatchCodesScreen.tsx,
+   SampleTestScreen.tsx). Tokens only (web/src/theme/tokens.css). */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.section h2,
+.section h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.section h2 {
+  font-size: var(--font-size-400);
+}
+
+.section h3 {
+  font-size: var(--font-size-300);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.note {
+  max-width: 48rem;
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.plain {
+  max-width: 48rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.strip,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.typeChoice {
+  max-width: 24rem;
+  margin-bottom: var(--space-3);
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.secondaryLink:hover {
+  background: var(--color-surface-sunken);
+}
+
+.list,
+.problems {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.problems {
+  color: var(--color-danger);
+}
+
+/* One row for each of our fields or their codes: side by side with room, one under another without. */
+.rows,
+.items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row,
+.codeRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.row p,
+.codeRow p {
+  margin: 0;
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+
+.ours,
+.theirs,
+.how {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ours p {
+  color: var(--color-text-muted);
+}
+
+.ours .code {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.smallLabel {
+  display: block;
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.row .error {
+  color: var(--color-danger);
+}
+
+.row .warning {
+  color: var(--color-warning);
+}
+
+/* A quiet button under text starts where the text does. */
+.how .actions {
+  margin-left: calc(-1 * var(--space-4));
+}
+
+/* The picture of the matches: every item one row high, so the lines meet the middle of each. */
+.picture summary,
+.item summary {
+  padding: var(--space-2) 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pictureGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4rem, 0.6fr) minmax(0, 1fr);
+  max-width: 60rem;
+  font-size: var(--font-size-200);
+}
+
+.pictureGrid ol {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pictureGrid ol:first-child {
+  text-align: right;
+}
+
+.pictureGrid li {
+  height: 2rem;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  line-height: 2rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pictureGrid svg {
+  width: 100%;
+  height: 100%;
+}
+
+.pictureGrid path {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.pictureGrid .unused {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 40rem) {
+  .picture {
+    display: none;
+  }
+}
+
+/* The sample test's items. */
+.items > li {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.itemBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 0 var(--space-3) var(--space-4);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.facts dt {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The bar of what can be done with what was changed. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* The dialogs. */
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.combineRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.combineRow > :first-child {
+  flex: 1;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
