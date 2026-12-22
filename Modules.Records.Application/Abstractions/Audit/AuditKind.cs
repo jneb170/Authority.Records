@@ -37,7 +37,7 @@ public enum AuditKind
 
     /// <summary>
     /// Picklists, the charge catalog, settings reads, lock state and renewals, counts. No criminal justice information or
-    /// person data, so only refused and failed attempts are recorded.
+    /// person data, so only refused and failed attempts are recorded, and a read about one record that was not found.
     /// </summary>
     Reference,
 

@@ -66,9 +66,18 @@ internal sealed class FieldContactAuthority
             EnsureReviewer("Only the officer whose contact this is, or a reviewer, submits it.");
     }
 
-    /// <summary>Another reporting officer is a reviewer's to name (D3): whoever they name can then change the contact as its officer.</summary>
-    public void EnsureMayNameReportingOfficer() =>
+    /// <summary>
+    /// Another reporting officer is a reviewer's to name (D3): whoever they name can then change the contact as its officer.
+    /// Not while the contact is submitted and not reviewed: a reviewer who is its officer could change what it says, hand it to
+    /// someone else and then mark their own words reviewed (D11). Returned first, the officer who submits it answers for it.
+    /// </summary>
+    public void EnsureMayNameReportingOfficer()
+    {
         EnsureReviewer("Only a reviewer changes a contact's reporting officer.");
+        if (_contact.ContactStatus == FieldContactStatus.Submitted && !IsReviewed)
+            throw new DomainException(FieldContact.StatusCode,
+                "This contact is submitted, so its reporting officer stays until it is reviewed. Return it first to name another.");
+    }
 
     /// <summary>
     /// Whether the caller may tie the contact to a record of <paramref name="recordType"/>, or take that tie away (D8): the

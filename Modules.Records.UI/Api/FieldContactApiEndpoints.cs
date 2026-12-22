@@ -56,8 +56,8 @@ public static class FieldContactApiEndpoints
                 + "line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. "
                 + "A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting "
                 + "officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete "
-                + "(field-contact.incomplete). Naming another reporting officer is a reviewer's. expectedVersion is the version you read; a "
-                + "save over a newer one is a 409 (concurrency).");
+                + "(field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its "
+                + "review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).");
         contacts.MapPost("/{id:guid}/submit", SubmitAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Submit a draft (requires the lock)")
             .WithDescription("Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked "

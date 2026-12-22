@@ -255,6 +255,40 @@ public sealed class FieldContactFlowTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task A_reviewer_who_is_the_officer_of_a_submitted_contact_cannot_change_it_hand_it_over_and_review_it()
+    {
+        var contact = await CreateAsync();
+        As(Supervisor);
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { Officers = [Reporting(Supervisor)] });
+        As(Officer);
+        await WithLockAsync(contact.Id, () => Send(new SubmitFieldContactCommand(contact.Id)));
+
+        // Their own contact now, so they may change it, and naming who was with them is no handing over.
+        As(Supervisor);
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with
+        {
+            Narrative = "Rewritten", Officers = [Reporting(Supervisor), Assisting(Colleague)],
+        });
+        await RefusedAsync(FieldContact.StatusCode, async () =>
+            await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { Officers = [Reporting(Officer)] }));
+        Assert.Equal(Supervisor, (await OfficersAsync(contact.Id))[0].UserId);
+        await RefusedAsync(FieldContactReviewHandlers.OwnContactCode,
+            () => WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id))));
+
+        // Returned first it is handed over, and who submits it answers for what it says.
+        await WithLockAsync(contact.Id, () => Send(new ReturnFieldContactCommand(contact.Id, "Yours again")));
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { Officers = [Reporting(Officer)] });
+        As(Officer);
+        await WithLockAsync(contact.Id, () => Send(new SubmitFieldContactCommand(contact.Id)));
+        As(Supervisor);
+        Assert.True((await WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id)))).IsReviewed);
+
+        // Reviewed, another reviewer has answered for it: a reviewer names another with a reason.
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { Officers = [Reporting(Colleague)] }, "He made the stop");
+        Assert.Equal(Colleague, (await OfficersAsync(contact.Id))[0].UserId);
+    }
+
+    [Fact]
     public async Task A_reviewer_of_their_unit_only_does_not_reach_another_units_contact()
     {
         var draft = await CreateAsync();

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -166,11 +167,15 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));
 
         // Another agency's administrator, and a contact that is not there: the same answer.
-        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var other = await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid());
+        using var stranger = await host.SignedInAsync(other);
         foreach (var missing in await WritesAsync(stranger))
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(missing, HttpStatusCode.NotFound)));
         await Problem.ReadAsync(await stranger.GetAsync($"{Contacts}/{id}/lock"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await stranger.DeleteAsync($"{Contacts}/{id}/lock"), HttpStatusCode.NotFound);
+        // Asking after it is in their trail, as opening it would be.
+        Assert.Contains(await host.AuditRowsForAsync(other.UserId), r =>
+            r.RequestName == "GetFieldContactLockQuery" && r.Outcome == AuditOutcomes.NotFound && r.AggregateId == id);
         await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/{Guid.NewGuid()}/submit"), HttpStatusCode.NotFound);
 
         // Signed out, and signed in without the antiforgery token.

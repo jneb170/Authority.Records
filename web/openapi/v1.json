@@ -54309,7 +54309,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete (field-contact.incomplete). Naming another reporting officer is a reviewer's. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).",
+        "description": "Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete (field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).",
         "parameters": [
           {
             "in": "path",
@@ -61433,7 +61433,7 @@
     },
     "/api/v1/me/locks": {
       "get": {
-        "description": "Needs records.read. The incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders and warrants you hold a lock on that has not lapsed, the oldest lock first, each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
+        "description": "Needs records.read. The incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders, warrants and field contacts you hold a lock on that has not lapsed, the oldest lock first, each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
         "responses": {
           "200": {
             "content": {

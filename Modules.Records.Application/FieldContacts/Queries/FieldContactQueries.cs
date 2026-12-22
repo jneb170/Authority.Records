@@ -18,10 +18,11 @@ public sealed record GetFieldContactOptionsQuery : IRequest<FieldContactOptionsD
 
 /// <summary>
 /// Who holds a contact's edit lock, for the refusal of a change another user's lock stops and for the lock's own routes; null
-/// for a contact the caller cannot see. The contact's view (roadmap 1.17 PR 4b) carries it with the rest.
+/// for a contact the caller cannot see, which the trail records as not found. The contact's view (roadmap 1.17 PR 4b) carries
+/// it with the rest.
 /// </summary>
 [RequiresPermission(Permissions.FieldContactRead)]
-[Audited(AuditKind.Reference)]
+[Audited(AuditKind.Reference, Subject = AuditSubjects.FieldContact, SubjectKey = nameof(FieldContactId))]
 public sealed record GetFieldContactLockQuery(Guid FieldContactId) : IRequest<FieldContactLockDto?>, ITargetsRecords
 {
     public IEnumerable<RecordTarget> Targets => [RecordTarget.FieldContact(FieldContactId)];
