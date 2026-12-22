@@ -141,6 +141,7 @@ internal static class CourtOrderCopies
         "A print or file of another record that mentions the person, but is not on this order, is not listed. Nor is a copy of a "
         + "report that an arrest or citation on this order was taken off before the list was read.",
         "A return package printed for a court, under this order or another, is not listed.",
+        "Labels and hand-off receipts for evidence taken on a report are not listed: whoever signed for an item is in its custody history.",
     ];
 
     /// <summary>The copies of the records on <paramref name="lines"/>, the latest first.</summary>

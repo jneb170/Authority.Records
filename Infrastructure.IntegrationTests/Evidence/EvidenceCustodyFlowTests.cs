@@ -28,7 +28,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// reclassification with its values, missing and found, corrections, notes. What each scope and restriction sees is
 /// <see cref="EvidenceVisibilityTests"/>'s. Each test has a database of its own.
 /// </summary>
-public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
+public sealed partial class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
 {
     private readonly TestCustodyKeys _keys = new();
     private readonly Dictionary<Guid, AgencyUserDto> _users = new();

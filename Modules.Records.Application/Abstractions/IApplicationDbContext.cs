@@ -61,6 +61,8 @@ public interface IApplicationDbContext
     DbSet<CaseFilingExport> CaseFilingExports { get; }
     /// <summary>The output log: every print and export (1.7).</summary>
     DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>The records each print of several covers (roadmap 1.11): labels' items and locations, a receipt's custody events.</summary>
+    DbSet<RecordOutputSubject> RecordOutputSubjects => throw new NotSupportedException("This context has no output subjects.");
     /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
     DbSet<NibrsReportState> NibrsReportStates { get; }
 
