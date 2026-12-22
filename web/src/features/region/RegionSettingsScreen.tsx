@@ -23,7 +23,7 @@ const changeButtonId = (key: string) => `change-${key}`;
 export function RegionSettingsScreen() {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const { data, error } = useQuery(regionSettingsQuery);
+  const { data, error, isFetching } = useQuery(regionSettingsQuery);
   const [open, setOpen] = useState<{ setting: RegionSetting; reset?: Review }>();
   const [notice, setNotice] = useState<string>();
   // A reset that could not be checked, told on its own card: the page is long.
@@ -71,7 +71,13 @@ export function RegionSettingsScreen() {
         )}
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-      {/* A later read that fails is told where it was asked for, and leaves the list as it is. */}
+      {/* A later read that fails leaves the list as it is, and is told where it was asked for: a review's in its dialog or on
+          its card, and the one after a save here, because the list below then still shows what was there before. */}
+      {notice && data && error && !isFetching && (
+        <StatusMessage kind="warning" title="The list below could not be read again">
+          <p>It still shows what the region had before. Reload the page to see the change.</p>
+        </StatusMessage>
+      )}
       {!data ? (
         error ? (
           <ProblemMessage error={error} action="Could not load the region's settings" />

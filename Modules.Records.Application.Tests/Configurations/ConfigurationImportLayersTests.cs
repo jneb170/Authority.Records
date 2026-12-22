@@ -122,6 +122,15 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal((ImportRowKind.Add, "25"), (both.Kind, both.IncomingValue));
         Assert.Equal("In the file's agency this value was not in use: its region had locked 15.", both.Reason);
 
+        // The value its region had locked is the one it had: nothing was put aside.
+        var alike = Row(Plan(File((CloseRule, "On")) with { Inherited = [new(CloseRule, "On", Locked: true)] }, Agency([])), CloseRule);
+        Assert.Equal((ImportRowKind.Add, null), (alike.Kind, alike.Reason));
+
+        // A key no region may hold here, with an own value beside it: the own value's row says what happens to it.
+        var elsewhere = Row(Plan(File((ConfigurationKeys.CaseStalledAfterDays, "21"))
+            with { Inherited = [new(ConfigurationKeys.CaseStalledAfterDays, "14", Locked: true)] }, Agency([])), ConfigurationKeys.CaseStalledAfterDays);
+        Assert.Equal((ImportRowKind.Add, null), (elsewhere.Kind, elsewhere.Reason));
+
         // This agency's own is removed, and what it then has is not what the file's agency had.
         var reset = Row(Plan(File() with { Inherited = [new(IdleLock, "15", Locked: false)] }, Agency([new(IdleLock, "20")], (IdleLock, "10"))), IdleLock);
         Assert.Equal(ImportRowKind.ResetToDefault, reset.Kind);
@@ -134,6 +143,7 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal(ImportRowKind.Skipped, kept.Kind);
         Assert.Contains("needs the admin.users permission", kept.Reason, StringComparison.Ordinal);
         Assert.Contains("yours will have 10 of its own", kept.Reason, StringComparison.Ordinal);
+        Assert.EndsWith("Setting it for your agency needs the admin.users permission.", kept.Reason, StringComparison.Ordinal);
     }
 
     [Fact]

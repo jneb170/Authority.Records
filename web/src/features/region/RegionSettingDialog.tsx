@@ -95,6 +95,7 @@ export function RegionSettingDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
 
   const reviewing = review !== undefined;
   const valueField = () => formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])');
@@ -112,6 +113,12 @@ export function RegionSettingDialog({
     if (reviewing) reviewHeading.current?.focus();
     else valueField()?.focus();
   }, [reviewing]);
+
+  // A reset that cannot be saved any more: its Save button, just pressed, is turned off and would drop the focus.
+  const isOver = reset !== undefined && isConflict(problem);
+  useEffect(() => {
+    if (isOver) cancelButton.current?.focus();
+  }, [isOver]);
 
   const toReview = async (e: FormEvent) => {
     e.preventDefault();
@@ -223,7 +230,7 @@ export function RegionSettingDialog({
               <ProblemMessage error={problem} action="Could not save the region's setting" />
             ))}
           <div className={styles.dialogActions}>
-            <Button onPress={reset ? cancel : back} isDisabled={saving}>
+            <Button ref={cancelButton} onPress={reset ? cancel : back} isDisabled={saving}>
               {reset ? 'Cancel' : 'Back'}
             </Button>
             <Button type="submit" variant="primary" isPending={busy} isDisabled={isConflict(problem)}>

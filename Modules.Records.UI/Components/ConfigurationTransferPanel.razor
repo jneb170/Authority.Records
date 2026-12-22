@@ -93,7 +93,7 @@
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
                                     @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
                                     <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r)</td>
-                                    <td class="text-break">@ShownFor(r, r.CurrentValue, Without(r), fromFile: false)</td>
+                                    <td class="text-break">@ShownFor(r, r.CurrentValue, Now(r), fromFile: false)</td>
                                     <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? Without(r) : "", fromFile: true)</td>
                                     <td class="text-break">@r.Reason</td>
                                 </tr>
@@ -184,6 +184,10 @@
 
     /// <summary>What the agency has where it stores nothing of its own (roadmap 3.11).</summary>
     private static string Without(ImportRow row) => row.RegionValue is { } region ? $"The region's: {region}" : "Default";
+
+    /// <summary>The "Now" of a row whose agency stores nothing, or whose key this version does not compare (it has no title).</summary>
+    private static string Now(ImportRow row) =>
+        row.Section == ConfigurationSections.Settings && row.Title is null ? "Not compared" : Without(row);
 
     private static string Shown(string? value, string unset) => value is null ? unset : value.Length == 0 ? "(blank)" : value;
 

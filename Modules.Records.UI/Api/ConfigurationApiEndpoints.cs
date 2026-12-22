@@ -53,7 +53,7 @@ public static class ConfigurationApiEndpoints
         configuration.MapGet("/export", ExportAsync)
             .WithSummary("The agency's configuration as a file, to import into another agency")
             .WithDescription("Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective "
-                + "value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse "
+                + "value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse "
                 + "is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
                 + "the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency "
                 + "has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System "

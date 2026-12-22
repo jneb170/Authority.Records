@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Format">Always <see cref="FormatName"/>.</param>
 /// <param name="Version">The document version; this build reads <see cref="CurrentVersion"/>.</param>
 /// <param name="Sections">What the file holds. Only a listed section can be imported.</param>
-/// <param name="Settings">The agency's stored settings, the required ones always at their effective value. An optional setting that is absent means its default.</param>
+/// <param name="Settings">The agency's stored settings, the required ones always at their effective value. An optional setting that is absent means none of its own: its region's value, or the default.</param>
 /// <param name="Picklists">The agency's picklists, each with all its items, active or not. A picklist the file leaves out is left as it is.</param>
 /// <param name="Roles">The roles the agency changed from their default permissions. A role the file leaves out means its default.</param>
 /// <param name="Inherited">

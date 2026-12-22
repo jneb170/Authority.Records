@@ -141,7 +141,7 @@ internal static partial class ConfigurationImportPlan
             foreach (var setting in fileSettings)
                 rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key)));
 
-            // Stored but absent from the file: the file means the default.
+            // Stored but absent from the file: the file means none of the agency's own.
             foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
             {
                 if (incoming.ContainsKey(stored.Key))
@@ -150,7 +150,7 @@ internal static partial class ConfigurationImportPlan
                     rows.Add(row);
             }
             LeaveOutSharedShortcuts(rows, target);
-            CompareLayers(rows, document, incoming.Keys.ToHashSet(StringComparer.Ordinal), layers, context.State);
+            CompareLayers(rows, document, incoming.Keys.ToHashSet(StringComparer.Ordinal), layers, context.State, currentUser);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked

@@ -177,13 +177,16 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         ImportRow reset = new(ConfigurationSections.Settings, ConfigurationKeys.SessionIdleLockMinutes, "Idle lock",
             ImportRowKind.ResetToDefault, "15", null, null, RegionValue: "20");
 
-        var panel = Preview(lockedOut, same, noted, reset);
-        Assert.Equal(3, panel.FindAll("tbody tr").Count);
+        ImportRow unknown = new(ConfigurationSections.Settings, "FromANewerVersion", null, ImportRowKind.Skipped, null, "x", "Nothing is imported.");
+
+        var panel = Preview(lockedOut, same, noted, reset, unknown);
+        Assert.Equal(4, panel.FindAll("tbody tr").Count);
         string[] Cells(string key) => panel.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal))
             .QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
         Assert.Equal(["Skipped", "The region's: 10", "12", "Your region's limit is 10."], Cells(ConfigurationKeys.SessionAbsoluteLimitHours)[2..6]);
         Assert.Equal(["Unchanged", "true", "true", "Kept out of use by the region's lock."], Cells(ConfigurationKeys.MustCloseAllArrests)[2..6]);
         Assert.Equal(["Reset to the region's", "15", "The region's: 20", ""], Cells(ConfigurationKeys.SessionIdleLockMinutes)[2..6]);
+        Assert.Equal(["Skipped", "Not compared", "x", "Nothing is imported."], Cells("FromANewerVersion")[2..6]);
         Assert.False(panel.Find("button:contains('Import these changes')").HasAttribute("disabled"));
 
         panel = Preview(lockedOut, same);
