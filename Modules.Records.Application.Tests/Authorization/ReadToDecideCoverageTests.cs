@@ -165,7 +165,7 @@ public sealed class ReadToDecideCoverageTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             // Audit, access and scope.
-            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (7,
+            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (8,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
                 + "which audit rows the reader sees or has withheld."),
             ["Attachments/AttachmentOwnerRules.cs"] = (1,
@@ -176,10 +176,10 @@ public sealed class ReadToDecideCoverageTests
             ["Attachments/AttachmentWithholding.cs"] = (2,
                 "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
                 + "protected victim (roadmap 1.8, D12)."),
-            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (6,
+            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (7,
                 "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
-            ["Common/Extensions/RestrictedScopeExtensions.cs"] = (3, "Restricted records' owning units, for qualification at unit scope."),
+            ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
 
             // Incidents.
@@ -195,10 +195,10 @@ public sealed class ReadToDecideCoverageTests
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 
             // Court orders (roadmap 1.20).
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (32,
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (35,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
                 + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
-            ["CourtOrderRegister/CourtOrderQueries.cs"] = (5, "Which shown candidates are deleted: their dates are withheld (D30)."),
+            ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
 
             // Prints and exports.
             ["Printing/Export/ExportListCommands.cs"] = (3,

@@ -67,7 +67,7 @@ public sealed class RecordScopeCoverageTests
     /// <summary>The id properties that name a record or a part of one a request acts on.</summary>
     private static readonly HashSet<string> RecordIdNames = new(StringComparer.Ordinal)
     {
-        "IncidentId", "ArrestId", "CitationId", "CaseId", "NarrativeId", "InvolvementId", "TaskId", "FilingId", "ActivityId",
+        "IncidentId", "ArrestId", "CitationId", "FieldContactId", "CaseId", "NarrativeId", "InvolvementId", "TaskId", "FilingId", "ActivityId",
         "OwnerId", "RecordId", "SourceId", "UnitId", "PrimaryIncidentId", "AttachmentId",
     };
 
@@ -77,6 +77,7 @@ public sealed class RecordScopeCoverageTests
         "IncidentId" or "PrimaryIncidentId" => [RecordTargetKind.Incident],
         "ArrestId" => [RecordTargetKind.Arrest],
         "CitationId" => [RecordTargetKind.Citation],
+        "FieldContactId" => [RecordTargetKind.FieldContact],
         "CaseId" => [RecordTargetKind.Case],
         "NarrativeId" => [RecordTargetKind.Narrative],
         "InvolvementId" => [RecordTargetKind.Involvement],

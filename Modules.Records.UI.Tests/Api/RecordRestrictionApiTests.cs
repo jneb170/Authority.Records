@@ -1,4 +1,5 @@
 using System.Net;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Modules.Records.Application.Abstractions;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -63,6 +64,45 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
         await Problem.ReadAsync(await stranger.GetAsync(restrictions), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await stranger.PostAsync(restrictions, new { category = "Internal", reason = "Not ours." }), HttpStatusCode.NotFound);
+    }
+
+    /// <summary>Roadmap 1.17 PR 3: a field contact is restricted, listed and moved by the routes the reports use.</summary>
+    [Fact]
+    public async Task A_supervisor_restricts_a_field_contact_and_moves_it_to_another_unit()
+    {
+        var agency = Guid.NewGuid();
+        var authorAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var author = await host.SignedInAsync(authorAccount);
+        var outsiderAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var outsider = await host.SignedInAsync(outsiderAccount);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var contact = await host.AddFieldContactAsync(agency, authorAccount.UserId, TestFieldContacts.Unidentified(30, 40));
+        var restrictions = $"/api/v1/records/field-contacts/{contact}/restrictions";
+
+        Assert.Equal(0, (await JsonAsync(await outsider.GetAsync(restrictions))).GetProperty("categories").GetArrayLength());
+        await Problem.ReadAsync(await author.PostAsync(restrictions, new { category = "Sensitive", reason = "Mine." }), HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await supervisor.PostAsync(restrictions, new { category = "Sensitive", reason = "Names an informant." })).StatusCode);
+        await Problem.ReadAsync(await outsider.GetAsync(restrictions), HttpStatusCode.NotFound);
+        var view = await JsonAsync(await supervisor.GetAsync(restrictions));
+        Assert.Equal("Sensitive", view.GetProperty("categories")[0].GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/records/field-contacts/{contact}/access-list",
+            new { userIds = new[] { outsiderAccount.UserId }, unitIds = Array.Empty<Guid>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await outsider.GetAsync(restrictions)).StatusCode);
+
+        // Its owning unit moves by the same route the reports' does, and for the same people.
+        var unitId = (await JsonAsync(await admin.PostAsync("/api/v1/units", new { name = "Vice " + Guid.NewGuid().ToString("N")[..6], kind = 0 }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var move = $"/api/v1/records/field-contacts/{contact}/owning-unit";
+        await Problem.ReadAsync(await author.PutAsync(move, new { unitId }), HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync(move, new { unitId })).StatusCode);
+
+        // Another agency's supervisor is told the contact does not exist, and the contact is not an incident of the same id.
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        await Problem.ReadAsync(await stranger.GetAsync(restrictions), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await stranger.PutAsync(move, new { unitId }), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await supervisor.GetAsync($"/api/v1/records/incidents/{contact}/restrictions"), HttpStatusCode.NotFound);
     }
 
     [Fact]
