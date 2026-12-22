@@ -1,12 +1,16 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.ReadModels;
@@ -17,6 +21,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Shared.Infrastructure.Attachments;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -38,6 +43,13 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
 
     protected CourtOrderCarryOutHarness() => ActWith(Clerk);
 
+    /// <summary>Files are kept in memory.</summary>
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+    }
+
     protected static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
 
     protected sealed record Record(Guid IncidentId, long IncidentNumber, Guid ArrestId, long ArrestRecordNumber, Guid NameId);
@@ -54,6 +66,22 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         await using var read = CreateDb();
         var arrest = await read.Arrests.Where(a => a.NameId == nameId).Select(a => new { a.Id, a.RecordNumber }).SingleAsync();
         return new Record(incidentId, incidentNumber, arrest.Id, arrest.RecordNumber, nameId);
+    }
+
+    /// <summary>A citation of the person, on the incidents given.</summary>
+    protected async Task<Guid> CitationAsync(Guid nameId, string number, params long[] incidents)
+    {
+        var record = await Send(new CreateCitationCommand(
+            "Speeding on Larkspur", DateTime.UtcNow.Date.AddDays(-30).AddHours(12), incidents, number, DefendantNameId: nameId));
+        await using var db = CreateDb();
+        return await db.Citations.Where(c => c.RecordNumber == record).Select(c => c.Id).SingleAsync();
+    }
+
+    /// <summary>A photo kept on a record.</summary>
+    protected async Task<Guid> AddFileAsync(string ownerType, Guid ownerId)
+    {
+        await using var uploads = new TestUploads();
+        return (await Send(new AddAttachmentCommand(ownerType, ownerId, await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Front door"))).Id;
     }
 
     /// <summary>Opens the incident's case and gives it an investigator, without whom nothing is filed; the incident is open.</summary>
@@ -118,6 +146,14 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     /// <summary>Files the case on the defendant with one charge and sends it: disclosure 1, with its packet.</summary>
     protected async Task<Guid> FileAsync(Guid caseId, Guid defendantId, Guid arrestId)
     {
+        var filingId = await DraftFilingAsync(caseId, defendantId, arrestId);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+        return filingId;
+    }
+
+    /// <summary>A filing on the defendant with one charge, not sent.</summary>
+    protected async Task<Guid> DraftFilingAsync(Guid caseId, Guid defendantId, Guid arrestId)
+    {
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
         Guid officeId, chargeId;
         await using (var db = CreateDb())
@@ -133,9 +169,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
             }
             chargeId = charge.Id;
         }
-        var filingId = await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)]));
-        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-        return filingId;
+        return await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)]));
     }
 
     /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in.</summary>
@@ -194,6 +228,23 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         await using var db = CreateDb();
         db.NibrsSubmissionFiles.Add(submission.MarkPrepared(new NibrsSubmissionFileContent("file.txt", "line"u8.ToArray(), 1), DateTime.UtcNow)!);
         db.NibrsSubmissions.Add(submission);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>A citation's report the state accepted, recorded by hand: no submission here holds it.</summary>
+    protected async Task AcceptByHandAsync(Guid citationId)
+    {
+        await using var db = CreateDb();
+        var accepted = (NibrsReportState)Activator.CreateInstance(typeof(NibrsReportState), nonPublic: true)!;
+        var entry = db.Entry(accepted);
+        entry.CurrentValues.SetValues(new Dictionary<string, object>
+        {
+            [nameof(NibrsReportState.JurisdictionId)] = JurisdictionId, [nameof(NibrsReportState.AgencyId)] = AgencyA,
+            [nameof(NibrsReportState.SourceKind)] = NibrsReportSourceKind.Citation, [nameof(NibrsReportState.SourceId)] = citationId,
+            [nameof(NibrsReportState.AcceptedOn)] = Today, [nameof(NibrsReportState.AcceptedAtUtc)] = DateTime.UtcNow,
+            [nameof(NibrsReportState.AcceptedByUserId)] = UserB, [nameof(NibrsReportState.AcceptedReference)] = "DPS-5512",
+        });
+        entry.State = EntityState.Added;
         await db.SaveChangesAsync();
     }
 

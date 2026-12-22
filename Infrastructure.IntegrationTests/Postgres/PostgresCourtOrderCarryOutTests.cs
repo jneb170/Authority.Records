@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -27,6 +28,7 @@ public sealed class PostgresCourtOrderCarryOutTests : CourtOrderCarryOutHarness
 
     protected override void ConfigureServices(IServiceCollection services)
     {
+        base.ConfigureServices(services);
         if (_database is null)
             return;
         services.RemoveAll<AppDbContext>();
@@ -57,17 +59,22 @@ public sealed class PostgresCourtOrderCarryOutTests : CourtOrderCarryOutHarness
         await PrepareStateReportAsync(r.ArrestId, (held.ArrestId, held.ArrestRecordNumber));
         await SendStateReportAsync();
 
-        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId));
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        await Send(new DownloadAttachmentCommand(await AddFileAsync(AttachmentOwnerTypes.Citation, citationId)));
+        await AcceptByHandAsync(citationId);
+
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId),
+            (CourtOrders.CitationRecord, citationId), (CourtOrders.NameRecord, r.NameId));
         var list = (await Send(new GetCourtOrderCopiesThatLeftQuery(orderId)))!;
 
         string[] expected =
         [
-            CourtOrders.ExportedCopy, CourtOrders.FilingPacketCopy, CourtOrders.MediaBlotterCopy, CourtOrders.PrintedCopy, CourtOrders.PrintedCopy,
-            CourtOrders.ProsecutorFilingCopy, CourtOrders.ReleasedCopy, CourtOrders.StateReportCopy,
+            CourtOrders.DownloadedFileCopy, CourtOrders.ExportedCopy, CourtOrders.FilingPacketCopy, CourtOrders.MediaBlotterCopy, CourtOrders.PrintedCopy, CourtOrders.PrintedCopy,
+            CourtOrders.ProsecutorFilingCopy, CourtOrders.ReleasedCopy, CourtOrders.StateReportCopy, CourtOrders.StateReportCopy,
         ];
         Assert.Equal(expected.Order(StringComparer.Ordinal), list.Copies.Select(c => c.Kind).Order(StringComparer.Ordinal));
 
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
-        Assert.Equal(4, Assert.IsType<ReportTable>(Assert.Single(report.Sections[0].Blocks, b => b is ReportTable)).Rows.Count);
+        Assert.Equal(5, Assert.IsType<ReportTable>(Assert.Single(report.Sections[0].Blocks, b => b is ReportTable)).Rows.Count);
     }
 }

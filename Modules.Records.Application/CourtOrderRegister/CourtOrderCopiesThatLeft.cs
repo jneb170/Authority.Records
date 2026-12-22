@@ -105,7 +105,8 @@ internal sealed record CourtOrderCopy(
 /// <remarks>
 /// It reads for the lines it is given and leaves who may see them to its caller. A copy made of a record the order does not
 /// cover is listed only when that copy is known to hold one that it does: an incident report released with the arrest on it,
-/// another defendant's filing packet that names the person arrested.
+/// another defendant's filing packet that names the person arrested. A draft of such a packet, taken out before anything was
+/// filed, is listed too: nothing kept says whom it named, and it named the people on the report.
 /// </remarks>
 internal static class CourtOrderCopies
 {
@@ -290,7 +291,7 @@ internal static class CourtOrderCopies
     /// <summary>
     /// The filings and disclosures to the prosecutor, and the packets taken out of the system. Every one on an incident or a
     /// case in the scope. For an arrest or a citation: one that names the arrest or whose defendant is the person, and another
-    /// defendant's on the same report when the packet that went with it names the person or the arrest.
+    /// defendant's on the same report when the packet that went with it names the person or the arrest, or when it was a draft.
     /// </summary>
     private static async Task FilingsAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrderScopeLine> lines, Reach reach, Found found,
@@ -337,11 +338,12 @@ internal static class CourtOrderCopies
                     whole[f.Id].Concat(named[(f.Id, d.Number)]), office, d.DisclosedAtUtc, null,
                     d.Number == 1 ? Text($"Filing {f.Number}") : Text($"Filing {f.Number}, disclosure {d.Number}"), d.CertifiedByUserId);
             foreach (var x in handedOut[f.Id])
-                // A draft's preview keeps no copy of what it held: it is taken to have held whoever a packet of the filing names.
+                // A draft's preview keeps no copy of what it held. It held the people on the report, so it counts for every arrest and
+                // citation on that report: a copy too many on the list costs a call, one missing is a copy nobody asks for.
                 found.Add(CourtOrders.FilingPacketCopy, x.Id, 0,
                     whole[f.Id].Concat(x.DisclosureNumber is { } number
                         ? named[(f.Id, number)]
-                        : f.Disclosures.SelectMany(d => named[(f.Id, d.Number)])),
+                        : events.Where(e => e.Incidents.Contains(f.IncidentId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                     null, x.ExportedAtUtc, null,
                     x.DisclosureNumber is { } of ? Text($"Filing {f.Number}, disclosure {of}") : Text($"Filing {f.Number}, draft"), x.ExportedByUserId);
         }
@@ -408,25 +410,22 @@ internal static class CourtOrderCopies
 
     /// <summary>
     /// The copies issued under public information requests: of an incident in the scope, and of any incident's report issued
-    /// with an arrest or a citation in the scope left in it. The requester and the date come from the request.
+    /// with an arrest in the scope left in it. The requester and the date come from the request.
     /// </summary>
     private static async Task ReleaseCopiesAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrderScopeLine> lines, Reach reach, Found found,
         CancellationToken cancellationToken)
     {
-        // An element's key begins with the record it is about: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder).
+        // An element's key begins with the record it is about: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder). A copy never
+        // has an element of a linked citation, so a citation leaves on none.
         var arrests = RecordsOf(lines, CourtOrders.ArrestRecord).ToDictionary(id => $"arrest.{id}", id => id);
-        var citations = RecordsOf(lines, CourtOrders.CitationRecord).ToDictionary(id => $"citation.{id}", id => id);
         var arrestKeys = arrests.Keys.ToList();
-        var citationKeys = citations.Keys.ToList();
-        const int arrestKeyLength = 43, citationKeyLength = 45;
-        var included = arrestKeys.Count + citationKeys.Count == 0
+        const int arrestKeyLength = 43;
+        var included = arrestKeys.Count == 0
             ? []
             : await db.ReleaseCopies.AsNoTracking().ReadToDecide(access).Where(c => c.Status == ReleaseCopies.Issued)
                 .SelectMany(c => c.Decisions, (c, d) => new { CopyId = c.Id, d.Decision, d.ElementKey })
-                .Where(x => x.Decision == ReleaseCopies.Included
-                            && (arrestKeys.Contains(x.ElementKey.Substring(0, arrestKeyLength))
-                                || citationKeys.Contains(x.ElementKey.Substring(0, citationKeyLength))))
+                .Where(x => x.Decision == ReleaseCopies.Included && arrestKeys.Contains(x.ElementKey.Substring(0, arrestKeyLength)))
                 .Select(x => new { x.CopyId, x.ElementKey })
                 .ToListAsync(cancellationToken);
         var linesOf = included.ToLookup(x => x.CopyId, x => x.ElementKey);
@@ -454,9 +453,7 @@ internal static class CourtOrderCopies
         }
 
         Guid? RecordOf(string key) =>
-            key.Length >= arrestKeyLength && arrests.TryGetValue(key[..arrestKeyLength], out var arrest) ? arrest
-            : key.Length >= citationKeyLength && citations.TryGetValue(key[..citationKeyLength], out var citation) ? citation
-            : null;
+            key.Length >= arrestKeyLength && arrests.TryGetValue(key[..arrestKeyLength], out var arrest) ? arrest : null;
     }
 
     /// <summary>The media blotters issued with a record on them.</summary>

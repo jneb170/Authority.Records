@@ -21,6 +21,10 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// court, with a cover that lists them and says what is not in it. Only for an order that could be carried out now: confirmed,
 /// not on hold and final (D5 to D7). It prints; it changes no record.
 /// </summary>
+/// <param name="Part">
+/// Which document of the package, from 1: an order that removes more than <see cref="PrintCourtOrderReturnPackageHandler.MaxRecords"/>
+/// records is printed in that many to a part, each logged as an output of its own.
+/// </param>
 /// <remarks>
 /// <para>
 /// The caller must be able to open every record in the scope and read every part of it, so that the package is complete or is
@@ -36,11 +40,15 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Print, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
-public sealed record PrintCourtOrderReturnPackageCommand(Guid Id) : IRequest<RecordReport>;
+public sealed record PrintCourtOrderReturnPackageCommand(Guid Id, int Part = 1) : IRequest<RecordReport>;
 
 public sealed class PrintCourtOrderReturnPackageValidator : AbstractValidator<PrintCourtOrderReturnPackageCommand>
 {
-    public PrintCourtOrderReturnPackageValidator() => RuleFor(x => x.Id).NotEmpty();
+    public PrintCourtOrderReturnPackageValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.Part).GreaterThan(0);
+    }
 }
 
 public sealed class PrintCourtOrderReturnPackageHandler(
@@ -57,7 +65,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     IAuditWriter auditWriter,
     ILogger<PrintCourtOrderReturnPackageHandler> logger) : IRequestHandler<PrintCourtOrderReturnPackageCommand, RecordReport>
 {
-    /// <summary>The most records in one package: each is a whole report with its photo, all in memory at once.</summary>
+    /// <summary>The most records in one part of a package: each is a whole report with its photo, all in memory at once.</summary>
     public const int MaxRecords = 50;
 
     /// <summary>
@@ -81,7 +89,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     internal const string NeverPrinted =
         "This package holds each record as its report prints it. It does not hold the history of changes and reviews, "
         + "the custody of evidence, recordings kept in other systems, narratives and files deleted before the order, "
-        + "or what was reported to the state.";
+        + "or what was entered for, and reported to, the state's crime reporting beyond what the reports print.";
 
     /// <summary>
     /// Said of every name record alike, whether it has files or not: the system leaves a protected victim's files out of what it
@@ -89,7 +97,10 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     /// </summary>
     internal const string NameFiles = "The report of a name record does not list or count the files and photos kept on that record.";
 
-    /// <summary>The incident report's sections but its summary of the case, which follows the report in full.</summary>
+    /// <summary>
+    /// The incident report's sections but its summary of the case, which follows the report in full: or is named on the paper as
+    /// left out by the report itself, where the agency has cases switched off (<see cref="BodyAsync"/>).
+    /// </summary>
     private static readonly IReadOnlyList<string> IncidentSections = [.. PrintSections.Incident.Where(s => s != PrintSections.Case)];
 
     /// <summary>
@@ -114,7 +125,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             .FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException(CourtOrderRules.NotFound);
         order.EnsureReadyToCarryOut(CourtOrderRules.Today(timeZones, agencyId, DateTime.UtcNow));
-        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Remove).ToList();
+        // As the order's page lists them, so that the parts of a long package never change between two prints.
+        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Remove).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
         if (lines.Count == 0)
             throw new DomainException("court-order.disposition", "This order removes no record, so there is nothing to return to the court.");
 
@@ -129,15 +141,13 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
         var records = await RecordsAsync(access, lines, cancellationToken);
         await RequireLinkedAsync(access, records, cancellationToken);
-        if (records.Count > MaxRecords)
-            throw new DomainException("court-order.scope", Text(
-                $"One package holds up to {MaxRecords} records, and this order removes {records.Count}. Print each record's own report instead."));
+        var part = PackagePart.Of(records.Count, request.Part);
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var bodies = new List<RecordReportBody>();
         var opened = new List<(RecordReportBody Body, AuditScope Scope)>();
-        foreach (var (recordType, recordId) in records)
+        foreach (var (recordType, recordId) in records.Skip(part.Before).Take(MaxRecords))
         {
             // What a report shows of a protected victim is named on the audit row of the request that shows it (1.27), and the
             // order's row may name nothing of the kind: each report is built in a scope of its own, whose rows follow below.
@@ -156,12 +166,31 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             [], recipient: null, cancellationToken);
         var header = await p.HeaderAsync(reservation, order.Court, bodies.Any(b => b.ContainsJuvenile), cancellationToken, Marking);
         return new RecordReport(header, "Return package", $"Court order {order.DisplayNumber}", null,
-            [Cover(order, bodies), .. bodies.SelectMany(Sections)], NotIncluded(bodies));
+            [Cover(order, bodies, part), .. bodies.SelectMany(Sections)], NotIncluded(bodies));
+    }
+
+    /// <summary>One part of a package: which it is, of how many, and how many records come before its first.</summary>
+    internal sealed record PackagePart(int Number, int Parts, int Records)
+    {
+        public int Before => (Number - 1) * MaxRecords;
+
+        /// <summary>Said on the cover of a package in parts, so that one part is not taken for the whole.</summary>
+        public string? Note => Parts == 1 ? null
+            : Text($"Part {Number} of {Parts}: records {Before + 1} to {Math.Min(Before + MaxRecords, Records)} of the {Records} this order removes.");
+
+        public static PackagePart Of(int records, int part)
+        {
+            var parts = (records + MaxRecords - 1) / MaxRecords;
+            return part <= parts ? new PackagePart(part, parts, records)
+                : throw new DomainException("court-order.part", parts == 1
+                    ? "This return package is one document: it has no other part."
+                    : Text($"This return package has {parts} parts."));
+        }
     }
 
     /// <summary>
-    /// The records to print, once each, in the order the scope holds them: each line's, and the case of an incident that is
-    /// removed, which goes with it (D14). A deleted record has no page to print from, so it is restored first.
+    /// The records to print, once each, in the order they were put in the scope: each line's, and the case of an incident that
+    /// is removed, which goes with it (D14). A deleted record has no page to print from, so it is restored first.
     /// </summary>
     private async Task<IReadOnlyList<(string Type, Guid Id)>> RecordsAsync(
         RecordAccess access, IReadOnlyList<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
@@ -170,7 +199,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         foreach (var line in lines)
         {
             Add(line.RecordType, line.RecordId);
-            if (line.RecordType != CourtOrders.IncidentRecord)
+            // With cases switched off at the agency nobody can read one, and the incident's report says it is left out.
+            if (line.RecordType != CourtOrders.IncidentRecord || !currentUser.HasPermission(Permissions.CaseRead))
                 continue;
             var cases = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => c.IncidentId == line.RecordId)
                 .Select(c => c.Id).ToListAsync(cancellationToken);
@@ -265,7 +295,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 .BuildAsync(new PrintArrestReportCommand(Id: recordId, Sections: PrintSections.Arrest), cancellationToken),
             CourtOrders.CitationRecord => await new CitationReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(recordId, cancellationToken),
             CourtOrders.IncidentRecord => await new IncidentReportBuilder(sender, db, tenant, currentUser, p)
-                .BuildAsync(new PrintIncidentReportCommand(Id: recordId, Sections: IncidentSections), cancellationToken),
+                .BuildAsync(new PrintIncidentReportCommand(Id: recordId,
+                    Sections: currentUser.HasPermission(Permissions.CaseRead) ? IncidentSections : PrintSections.Incident), cancellationToken),
             CourtOrders.CaseRecord => await new CaseReportBuilder(sender, db, tenant, currentUser, p)
                 .BuildAsync(new PrintCaseReportCommand(CaseId: recordId, Sections: PrintSections.CaseReport), cancellationToken),
             CourtOrders.NameRecord => await new NameReportBuilder(sender, db, tenant, currentUser, p)
@@ -353,7 +384,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     }
 
     /// <summary>The first page: the order as the court wrote it, the records that follow, and what is not in the package.</summary>
-    private static ReportSection Cover(CourtOrder order, IReadOnlyList<RecordReportBody> bodies) =>
+    private static ReportSection Cover(CourtOrder order, IReadOnlyList<RecordReportBody> bodies, PackagePart part) =>
         new(PrintSections.Front, "Records returned to the court",
         [
             new ReportFields([
@@ -369,9 +400,10 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 new("Final", Day(order.FinalOn)),
                 new("Received by the agency", Day(order.ReceivedOn)),
             ]),
+            .. part.Note is { } note ? [new ReportNote(note)] : Array.Empty<ReportBlock>(),
             new ReportTable(["", "Record", "Report", "Standing", "Files and photos handed over apart"],
                 bodies.Select((b, i) => (IReadOnlyList<string?>)[
-                    Text($"{i + 1}"), b.RecordLabel, b.Title, Standing(b.Watermark), Apart(b)]).ToList(),
+                    Text($"{part.Before + i + 1}"), b.RecordLabel, b.Title, Standing(b.Watermark), Apart(b)]).ToList(),
                 Widths: [0.4f, 2f, 1.4f, 1.6f, 2f]),
             new ReportNote("Attached files and further photos are listed or counted here, not printed: they are handed over as files."
                 + (bodies.Any(b => b.RecordType == CourtOrders.NameRecord) ? " " + NameFiles : "")),

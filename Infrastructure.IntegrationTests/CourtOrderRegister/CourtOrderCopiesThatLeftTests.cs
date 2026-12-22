@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
@@ -149,12 +150,40 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Assert.Empty((await CopiesAsync(orderId)).Copies);
 
+        // A draft of the other one's next filing is taken out: nothing kept says whom it named, so it counts.
+        var draft = await DraftFilingAsync(caseId, otherName, otherArrest);
+        await Send(new ExportFilingPacketCommand(draft, null));
+        var preview = Assert.Single((await CopiesAsync(orderId)).Copies);
+        Assert.Equal((CourtOrders.FilingPacketCopy, "Filing 2, draft"), (preview.Kind, preview.Reference));
+
         await Send(new LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await FileAsync(caseId, otherName, otherArrest);
 
-        var copy = Assert.Single((await CopiesAsync(orderId)).Copies);
-        Assert.Equal((CourtOrders.ProsecutorFilingCopy, "Filing 2"), (copy.Kind, copy.Reference));
+        var copy = Assert.Single((await CopiesAsync(orderId)).Copies, c => c.Kind != CourtOrders.FilingPacketCopy);
+        Assert.Equal((CourtOrders.ProsecutorFilingCopy, "Filing 3"), (copy.Kind, copy.Reference));
+    }
+
+    [Fact]
+    public async Task A_citations_form_its_files_and_its_report_accepted_by_hand_are_copies()
+    {
+        var r = await ArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Citations.Where(c => c.Id == citationId).Select(c => c.RecordNumber).SingleAsync();
+        await Send(new RecordCitationFormPrintCommand(number));
+        await Send(new DownloadAttachmentCommand(await AddFileAsync(AttachmentOwnerTypes.Citation, citationId)));
+        await AcceptByHandAsync(citationId);
+        // The incident is released: no copy of it ever holds a linked citation.
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId));
+
+        var orderId = await OrderAsync((CourtOrders.CitationRecord, citationId));
+        var copies = (await CopiesAsync(orderId)).Copies;
+
+        Assert.Equal([CourtOrders.DownloadedFileCopy, CourtOrders.PrintedCopy, CourtOrders.StateReportCopy], copies.Select(c => c.Kind).Order(StringComparer.Ordinal));
+        var accepted = copies.Single(c => c.Kind == CourtOrders.StateReportCopy);
+        Assert.Equal((CourtOrderCopies.StateProgram, Today, "DPS-5512", (Guid?)UserB), (accepted.Recipient, accepted.On, accepted.Reference, accepted.ByUserId));
     }
 
     [Fact]

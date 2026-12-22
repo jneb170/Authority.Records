@@ -2,24 +2,26 @@ using System.Text.Json;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
-using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
-using Shared.Infrastructure.Attachments;
+using Modules.Records.Domain.Common.Violations;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -30,13 +32,6 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
 {
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        base.ConfigureServices(services);
-        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
-        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
-    }
-
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));
 
     private static ReportTable Contents(RecordReport report) => Assert.IsType<ReportTable>(Assert.Single(report.Sections[0].Blocks, b => b is ReportTable));
@@ -221,15 +216,19 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
     [Fact]
     public async Task A_protected_victims_files_are_named_on_the_incidents_own_row_and_never_on_the_orders()
     {
-        await using var uploads = new TestUploads();
         var r = await ArrestAsync();
         var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         var pseudonymId = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
-        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, r.IncidentId,
-            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Front door"));
+        await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+
+        // Without records.pseudonym the file is listed as withheld, so the report is not whole and nothing is printed.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+        Assert.Equal("court-order.scope.unreadable",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)))).Code);
+        ActWith(Clerk);
 
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
 
@@ -276,6 +275,98 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
         ActAs(UserA, AgencyA);
         ActWith(Clerk);
         Assert.Contains("AR-26-CO1", Text(await Send(new PrintCourtOrderReturnPackageCommand(orderId))));
+    }
+
+    [Fact]
+    public async Task A_citation_is_printed_with_every_field_it_holds()
+    {
+        var r = await ArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        TestCitationChoices choices;
+        await using (var db = CreateDb())
+            choices = TestCitationChoices.Seed(db, JurisdictionId, AgencyA);
+        async Task<Guid> ItemAsync(string type, string label)
+        {
+            await using var db = CreateDb();
+            var item = new PicklistItem(JurisdictionId, AgencyA, type, label.ToUpperInvariant(), label, sortOrder: 1);
+            db.PicklistItems.Add(item);
+            await db.SaveChangesAsync();
+            return item.Id;
+        }
+        await Send(Versioned(new SaveCitationPageCommand(citationId, r.NameId, "Speeding on Larkspur", DateTime.UtcNow.Date.AddDays(-30).AddHours(12),
+            choices.CourtId, "CT-26-CO1", choices.LocationId,
+            new NameSnapshotInput(NameTypes.Person, "Quillfeather", "Marlowe", "Ansel", await ItemAsync(PicklistTypes.Sex, "Sexlabel"),
+                await ItemAsync(PicklistTypes.Race, "Racelabel"), new DateTime(1990, 4, 12), "DL5550001", await ItemAsync(PicklistTypes.State, "Statelabel"),
+                71, 188, await ItemAsync(PicklistTypes.HairColor, "Hairlabel"), await ItemAsync(PicklistTypes.EyeColor, "Eyelabel"),
+                await ItemAsync(PicklistTypes.Suffix, "Suffixlabel"), "Birthplace", "FBI5550002", "LOC5550003", "512-555-0101", "11", "512-555-0102", "12",
+                "512-555-0103", "13", "123-45-6789", IsCitizen: true, new DateTime(2026, 1, 2), new NameSnapshotAddressDto(null, null, "1 First Ln"),
+                new NameSnapshotAddressDto(null, null, "2 Second Ln"), await ItemAsync(PicklistTypes.Ethnicity, "Ethnicitylabel")),
+            new CitationOfficerProfileInput(null, null, "M. Chen", "Police Officer", "Badge231", "Unit2B21"),
+            new CitationTexasDetailsInput("DKT-77", "PG-78"),
+            new CitationVehicleInput("PLT0001", null, 2027, 2019, "Makename", "Stylename", "Colorname", IsCommercial: true, CarriesHazardousMaterial: true),
+            new CitationOffenseDetailsInput(choices.ViolationSourceTypeId, "545.351", await ItemAsync(PicklistTypes.ViolationGroup, "Grouplabel"),
+                "Primarytext", 72, 55, await ItemAsync(PicklistTypes.SpeedBand, "Bandlabel"), "Othertext", "Occurredtext",
+                DateTime.UtcNow.Date.AddDays(-5).AddHours(9), choices.CourtLocationId, new DateTime(2026, 2, 3), "Complainantsig", "Defendantsig",
+                "Bondnote", "RCPT-79", DefendantDemandedEarlierHearing: true),
+            ViolationFlags: [ViolationFlagKey.ImproperLeftTurn])));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Notes", "Said the speedometer was broken."));
+        await AddFileAsync(AttachmentOwnerTypes.Citation, citationId);
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citationId));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        Assert.Equal(["Citation CT-26-CO1", "Citation", "Draft, never completed", "1 file"], Contents(report).Rows[0].Skip(1));
+        var text = Text(report with { Sections = report.Sections.Skip(1).ToList() }); // the cover names the person too
+        Assert.All(
+        [
+            "Municipal Court", "Speeding on Larkspur", "100 Main St", "M. Chen, Police Officer, Badge231", "Unit2B21",
+            "Quillfeather, Marlowe Ansel", "Suffixlabel", "US citizen", "04/12/1990", "Birthplace", "01/02/2026", "Sexlabel", "Racelabel", "Ethnicitylabel", "188 lb",
+            "Hairlabel", "Eyelabel", "***-**-6789", "Statelabel DL5550001", "FBI5550002", "LOC5550003", "1 First Ln", "2 Second Ln", "512-555-0101 ext. 11",
+            "512-555-0102 ext. 12", "512-555-0103 ext. 13", "2019 Colorname Makename Stylename", "PLT0001 2027", "Hazardous material",
+            "Primarytext", "State Statute", "545.351", "Grouplabel", "72 mph", "55 mph", "Bandlabel", ViolationFlagCatalog.Label(ViolationFlagKey.ImproperLeftTurn),
+            "Othertext", "Occurredtext", "200 Court St", "Demanded by the defendant", "02/03/2026", "Complainantsig", "Defendantsig", "Bondnote", "RCPT-79",
+            "DKT-77", "PG-78", "Said the speedometer was broken.", "Front door",
+        ], (string value) => Assert.Contains(value, text));
+        Assert.DoesNotContain("123-45-6789", text);
+
+        // A field added to what a citation holds is added to its report and to the list above, or the court is not given it.
+        Assert.Equal((33, 6, 9, 2, 17), (typeof(NameSnapshotDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
+            typeof(CitationVehicleDto).GetProperties().Length, typeof(CitationTexasDetailsDto).GetProperties().Length, typeof(CitationOffenseDetailsDto).GetProperties().Length));
+    }
+
+    [Fact]
+    public async Task With_cases_switched_off_the_incident_is_printed_and_says_its_case_is_not()
+    {
+        var r = await ArrestAsync();
+        await OpenCaseAsync(r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Cases, Enabled: false, ExpectedVersion: 0));
+        // As sign-in gives them: no permission of a module the agency switched off.
+        ActWith(new HashSet<string>(Clerk.Where(p => ModuleCatalog.ForPermission(p)?.Key != ModuleCatalog.Cases)));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        Assert.Equal(["Incident report"], Contents(report).Rows.Select(x => x[2]));
+        var left = Assert.Single(report.NotIncluded);
+        Assert.StartsWith((string)Contents(report).Rows[0][1]!, left);
+        Assert.EndsWith("Case (switched off at the agency)", left);
+    }
+
+    [Fact]
+    public async Task A_long_package_is_printed_in_parts_that_say_so_and_hold_each_record_once()
+    {
+        const int most = PrintCourtOrderReturnPackageHandler.MaxRecords;
+        var parts = Enumerable.Range(1, 3).Select(n => PrintCourtOrderReturnPackageHandler.PackagePart.Of(2 * most + 1, n)).ToList();
+        Assert.Equal([0, most, 2 * most], parts.Select(p => p.Before));
+        Assert.Equal("Part 2 of 3: records 51 to 100 of the 101 this order removes.", parts[1].Note);
+        Assert.Equal("Part 3 of 3: records 101 to 101 of the 101 this order removes.", parts[2].Note);
+        Assert.Null(PrintCourtOrderReturnPackageHandler.PackagePart.Of(most, 1).Note);
+        Assert.Equal("court-order.part", Assert.Throws<DomainException>(() => PrintCourtOrderReturnPackageHandler.PackagePart.Of(2 * most + 1, 4)).Code);
+
+        var r = await ArrestAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal("court-order.part", (await Assert.ThrowsAsync<DomainException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId, 2)))).Code);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId, 0)));
     }
 
     [Fact]
