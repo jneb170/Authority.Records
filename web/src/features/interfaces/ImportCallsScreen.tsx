@@ -84,6 +84,7 @@ function WhenFinished({ batchId }: { batchId: string }) {
 function NextSteps({ batch }: { batch: FileBatch }) {
   const user = useCurrentUser();
   const unmatched = batch.counts.some((c) => c.heldCause === 'UnmatchedCode' && c.messages > 0);
+  const needsPerson = batch.counts.some((c) => (c.outcome === 'Held' || c.outcome === 'Failed') && c.messages > 0);
   return (
     <>
       <Link className={styles.secondaryLink} to="/incoming" search={{}}>
@@ -92,6 +93,15 @@ function NextSteps({ batch }: { batch: FileBatch }) {
       {hasPermission(user, Permissions.callRead) && (
         <Link className={styles.secondaryLink} to="/calls" search={{}}>
           See the calls
+        </Link>
+      )}
+      {needsPerson && hasPermission(user, Permissions.interfaceRead) && (
+        <Link
+          className={styles.secondaryLink}
+          to="/admin/interfaces/messages"
+          search={{ connection: batch.connectionId }}
+        >
+          See what needs attention
         </Link>
       )}
       {unmatched && hasPermission(user, Permissions.interfaceRead) && (

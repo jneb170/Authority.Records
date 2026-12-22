@@ -1,5 +1,7 @@
-// What the interface engine's end-to-end tests do alike (interfaces.spec.ts, incoming.spec.ts): set up a connection from the
+// What the interface engine's end-to-end tests do alike (interfaces.spec.ts, incoming.spec.ts,
+// messages.spec.ts): set up a connection from the
 // catalog, answer its questions, match a dispatch file's fields and codes from a sample, and retire it.
+import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import { expect } from './test';
 
@@ -78,3 +80,43 @@ export async function matchDispatchFile(page: Page, name: string) {
     .click();
   await expect(page.getByText('Version 1 is live.', { exact: false })).toBeVisible();
 }
+
+interface LayoutChecks {
+  PROFILES: { name: string; width: number; height: number; hasTouch: boolean }[];
+  FLOOR: { name: string; width: number; height: number; hasTouch: boolean };
+  rulesAt: (profile: string) => string[];
+  measureInPage: (of: { rules: string[]; touch: boolean }) => { rule: string; target: string; detail: string }[];
+}
+const { PROFILES, FLOOR, rulesAt, measureInPage } = createRequire(import.meta.url)(
+  '../../scripts/demo-browser/layout-checks.js',
+) as LayoutChecks;
+
+/**
+ * The page as it stands keeps the layout rules R1 to R5 at every touch size (Documents/specs/1.23-field-usable-layout.md).
+ * `of` narrows it to targets of ours on a page with debts of its own (the incident's: layout-baseline.json, 1.23 PR 7).
+ */
+export const keepsLayoutRules = async (page: Page, state: string, of = /./s) => {
+  const before = page.viewportSize();
+  for (const { name, width, height } of [...PROFILES.filter((p) => p.hasTouch), FLOOR]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const found = await page.evaluate(measureInPage, { rules: rulesAt(name), touch: true });
+    expect(
+      found.filter((f) => of.test(f.target)),
+      `${state}, ${name}`,
+    ).toEqual([]);
+  }
+  if (before) await page.setViewportSize(before);
+};
+
+/** Uploads a day's calls on the screen open now, and waits for the inbound worker to have been through them. */
+export const upload = async (page: Page, press: string, lines: string[]) => {
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'day.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from([callColumns, ...lines].join('\n')),
+  });
+  await page.getByRole('button', { name: press }).click();
+  // The inbound worker looks for new messages every few seconds.
+  await expect(page.getByText('Every call in the file has been worked through.')).toBeVisible({ timeout: 40_000 });
+};

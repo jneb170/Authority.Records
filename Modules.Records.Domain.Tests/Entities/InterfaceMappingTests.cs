@@ -166,6 +166,9 @@ public sealed class InterfaceMappingTests
         entry.Held(Now.AddHours(1));
         Assert.Equal((2, (DateTime?)Now, (DateTime?)Now.AddHours(1)), (entry.TimesHeld, entry.FirstHeldUtc, entry.LastHeldUtc));
 
+        entry.Held(Now, repeat: true); // One received earlier: neither counted nor the last.
+        Assert.Equal((2, (DateTime?)Now.AddHours(1)), (entry.TimesHeld, entry.LastHeldUtc));
+
         entry.Answer(InterfaceCrosswalkDisposition.MapTo, " urgent ", Editor, Now.AddHours(2));
         Assert.Equal(("urgent", Editor, (DateTime?)Now.AddHours(2)), (entry.OurValue, entry.AnsweredByUserId, entry.AnsweredUtc));
         Assert.Throws<InvalidOperationException>(() => entry.Held(Now));

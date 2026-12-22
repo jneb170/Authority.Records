@@ -3,7 +3,7 @@
 // steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
-// connection that takes files links to the import screen. The monitor (PR 9) hangs from here when it is built.
+// connection that takes files links to the import screen. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -247,7 +247,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
       {activity.error ? (
         <ProblemMessage error={activity.error} action="Could not count its messages" />
       ) : (
-        <Traffic traffic={traffic} status={status} settings={settings} />
+        <Traffic traffic={traffic} connectionId={connection.id} status={status} settings={settings} />
       )}
 
       {!retired && (
@@ -429,10 +429,12 @@ const waitingNotes: Record<ConnectionStatus, string> = {
 
 function Traffic({
   traffic,
+  connectionId,
   status,
   settings,
 }: {
   traffic: ConnectionActivity | undefined;
+  connectionId: string;
   status: ConnectionStatus;
   settings: AgencyTimes;
 }) {
@@ -462,6 +464,19 @@ function Traffic({
           </div>
         ))}
       </dl>
+      <div className={styles.actions}>
+        <Link className={styles.secondaryLink} to="/admin/interfaces/messages" search={{ connection: connectionId }}>
+          See its messages
+        </Link>
+        <Link
+          className={styles.secondaryLink}
+          to="/admin/interfaces/connections/$connectionId/traffic"
+          params={{ connectionId }}
+          search={{}}
+        >
+          Messages by day
+        </Link>
+      </div>
     </section>
   );
 }

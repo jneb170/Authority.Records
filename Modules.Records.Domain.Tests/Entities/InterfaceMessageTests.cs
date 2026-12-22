@@ -271,6 +271,65 @@ public sealed class InterfaceMessageTests
     }
 
     [Fact]
+    public void Processed_again_a_held_message_waits_with_its_full_tries_and_keeps_its_history()
+    {
+        var message = Claimed(tries: 2);
+        message.TryFailed("The database did not answer.", 2, Now);
+        Assert.True(message.Claim(Now.AddMinutes(1), tries: 2));
+        message.Hold(InterfaceHeldCause.UnmatchedCode, "A code has no answer.", "1 of 2 fields filled", 3, Now.AddMinutes(1));
+        Assert.True(message.CanProcessAgain);
+
+        var person = Guid.NewGuid();
+        message.ProcessAgain(person, Now.AddHours(1));
+
+        Assert.Equal((InterfaceMessageOutcome.Waiting, InterfaceHeldCause.None, (string?)null, (DateTime?)null),
+            (message.Outcome, message.HeldCause, message.OutcomeReason, message.ProcessedUtc));
+        Assert.Equal((person, Now.AddHours(1)), (message.ProcessAgainByUserId, message.ProcessAgainUtc));
+        Assert.Equal((2, 2, 0), (message.Attempts, message.AttemptHistory.Count, message.CountedAttempts));
+        Assert.True(message.IsDue(Now.AddHours(1), ClaimTimeout));
+        Assert.False(message.CanProcessAgain);
+
+        // Its two tries are its own again: the first error waits the first wait, the second fails it.
+        Assert.True(message.Claim(Now.AddHours(1), tries: 2));
+        message.TryFailed("The database did not answer.", 2, Now.AddHours(1));
+        Assert.Equal((InterfaceMessageOutcome.Waiting, Now.AddHours(1) + InterfaceMessage.WaitAfter(1)), (message.Outcome, message.NextAttemptUtc));
+        Assert.True(message.Claim(Now.AddHours(2), tries: 2));
+        message.TryFailed("The database did not answer.", 2, Now.AddHours(2));
+        Assert.Equal(InterfaceMessageOutcome.Failed, message.Outcome);
+        Assert.StartsWith("It was tried 2 times", message.OutcomeReason);
+        Assert.Equal([1, 2, 3, 4], message.AttemptHistory.Select(a => a.Number));
+
+        message.ProcessAgain(person, Now.AddHours(3));
+        Assert.Equal(InterfaceMessageOutcome.Waiting, message.Outcome);
+    }
+
+    [Fact]
+    public void Only_a_held_or_failed_message_is_processed_again()
+    {
+        var waiting = Received();
+        var stored = Claimed();
+        stored.Complete(InterfaceMessageOutcome.Stored, "Stored.", 1, Now);
+        foreach (var message in new[] { waiting, stored })
+        {
+            Assert.False(message.CanProcessAgain);
+            Assert.Equal("interface.message.not-held", Assert.Throws<DomainException>(() => message.ProcessAgain(Uploader, Now)).Code);
+        }
+    }
+
+    [Fact]
+    public void A_message_whose_content_is_gone_is_not_processed_again()
+    {
+        var message = Claimed();
+        message.Hold(InterfaceHeldCause.UnmatchedCode, "A code has no answer.", null, null, Now);
+        // The cleaner writes it in the database (InterfaceContentCleaner).
+        typeof(InterfaceMessage).GetProperty(nameof(InterfaceMessage.ContentClearedUtc))!.SetValue(message, Now.AddDays(90));
+
+        Assert.False(message.CanProcessAgain);
+        Assert.Equal("interface.message.content-gone", Assert.Throws<DomainException>(() => message.ProcessAgain(Uploader, Now.AddDays(91))).Code);
+        Assert.Equal(InterfaceMessageOutcome.Held, message.Outcome);
+    }
+
+    [Fact]
     public void A_message_is_never_soft_deleted() =>
         Assert.Equal("interface.message.never-deleted", Assert.Throws<DomainException>(() => Received().SoftDelete(Uploader)).Code);
 

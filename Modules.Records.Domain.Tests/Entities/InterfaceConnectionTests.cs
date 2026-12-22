@@ -330,6 +330,24 @@ public sealed class InterfaceConnectionTests
     }
 
     [Fact]
+    public void Messages_sent_back_together_are_one_event_and_no_change_of_the_connection()
+    {
+        var connection = InTest();
+        connection.ClearDomainEvents();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            connection.MessagesSentBack(true, InterfaceMessageOutcome.Held, InterfaceHeldCause.UnmatchedCode, 0));
+        Assert.Empty(connection.DomainEvents);
+
+        var (changes, version) = (connection.Changes.Count, connection.Version);
+        connection.MessagesSentBack(true, InterfaceMessageOutcome.Held, InterfaceHeldCause.UnmatchedCode, 23);
+        var sent = Assert.IsType<InterfaceMessagesSentBackDomainEvent>(Assert.Single(connection.DomainEvents));
+        Assert.Equal((connection.Id, connection.AgencyId, true, InterfaceHeldCause.UnmatchedCode, 23),
+            (sent.ConnectionId, sent.AgencyId, sent.TestMode, sent.HeldCause, sent.Messages));
+        Assert.Equal((changes, version), (connection.Changes.Count, connection.Version));
+        Assert.Equal((connection.Id, version), (sent.AggregateId, sent.AggregateVersion));
+    }
+
+    [Fact]
     public void Its_history_names_each_move_in_plain_words()
     {
         var connection = InTest();

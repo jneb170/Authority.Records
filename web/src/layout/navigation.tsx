@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
 import { IncomingCount } from './IncomingCount';
+import { InterfaceAlertCount } from './InterfaceAlert';
 
 export interface NavEntry {
   label: string;
@@ -249,6 +250,8 @@ export const navigation: NavSection[] = [
         icon: icon(Cable),
         anyOf: [Permissions.interfaceRead],
         to: '/admin/interfaces',
+        // How many live connections have a problem that has lasted (PR 9).
+        count: <InterfaceAlertCount />,
       },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
