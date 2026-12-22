@@ -206,7 +206,6 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Done: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence built (row MACs, hash chains, the verifier); identifiers in criteria and account rows kept only as keyed tokens; `audit.manage` and the audit settings built (audit-read and integrity rows shown to audit managers only; given once to Admin roles agencies edited before it); retention and alerting built (alerts on a failed write, the sealer behind, a break, a lost key and the verifier overdue, acknowledged with a reason); audit search over `/api/v1/audit` and the Logs pages' viewer (integrity panel, alert banner, entry detail) built (`Documents/specs/1.4-complete-audit.md`) |
 | 1.5 | Session and password hardening | 1 | M | 4 | Partial |
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | Done: the demo runs PostgreSQL since the cutover (PR 6), with its accounts carried over; SQL Server retired (PR 7); the account import and the deploy script's SQLite handling removed (PR 8) (`Documents/specs/1.6D-postgresql.md`) |
-| 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | L | 4 | Being built: the first half, PRs 2, 8a, 3, 4a, 4b, 5 and 6 (the file store and the file checks, the demo reset setting attachments aside, the attachment record with its settings and catalogs, the requests that add, list, edit, remove and restore files on reports and cases, with their visibility and audit, the content view and download with the stored file's hash checked first and a report's files withheld under a victim pseudonym, and their routes under `/api/v1` with the streamed multipart upload, and the React attachments section on the incident, arrest, citation and case screens), and of the second half PR 8b (the demo's seeded files on two reports and a case), PR 7a (the files' index on the incident, arrest and case prints, and the release workbench's notice that the incident's files are never in a copy), PR 4c (files on names, locations, property items and vehicles, each agency's own, a protected victim's name's files withheld, a report's or case's file cleared of protected names by a holder, and files moved by name merges) and PR 6b (the section on the name, location, property and vehicle screens, and the Clear action) are built (`Documents/specs/1.8-attachments.md`; re-sized to L by the owner on 7 December 2026; re-split on 16 December into a first half of seven build PRs in the MVP, files on reports and cases, and a second half of seven) |
@@ -239,6 +238,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
 | 1G.7 | Jail booking interface: the arrest sent for booking, the booking number back | 1G | L per jail system | 4 | Specified with 1G.0 (its PRs 12a to 13, against a simulator); not built |
+| 1.6I | AWS platform as code, with development and production settings, deployed to development | 1G | L | 5 | Specified, nothing built; built last of all core items (owner, 22 December 2026) |
 | 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | Built: the React home lists the user's drafts, the reports returned to them and the records they last created or changed, kept after a colleague's later change (`GET /api/v1/me/recent-work`), beside the review queues and the case counts, and their own open locks (`GET /api/v1/me/locks`: incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders and warrants, each with when the lock was last renewed and when it lapses, a link to the record where it has a React screen (not narratives or vehicles yet) and Release through the record's own release route, which checks ownership; every lockable type is listed) |
 | 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
@@ -351,7 +351,8 @@ role editor, and 1.26, agency configuration, were added when the owner made
 configurability a rule for the whole product (see
 [Configurable, with defaults](#configurable-with-defaults)); both are scheduled early.
 Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1.6
-(production readiness) when the hosting plan was made concrete.
+(production readiness) when the hosting plan was made concrete; 1.6I has since moved to
+[tier 1G](#tier-1g-standard-but-gated-by-an-outside-party).
 
 ### 1.1 Supervisor report review and approval
 
@@ -562,65 +563,6 @@ before go-live means no real records ever move between databases.
 
 **Done when.** The demo runs on PostgreSQL, CI is green against both databases, and the
 SQLite and SQL Server migration folders are deleted.
-
-### 1.6I AWS platform as code, deployed to development
-
-Effort L · Value 5 · Status: specified (`Documents/specs/1.6I-aws-platform.md`, see its Progress list); nothing built: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3 (answered 9 December 2026), 1.6D
-
-**Specification.** `Documents/specs/1.6I-aws-platform.md` has the decisions, the pull requests in order and the
-owner's questions; `.claude/skills/production-operations/references/terraform-aws.md` has the Terraform conventions,
-state and identity setup and the CJIS evidence by resource, each statement marked verified or not. The specification
-refines two rows of the table below: development has subnets in two zones (a load balancer and a database subnet
-group need two) with everything running in one, and an idle development environment is destroyed, not stopped. It
-also found that two app tasks need more than the five changes listed (the background workers and three permission
-caches assume one process): its PR 8.
-
-**Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
-little control over networking, keys and audit, and runs everything on one host. This
-item builds the real architecture once, as code, with a cheap development setting so it
-can be built and tested without paying for production while in development.
-
-**Target architecture (the production setting).**
-- Separate AWS accounts for production, staging, and logs plus backups.
-- A VPC across two availability zones; the app and database in private subnets, only the
-  load balancer public.
-- An Application Load Balancer with AWS WAF and ACM certificates, replacing Caddy, with
-  sticky sessions because Blazor Server ties each user to one server.
-- The existing container image on ECS Fargate, two or more tasks, pulled from ECR.
-- RDS for PostgreSQL, Multi-AZ, encrypted with KMS, with point-in-time recovery and AWS
-  Backup copies to the backup account.
-- Mugshots and attachments in S3, encrypted, with versioning.
-- Secrets in Secrets Manager instead of `app.env`.
-- CloudWatch logs and alarms, an organization CloudTrail, GuardDuty and AWS Config.
-- Terraform for all of it, and GitHub Actions deploying through OIDC (no stored AWS keys).
-
-**The development setting.** The same Terraform modules, turned down:
-
-| Piece | Development | Production |
-|---|---|---|
-| Region | Commercial | GovCloud |
-| Availability zones | One | Two |
-| NAT gateway | None (app in a public subnet behind a locked-down security group), or a small NAT instance | One per zone |
-| App | One Fargate Spot task, 0.5 vCPU and 1 GB, scaled to zero when idle | Two or more on-demand tasks |
-| Database | Single-zone `db.t4g.micro`, stopped when idle | Multi-AZ |
-| Security services | CloudTrail, short log retention | GuardDuty, Config, Security Hub, a year of logs |
-| Paid VPC endpoints | None (the S3 endpoint is free) | As needed |
-
-Set an AWS Budget alert on the first day. Destroy the development environment between
-sessions; it rebuilds in minutes.
-
-**App changes the architecture needs.**
-- File storage behind an interface, with a disk version for local work and tests and an S3
-  version for AWS.
-- Data Protection keys shared across app instances.
-- Migrations run as a one-off deploy step, not at startup, so two tasks never apply them
-  at once.
-- A health endpoint covering the database and background processors.
-- Configuration read from Secrets Manager.
-
-**Done when.** One command builds a working development environment from nothing, the
-demo smoke test passes against it, one command removes all of it, and the AWS bill for a
-month in which it was destroyed between sessions is under about $10.
 
 ### 1.6 Production readiness for real criminal justice information
 
@@ -1033,6 +975,9 @@ build a fake for tests and the demo, use the right code tables, and keep the dat
 shape the interface needs. Build the adapter when a pilot agency commits, because the
 agency is usually what gets us access.
 
+1.6I, the AWS platform, is here because the owner placed it here (22 December 2026). It is not an
+interface and does not wait for a pilot agency; what it needs from outside is the owner's AWS account.
+
 | ID | Feature | Outside party | What to do now |
 |---|---|---|---|
 | 1G.0 | Interface engine | None for the engine itself: it is the port, the fake and the operator screens every item below shares | Build it first (`Documents/specs/1G.0-interface-engine.md`): the first release is the file import of 4.6 and our own call-for-service contract, on simulators |
@@ -1043,6 +988,69 @@ agency is usually what gets us access.
 | 1G.5 | Crash reports through TxDOT CRIS | TxDOT | Low urgency: Texas agencies can enter CR-3 reports in CRIS directly. Link a CRIS crash ID to the incident |
 | 1G.6 | Electronic filing with the prosecutor | County or district attorney's system | 3.8 (prosecutor portal) covers counties without a system |
 | 1G.7 | Jail booking interface | The county's or the agency's jail system | The arrest-for-booking message, the release decision and a jail simulator (1G.0's PRs 12a to 13). Does not need the booking record (1.22) |
+
+### 1.6I AWS platform as code, deployed to development
+
+Effort L · Value 5 · Status: specified (`Documents/specs/1.6I-aws-platform.md`, see its Progress list); nothing built: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3 (answered 9 December 2026), 1.6D
+
+**Placement.** Moved here from tier 1 on 22 December 2026 (owner, `Documents/rulings/1.6I.md`): it stays on the list
+and is built after every other core item, not when a pilot agency signs. It keeps its number, which its specification,
+packets and rulings use. PRs 6 to 13 of 1.6 need it and so come after it.
+
+**Specification.** `Documents/specs/1.6I-aws-platform.md` has the decisions, the pull requests in order and the
+owner's questions; `.claude/skills/production-operations/references/terraform-aws.md` has the Terraform conventions,
+state and identity setup and the CJIS evidence by resource, each statement marked verified or not. The specification
+refines two rows of the table below: development has subnets in two zones (a load balancer and a database subnet
+group need two) with everything running in one, and an idle development environment is destroyed, not stopped. It
+also found that two app tasks need more than the five changes listed (the background workers and three permission
+caches assume one process): its PR 8.
+
+**Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
+little control over networking, keys and audit, and runs everything on one host. This
+item builds the real architecture once, as code, with a cheap development setting so it
+can be built and tested without paying for production while in development.
+
+**Target architecture (the production setting).**
+- Separate AWS accounts for production, staging, and logs plus backups.
+- A VPC across two availability zones; the app and database in private subnets, only the
+  load balancer public.
+- An Application Load Balancer with AWS WAF and ACM certificates, replacing Caddy, with
+  sticky sessions because Blazor Server ties each user to one server.
+- The existing container image on ECS Fargate, two or more tasks, pulled from ECR.
+- RDS for PostgreSQL, Multi-AZ, encrypted with KMS, with point-in-time recovery and AWS
+  Backup copies to the backup account.
+- Mugshots and attachments in S3, encrypted, with versioning.
+- Secrets in Secrets Manager instead of `app.env`.
+- CloudWatch logs and alarms, an organization CloudTrail, GuardDuty and AWS Config.
+- Terraform for all of it, and GitHub Actions deploying through OIDC (no stored AWS keys).
+
+**The development setting.** The same Terraform modules, turned down:
+
+| Piece | Development | Production |
+|---|---|---|
+| Region | Commercial | GovCloud |
+| Availability zones | One | Two |
+| NAT gateway | None (app in a public subnet behind a locked-down security group), or a small NAT instance | One per zone |
+| App | One Fargate Spot task, 0.5 vCPU and 1 GB, scaled to zero when idle | Two or more on-demand tasks |
+| Database | Single-zone `db.t4g.micro`, stopped when idle | Multi-AZ |
+| Security services | CloudTrail, short log retention | GuardDuty, Config, Security Hub, a year of logs |
+| Paid VPC endpoints | None (the S3 endpoint is free) | As needed |
+
+Set an AWS Budget alert on the first day. Destroy the development environment between
+sessions; it rebuilds in minutes.
+
+**App changes the architecture needs.**
+- File storage behind an interface, with a disk version for local work and tests and an S3
+  version for AWS.
+- Data Protection keys shared across app instances.
+- Migrations run as a one-off deploy step, not at startup, so two tasks never apply them
+  at once.
+- A health endpoint covering the database and background processors.
+- Configuration read from Secrets Manager.
+
+**Done when.** One command builds a working development environment from nothing, the
+demo smoke test passes against it, one command removes all of it, and the AWS bill for a
+month in which it was destroyed between sessions is under about $10.
 
 ## Tier 2: Easy wins
 
@@ -1301,11 +1309,12 @@ outline:
 0. **Foundations:** decisions D1, D3 and D4 (D0, D2 and D5 are decided), the tier 0
    defects, and 0.1 the always-on demo. (#180, #181 and #183 have merged.)
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
-   configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL, 1.6I the AWS
-   platform, 1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
+   configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL,
+   1.6 production readiness, 1.4 audit, 1.1 report approval, 1.10 property
    index, 1.2 NIBRS completion, 1.19 records release, 1.12 location upgrade and 1.5
-   sessions. When 1.5 finishes, the go-live gate is closed and a pilot agency could put
-   real records in the modules that exist, set up with its own roles and settings.
+   sessions. The go-live gate closes when 1.6 does, and 1.6 finishes only after 1.6I the
+   AWS platform, which is built last of all core items (owner, 22 December 2026). Until then
+   no agency puts real records in the modules that exist.
 2. **The rest of tier 1:** the NIBRS property segment, sealing and expunction,
    organizations, vehicles, reports, field layout, attachments, contacts, evidence,
    search, protection orders, the NIBRS submission file and warrants.
@@ -1313,7 +1322,7 @@ outline:
 4. **Tier 3 differentiators**, with 4.2 and 4.10 to complete the second stages of 3.7 and
    3.3, and 4.11 custom fields.
 
-Pilot-driven items (the 1G interfaces, 1.22, 1.24, 3.10 and the other tier 4 items) start
+Pilot-driven items (the 1G interfaces that need a vendor or a state agency, 1.22, 1.24, 3.10 and the other tier 4 items) start
 when a pilot agency commits. Tiers 5 and 6 are unscheduled: tier 5 is fill-in work for
 gaps between phases, and tier 6 is built only if a customer pays for it.
 

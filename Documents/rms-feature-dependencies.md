@@ -60,7 +60,9 @@ with each other; they are not a calendar.
   time handling, 1.3 permissions, 1.4 audit, 1.5 sessions and 1.6 production readiness,
   which needs 1.6D PostgreSQL and 1.6I the AWS platform (with decisions D2 and D3). In the
   schedule below it closes at unit 20.5, when 1.5 finishes. The hosting chain
-  (1.6D → 1.6I → 1.6, 10 units) is the longest path to the gate.
+  (1.6D → 1.6I → 1.6, 10 units) is the longest path to the gate. Since 22 December 2026 1.6I is in tier 1G and is
+  built last of all core items (owner, `Documents/rulings/1.6I.md`), so the gate closes after it and the PRs of 1.6 that
+  need it, not at the unit the schedule below gives. The dependencies are unchanged.
 - **Four groups of early items unblock most of the rest:**
   - #126 and #181 (NIBRS) feed 1.2, which feeds 1.10N, 1.15 and 1.21 (1.21 also needs
     1.12, for reporting by area).
@@ -502,7 +504,7 @@ dependency on this one.
 | 1.4 | Complete audit | 1 | 5 | M | Security |  |  |  | 2.3 |
 | 1.5 | Session and password hardening | 1 | 4 | S | Security |  |  |  |  |
 | 1.6D | PostgreSQL for production and demo | 1 | 5 | M | Persistence | D2 |  |  | 1.6I |
-| 1.6I | AWS platform as code, deployed to dev | 1 | 5 | L | Infrastructure | D3, 1.6D |  |  | 1.6 |
+| 1.6I | AWS platform as code, deployed to dev | 1G | 5 | L | Infrastructure | D3, 1.6D |  |  | 1.6 |
 | 1.6 | Production readiness and CJIS evidence | 1 | 5 | L | Platform | 1.6I | #133 |  | 3.9 |
 | 1.7 | Report prints and data export | 1 | 4 | M | Data |  | 1.3, 1.4 |  | 1.19, 1.28, 3.1, 3.8 |
 | 1.8 | Attachments on any record | 1 | 4 | M | Data |  | 1.6 | 1.20 |  |
