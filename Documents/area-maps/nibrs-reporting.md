@@ -78,7 +78,7 @@ Under `Modules.Records.Application/`:
 | `Nibrs/Submissions/GetNibrsSubmissionResultsQuery.cs` | 34-133 | `GetNibrsSubmissionResultsQuery`, `NibrsSubmissionResultsDto` (45), `GetNibrsSubmissionResultsHandler` (82), `EnsureListNamesFit` (126) | The response lines matched to no item (1.15 PR 6a): `nibrs.submit`, a list naming what the response's download names for those lines, refused past `MaxListSubjects`. |
 | `Nibrs/Submissions/NibrsSubmissionOutcomes.cs` | 34-255 | `RecordAcceptanceAsync` (42), `RecordReplacementReportAcceptedAsync` (61), `RecordDeletionAsync` (109), `RecordStateCopyAsync` (129), `NibrsReportStateWrite` (252) | **D14 on the report state**, for 5b's outcomes by hand and 5c's responses: the report as the file held it, then the current one applied (system mode); a delete (an accepted one, or a rejected replacement's D half only); a rejected replacement's report half; a copy; idempotent (D16); then `MarkReportStateUpdated`. |
 | `Nibrs/Arrestees/NibrsArresteeViews.cs` | 99-179 | `CanOpen` (102), `Redact` (137), `Neutral` (170) | An arrestee the reader may not open: sequence number only. |
-| `Abstractions/Permissions.cs` | 197-210 | `NibrsReport` (202), `NibrsSubmit` (210) | `nibrs.submit` is restricted access, agency-wide only. |
+| `Abstractions/Permissions.cs` | 211-224 | `NibrsReport` (216), `NibrsSubmit` (224) | `nibrs.submit` is restricted access, agency-wide only. |
 
 Report rows are filtered by `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs:227-259` (`WhereVisibleTo`, `NibrsReportState`).
 

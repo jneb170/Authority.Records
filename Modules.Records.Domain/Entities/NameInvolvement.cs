@@ -100,20 +100,7 @@ public sealed class NameInvolvement : InvolvementLink
     {
         EnsureStillLinked();
 
-        var low = estimatedAgeLow ?? estimatedAgeHigh;
-        var high = estimatedAgeHigh ?? estimatedAgeLow;
-        if (low is not null)
-        {
-            if (Snapshot?.IsBusiness == true)
-                throw new DomainException("report.person.age", "A business has no age.");
-            if (Snapshot?.DateOfBirth is not null)
-                throw new DomainException("report.person.age",
-                    "The report has the person's date of birth, so the age is worked out from it; an estimate is for someone whose date of birth is not known.");
-            if (low < 0 || high > PersonAge.Maximum)
-                throw new DomainException("report.person.age", $"An estimated age must be between 0 and {PersonAge.Maximum}.");
-            if (low > high)
-                throw new DomainException("report.person.age", "The lower estimated age cannot be above the higher one.");
-        }
+        var (low, high) = EstimatedAge.Check(estimatedAgeLow, estimatedAgeHigh, Snapshot);
 
         var description = string.IsNullOrWhiteSpace(descriptionAtTime) ? null : descriptionAtTime.Trim();
         if (description?.Length > DescriptionMaxLength)
