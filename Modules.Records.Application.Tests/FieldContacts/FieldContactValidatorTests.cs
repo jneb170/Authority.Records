@@ -77,6 +77,19 @@ public sealed class FieldContactValidatorTests
     }
 
     [Fact]
+    public void A_list_over_its_limit_makes_one_message_not_one_for_each_line()
+    {
+        var entry = Entry() with
+        {
+            Persons = Enumerable.Repeat(new FieldContactPersonEntry(), 5_000).ToList(),
+            Vehicles = Enumerable.Repeat(new FieldContactVehicleEntry { VehicleId = Guid.Empty }, 5_000).ToList(),
+            Actions = Enumerable.Repeat(new FieldContactActionInput(Guid.Empty), 5_000).ToList(),
+        };
+        Assert.Equal(["Details.Actions", "Details.Persons", "Details.Vehicles"],
+            new CreateFieldContactCommandValidator().Validate(new CreateFieldContactCommand(entry)).Errors.Select(e => e.PropertyName).Order());
+    }
+
+    [Fact]
     public void A_return_a_deletion_and_a_takeover_say_why_and_a_link_names_a_report()
     {
         var id = Guid.NewGuid();
@@ -109,7 +122,7 @@ public sealed class FieldContactValidatorTests
         ];
         Assert.All(requests, r =>
         {
-            var said = AuditCriteria.Serialize(r, new NoAuditIdentifierTokenizer()) + r;
+            var said = AuditCriteria.Serialize(r, new NoAuditIdentifierTokenizer()) + r + entry + entry.Persons[0] + entry.Vehicles[0];
             Assert.DoesNotContain(secret, said, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(name.ToString(), said, StringComparison.OrdinalIgnoreCase);
         });

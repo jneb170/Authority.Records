@@ -200,6 +200,9 @@ public sealed class ReadToDecideCoverageTests
                 + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
 
+            // Field contacts (roadmap 1.17 PR 4a).
+            ["FieldContacts/FieldContactRules.cs"] = (1, "Which linked citations were deleted: they state no legal basis for a stop, and the refusal asks for one."),
+
             // Prints and exports.
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),

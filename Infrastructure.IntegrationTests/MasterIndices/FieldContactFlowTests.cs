@@ -10,6 +10,8 @@ using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Officers;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
@@ -225,6 +227,33 @@ public sealed class FieldContactFlowTests : FieldContactHarness
                 () => WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id))));
     }
 
+    /// <summary>
+    /// One reviewer does not write a contact and pass it alone: whoever submits another officer's draft does not review it. The
+    /// reviewer who only corrected the draft does, once its officer submitted it.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_submits_a_contact_for_its_officer_does_not_review_it()
+    {
+        var contact = await CreateAsync();
+        As(Supervisor);
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { Narrative = "Rewritten" });
+        await WithLockAsync(contact.Id, () => Send(new SubmitFieldContactCommand(contact.Id)));
+        await RefusedAsync(FieldContactReviewHandlers.OwnContactCode,
+            () => WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id))));
+
+        As(SecondSupervisor);
+        Assert.True((await WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id)))).IsReviewed);
+
+        As(Officer);
+        var corrected = await CreateAsync();
+        As(Supervisor);
+        await SaveAsync(corrected.Id, await AsItIsAsync(corrected.Id) with { Narrative = "Corrected" });
+        As(Officer);
+        await WithLockAsync(corrected.Id, () => Send(new SubmitFieldContactCommand(corrected.Id)));
+        As(Supervisor);
+        Assert.True((await WithLockAsync(corrected.Id, () => Send(new ReviewFieldContactCommand(corrected.Id)))).IsReviewed);
+    }
+
     [Fact]
     public async Task A_reviewer_of_their_unit_only_does_not_reach_another_units_contact()
     {
@@ -386,14 +415,42 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         Assert.Empty(await db.FieldContacts.ToListAsync());
     }
 
-    private async Task<Guid> VehicleAsync()
+    /// <summary>A vehicle on a contact counts as one on a report does (1.9 D1, D19): it is not deleted, and keeps an identifier.</summary>
+    [Fact]
+    public async Task A_vehicle_on_a_contact_is_kept_and_one_that_nothing_identifies_is_on_one_record_only()
+    {
+        var vehicle = await VehicleAsync();
+        var unknown = await VehicleAsync(identified: false);
+        async Task<FieldContactSavedDto> WithAsync(Guid id) => await CreateAsync(await EntryAsync() with { Vehicles = [new() { VehicleId = id }] });
+        var contact = await WithAsync(vehicle);
+        var one = await WithAsync(unknown);
+        // The contact it is on is saved again with it; another takes a description instead.
+        await SaveAsync(one.Id, await AsItIsAsync(one.Id) with { Narrative = "Again" });
+        await RefusedAsync("field-contact.invalid", () => WithAsync(unknown));
+        var incident = await CreateIncidentAsync();
+
+        ActWith(null);
+        var role = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        Assert.Contains("belongs to one report", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, incident, unknown, role, null)))).Message);
+
+        // Deleted, the contact can be restored, so it still holds its vehicle; the refusal says no more than "reports".
+        await Send(new SoftDeleteFieldContactCommand(contact.Id, "Entered twice"));
+        Assert.Equal("This vehicle is on reports, so it cannot be deleted.",
+            (await RefusedAsync("vehicle.in-use", () => Send(new SoftDeleteVehicleCommand(vehicle)))).Message);
+        await RefusedAsync("vehicle.in-use", () => Send(new SoftDeleteVehicleCommand(unknown)));
+    }
+
+    private async Task<Guid> VehicleAsync(bool identified = true)
     {
         var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails
         {
-            VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
+            VinState = identified ? VehicleVinStates.Known : VehicleVinStates.Unknown, Vin = identified ? "1HGCM82633A004352" : null,
+            ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
         });
-        vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
-            new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));
+        if (identified)
+            vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
+                new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));
         await using var db = CreateDb();
         db.Vehicles.Add(vehicle);
         await db.SaveChangesAsync();
@@ -557,6 +614,30 @@ public sealed class FieldContactFlowTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task A_citation_deleted_since_is_no_basis_for_the_stop_and_its_tie_can_be_taken_away()
+    {
+        var (citation, second) = (await CitationAsync(), await CitationAsync());
+        var entry = await EntryAsync(FieldContactKind.MotorVehicleStop) with
+        {
+            Vehicles = [new() { PlateNumber = "ABC1234" }], Persons = [Described(role: FieldContactPersonRole.Driver) with { VehicleNumber = 1 }],
+        };
+        var stop = await CreateAsync(entry);
+        await LinkAsync(stop.Id, InvolvementOwnerTypes.Citation, citation);
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
+
+        Assert.Contains("link the citation it led to",
+            (await RefusedAsync(FieldContact.IncompleteCode, () => WithLockAsync(stop.Id, () => Send(new SubmitFieldContactCommand(stop.Id))))).Message);
+        // Not linked again, being deleted, and taken away by whoever could read it.
+        var another = await CreateAsync(entry);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LinkAsync(another.Id, InvolvementOwnerTypes.Citation, citation));
+        await LinkAsync(stop.Id, InvolvementOwnerTypes.Citation, second);
+        await UnlinkAsync(stop.Id, InvolvementOwnerTypes.Citation, citation);
+        Assert.Equal(second, Assert.Single((await StoredAsync(stop.Id)).Links).RecordId);
+        Assert.Equal(FieldContactStatus.Submitted, (await WithLockAsync(stop.Id, () => Send(new SubmitFieldContactCommand(stop.Id)))).Status);
+    }
+
+    [Fact]
     public async Task A_record_the_user_cannot_see_is_neither_linked_nor_said_to_be_linked()
     {
         var hidden = await CitationAsync();
@@ -617,10 +698,12 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         var mine = Assert.Single((await Send(new GetMyLocksQuery())).Locks);
         Assert.Equal((RestrictableRecordTypes.FieldContact, contact.Id, $"#{contact.RecordNumber}"), (mine.RecordType, mine.RecordId, mine.Identifier));
 
-        // A colleague may not edit it, so their role alone does not let them take it.
+        // A colleague may not edit it, so an agency that lets officers take locks over still does not let them take this one.
+        await SetAsync(ConfigurationKeys.LockTakeoverRoles, "Officer,Supervisor");
         As(Colleague);
         Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.FieldContact, contact.Id)));
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new TakeOverFieldContactLockCommand(contact.Id, "Need it")));
+        Assert.Equal("Only the officer whose contact this is, or a reviewer, opens it to change it.",
+            (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new TakeOverFieldContactLockCommand(contact.Id, "Need it")))).Message);
 
         As(Supervisor);
         await RefusedAsync("record.locked", () => Send(new AcquireFieldContactLockCommand(contact.Id)));

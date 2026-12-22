@@ -88,8 +88,9 @@ public sealed record FieldContactDetails
 /// </summary>
 /// <param name="BasisRequiredKinds"><see cref="FieldContactSettings.BasisRequiredKinds"/>; a detention and a stop always are.</param>
 /// <param name="ActionsNeedingBasis">The items of the agency's action list that are a frisk or a search (<see cref="FieldContactActions"/>).</param>
+/// <param name="DeletedCitations">The contact's linked citations that were deleted, which state no basis for it any more.</param>
 public sealed record FieldContactSubmitRules(
-    IReadOnlyCollection<FieldContactKind> BasisRequiredKinds, IReadOnlySet<Guid> ActionsNeedingBasis);
+    IReadOnlyCollection<FieldContactKind> BasisRequiredKinds, IReadOnlySet<Guid> ActionsNeedingBasis, IReadOnlySet<Guid>? DeletedCitations = null);
 
 /// <summary>
 /// A field contact (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>): an observation, a consensual encounter,
@@ -413,7 +414,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
             missing.Add("Give the reason for the contact.");
         // A linked citation states the violation a stop was made for; an arrest says what was found, not why (A7 b).
         var citationIsBasis = Kind == FieldContactKind.MotorVehicleStop
-                              && _links.Any(l => l.RecordType == InvolvementOwnerTypes.Citation);
+                              && _links.Any(l => l.RecordType == InvolvementOwnerTypes.Citation
+                                                 && rules.DeletedCitations?.Contains(l.RecordId) != true);
         if (LegalBasis is null && !citationIsBasis
             && (Kind is FieldContactKind.Detention or FieldContactKind.MotorVehicleStop || rules.BasisRequiredKinds.Contains(Kind)))
             missing.Add(Kind == FieldContactKind.MotorVehicleStop

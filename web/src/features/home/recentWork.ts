@@ -14,7 +14,7 @@ const areas: Record<string, { path?: string; label: string }> = {
   Vehicle: { path: 'vehicles', label: 'Vehicle' },
   ProtectionOrder: { path: 'protection-orders', label: 'Protection order' },
   Warrant: { path: 'warrants', label: 'Warrant' },
-  // Its screen comes with roadmap 1.17 PR 5.
+  // Its screen comes with roadmap 1.17 PR 8a.
   FieldContact: { label: 'Field contact' },
 };
 

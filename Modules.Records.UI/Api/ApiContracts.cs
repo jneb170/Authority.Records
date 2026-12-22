@@ -1636,6 +1636,8 @@ public sealed record FieldContactRequest(
     IReadOnlyList<FieldContactActionRequest>? Actions = null,
     IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
 {
+    public override string ToString() => nameof(FieldContactRequest);
+
     /// <summary>The details as the commands take them; a choice left out is refused by their validators, never defaulted.</summary>
     public Modules.Records.Application.FieldContacts.FieldContactEntry ToEntry() => new()
     {
@@ -1668,6 +1670,8 @@ public sealed record FieldContactPersonRequest(
     string? DescriptionAtTime = null,
     int? VehicleNumber = null)
 {
+    public override string ToString() => nameof(FieldContactPersonRequest);
+
     public Modules.Records.Application.FieldContacts.FieldContactPersonEntry ToEntry() => new()
     {
         LineId = LineId,
@@ -1686,6 +1690,8 @@ public sealed record FieldContactPersonRequest(
 public sealed record FieldContactVehicleRequest(
     Guid? VehicleId = null, Guid? LineId = null, string? PlateNumber = null, string? PlateStateCode = null, string? Description = null)
 {
+    public override string ToString() => nameof(FieldContactVehicleRequest);
+
     public Modules.Records.Application.FieldContacts.FieldContactVehicleEntry ToEntry() => new()
     {
         LineId = LineId,
@@ -1697,7 +1703,10 @@ public sealed record FieldContactVehicleRequest(
 }
 
 /// <summary>An action taken: an item of the agency's FieldContactAction list, with its basis for a frisk or a search.</summary>
-public sealed record FieldContactActionRequest(Guid? ActionId, string? Basis = null);
+public sealed record FieldContactActionRequest(Guid? ActionId, string? Basis = null)
+{
+    public override string ToString() => nameof(FieldContactActionRequest);
+}
 
 /// <summary>A new field contact, saved as a draft.</summary>
 public sealed record CreateFieldContactRequest(FieldContactRequest? Details)
@@ -1710,6 +1719,8 @@ public sealed record CreateFieldContactRequest(FieldContactRequest? Details)
 /// <param name="ExpectedVersion">The version the change began from; a save over a newer one is a 409 (concurrency).</param>
 public sealed record UpdateFieldContactRequest(FieldContactRequest? Details, string? Reason = null, Guid? ExpectedVersion = null)
 {
+    public override string ToString() => nameof(UpdateFieldContactRequest);
+
     public Modules.Records.Application.FieldContacts.Commands.UpdateFieldContactCommand ToCommand(Guid id) =>
         new(id, Details?.ToEntry()!, Reason, ExpectedVersion);
 }
@@ -1718,9 +1729,15 @@ public sealed record UpdateFieldContactRequest(FieldContactRequest? Details, str
 public sealed record FieldContactStepRequest(Guid? ExpectedVersion = null);
 
 /// <summary>A submitted field contact returned to its officer, with why.</summary>
-public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVersion = null);
+public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(ReturnFieldContactRequest);
+}
 
 /// <summary>A record to tie a field contact to.</summary>
 /// <param name="RecordType">Incident, Arrest or Citation.</param>
 /// <param name="Reason">Required of a reviewer who links another officer's contact, or one already reviewed.</param>
-public sealed record LinkFieldContactRequest(string? RecordType, Guid? RecordId, string? Reason = null);
+public sealed record LinkFieldContactRequest(string? RecordType, Guid? RecordId, string? Reason = null)
+{
+    public override string ToString() => nameof(LinkFieldContactRequest);
+}

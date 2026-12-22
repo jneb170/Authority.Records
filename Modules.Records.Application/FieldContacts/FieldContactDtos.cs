@@ -39,6 +39,9 @@ public sealed record FieldContactEntry
     /// list replaces them, and naming another reporting officer is a reviewer's.
     /// </summary>
     public IReadOnlyList<OfficerChoice>? Officers { get; init; }
+
+    /// <summary>Without what was typed or who was there, as the two lines' below: a log line that names one says nothing of it.</summary>
+    public override string ToString() => $"{nameof(FieldContactEntry)} {{ Kind = {Kind} }}";
 }
 
 /// <summary>A person on a contact as a form sends them (D4): a name record, or a description of someone not identified.</summary>
@@ -60,6 +63,8 @@ public sealed record FieldContactPersonEntry
 
     /// <summary>The position, from 1, of the vehicle they were in among <see cref="FieldContactEntry.Vehicles"/>.</summary>
     public int? VehicleNumber { get; init; }
+
+    public override string ToString() => $"{nameof(FieldContactPersonEntry)} {{ Role = {Role} }}";
 }
 
 /// <summary>A vehicle on a contact as a form sends it (D5): a vehicle record, or the plate seen or a description.</summary>
@@ -74,6 +79,8 @@ public sealed record FieldContactVehicleEntry
     /// <summary>The plate's state (postal code).</summary>
     public string? PlateStateCode { get; init; }
     public string? Description { get; init; }
+
+    public override string ToString() => nameof(FieldContactVehicleEntry);
 }
 
 /// <summary>

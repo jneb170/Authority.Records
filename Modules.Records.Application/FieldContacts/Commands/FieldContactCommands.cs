@@ -191,13 +191,14 @@ public sealed class FieldContactEntryValidator : AbstractValidator<FieldContactE
             .Must(p => p.Count <= FieldContact.MaxPersons).WithMessage($"A contact has at most {FieldContact.MaxPersons} people.")
             .Must(p => p.All(person => person is not null)).WithMessage("Say who each person was.")
             .Must((x, p) => p.Count > 0 || x.Vehicles is { Count: > 0 }).WithMessage("A contact needs at least one person or vehicle.");
+        // Each line only of a list within its limit, so a body with a million of them makes one message, not a million.
         RuleForEach(x => x.Persons).Where(p => p is not null).ChildRules(p =>
         {
             p.RuleFor(x => x.Role).IsInEnum().WithMessage("Say what each person was to the contact.");
             p.RuleFor(x => x.NameId).NotEqual(Guid.Empty).WithMessage("The person's name record is not known.");
             p.RuleFor(x => x.LineId).NotEqual(Guid.Empty).WithMessage("The line to keep is not known.");
             p.RuleFor(x => x.DescriptionAtTime).MaximumLength(FieldContact.DescriptionMaxLength);
-        });
+        }).When(x => x.Persons?.Count <= FieldContact.MaxPersons);
         RuleFor(x => x.Vehicles).Cascade(CascadeMode.Stop).NotNull()
             .Must(v => v.Count <= FieldContact.MaxVehicles).WithMessage($"A contact has at most {FieldContact.MaxVehicles} vehicles.")
             .Must(v => v.All(vehicle => vehicle is not null)).WithMessage("Give a vehicle's plate or describe it.");
@@ -209,7 +210,7 @@ public sealed class FieldContactEntryValidator : AbstractValidator<FieldContactE
             v.RuleFor(x => x.PlateNumber).MaximumLength(2 * Domain.Common.VehicleNumbers.PlateMaxLength);
             v.RuleFor(x => x.PlateStateCode).MaximumLength(VehiclePlate.CodeMaxLength);
             v.RuleFor(x => x.Description).MaximumLength(FieldContact.DescriptionMaxLength);
-        });
+        }).When(x => x.Vehicles?.Count <= FieldContact.MaxVehicles);
         RuleFor(x => x.Actions).Cascade(CascadeMode.Stop).NotNull()
             .Must(a => a.Count <= FieldContact.MaxActions).WithMessage($"A contact has at most {FieldContact.MaxActions} actions.")
             .Must(a => a.All(action => action is not null)).WithMessage($"An action {UnknownChoice}")
@@ -218,7 +219,7 @@ public sealed class FieldContactEntryValidator : AbstractValidator<FieldContactE
         {
             a.RuleFor(x => x.ActionId).NotEmpty().WithMessage($"An action {UnknownChoice}");
             a.RuleFor(x => x.Basis).MaximumLength(FieldContact.LegalBasisMaxLength);
-        });
+        }).When(x => x.Actions?.Count <= FieldContact.MaxActions);
         RuleFor(x => x.Officers).Must(o => o!.All(officer => officer is not null)).When(x => x.Officers is not null)
             .WithMessage("Name each officer.");
     }

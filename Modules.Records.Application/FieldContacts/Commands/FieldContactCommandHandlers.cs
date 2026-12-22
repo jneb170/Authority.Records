@@ -37,7 +37,7 @@ public sealed class FieldContactServices(
         AgencySettings.ReadAsync(Db, contact.AgencyId, cancellationToken);
 
     internal Task<FieldContactSubmitRules> RulesAsync(FieldContact contact, AgencySettings settings, CancellationToken cancellationToken) =>
-        FieldContactRules.SubmitRulesAsync(Db, contact.AgencyId, settings, cancellationToken);
+        FieldContactRules.SubmitRulesAsync(Db, contact.AgencyId, settings, cancellationToken, contact);
 
     internal Task EnsureMayLockAsync(FieldContact contact, CancellationToken cancellationToken) =>
         FieldContactAuthority.EnsureMayLockAsync(Db, currentUser, Tenant.GetUserId(), contact, cancellationToken);
@@ -119,16 +119,21 @@ public sealed class FieldContactReviewHandlers(FieldContactServices services) :
     IRequestHandler<ReviewFieldContactCommand, FieldContactSavedDto>,
     IRequestHandler<ReturnFieldContactCommand, FieldContactSavedDto>
 {
-    /// <summary>The refusal of a review by the officer whose contact it is, where the agency keeps the two apart.</summary>
+    /// <summary>The refusal of a review by the officer whose contact it is or who submitted it, where the agency keeps the two apart.</summary>
     public const string OwnContactCode = "field-contact.review.own";
 
     public async Task<FieldContactSavedDto> Handle(ReviewFieldContactCommand request, CancellationToken cancellationToken)
     {
         var (contact, authority) = await services.FindAsync(request.FieldContactId, request.ExpectedVersion, cancellationToken);
         var settings = await services.SettingsAsync(contact, cancellationToken);
-        // As a report's approval: the agency's rule that someone else than the author answers holds here too.
-        if (authority.IsOwn && SeparationRules.IsOn(SeparationRules.AuthorApprover, settings))
-            throw new DomainException(OwnContactCode, "This is your own contact, so another reviewer marks it reviewed.");
+        // The agency's rule that someone else than a report's author approves it holds here too, so that one person never
+        // makes a contact and passes it: not the officer whose contact it is, nor whoever submitted it for them. A reviewer who
+        // changed the draft may, once its officer has submitted it and so answered for what it says.
+        if ((authority.IsOwn || contact.SubmittedByUserId == services.Tenant.GetUserId())
+            && SeparationRules.IsOn(SeparationRules.AuthorApprover, settings))
+            throw new DomainException(OwnContactCode, authority.IsOwn
+                ? "This is your own contact, so another reviewer marks it reviewed."
+                : "You submitted this contact, so another reviewer marks it reviewed.");
         contact.MarkReviewed(services.Modification);
         await services.Db.SaveChangesAsync(cancellationToken);
         return FieldContactRules.Saved(contact, settings);
@@ -173,8 +178,9 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
     {
         var (contact, authority) = await services.FindAsync(request.FieldContactId, expectedVersion: null, cancellationToken);
         // The tie first: a refusal of the caller's standing or a missing reason would say that a tie they do not see is there.
+        // One to a record since deleted is taken away by whoever could read it before, or it could never be.
         if (!contact.Links.Any(l => l.RecordType == request.RecordType && l.RecordId == request.RecordId)
-            || !await IsVisibleAsync(request.RecordType, request.RecordId, cancellationToken))
+            || !await IsVisibleAsync(request.RecordType, request.RecordId, cancellationToken, deletedOrNot: true))
             throw new DomainException(LinkNotFoundCode, "The contact is not linked to that record.");
         authority.EnsureMayLink(request.RecordType, request.Reason);
 
@@ -185,13 +191,20 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
         return FieldContactRules.Saved(contact, settings);
     }
 
-    private Task<bool> IsVisibleAsync(string recordType, Guid id, CancellationToken cancellationToken) => recordType switch
+    private Task<bool> IsVisibleAsync(string recordType, Guid id, CancellationToken cancellationToken, bool deletedOrNot = false)
     {
-        InvolvementOwnerTypes.Incident => services.Db.Incidents.WhereVisibleTo(services.Db.Access).AnyAsync(r => r.Id == id, cancellationToken),
-        InvolvementOwnerTypes.Arrest => services.Db.Arrests.WhereVisibleTo(services.Db.Access).AnyAsync(r => r.Id == id, cancellationToken),
-        InvolvementOwnerTypes.Citation => services.Db.Citations.WhereVisibleTo(services.Db.Access).AnyAsync(r => r.Id == id, cancellationToken),
-        _ => Task.FromResult(false),
-    };
+        var (db, access) = (services.Db, services.Db.Access);
+        return recordType switch
+        {
+            InvolvementOwnerTypes.Incident => (deletedOrNot ? db.Incidents.WhereReadableDeletedOrNot(access) : db.Incidents.WhereVisibleTo(access))
+                .AnyAsync(r => r.Id == id, cancellationToken),
+            InvolvementOwnerTypes.Arrest => (deletedOrNot ? db.Arrests.WhereReadableDeletedOrNot(access) : db.Arrests.WhereVisibleTo(access))
+                .AnyAsync(r => r.Id == id, cancellationToken),
+            InvolvementOwnerTypes.Citation => (deletedOrNot ? db.Citations.WhereReadableDeletedOrNot(access) : db.Citations.WhereVisibleTo(access))
+                .AnyAsync(r => r.Id == id, cancellationToken),
+            _ => Task.FromResult(false),
+        };
+    }
 }
 
 public sealed class FieldContactDeletionHandlers(FieldContactServices services) :

@@ -34,9 +34,12 @@ internal static class FieldContactRules
             ?? throw new InvalidOperationException(NotFoundMessage);
     }
 
-    /// <summary>What a submitted contact of the agency needs (D7): its setting, and its list's frisk and search actions.</summary>
+    /// <summary>
+    /// What a submitted contact of the agency needs (D7): its setting, its list's frisk and search actions, and, for
+    /// <paramref name="contact"/>, which of the citations it is linked to are deleted.
+    /// </summary>
     public static async Task<FieldContactSubmitRules> SubmitRulesAsync(
-        IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken, FieldContact? contact = null)
     {
         string[] values = [FieldContactActions.Frisk, FieldContactActions.SearchPerson, FieldContactActions.SearchVehicle];
         var actions = await db.PicklistItems.AsNoTracking()
@@ -45,7 +48,21 @@ internal static class FieldContactRules
             .ToListAsync(cancellationToken);
         return new FieldContactSubmitRules(
             FieldContactSettings.BasisRequiredKinds.FromSetting(settings.Effective(ConfigurationKeys.FieldContactBasisRequiredKinds)),
-            actions.ToHashSet());
+            actions.ToHashSet(),
+            await DeletedCitationsAsync(db, contact, cancellationToken));
+    }
+
+    private static async Task<IReadOnlySet<Guid>> DeletedCitationsAsync(IApplicationDbContext db, FieldContact? contact, CancellationToken cancellationToken)
+    {
+        var linked = contact?.Links.Where(l => l.RecordType == InvolvementOwnerTypes.Citation).Select(l => l.RecordId).ToList() ?? [];
+        if (linked.Count == 0)
+            return new HashSet<Guid>();
+        // Read to decide: the contact's officer may not be one who sees deleted citations, and is told only that a basis is needed.
+        var deleted = await db.Citations.AsNoTracking().ReadToDecide(db.Access)
+            .Where(c => linked.Contains(c.Id) && c.IsDeleted)
+            .Select(c => new { c.Id })
+            .ToListAsync(cancellationToken);
+        return deleted.Select(c => c.Id).ToHashSet();
     }
 
     /// <summary>Where the contact stands after a change, for the caller's next one.</summary>
@@ -239,9 +256,15 @@ internal static class FieldContactRules
                 if (!db.Access.CanReadVehicles)
                     throw new UnauthorizedAccessException("Choosing a vehicle's record for a contact needs permission to read the vehicle index.");
                 var jurisdictionId = tenant.GetJurisdictionId();
-                var vehicle = await db.Vehicles.AsNoTracking().Include(v => v.Plates)
+                // Tracked and touched, so a delete (1.9 D19) or the loss of its last identifier (1.9 D1) saved meanwhile makes this
+                // a conflict, as a report's link does.
+                var vehicle = await db.Vehicles.Include(v => v.Plates)
                     .FirstOrDefaultAsync(v => v.Id == entry.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
                     ?? throw new InvalidOperationException("Vehicle not found.");
+                if (!vehicle.IsIdentified && await VehicleRules.IsOnAReportAsync(db, vehicle.Id, existing?.Id, cancellationToken))
+                    throw FieldContact.Invalid("Nothing identifies this vehicle (no VIN, plate or owner-applied number), so it belongs to one "
+                        + "report. Describe it on this contact instead.");
+                db.TouchConcurrencyToken(vehicle);
                 vehicleId = vehicle.Id;
                 copy = ReportVehicleSnapshot.Of(vehicle, PlateSeen(vehicle, entry), tenant.GetUserId());
             }
