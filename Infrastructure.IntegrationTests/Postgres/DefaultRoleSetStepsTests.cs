@@ -485,13 +485,28 @@ public sealed class DefaultRoleSetStepsTests
         await GrantsFieldContactsToEditedRolesAsync(h);
     }
 
+    /// <summary>
+    /// What the step gives, as the defaults held it when it was written, and not read from them: it has run on databases since,
+    /// so a later change of a default is another step's, never an edit of this one.
+    /// </summary>
     [Fact]
-    public void The_field_contact_step_gives_exactly_what_the_defaults_hold()
-        => Assert.Equal(
-            RoleNames.Agency.SelectMany(role => RolePermissions.For(role)
-                    .Where(p => p.StartsWith("fieldcontact.", StringComparison.Ordinal)).Select(p => (role, p, (string?)null)))
-                .Order(),
-            EditedRoleFieldContactGrant.Grants.Select(g => (g.Role, g.Permission, g.OnlyWith)).Order());
+    public void The_field_contact_step_gives_each_role_what_its_default_held_when_it_was_written()
+    {
+        Assert.Equal(
+            [
+                (RoleNames.Admin, "delete manage read review write"), (RoleNames.Analyst, "read"), (RoleNames.Command, "read"),
+                (RoleNames.InvestigationsSupervisor, "read write"), (RoleNames.Investigator, "read write"),
+                (RoleNames.Officer, "read write"), (RoleNames.Records, "manage read write"),
+                (RoleNames.RecordsSupervisor, "manage read write"), (RoleNames.Supervisor, "delete read review write"),
+            ],
+            EditedRoleFieldContactGrant.Grants
+                .GroupBy(g => g.Role)
+                .Select(g => (g.Key, string.Join(' ', g.Select(x => x.Permission.Replace("fieldcontact.", "")).Order(StringComparer.Ordinal))))
+                .OrderBy(g => g.Key, StringComparer.Ordinal));
+        Assert.All(EditedRoleFieldContactGrant.Grants, g => Assert.Null(g.OnlyWith));
+        // None gives a role more than its default holds.
+        Assert.All(EditedRoleFieldContactGrant.Grants, g => Assert.Contains(g.Permission, RolePermissions.For(g.Role)));
+    }
 
     private static async Task GrantsFieldContactsToEditedRolesAsync(AuditIntegrityHarness h)
     {

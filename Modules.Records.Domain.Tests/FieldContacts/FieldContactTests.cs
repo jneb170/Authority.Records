@@ -188,12 +188,20 @@ public sealed class FieldContactTests
         Refused(Details() with { Persons = [Unidentified(null)] }, "Describe a person who is not identified.");
         Refused(Details() with { Persons = [Unidentified("   ")] }, "Describe a person who is not identified.");
         Refused(Details() with { Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = Guid.NewGuid() }] },
-            "A person with a name record is kept with a copy of it, and nobody else is.");
-        Refused(Details() with { Persons = [Identified(Person()) with { NameId = null }] },
-            "A person with a name record is kept with a copy of it, and nobody else is.");
+            "A person with a name record is kept with a copy of it.");
         Refused(Details() with { Persons = [Unidentified() with { NameId = Guid.Empty }] }, "The person's name record is not known.");
         Refused(Details() with { Persons = [Unidentified() with { Role = default }] }, "Say what each person was to the contact.");
         Refused(Details() with { Persons = [Identified(Person(type: NameTypes.Business))] }, "A business cannot be a person on a contact.");
+    }
+
+    [Fact]
+    public void A_copy_from_a_record_with_no_name_record_says_who_the_person_was()
+    {
+        // A stop recorded from a citation whose defendant has no name record (amendment A5).
+        var person = Assert.Single(Create(Details() with { Persons = [Identified(Person()) with { NameId = null }] }).Persons);
+
+        Assert.Null(person.NameId);
+        Assert.NotNull(person.Snapshot);
     }
 
     [Fact]

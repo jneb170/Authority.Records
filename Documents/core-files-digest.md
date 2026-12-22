@@ -60,12 +60,12 @@ query from the user's permissions and scopes. Read the class comment (7-48) firs
 
 | Lines | Member | What it is |
 |---|---|---|
-| 50-110 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles), the deleted-types flags and the restriction sources. |
-| 112-200 | `ScopeFor` (117), `Effective` (120), `ReadScopeOf` (138), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
-| 196-274 | restricted-access qualification, `UnqualifiedOn` (219), `UnqualifiedOnCase` (238), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. |
-| 309-318 | `WithRestrictionSources` | The context supplies the tables the check reads. |
-| 320-380 | `AgencyId`, `UserId`, `CanRead*` and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); the deleted flags need the type's delete permission as well (D30). |
-| **393-499** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
+| 50-112 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles, field contacts), the deleted-types flags and the restriction sources. |
+| 114-202 | `ScopeFor` (119), `Effective` (122), `ReadScopeOf` (140), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
+| 198-276 | restricted-access qualification, `UnqualifiedOn` (221), `UnqualifiedOnCase` (240), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. |
+| 311-320 | `WithRestrictionSources` | The context supplies the tables the check reads. |
+| 322-390 | `AgencyId`, `UserId`, `CanRead*` and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); the deleted flags need the type's delete permission as well (D30). |
+| **404-514** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
 | 515-576 | `AllOf` (520), `CanReadOwner` (532), `CanSeeDeletedOwner` (550), owner-type lists, `DeletedRecordTypes` (577) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
 | 592-639 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 

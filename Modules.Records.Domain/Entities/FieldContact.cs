@@ -11,7 +11,9 @@ namespace Modules.Records.Domain.Entities;
 
 /// <summary>
 /// A person on a contact as entered (D4): identified by a name record, with the record's copy as it is now, or
-/// unidentified, with a description. <see cref="VehicleNumber"/> is the position, from 1, of the vehicle they were in.
+/// unidentified, with a description. A copy may stand without a name record: a stop recorded from a citation or arrest that
+/// has none takes the copy that record holds (A5). <see cref="VehicleNumber"/> is the position, from 1, of the vehicle they
+/// were in.
 /// </summary>
 public sealed record FieldContactPersonInput
 {
@@ -339,7 +341,7 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
 
 /// <summary>
 /// A person on a contact (D4), in the order entered: the name record when identified, the copy of it taken when the person
-/// was put on the contact, and how they looked at the time. Someone unidentified has a description and no name record, and
+/// was put on the contact, and how they looked at the time. Someone unidentified has a description and no copy, and
 /// nothing says why: a person not under arrest need not identify themselves.
 /// </summary>
 public sealed class FieldContactPerson
@@ -351,7 +353,10 @@ public sealed class FieldContactPerson
 
     public Guid? NameId { get; private set; }
 
-    /// <summary>The person as the name record described them then; null for someone unidentified.</summary>
+    /// <summary>
+    /// The person as the name record, or the citation or arrest the contact was recorded from, described them then; null for
+    /// someone unidentified.
+    /// </summary>
     public ReportPersonSnapshot? Snapshot { get; private set; }
 
     /// <summary>The estimated age (<see cref="EstimatedAge"/>), when the date of birth is not known.</summary>
@@ -373,8 +378,8 @@ public sealed class FieldContactPerson
             throw FieldContact.Invalid("Say what each person was to the contact.");
         if (input.NameId == Guid.Empty)
             throw FieldContact.Invalid("The person's name record is not known.");
-        if (input.NameId is null != input.Snapshot is null)
-            throw FieldContact.Invalid("A person with a name record is kept with a copy of it, and nobody else is.");
+        if (input.NameId is not null && input.Snapshot is null)
+            throw FieldContact.Invalid("A person with a name record is kept with a copy of it.");
         if (input.Snapshot?.IsBusiness == true)
             throw FieldContact.Invalid("A business cannot be a person on a contact.");
         var description = FieldContact.Clean(input.DescriptionAtTime, FieldContact.DescriptionMaxLength, "The description at the time");
