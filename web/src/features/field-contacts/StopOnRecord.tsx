@@ -2,7 +2,7 @@
 // warning while its data is missing, and one form that records the stop from what the record already says, asking only for
 // the state's questions and what the record lacks. Shown only where the agency's state asks for a stop's data, so nothing
 // here, or in what it asks, reaches an agency of another state.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ClipboardList, Link2 } from 'lucide-react';
@@ -78,6 +78,7 @@ export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps)
   });
   const [open, setOpen] = useState<'record' | 'link'>();
   const [result, setResult] = useState<{ number: number; missing: string[]; linked: boolean }>();
+  const heading = useRef<HTMLHeadingElement>(null);
   if (!mayRead || !questions) return null;
 
   const noun = record.type.toLowerCase();
@@ -88,14 +89,19 @@ export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps)
     contacts !== undefined &&
     !hasStop;
   const when = (at: string) => formatInstant(utcInstant(at), settings.timeZoneId, settings.timeDisplayFormat);
-  const done = (number: number, missing: string[], linked: boolean) => {
+  // What had the keyboard focus goes with the form: the focus stays in the section, not on the page.
+  const close = () => {
     setOpen(undefined);
+    heading.current?.focus();
+  };
+  const done = (number: number, missing: string[], linked: boolean) => {
+    close();
     setResult({ number, missing, linked });
   };
 
   return (
     <section className={styles.card} aria-labelledby={`${noun}-stop-title`}>
-      <h2 id={`${noun}-stop-title`} className={styles.cardTitle} tabIndex={-1}>
+      <h2 ref={heading} id={`${noun}-stop-title`} className={styles.cardTitle} tabIndex={-1}>
         Motor vehicle stop
       </h2>
       <div className={styles.stack}>
@@ -176,7 +182,7 @@ export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps)
             settings={settings}
             questions={questions}
             isEditing={isEditing}
-            onCancel={() => setOpen(undefined)}
+            onCancel={close}
             onDone={(n, missing) => done(n, missing, false)}
           />
         )}
@@ -245,6 +251,9 @@ function RecordStop({
     beforeUnload: () => typed && !saved.current,
   });
   const [discarding, setDiscarding] = useState(false);
+  // The button that opened the form is gone: the form's own title takes the focus.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
 
   const ask = asked(stop, questions);
   // A citation says why the vehicle was stopped, so the basis is asked only where the server wants the officer's own
@@ -333,6 +342,9 @@ function RecordStop({
         void submit();
       }}
     >
+      <h3 ref={title} tabIndex={-1} className={styles.subTitle}>
+        Record the stop
+      </h3>
       <ErrorSummary<Record<string, string>>
         formId={formId}
         errors={{ ...own, ...summary.errors } as never}

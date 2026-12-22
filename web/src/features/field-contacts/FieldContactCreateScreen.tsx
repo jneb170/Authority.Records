@@ -186,7 +186,7 @@ function CreateForm({ settings, options }: { settings: AgencySettings; options: 
         title="New field contact"
         meta="A stop, a detention or a talk on the street, whether or not a report follows."
       />
-      {draft && (
+      {draft && !sending && (
         <StatusMessage kind="warning">
           Field contact #{draft.recordNumber} is saved as a draft, but not all of it. Correct what is named below and
           save again: it goes on with the same contact.

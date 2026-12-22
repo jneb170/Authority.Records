@@ -211,6 +211,20 @@ describe('recording the stop', () => {
     expect(within(result).getByRole('radio', { name: 'WARN words' })).toBeChecked();
   });
 
+  it('keeps the keyboard focus in the section as the form opens and closes', async () => {
+    recordStopContact.mockResolvedValue({ contact: { recordNumber: 70009 }, missing: [] });
+    show();
+    const section = await screen.findByRole('heading', { name: 'Motor vehicle stop' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Record stop data' }));
+    expect(screen.getByRole('heading', { name: 'Record the stop' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(section).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Record stop data' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Record the stop' }));
+    await screen.findByText(/Field contact #70009 is recorded/);
+    expect(section).toHaveFocus();
+  });
+
   it('links a stop recorded before by its number', async () => {
     recordStopContact.mockRejectedValueOnce(new ApiProblem(404, { status: 404, code: 'not-found' }));
     recordStopContact.mockResolvedValueOnce({ contact: { recordNumber: 70003 }, missing: [] });

@@ -141,9 +141,6 @@ export function toAnswers(v: StopValues, options: StopDataOptions, held?: { text
   };
 }
 
-/** Whether the two forms' answers differ, by what would be sent. */
-export const sameAnswers = (a: StopAnswers, b: StopAnswers) => JSON.stringify(a) === JSON.stringify(b);
-
 /** Whether any question is answered. */
 export const anyAnswer = (v: StopValues) => Object.values(v).some((x) => x !== '');
 
