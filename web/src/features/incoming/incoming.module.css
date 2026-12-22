@@ -1,0 +1,381 @@
+/* The review queue: the list, and the one that is open beside it. */
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.secondaryLink:hover {
+  background: var(--color-surface-sunken);
+}
+
+.queue {
+  display: grid;
+  grid-template-columns: 20rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  outline: none;
+}
+
+.listPane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.item:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* The router says `page` on the link to the address on screen, over what the list asks for. */
+.item[aria-current] {
+  border-color: var(--color-accent);
+  box-shadow: inset var(--space-1) 0 0 var(--color-accent);
+}
+
+.itemHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.itemTitle {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.itemSub {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+
+.age,
+.overdue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.age svg,
+.overdue svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.overdue {
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.note {
+  max-width: 44rem;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.keys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.empty,
+.none {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.end {
+  margin: 0;
+  font-weight: 600;
+}
+
+.end:not(:empty) {
+  margin-bottom: var(--space-3);
+}
+
+.panel {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.panelTitle {
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-600);
+  overflow-wrap: anywhere;
+}
+
+.panelMeta {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.panelMeta strong {
+  color: var(--color-text);
+}
+
+.reportLine {
+  margin: 0 0 var(--space-3);
+}
+
+/* On a wide screen the list is beside it. */
+.back {
+  display: none;
+}
+
+.back svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: var(--space-4) 0;
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-2);
+}
+
+.reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+  outline: none;
+}
+
+.choice[data-selected] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
+}
+
+.choice[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.radioDot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.1rem;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+[data-selected] > .radioDot {
+  border-color: var(--color-accent);
+}
+
+[data-selected] > .radioDot::after {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.from {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.blank {
+  font-style: italic;
+  font-weight: 400;
+}
+
+.earlier {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.ownBox {
+  max-width: 28rem;
+  margin-top: var(--space-3);
+}
+
+.theirPlace {
+  margin: var(--space-2) 0 0;
+}
+
+.fieldProblem,
+.formProblem {
+  margin: var(--space-2) 0 0;
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.proposed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.proposed dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.proposed dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.proposed .earlier {
+  font-weight: 400;
+}
+
+.maybe {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.maybe h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-400);
+}
+
+.maybe .note {
+  margin-bottom: var(--space-3);
+}
+
+.reports {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary {
+  margin: var(--space-4) 0 0;
+}
+
+.answerBar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.actions {
+  margin-top: var(--space-3);
+}
+
+.inlineIcon {
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: var(--space-1);
+  vertical-align: -0.1em;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Too narrow for both: the list, or the one that is open with the way back. */
+@media (max-width: 64rem) {
+  .queue {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .queue[data-open='true'] .listPane {
+    display: none;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-target);
+  }
+}

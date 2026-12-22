@@ -1,0 +1,80 @@
+// Suggestions as the API gives them, for the queue's tests: everything on them is made up.
+import type { Suggestion, SuggestionItem } from './api';
+
+export const anItem = (change: Partial<SuggestionItem> = {}): SuggestionItem => ({
+  id: 's1',
+  kind: 'NewReport',
+  status: 'Waiting',
+  canAnswer: true,
+  revision: 1,
+  connectionId: 'c1',
+  connectionName: 'Example CAD',
+  callId: 'call1',
+  callNumber: '26-1001',
+  callReceivedUtc: '2026-12-20T20:05:30Z',
+  callType: 'THEFT',
+  callAddress: '100 Main St',
+  incidentId: null,
+  recordNumber: null,
+  incidentNum: null,
+  fields: ['call-number', 'received-at', 'address', 'city'],
+  madeUtc: '2026-12-20T20:06:00Z',
+  refreshedUtc: null,
+  overdue: false,
+  lastRefusal: null,
+  lastRefusedBy: null,
+  lastRefusedUtc: null,
+  rejection: null,
+  answeredBy: null,
+  answeredUtc: null,
+  undoneBy: null,
+  undoneUtc: null,
+  ...change,
+});
+
+export const aNewReport = (change: Partial<Suggestion> = {}, item: Partial<SuggestionItem> = {}): Suggestion => ({
+  suggestion: anItem(item),
+  values: [
+    { field: 'call-number', value: '26-1001', earlier: null },
+    { field: 'received-at', value: '2026-12-20T20:05:30Z', earlier: null },
+    { field: 'address', value: '100 Main St', earlier: null },
+    { field: 'city', value: 'Plano', earlier: null },
+  ],
+  report: null,
+  rejectionReasons: ['NoReportNeeded', 'AlreadyReported', 'DuplicateCall', 'OtherAgency', 'WrongInformation'],
+  possibleReports: [],
+  possiblePlaces: [],
+  ...change,
+});
+
+export const aChange = (change: Partial<Suggestion> = {}, item: Partial<SuggestionItem> = {}): Suggestion => ({
+  suggestion: anItem({
+    id: 's2',
+    kind: 'ReportChange',
+    incidentId: 'i1',
+    recordNumber: 41,
+    incidentNum: '2026-00041',
+    fields: ['received-at', 'address'],
+    ...item,
+  }),
+  values: [
+    { field: 'received-at', value: '2026-12-20T20:15:00Z', earlier: '2026-12-20T20:05:00Z' },
+    { field: 'address', value: '200 Oak Dr', earlier: '100 Main St' },
+  ],
+  report: {
+    incidentId: 'i1',
+    recordNumber: 41,
+    incidentNum: '2026-00041',
+    status: 'Draft',
+    reviewStatus: 'None',
+    version: 'v7',
+    callNumber: '26-1001',
+    reportedOnUtc: '2026-12-20T20:05:00Z',
+    locationId: 'place1',
+    address: '100 Main St',
+  },
+  rejectionReasons: ['ReportStands', 'WrongInformation'],
+  possibleReports: [],
+  possiblePlaces: [{ locationId: 'place2', address: '200 Oak Dr', commonPlaceName: null, recordNumber: 12 }],
+  ...change,
+});

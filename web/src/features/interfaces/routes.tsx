@@ -1,5 +1,5 @@
 // The interface engine's routes (roadmap 1G.0 PR 6), under Admin, Interfaces: the agency's connections, the connector
-// catalog, one connection, and under it (PR 7) its fields, its codes and the sample test. For holders of interface.read; anyone else gets "Page not found", and where the agency has
+// catalog, one connection, and under it (PR 7) its fields, its codes and the sample test, and (PR 8) a test file. The import of a live connection's file is under Calls (calls/routes.tsx). For holders of interface.read; anyone else gets "Page not found", and where the agency has
 // switched the module off the page says so (requireRead with ModuleCatalog's key, layout/areas.ts). React only: there is no
 // classic interfaces page.
 import { createRoute } from '@tanstack/react-router';
@@ -14,6 +14,7 @@ import { interfacesSearch, matchSearch } from './listSearch';
 import { MatchCodesScreen } from './MatchCodesScreen';
 import { MatchFieldsScreen } from './MatchFieldsScreen';
 import { SampleTestScreen } from './SampleTestScreen';
+import { TestFileScreen } from './TestFileScreen';
 
 /** ModuleCatalog.Interfaces: the module an agency can switch off. */
 const module = 'interfaces';
@@ -89,4 +90,18 @@ const sample = createRoute({
   },
 });
 
-export const interfaceRoutes = [home, catalog, connection, fields, codes, sample] as const;
+const testFile = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/test-file',
+  beforeLoad: readable,
+  // The upload being followed, so its result can be come back to.
+  validateSearch: z.object({ batch: z.guid().optional().catch(undefined) }),
+  component: function TestFileRoute() {
+    const { connectionId } = testFile.useParams();
+    const { batch } = testFile.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <TestFileScreen key={connectionId} connectionId={connectionId} batchId={batch} />;
+  },
+});
+
+export const interfaceRoutes = [home, catalog, connection, fields, codes, sample, testFile] as const;
