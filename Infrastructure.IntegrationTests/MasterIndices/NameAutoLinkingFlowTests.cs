@@ -127,7 +127,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == "RegionSettingChanged"));
-        Assert.False(await db.JurisdictionConfigurations.AnyAsync());
+        Assert.False(await db.JurisdictionSettings.AnyAsync());
     }
 
     [Fact]

@@ -311,30 +311,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         Assert.All(save.Agencies, a => Assert.False(a.RegionValueRefused)); // it is used all the same (PR 4a)
     }
 
-    // ---- The stores ----
-
-    /// <summary>D14: until PR 4b drops them, the old columns are written in the same save, so the previous image still sees the value.</summary>
-    [Fact]
-    public async Task The_old_columns_follow_the_rows_until_they_are_dropped()
-    {
-        await SetAsync(ConfigurationKeys.HotkeyNew, " alt + b ", locked: false);
-        await SetAsync(Save, "Ctrl+Shift+S", locked: true);
-        await SetAsync(Links, "On", locked: false);
-        await SetAsync(Closes, "On", locked: false);
-
-        Assert.Equal(
-            [(Links, "On", false), (ConfigurationKeys.HotkeyNew, "Alt+B", false), (Save, "Ctrl+Shift+S", true), (Closes, "On", false)],
-            await RowsAsync());
-        var columns = await ColumnsAsync();
-        Assert.Equal(("Alt+B", null, "Ctrl+Shift+S", null, true, true, false), (
-            columns.HotkeyNew, columns.HotkeyModify, columns.HotkeySave, columns.HotkeyRelease,
-            columns.AutoLinkNamesOnDefinitiveIdentifier, columns.MustCloseAllArrests, columns.MustCloseAllCitations));
-
-        foreach (var key in new[] { ConfigurationKeys.HotkeyNew, Save, Links, Closes })
-            await ResetAsync(key);
-        columns = await ColumnsAsync();
-        Assert.Equal((null, null, false, false), (columns.HotkeyNew, columns.HotkeySave, columns.AutoLinkNamesOnDefinitiveIdentifier, columns.MustCloseAllArrests));
-    }
+    // ---- The store ----
 
     /// <summary>Set again after a reset, a value goes back to the row it had: the unique index still holds it. Its lock does not come back.</summary>
     [Fact]
@@ -403,9 +380,9 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         }
     }
 
-    /// <summary>Two first values, of two settings, share the region's one row of old columns until PR 4b drops them.</summary>
+    /// <summary>Two first values, of two settings, are two rows with nothing in common, so both are kept.</summary>
     [Fact]
-    public async Task The_second_of_two_first_values_at_once_is_told_too()
+    public async Task Two_first_values_of_two_settings_at_once_are_both_saved()
     {
         await using var one = CreateDb();
         await using var two = CreateDb();
@@ -413,16 +390,14 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         var second = await FirstValueAsync(two, ConfigurationKeys.HotkeyNew, "Alt+B");
 
         await first.SaveAsync(CancellationToken.None);
-        var refused = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveAsync(CancellationToken.None));
+        await second.SaveAsync(CancellationToken.None);
 
-        Assert.StartsWith("Someone else changed these settings", refused.Message, StringComparison.Ordinal);
-        Assert.Equal([(Save, "Alt+G", false)], await RowsAsync());
+        Assert.Equal([(ConfigurationKeys.HotkeyNew, "Alt+B", false), (Save, "Alt+G", false)], await RowsAsync());
 
         async Task<RegionSettingRows> FirstValueAsync(AppDbContext db, string key, string keys)
         {
             var rows = await RegionSettingRows.LoadAsync(db, JurisdictionId, [key], CancellationToken.None);
             rows.Set(key, keys, locked: false, UserA);
-            await RegionSettingColumns.WriteAsync(db, JurisdictionId, key, keys, CancellationToken.None);
             return rows;
         }
     }
@@ -440,34 +415,6 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         var failed = await Assert.ThrowsAsync<DbUpdateException>(() => rows.SaveAsync(CancellationToken.None));
 
         Assert.Contains("no room", failed.InnerException!.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// After a rollback the previous image changes the columns alone, and the copy does not run again. What is in use is the
-    /// rows; the change is made again there, is recorded, and puts the two stores together.
-    /// </summary>
-    [Fact]
-    public async Task A_change_made_on_the_previous_image_is_made_again_in_the_rows()
-    {
-        await using (var db = CreateDb())
-        {
-            var config = new JurisdictionConfiguration(JurisdictionId, false, false);
-            config.SetNameAutoLinking(true);
-            config.UpdateHotkeys(null, null, "Alt+G", null);
-            db.JurisdictionConfigurations.Add(config);
-            await db.SaveChangesAsync();
-        }
-        Assert.Equal((SettingSource.Default, "Off"), await InUseAsync(AgencyA, Links));
-
-        // Left off: nothing changes for anyone, so nothing is recorded, and the column follows.
-        await SetAsync(Links, "Off", locked: false);
-        Assert.Empty(await ChangesAsync());
-        Assert.False((await ColumnsAsync()).AutoLinkNamesOnDefinitiveIdentifier);
-
-        await SetAsync(Links, "On", locked: false);
-        await SetAsync(Save, "Alt+G", locked: false);
-        Assert.Equal(2, (await ChangesAsync()).Count);
-        Assert.Equal([(Links, "On", false), (Save, "Alt+G", false)], await RowsAsync());
     }
 
     // ---- The agency's own shortcuts ----
@@ -661,12 +608,6 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         await using var db = CreateDb();
         return [.. (await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking().Where(c => c.AgencyId == agency && !c.IsDeleted && c.Key != ConfigurationKeys.ReportApprovalRequired).ToListAsync())
             .Select(c => (c.Key, c.Value)).OrderBy(c => c.Key, StringComparer.Ordinal)];
-    }
-
-    private async Task<JurisdictionConfiguration> ColumnsAsync()
-    {
-        await using var db = CreateDb();
-        return await db.JurisdictionConfigurations.AsNoTracking().SingleAsync(c => c.JurisdictionId == JurisdictionId);
     }
 
     private async Task<List<AuditLogReadModel>> ChangesAsync()

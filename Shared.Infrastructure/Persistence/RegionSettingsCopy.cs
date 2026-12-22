@@ -7,21 +7,26 @@ using Modules.Records.Domain.Common;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Copies seven of the region's values, once, from their columns of <see cref="JurisdictionConfiguration"/> to rows of
+/// Copies seven of the region's values, once, from their old columns of <c>JurisdictionConfigurations</c> to rows of
 /// <c>JurisdictionSettings</c> (roadmap 3.11 PR 4a, D12 and D14): the four shortcuts, name auto-linking and the two close
 /// rules that are read. The Maps key stays a column (D13), and <c>MustCloseArrestsBeforeIncidentClose</c>, which nothing
 /// reads, is not moved.
 /// <para>
+/// The columns are no longer in the model (PR 4b-1), so they are read by SQL, for an installation that comes here from a
+/// version before PR 4a. PR 4b-2, which drops them, takes this step away. A database that version built has neither the
+/// columns nor this step's mark, and this version still has to start on it if it is put back, so there it copies nothing.
+/// </para>
+/// <para>
 /// A row is written only for a value that differs from the product's default (D36), so a region that chose nothing has no
 /// row. A shortcut is copied exactly as stored, rules or no rules, because it is the one its officers press today. The
-/// columns are not touched: the previous image reads them, and until PR 4b both are written.
+/// columns are not touched.
 /// </para>
 /// <para>
 /// Unlike the other one-time steps, a failure stops the start (<see cref="OneTimeDataStep"/>, <c>required</c>). Every reader
 /// has moved to the rows, so starting without them would switch a region's close rules and name linking off with nobody told.
-/// A deploy then rolls back by itself, and nothing of the step is kept. What it cannot see is a change made on the previous
-/// image after it ran: that change is in the column alone, and is made again on its page. It takes the previous image on a
-/// database the step has marked: an image put back by hand, a restore that failed, or <c>deploy.sh rollback</c> after the
+/// A deploy then rolls back by itself, and nothing of the step is kept. What it cannot see is a change made after it ran on an
+/// image from before PR 4a: that change is in the column alone, and is made again on its page. It takes such an image on a
+/// database the step has marked: one put back by hand, a restore that failed, or <c>deploy.sh rollback</c> after the
 /// same release was deployed twice (its snapshot is then from after the copy). Any other rollback restores a database from
 /// before the copy, and the copy runs again with the next deploy.
 /// </para>
@@ -46,7 +51,11 @@ public static class RegionSettingsCopy
     /// <summary>Adds the rows to the context; the caller saves.</summary>
     internal static async Task CopyAsync(AppDbContext db, ILogger logger, CancellationToken cancellationToken)
     {
-        foreach (var config in await db.JurisdictionConfigurations.AsNoTracking().ToListAsync(cancellationToken))
+        // The tests' SQLite is built from the model, which never gives it the columns.
+        if (!db.Database.IsNpgsql() || !await db.Database.SqlQueryRaw<bool>(HasOldColumns).SingleAsync(cancellationToken))
+            return;
+
+        foreach (var config in await db.Database.SqlQueryRaw<OldColumns>(ReadOldColumns).ToListAsync(cancellationToken))
         {
             var values = Values(config);
             var rows = await RegionSettingRows.LoadAsync(db, config.JurisdictionId, values.Select(v => v.Key).ToList(), cancellationToken);
@@ -66,7 +75,32 @@ public static class RegionSettingsCopy
         }
     }
 
-    private static IReadOnlyList<(string Key, string? Value)> Values(JurisdictionConfiguration config) =>
+    // Each column had the name its setting's key has.
+
+    /// <summary>Whether any of the columns is there. PR 4b-2 drops them together; one alone missing must fail, not be passed over.</summary>
+    private const string HasOldColumns =
+        $"""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_attribute
+            WHERE attrelid = '"JurisdictionConfigurations"'::regclass AND NOT attisdropped
+              AND attname IN ('{ConfigurationKeys.HotkeyNew}', '{ConfigurationKeys.HotkeyModify}', '{ConfigurationKeys.HotkeySave}',
+                              '{ConfigurationKeys.HotkeyRelease}', '{ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier}',
+                              '{ConfigurationKeys.MustCloseAllArrests}', '{ConfigurationKeys.MustCloseAllCitations}')) AS "Value"
+        """;
+
+    private const string ReadOldColumns =
+        $"""
+        SELECT "JurisdictionId", "{ConfigurationKeys.HotkeyNew}", "{ConfigurationKeys.HotkeyModify}", "{ConfigurationKeys.HotkeySave}",
+               "{ConfigurationKeys.HotkeyRelease}", "{ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier}",
+               "{ConfigurationKeys.MustCloseAllArrests}", "{ConfigurationKeys.MustCloseAllCitations}"
+        FROM "JurisdictionConfigurations"
+        """;
+
+    private sealed record OldColumns(
+        Guid JurisdictionId, string? HotkeyNew, string? HotkeyModify, string? HotkeySave, string? HotkeyRelease,
+        bool AutoLinkNamesOnDefinitiveIdentifier, bool MustCloseAllArrests, bool MustCloseAllCitations);
+
+    private static IReadOnlyList<(string Key, string? Value)> Values(OldColumns config) =>
     [
         (ConfigurationKeys.HotkeyNew, config.HotkeyNew),
         (ConfigurationKeys.HotkeyModify, config.HotkeyModify),
