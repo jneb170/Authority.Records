@@ -25,8 +25,9 @@ namespace Modules.Records.UI.Demo;
 /// </list>
 /// </summary>
 /// <remarks>
-/// What a held call waits for is a person too, so it counts: a matching somebody broke is sent five calls and no more. One that
-/// makes every call "no report needed" would be sent calls for ever, so <see cref="MostInADay"/> bounds each connection.
+/// The newest messages count as waiting while they are held, so a matching somebody broke is sent five calls and no more; older
+/// held ones do not, so a few that nobody puts right never leave the queue empty. A matching that makes every call "no report
+/// needed" would be sent calls for ever, so <see cref="MostInADay"/> bounds each connection.
 /// </remarks>
 public sealed class NorthlineCadSimulator(
     IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<NorthlineCadSimulator> logger) : BackgroundService
@@ -141,8 +142,8 @@ public sealed class NorthlineCadSimulator(
             return [];
         var since = time.GetUtcNow().UtcDateTime.AddDays(-1);
         var today = await messages.CountAsync(m => m.ReceivedUtc >= since, cancellationToken);
-        var held = await messages.CountAsync(m =>
-            (m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed) && m.ContentClearedUtc == null, cancellationToken);
+        var held = (await messages.OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.SourceMessageId).Take(KeptWaiting)
+            .Select(m => m.Outcome).ToListAsync(cancellationToken)).Count(o => o is InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed);
         var waiting = held + await WaitingAsync(db, connection, cancellationToken);
         if (waiting >= TopUpBelow)
             return [];

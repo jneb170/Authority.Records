@@ -12,8 +12,8 @@ namespace Shared.Infrastructure.Interfaces.Simulators;
 /// <c>NorthlineCadSimulator</c>), so nothing reaches another system and going live needs no agreement (D3, D5).
 /// </summary>
 /// <remarks>
-/// Registered only where the demo is on (<see cref="InterfaceConnectorRegistration.AddInterfaceSimulators"/>): an agency's own
-/// installation never offers it.
+/// Registered only where the demo is on (<see cref="InterfaceConnectorRegistration.AddInterfaceSimulators"/>): a host
+/// with the demo off never offers it.
 /// </remarks>
 public sealed class NorthlineCadConnector(IInterfaceFileReader files) : IInterfaceReceiver
 {

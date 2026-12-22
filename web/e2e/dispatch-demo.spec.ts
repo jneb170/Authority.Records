@@ -89,10 +89,16 @@ test('connects the simulated dispatch system from a sample, and its calls arrive
   await expect(async () => {
     await page.goto('/app/admin/interfaces');
     await expect(row).toContainText('Nothing', { timeout: 2_000 });
-    await expect(row).toContainText('12', { timeout: 2_000 });
+    await expect(row.getByText('12', { exact: true })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
   await page.goto('/app/incoming');
-  await expect(page.getByRole('link', { name: /^New report.*HIT RUN/ }).last()).toBeVisible();
+  // The longest waiting come first, so the last is this connection's: the seeded one's wait there too.
+  await page
+    .getByRole('link', { name: /^New report.*HIT RUN/ })
+    .last()
+    .click();
+  await expect(page.getByRole('heading', { level: 2, name: /^HIT RUN, call N\d+$/ })).toBeVisible();
+  await expect(page.getByText(`from ${name}.`, { exact: false })).toBeVisible();
 
   await page.goto('/app/admin/interfaces');
   await row.click();

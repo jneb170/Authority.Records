@@ -139,8 +139,9 @@ async function checkVisitorFlow() {
       await settleReact(t.page);
     });
 
-    // The dispatch interface (roadmap 1G.0 PR 10): a call in the list means the seeded connection, the simulator and the
-    // inbound worker all work. They start with the host, so a fresh database has its first calls some seconds later. The
+    // The dispatch interface (roadmap 1G.0 PR 10): on a fresh database a call in the list means the seeded connection, the
+    // simulator and the inbound worker all work; they start with the host, so its first calls come some seconds later. On one
+    // kept over a deploy the calls may be from before it, so there the step proves the data and the two screens only. The
     // calls are checked and not the queue's suggestions, which visitors answer and an administrator may pause: neither is
     // a reason to roll a deploy back. Nor is the module switched off (Demo__DisabledModules, or the modules screen).
     await step('dispatch calls and review queue', async () => {

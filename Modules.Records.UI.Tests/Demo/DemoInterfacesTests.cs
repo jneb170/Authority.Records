@@ -92,11 +92,16 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         Assert.Equal(numbers.Count, numbers.Distinct().Count());
         Assert.Contains("N" + (NorthlineCadSimulator.FirstNumber + DemoDispatchCalls.Opening.Count + DemoDispatchCalls.Trial.Count - 4 + 2), numbers);
 
-        // One a person broke: its messages held for want of a matching count as waiting, so it is not sent more and more.
+        // One a person broke: its newest messages, held for want of a matching, count as waiting, so it is not sent more and more.
         await AnswerAllAsync(live);
-        await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.ConnectionId == live).OrderBy(m => m.Id).Take(3)
-            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Held)));
+        var newest = (await MessagesAsync(live)).TakeLast(3).Select(m => m.Id).ToList();
+        await HoldAsync(newest);
         Assert.Equal(0, await SimulateAsync());
+        // Older ones held do not: however many nobody puts right, the queue is filled.
+        await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => newest.Contains(m.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Stored)));
+        await HoldAsync((await MessagesAsync(live)).Take(6).Select(m => m.Id).ToList());
+        Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
         await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.ConnectionId == live)
             .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Stored)));
 
@@ -157,6 +162,9 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         await new NorthlineCadSimulator(
             host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             _time, host.Services.GetRequiredService<ILogger<NorthlineCadSimulator>>()).RunOnceAsync(CancellationToken.None);
+
+    private Task HoldAsync(List<Guid> messages) => InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => messages.Contains(m.Id))
+        .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Held)));
 
     /// <summary>Everything sent has been worked through and answered, without the work.</summary>
     private Task AnswerAllAsync(Guid connectionId) => InScopeAsync(async db =>

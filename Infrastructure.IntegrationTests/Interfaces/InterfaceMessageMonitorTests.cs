@@ -522,7 +522,12 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
             (await Assert.ThrowsAsync<DomainException>(() => Send(new GetInterfaceMessageContentQuery(bytes.MessageId)))).Code);
         Assert.Equal("interface.message.content-gone",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new GetInterfaceMessageContentQuery(cleared.MessageId)))).Code);
-        Assert.Null(await Send(new GetInterfaceMessageContentQuery(Guid.NewGuid())));
+        // One the agency does not have: nothing was opened, and the audit log does not say it was.
+        var unknown = Guid.NewGuid();
+        Assert.Null(await Send(new GetInterfaceMessageContentQuery(unknown)));
+        await using var db = CreateDb();
+        Assert.Equal(AuditOutcomes.NotFound, (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(a => a.RequestName == nameof(GetInterfaceMessageContentQuery) && a.AggregateId == unknown)).Outcome);
     }
 
     [Theory]

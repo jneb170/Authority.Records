@@ -281,7 +281,8 @@ dropped) and starts the previous image again.
 A failed pull, a database that does not become ready, or an image that does not keep its
 records in PostgreSQL (one from before the cutover) stops the deploy before the running app
 is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
-live demo**, waits for the React home it lands on, opens the React incident list and its first incident, and checks that a
+live demo**, waits for the React home it lands on, opens the React incident list and its first incident, looks for a call from the simulated dispatch system and opens
+the review queue (passed over while the interfaces module is off), and checks that a
 Blazor page renders on the server and the hub the classic administration pages connect to answers a connection and its WebSocket handshake, as the visitor (no classic page is open to a
 visitor since the arrest page went in classic retirement B11b) (`scripts/demo-browser/check-deploy.js`). If that fails,
 the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot

@@ -254,8 +254,8 @@ Q&A cheat sheet (six likely questions):
    a person, never guessed, and a test never reaches live records.
 5. Optional, as the demo admin, +4 min: connect it from nothing. **Interfaces** → **Add a connection** → **Northline CAD (simulated)** → a
    name → **Match fields** → **Start matching** → upload `scripts/demo-assets/northline-cad-sample.json` → **Fill in suggested
-   matches**, and set **Our unit** back to "Not matched" (a call sign is not one of the agency's units) → **Save and test with the sample** → **Match codes** (16 of them) →
-   **Test with the sample** → **Put version 1 live** → **Start testing**. Two of its four test calls are held for `DRONE CMPL`: match it, then **Turn on**.
+   matches**, and set **Our unit** back to "Not matched" (a call sign is not one of the agency's units) → **Save and test with the sample** → **Match codes** (16 of them), **Save answers** →
+   **Test with the sample** → **Put version 1 live** → **Start testing**. Two of its four test calls are held for `DRONE CMPL`: match it, **Save answers**, then **Turn on**.
    Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
 
 ### Quick tips (30 seconds)

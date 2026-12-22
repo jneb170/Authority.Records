@@ -62,7 +62,7 @@ public static class InterfaceConnectorRegistration
 
     /// <summary>
     /// The simulators (PR 10): invented systems whose other side runs inside this host. Only a host that shows the demo adds them,
-    /// before its registry is built, so no agency's own installation offers one.
+    /// before its registry is built, so one with the demo off offers none.
     /// </summary>
     public static IServiceCollection AddInterfaceSimulators(this IServiceCollection services)
     {
