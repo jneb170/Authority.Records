@@ -411,8 +411,7 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the
   start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
-  (`DemoModules.WithoutScreens`: `interfaces` from roadmap 1G.0 PR 1 until its screens merge in PR 6, and `field-contacts`
-  from roadmap 1.17 PR 2 until PR 8a) are switched off whatever the setting says.
+  (`DemoModules.WithoutScreens`: `field-contacts` from roadmap 1.17 PR 2 until PR 8a) are switched off whatever the setting says.
 - **Turn the demo off:** `Demo__Enabled=false`.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,

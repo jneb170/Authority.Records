@@ -43,6 +43,9 @@ export function AgreementDialog({
 }) {
   // The version the form began from: an agreement changed meanwhile is refused, never overwritten.
   const [base] = useState(connection);
+  // Once turned on, the server refuses to leave out what its connector needs (interface.agreement-missing).
+  const mustStayComplete =
+    base.connector?.needsAgreement === true && (base.status === 'Live' || base.status === 'Paused');
   const form = useForm<AgreementValues>({
     resolver: zodResolver(agreementSchema),
     defaultValues: agreementValues(base.agreement),
@@ -75,8 +78,10 @@ export function AgreementDialog({
     <FormDialog isOpen title={`Agreement for ${base.name}`} onCancel={onCancel}>
       <Form id={formId} label="Agreement" onSubmit={(e) => void save(e)} className={styles.dialogForm}>
         <p className={styles.note}>
-          The information exchange agreement your agency signed with the other party. You can leave a part for later;
-          the connection cannot be turned on until what its connector needs is here.
+          The information exchange agreement your agency signed with the other party.{' '}
+          {mustStayComplete
+            ? 'What its connector needs must stay complete while the connection is on or paused.'
+            : 'You can leave a part for later; the connection cannot be turned on until what its connector needs is here.'}
         </p>
         <ErrorSummary
           formId={formId}

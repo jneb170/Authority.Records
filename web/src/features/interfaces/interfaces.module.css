@@ -236,7 +236,8 @@
 
 .facts {
   display: grid;
-  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  /* A long label wraps rather than squeeze its value on a phone. */
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   margin: 0;
 }

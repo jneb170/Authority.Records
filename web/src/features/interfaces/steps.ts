@@ -52,7 +52,7 @@ export function setUpSteps(
 
   if (connector?.mapped) {
     const types = connector.messageTypes.filter((t) => t.direction !== 'Outbound');
-    // A step is done by the server's word, not the versions': outstandingSteps lists what a mapping still lacks.
+    // As the server asks before a test: each type it receives has a live mapping (InterfaceMappingRules.OutstandingStepsAsync).
     const isMapped =
       mappings !== undefined && types.every((t) => versionsOf(mappings, t).some((v) => v.status === 'Live'));
     steps.push({
@@ -78,7 +78,7 @@ export function setUpSteps(
 
   steps.push({
     key: 'test',
-    title: 'Test it',
+    title: 'Put it in test',
     isDone: status !== 'Setup',
     details: [
       status === 'Setup'
@@ -89,7 +89,7 @@ export function setUpSteps(
             : 'Ready to test. Test messages add nothing to your records.'
         : status === 'Test'
           ? 'Test messages add nothing to your records, and are deleted after 7 days.'
-          : 'Tested before it went live',
+          : 'It was in test before it was turned on',
     ],
   });
 

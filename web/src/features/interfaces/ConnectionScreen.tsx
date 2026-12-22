@@ -246,7 +246,6 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
 
       {!retired && (
         <SetUp
-          connection={connection}
           steps={setUpSteps(connection, mappings.data, traffic, dateOf)}
           problem={mappings.error}
           testAction={
@@ -434,19 +433,17 @@ function Traffic({
 }
 
 function SetUp({
-  connection,
   steps,
   problem,
   testAction,
 }: {
-  connection: Connection;
   steps: ReturnType<typeof setUpSteps>;
   problem: unknown;
   testAction: ReactNode;
 }) {
   const next = steps.find((s) => !s.isDone)?.key;
   // PR 7 gives these two steps their own screens and takes this note away.
-  const noScreen = (key: StepKey) => (key === 'fields' || key === 'codes') && inTestMode(connection.status);
+  const noScreen = (key: StepKey) => key === 'fields' || key === 'codes';
   return (
     <section aria-labelledby="setup-title" className={styles.section}>
       <h2 id="setup-title">Set-up</h2>

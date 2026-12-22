@@ -1,6 +1,6 @@
 // What every interface screen shows the same way (the owner's note "Status, test mode and withheld data"): a connection's
 // status as a word, a shape and a colour, in that order of importance; which way data goes and with whom; and the
-// test-mode banner, which sits above the page's heading, cannot be closed, and is the only violet in the app.
+// test-mode banner, which sits above the page's heading and cannot be closed. Violet is test mode's alone: the banner's and the Testing mark's.
 import { Archive, ArrowDownRight, ArrowUpDown, ArrowUpRight, Circle, CircleDashed, Diamond, Pause } from 'lucide-react';
 import type { ConnectionStatus, Direction } from './api';
 import { directionLabels, directionText, statusLabels } from './labels';

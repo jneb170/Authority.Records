@@ -167,7 +167,7 @@ describe('a connection', () => {
   it('says it is in test mode while in set-up, and starts testing with the version on screen', async () => {
     const { container } = await open(aConnection());
     expect(screen.getByText('Nothing here reaches live records.')).toBeInTheDocument();
-    expect(within(step(/Test it/)).getByText('Next')).toBeInTheDocument();
+    expect(within(step(/Put it in test/)).getByText('Next')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
 
@@ -199,15 +199,17 @@ describe('a connection', () => {
     await open(aConnection({ status: 'Live', version: 4 }));
     const refused = new ApiProblem(409, {
       status: 409,
-      code: 'conflict',
-      title: 'Someone else changed this connection. Read it again.',
+      code: 'concurrency',
+      title: 'Conflict',
+      detail: 'Someone else changed this connection. Read it again.',
     });
     changeStatus.mockRejectedValue(refused);
     connection = aConnection({ status: 'Paused', version: 5 });
     await userEvent.click(screen.getByRole('button', { name: 'Pause' }));
     const question = await screen.findByRole('alertdialog', { name: 'Pause Practice?' });
     await userEvent.click(within(question).getByRole('button', { name: 'Pause' }));
-    expect(await screen.findByText(/Could not pause it/)).toBeInTheDocument();
+    expect(await screen.findByText('Someone saved this record meanwhile')).toBeInTheDocument();
+    expect(screen.getByText(/Someone else changed this connection\. Read it again\./)).toBeInTheDocument();
     expect(await screen.findByText('Paused')).toBeInTheDocument();
   });
 
@@ -304,6 +306,19 @@ describe('a connection', () => {
     connectionFails = new ApiProblem(404, { status: 404, code: 'not-found', title: 'Not found' });
     mount(<ConnectionScreen connectionId="x" />);
     expect(await screen.findByRole('heading', { name: 'Connection not found' })).toBeInTheDocument();
+  });
+
+  it('says a connection that is on must keep its agreement complete, and which steps have no screen yet', async () => {
+    mappings = [mapping()];
+    activity = [traffic({ testMode: false, codesToAnswer: 2 })];
+    await open(aCadConnection({ status: 'Live', agreement: signed, agreementMissing: [], beforeLive: [] }));
+    const codes = step(/Match their codes/);
+    expect(await within(codes).findByText(/2 codes have no answer/)).toBeInTheDocument();
+    expect(within(codes).getByText('The screen for this step is not in this release yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change the agreement' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/must stay complete/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/leave a part for later/)).toBeNull();
   });
 
   it('records the agreement with the version on screen', async () => {

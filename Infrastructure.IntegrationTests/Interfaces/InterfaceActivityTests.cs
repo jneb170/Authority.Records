@@ -38,6 +38,31 @@ public sealed class InterfaceActivityTests : InterfaceMessageHarness
         Assert.Equal(new InterfaceConnectionActivityDto(quiet.Id, false, 90, null, 0, 0, 0, 0, 0), await ActivityAsync(quiet));
     }
 
+    /// <summary>Only what waits, is held or failed is counted as that; the rest is done with, and counts for today only.</summary>
+    [Fact]
+    public async Task Each_outcome_is_counted_where_it_belongs()
+    {
+        ActInRole(RoleNames.Admin);
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live);
+        var outcomes = Enum.GetValues<InterfaceMessageOutcome>();
+        foreach (var outcome in outcomes)
+        {
+            var receipt = await ReceiveAsync(connection, outcome.ToString());
+            await using var db = CreateDb();
+            await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == receipt.MessageId)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Outcome, outcome));
+        }
+        // Two failed, so that no other outcome's single message can stand for them.
+        var second = await ReceiveAsync(connection, "second failure");
+        await using (var db = CreateDb())
+            await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == second.MessageId)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Failed));
+
+        var activity = await ActivityAsync(connection);
+
+        Assert.Equal((outcomes.Length + 1, 1, 1, 2), (activity.Today, activity.Waiting, activity.Held, activity.Failed));
+    }
+
     [Fact]
     public async Task Test_messages_are_not_counted_once_the_connection_is_live()
     {

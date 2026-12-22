@@ -125,7 +125,7 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
             includeRetired
               ? 'Your agency has made no connection yet.'
               : canConfigure
-                ? 'No connection is set up. Add one to bring in calls from dispatch, or to practice with made-up messages.'
+                ? 'No connection is set up. Add one to bring in calls from dispatch, or to try out setting one up.'
                 : 'No connection is set up.'
           }
         />

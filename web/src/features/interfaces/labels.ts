@@ -65,7 +65,10 @@ export const systemKinds: Record<Exclude<SystemKind, 'Unspecified'>, KindText> =
   StateSwitch: { title: 'State message switch', about: 'Wanted, stolen and license checks through the State' },
   CriminalHistory: { title: 'Criminal history', about: 'Arrests to the State’s criminal history records' },
   Crash: { title: 'Crash reporting', about: 'The State’s crash report number on an incident' },
-  TestBench: { title: 'Practice', about: 'Made-up messages that stay inside this server, to learn or test with' },
+  TestBench: {
+    title: 'Practice',
+    about: 'To try out setting a connection up: nothing leaves this server and no record changes',
+  },
 };
 
 /** The groups' order: what an agency connects first, and the practice connectors last. */
