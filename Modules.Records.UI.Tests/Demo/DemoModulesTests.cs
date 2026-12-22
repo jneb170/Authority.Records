@@ -66,7 +66,7 @@ public sealed class DemoModulesTests
         Assert.Contains(ModuleCatalog.Evidence, DemoModules.Disabled("evidence"));
     }
 
-    /// <summary>Field contacts have no screens yet (roadmap 1.17: they come with PR 5), so the demo cannot show them.</summary>
+    /// <summary>Field contacts have no screens yet (roadmap 1.17: they come with PR 8a), so the demo cannot show them.</summary>
     [Fact]
     public void Field_contacts_are_off_for_the_demo_until_their_screens()
         => Assert.Contains(ModuleCatalog.FieldContacts, DemoModules.Disabled(null));

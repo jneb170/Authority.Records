@@ -408,6 +408,13 @@ public sealed class ProjectionReplayTests : IDisposable
         });
 
         var projected = await RowsAsync();
+        // One row is gone and one is wrong, so rows the rebuild left alone would not pass for rows it wrote.
+        await using (var db = NewContext())
+        {
+            await db.FieldContactReadModels.IgnoreQueryFilters().Where(r => r.Id == another.Id).ExecuteDeleteAsync();
+            await db.FieldContactReadModels.IgnoreQueryFilters().Where(r => r.Id == kept.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Kind, "Stale").SetProperty(r => r.IsLocked, false));
+        }
         await RebuildAsync();
         var rebuilt = await RowsAsync();
 

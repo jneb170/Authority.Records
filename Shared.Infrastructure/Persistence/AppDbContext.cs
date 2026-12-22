@@ -1177,8 +1177,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// For the tests only (SQLite, roadmap 1.6D decision D2). SQLite has no identity column outside a key, so
     /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
     /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
-    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant) and increments
-    /// by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
+    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 70000 for
+    /// FieldContact) and increments by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
     {
@@ -1361,6 +1361,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<FieldContact>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // The tests have always built this unique index without its filter, so at most one Incident per
         // (Jurisdiction, Agency) may have a blank IncidentNum there. PostgreSQL keeps the filter

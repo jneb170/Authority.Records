@@ -294,8 +294,9 @@ public static class CourtOrderStoreCatalog
         new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
         new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
-        // person"). It is not a scope line yet, so it counts as a reference to the name records and its free text is reviewed,
-        // as a warrant's; whoever disposes of a contact (D20) walks the same entries.
+        // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
+        // a contact (D20) walks them too. The candidate search does not list contacts yet: 1.17 PR 3 adds them beside the
+        // warrants, before any request can write one.
         new("FieldContacts", CourtOrderStoreClass.OtherRecord, null, "LocationDetail", "LegalBasis", "Narrative", "ReturnReason", "DeleteReason"),
         new("FieldContactPersons", CourtOrderStoreClass.OtherRecord, "FieldContacts", "DescriptionAtTime"),
         new("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features"),
