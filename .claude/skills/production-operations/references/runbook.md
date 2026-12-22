@@ -465,7 +465,9 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    ```
 
    That keeps each file's owner and mode. A file put there any other way must be readable by the app's user (uid 1654):
-   one it cannot read is reported, and the copy of that entry in the accounts database is used.
+   one it cannot read is reported as damaged, and the copy of that entry in the accounts database is used. When that
+   database was restored to before the order, it has no such copy: nothing says then which records the entry is about, so none
+   is removed or hidden until the file can be read. Make it the app user's and restart the app.
 
 2. **Read the answer.** `docker compose exec -T caddy wget -q -O - http://app:8080/health/ready` lists `restore`.
    `Healthy`: nothing is back, or what was back is removed again. `Degraded` (the answer is still 200, so it never
@@ -482,10 +484,10 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    | What it says | What to do |
    |---|---|
    | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first |
-   | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
+   | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed, or from while it could not be matched. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
    | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person, and so may a proposed update that waits on somebody else's name. Read them |
-   | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, its records are hidden, and whoever reads the entry decides |
-   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed without being carried out, or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
+   | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, the records they name are hidden, and whoever reads the entry decides. A file that cannot be read, of an entry the accounts database does not have, names none: make it readable (step 1) |
+   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
    | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
 
    **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not

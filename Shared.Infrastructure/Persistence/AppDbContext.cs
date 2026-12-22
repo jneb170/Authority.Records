@@ -818,7 +818,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         int result;
         try
         {
-            await EvidenceReportLock.HoldAsync(this, evidenceReports, cancellationToken);
+            await ReportRowLock.HoldAsync(this, evidenceReports, cancellationToken);
             result = await WriteAsync(cancellationToken);
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.

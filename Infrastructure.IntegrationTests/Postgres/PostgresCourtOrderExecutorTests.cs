@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Infrastructure.IntegrationTests.CourtOrderRegister;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -135,8 +136,13 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
 
     private void WaitUntilSomebodyWaits()
     {
+        // The guard is long: it is for a change that lets nobody wait any more, not for a slow machine.
+        var since = Stopwatch.StartNew();
         while (_database!.Query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Count == 0)
+        {
+            Assert.True(since.Elapsed < TimeSpan.FromMinutes(2), "Nobody waited for the row.");
             Thread.Sleep(20);
+        }
     }
 
     /// <summary>

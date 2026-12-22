@@ -18,9 +18,11 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
 public sealed class CourtOrderRepeat
 {
     private readonly CourtOrder _order;
+    private readonly IReadOnlyCollection<Guid> _removedLines;
     private readonly IReadOnlyList<CourtOrderCopy> _copies;
 
-    private CourtOrderRepeat(CourtOrder order, IReadOnlyList<CourtOrderCopy> copies) => (_order, _copies) = (order, copies);
+    private CourtOrderRepeat(CourtOrder order, IReadOnlyCollection<Guid> removedLines, IReadOnlyList<CourtOrderCopy> copies) =>
+        (_order, _removedLines, _copies) = (order, removedLines, copies);
 
     /// <summary>
     /// The order, when the backup holds it as it was just before it was carried out, with the list of the copies that left (D30),
@@ -28,6 +30,7 @@ public sealed class CourtOrderRepeat
     /// it was at another moment: what is true of it now is then a person's to say.
     /// </summary>
     /// <param name="access">Every record of the order's agency: the check works for nobody in particular.</param>
+    /// <param name="removedLines">Every line the order removed, those included that something stands in the way of now.</param>
     public static async Task<CourtOrderRepeat?> FindAsync(
         IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyCollection<Guid> removedLines, TimeZoneInfo zone,
         CancellationToken cancellationToken)
@@ -35,27 +38,31 @@ public sealed class CourtOrderRepeat
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken);
         if (order is null || !order.WasCarriedOutAs(removedLines))
             return null;
-        return new CourtOrderRepeat(order, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
+        return new CourtOrderRepeat(order, removedLines, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
     }
 
-    /// <summary>Whether the backup holds the order as it was just before all of <paramref name="removedLines"/> were removed.</summary>
-    public static async Task<bool> IsAsBeforeAsync(
-        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyCollection<Guid> removedLines, CancellationToken cancellationToken) =>
-        await db.CourtOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken) is { } order
-        && order.WasCarriedOutAs(removedLines);
-
-    /// <summary>Writes on the order what carrying it out wrote on it the first time. The caller saves.</summary>
+    /// <summary>
+    /// Writes on the order what carrying it out wrote on it the first time, for all of its lines or for those that nothing stands in
+    /// the way of. What an earlier part wrote stays and is added to: the records it was read from are gone. The caller saves.
+    /// </summary>
+    /// <param name="restricted">The removed lines whose record not everyone could open, read before anything was deleted.</param>
     /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
-    public void Complete(IApplicationDbContext db, CourtOrderRemovalResult done, DateTime carriedOutAtUtc)
+    public async Task CompleteAsync(
+        IApplicationDbContext db, CourtOrderRemovalResult done, IReadOnlySet<Guid> restricted, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
     {
-        db.CourtOrderStoreCounts.AddRange(done.Counts);
-        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(_order.Id, _copies));
-        _order.CarryOutAgain(done.Lines, carriedOutAtUtc);
+        // A line that went with an earlier part was counted then: the journal names its rows each time, whether or not they are there.
+        var counted = _order.ScopeLines.Where(l => l.JournalEntryId is not null).Select(l => l.Id).ToHashSet();
+        db.CourtOrderStoreCounts.AddRange(done.Counts.Where(c => !counted.Contains(c.LineId)));
+        var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == _order.Id).ToListAsync(cancellationToken);
+        var left = CourtOrderCopies.NotStored(_copies, stored);
+        // The latest first, as in the list: what left since stands before what was stored.
+        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(_order.Id, left, from: stored.Count == 0 ? 0 : stored.Min(c => c.Position) - left.Count));
+        _order.CarryOutAgain(_removedLines, done.Lines, restricted, carriedOutAtUtc);
     }
 
-    internal static IEnumerable<CourtOrderCopyLeft> CopiesLeft(Guid orderId, IReadOnlyList<CourtOrderCopy> copies) =>
+    internal static IEnumerable<CourtOrderCopyLeft> CopiesLeft(Guid orderId, IReadOnlyList<CourtOrderCopy> copies, int from = 0) =>
         copies.Select((c, i) => new CourtOrderCopyLeft(
-            orderId, i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId));
+            orderId, from + i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId));
 
     /// <summary>
     /// Keeps a rebuild of the read models from starting while records are removed, which would write back what it had read of them;

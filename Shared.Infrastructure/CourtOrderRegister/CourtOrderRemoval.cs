@@ -104,7 +104,7 @@ internal sealed partial class CourtOrderRemoval(
             _survivors = SurvivorsOf(neighbours);
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken, cancellationToken);
             await CountNotClearedAsync(cancellationToken);
-            await FindRestrictedAsync(cancellationToken);
+            _restricted = await RestrictedAsync(_lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }
         _planned = true;
@@ -448,24 +448,24 @@ internal sealed partial class CourtOrderRemoval(
         }
     }
 
-    /// <summary>The lines whose record not everyone who reads its kind could open: restricted, deleted, or a name that is only a juvenile's.</summary>
-    private async Task FindRestrictedAsync(CancellationToken cancellationToken)
+    /// <summary>Those of <paramref name="lines"/> whose record not everyone who reads its kind could open: restricted, deleted, or a name that is only a juvenile's.</summary>
+    internal async Task<HashSet<Guid>> RestrictedAsync(IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
     {
-        var cases = _taken.Ids("Cases");
+        var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
         var incidentOf = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
-        var records = _lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
+        var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
         var restricted = (await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => records.Contains(r.RecordId) && (r.Restrictions & ~(int)RecordRestrictions.HeldForCourtOrder) != 0).Select(r => r.RecordId).ToListAsync(cancellationToken))
             .Concat(await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => records.Contains(r.NameId)).Select(r => r.NameId).ToListAsync(cancellationToken))
             .ToHashSet();
-        foreach (var group in _lines.GroupBy(l => TableOf(l.RecordType)).Where(g => _tables[g.Key].Columns("IsDeleted").Count > 0))
+        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)).Where(g => _tables[g.Key].Columns("IsDeleted").Count > 0))
             foreach (var row in await _tables.SelectAsync(_tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), ["IsDeleted"], cancellationToken))
                 if (Convert.ToBoolean(row[^1], System.Globalization.CultureInfo.InvariantCulture))
                     restricted.Add(CourtOrderTables.ToGuid(row[0]));
-        _restricted = _lines.Where(l => restricted.Contains(l.RecordId)
-                                        || (incidentOf.TryGetValue(l.RecordId, out var incident) && restricted.Contains(incident)))
+        return lines.Where(l => restricted.Contains(l.RecordId)
+                                || (incidentOf.TryGetValue(l.RecordId, out var incident) && restricted.Contains(incident)))
             .Select(l => l.Id).ToHashSet();
     }
 
