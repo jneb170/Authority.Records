@@ -128,6 +128,8 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       width: 8.5,
       sortKey: ArrestSort.status,
       phone: 'badge',
+      // What is missing stands under the status rather than cut off beside it.
+      wraps: true,
       cell: (a) => (
         <>
           <StatusBadge status={a.status} />

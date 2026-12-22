@@ -1222,7 +1222,7 @@ internal static partial class DemoDataset
                 await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
 
             if (s.Key != ArrestWithoutNumbers)
-                await Step($"record the numbers of arrest {s.Key}", () => RecordArrestNumbersAsync(s, arrest.Id, arrestedAt));
+                await Step($"record the numbers of arrest {s.Key}", () => RecordArrestNumbersAsync(arrest.Id, recordNumber, nameId, arrestedAt));
 
             // The arresting and transporting officers, in a save that changes nothing else (as on the incident above).
             if (DemoOfficers.ForArrests.TryGetValue(s.Key, out var named)
@@ -1247,26 +1247,22 @@ internal static partial class DemoDataset
         /// booking number, a TRN with its check digit, the person's SID (the same on each of their arrests) and a TRS for each
         /// charge. The newest arrest is left without them, so the demo shows one whose tracking number is missing.
         /// </summary>
-        private async Task RecordArrestNumbersAsync(ArrestSeed s, Guid arrestId, DateTime arrestedAt)
+        private async Task RecordArrestNumbersAsync(Guid arrestId, long recordNumber, Guid nameId, DateTime arrestedAt)
         {
-            var place = ++_numberedArrests;
-            if (!_stateIds.TryGetValue(s.PersonKey, out var stateId))
-                _stateIds[s.PersonKey] = stateId = $"{90_000_100 + _stateIds.Count}";
+            // From the record numbers, so no two arrests, or people, have the same: the demo's year of history is seeded apart.
+            var person = await db.Names.AsNoTracking().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
             var lines = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrestId)
                 .OrderBy(l => l.Sequence).Select(l => l.Id).ToListAsync();
             await _sender.Send(new SaveArrestTrackingCommand(
                 arrestId, ExpectedVersion: null,
-                BookingNumber: $"{arrestedAt:yy}-{60_000 + place:00000}",
-                StateTrackingNumber: TrackingNumber(900_100_000 + place),
-                StateIdNumber: stateId,
+                BookingNumber: $"{arrestedAt:yy}-{recordNumber:00000}",
+                StateTrackingNumber: TrackingNumber(900_000_000 + recordNumber),
+                StateIdNumber: $"{90_000_000 + person}",
                 lines.Select((id, i) => new ArrestChargeNumbersInput(id, [$"A{i + 1:000}"])).ToList()));
         }
 
-        private readonly Dictionary<string, string> _stateIds = [];
-        private int _numberedArrests;
-
         /// <summary>Nine digits and the check digit that makes a TRN of them (<see cref="ArrestTrackingRules.Texas"/>).</summary>
-        private static string TrackingNumber(int nineDigits)
+        private static string TrackingNumber(long nineDigits)
         {
             var digits = $"{nineDigits:000000000}";
             var check = (11 - digits.Select((c, i) => (c - '0') * (10 - i)).Sum() % 11) % 11;
