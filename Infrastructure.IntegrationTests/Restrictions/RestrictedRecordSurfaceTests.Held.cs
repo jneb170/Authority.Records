@@ -1,5 +1,8 @@
+using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -8,6 +11,7 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
@@ -79,6 +83,50 @@ public sealed partial class RestrictedRecordSurfaceTests
 
         AlsoCarriesOrdersOut();
         AssertEverywhere(await SurfacesAsync(), true, reader);
+    }
+
+    /// <summary>The mark a case or a name record carries itself: who opened it and who was refused is written, as for any restricted record.</summary>
+    [Theory]
+    [InlineData(CourtOrders.CaseRecord, false)]
+    [InlineData(CourtOrders.CaseRecord, true)]
+    [InlineData(CourtOrders.NameRecord, false)]
+    public async Task Opening_a_held_case_or_name_and_being_refused_one_are_both_logged(string type, bool askedByItsIncident)
+    {
+        var report = await ReportAsync();
+        Guid id;
+        if (type == CourtOrders.CaseRecord)
+            id = report.CaseId;
+        else
+        {
+            // Entered by the other agency: a name record is the jurisdiction's.
+            ActAs(UserA, AgencyB);
+            id = await CreateNameAsync("Thistledown", "Perrin", YearsAgo(40));
+        }
+        await HoldForCourtOrderAsync(type, id);
+        var subject = askedByItsIncident ? new AuditSubject(AuditSubjects.Incident, null, report.IncidentNumber) : AuditSubject.ById(type, id);
+        RestrictedAccessAttempt By(Guid user) => new(askedByItsIncident ? nameof(GetCaseByIncidentQuery) : "Asked", AuditKind.View, JurisdictionId, AgencyA, user, AuditSources.Web, "203.0.113.9", "s-1", Guid.NewGuid());
+
+        ActAsReader(Reader.Holder);
+        AuditAccessEntry? refused;
+        using (var scope = Provider.CreateScope())
+        {
+            var log = scope.ServiceProvider.GetRequiredService<IRestrictedRecordAccessLog>();
+            refused = await log.DecideRefusalAsync(log.RefusalCheck(By(Holder), [subject], DateTime.UtcNow)!, CancellationToken.None);
+        }
+        Assert.Equal((IRestrictedRecordAccessLog.Refused, Holder), (refused!.EventType, refused.UserId!.Value));
+        Assert.Contains(nameof(RecordRestrictions.HeldForCourtOrder), refused.Message, StringComparison.Ordinal);
+        Assert.Contains(refused.Subjects, s => s.RecordType == type && s.RecordId == id);
+
+        AlsoCarriesOrdersOut();
+        using (var scope = Provider.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IRestrictedRecordAccessLog>().RecordOpenedAsync(By(Holder), [subject], CancellationToken.None);
+        await using var db = CreateDb();
+        var opened = await db.AuditLogReadModels.IgnoreQueryFilters().OrderByDescending(a => a.OccurredOnUtc)
+            .FirstAsync(a => a.EventType == IRestrictedRecordAccessLog.Opened);
+        var records = JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records").EnumerateArray().ToList();
+        var held = records.Single(r => r.GetProperty("RecordType").GetString() == type);
+        Assert.Equal([Permissions.CourtOrderCarryOut], held.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString())
+            .Where(b => b == Permissions.CourtOrderCarryOut));
     }
 
     [Fact]

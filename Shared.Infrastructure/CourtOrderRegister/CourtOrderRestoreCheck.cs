@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -131,8 +132,32 @@ public sealed class CourtOrderRestoreCheck(
 
     private async Task<CourtOrderRestoreReport> FindAsync(bool apply, CancellationToken cancellationToken)
     {
+        // What an order just carried out, or a process that stopped after its commit, has left to do is not a restore's doing.
+        if (apply)
+            await afterCommit.TryRunAsync(null, cancellationToken);
         // The files first: an order carried out meanwhile writes its entry there first, so what is only there is young.
-        var files = await store.ReadAsync(cancellationToken);
+        CourtOrderJournalObjects files;
+        ExceptionDispatchInfo? unread = null;
+        try
+        {
+            files = await store.ReadAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The accounts database says by itself what has to go, and it goes. But an entry that only the store has is not known
+            // of: the check did not end, whatever it did.
+            logger.LogError(exception, "The files of the journal of carried-out court orders cannot be read. The accounts database's copy is used alone.");
+            unread = ExceptionDispatchInfo.Capture(exception);
+            files = new CourtOrderJournalObjects([], new HashSet<Guid>(), new HashSet<Guid>());
+        }
+        var report = await FindAsync(files, apply, copyBack: apply && unread is null, cancellationToken);
+        unread?.Throw();
+        return report;
+    }
+
+    /// <param name="copyBack">Both homes were read, so an entry one does not hold is missing there and is written there again.</param>
+    private async Task<CourtOrderRestoreReport> FindAsync(CourtOrderJournalObjects files, bool apply, bool copyBack, CancellationToken cancellationToken)
+    {
         IReadOnlyList<CourtOrderJournaled> journal;
         await using (var scope = scopes.CreateAsyncScope())
             journal = CourtOrderJournaled.Merge(
@@ -141,7 +166,7 @@ public sealed class CourtOrderRestoreCheck(
             return new CourtOrderRestoreReport(0, 0, 0, 0, 0);
 
         var (carriedOut, doubted) = await CarriedOutAsync(journal, cancellationToken);
-        if (apply)
+        if (copyBack)
             await WriteMissingCopiesAsync(journal.Where(e => !doubted.Contains(e.Id)), carriedOut, cancellationToken);
         foreach (var entry in journal.Where(e => e.Damaged && _told.TryAdd(e.Id, true)))
         {
@@ -284,7 +309,10 @@ public sealed class CourtOrderRestoreCheck(
     private static bool IsUnderstood(CourtOrderJournaled entry, CourtOrderTables tables) =>
         entry is { Entry.Disposition: CourtOrders.Remove, Content: { } content } && CourtOrderJournalForm.IsKnown(content, tables);
 
-    /// <summary>The entries of which a row or a file is there again.</summary>
+    /// <summary>
+    /// The entries of which a row or a file is there again. A file that this records database says is still to be deleted was never
+    /// gone: <see cref="CourtOrderAfterCommit"/> goes on trying, and says so.
+    /// </summary>
     private async Task<HashSet<Guid>> CameBackAsync(IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var back = new HashSet<Guid>();
@@ -305,10 +333,13 @@ public sealed class CourtOrderRestoreCheck(
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
         }
+        var orders = known.Select(e => e.Entry!.OrderId).Distinct().ToList();
+        var waiting = (await db.CourtOrderPendingFiles.IgnoreQueryFilters().AsNoTracking().Where(f => orders.Contains(f.OrderId))
+            .Select(f => new { f.Store, f.Key }).ToListAsync(cancellationToken)).Select(f => new CourtOrderJournalFile(f.Store, f.Key)).ToHashSet();
         foreach (var entry in known.Where(e => !back.Contains(e.Id)))
             try
             {
-                foreach (var file in entry.Content!.Files)
+                foreach (var file in entry.Content!.Files.Where(f => !waiting.Contains(f)))
                     if (await CourtOrderAfterCommit.ExistsAsync(scope.ServiceProvider, file.Store, file.Key, cancellationToken))
                     {
                         back.Add(entry.Id);
@@ -348,7 +379,8 @@ public sealed class CourtOrderRestoreCheck(
             {
                 var carriedOutAt = entries.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
                 var obstacles = await RepeatOnceAsync(
-                    new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true), carriedOutAt, cancellationToken);
+                    new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true),
+                    lines.Select(l => l.Id).ToList(), carriedOutAt, cancellationToken);
                 if (obstacles.Count == 0)
                     return (todo.Count, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
                 foreach (var reasons in obstacles.GroupBy(o => o.LineId))
@@ -369,7 +401,9 @@ public sealed class CourtOrderRestoreCheck(
         return (0, entries);
     }
 
-    private async Task<IReadOnlyList<CourtOrderObstacle>> RepeatOnceAsync(CourtOrderSubject of, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
+    /// <param name="all">Every line the order removed, those included that something stands in the way of now.</param>
+    private async Task<IReadOnlyList<CourtOrderObstacle>> RepeatOnceAsync(
+        CourtOrderSubject of, IReadOnlyCollection<Guid> all, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(of.JurisdictionId);
@@ -392,20 +426,23 @@ public sealed class CourtOrderRestoreCheck(
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
         order?.Complete(db, done, carriedOutAtUtc);
+        // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
         var orderStands = order is not null
-            || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
+            || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken)
+            || (all.Count > of.Lines.Count && await CourtOrderRepeat.IsAsBeforeAsync(db, access, of.OrderId, all, cancellationToken));
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredRecordsRemoved, of.OrderId, of.JurisdictionId, of.AgencyId,
             "Records that a court order had removed were back, as after a restored backup, and were removed again."
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
-            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text that may speak of them: somebody has to read it."),
+            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
             new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsToRead = removal.TextsToRead }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
 
         logger.LogWarning(
             "Records that court order {OrderId} removed were back, as after a restored backup, and were removed again ({Rows} rows, {Files} files). "
-            + "The order is in the register as carried out: {OrderStands}. Texts of other records to read: {Texts}.",
+            + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
+        afterCommit.RemovedAgain(of.OrderId, of.Lines.Select(l => l.Id), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return [];
     }

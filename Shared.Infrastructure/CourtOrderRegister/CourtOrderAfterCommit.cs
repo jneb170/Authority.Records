@@ -46,8 +46,15 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     // The orders that had their second look.
     private readonly ConcurrentDictionary<Guid, bool> _sweptAgain = new();
 
-    /// <summary>A pass for one order right after its commit. The order is carried out whatever happens here: the background pass tries again.</summary>
-    public async Task TryRunAsync(Guid orderId, CancellationToken cancellationToken)
+    // The orders whose records were removed again after a restore, when, and which lines: their second look is counted from then,
+    // and the records database may not say that they were carried out.
+    private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines)> _removedAgain = new();
+
+    /// <summary>
+    /// A pass for one order right after its commit, or with null for every order. An order is carried out whatever happens here: the
+    /// background pass tries again.
+    /// </summary>
+    public async Task TryRunAsync(Guid? orderId, CancellationToken cancellationToken)
     {
         try
         {
@@ -55,9 +62,16 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "The work after court order {OrderId} was carried out is not finished; trying again shortly.", orderId);
+            logger.LogError(exception, "The work after court order {OrderId} was carried out is not finished; trying again shortly.", orderId?.ToString() ?? "(any)");
         }
     }
+
+    /// <summary>
+    /// The records of <paramref name="lines"/> were removed again after a restore, at <paramref name="at"/>. A request may have been
+    /// running then too, so what it wrote about them is looked for once none can be.
+    /// </summary>
+    internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, DateTime at) =>
+        _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet()), (_, before) => (at, before.Lines.Union(lines).ToHashSet()));
 
     /// <summary>Works off one order, or with null every order that has something left.</summary>
     public async Task RunAsync(Guid? orderId, CancellationToken cancellationToken)
@@ -198,7 +212,8 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         var again = (await accounts.CourtOrderJournalEntries.AsNoTracking()
                 .Where(e => e.CompletedAtUtc >= oldest && e.CompletedAtUtc <= latest && (orderId == null || e.OrderId == orderId))
                 .Select(e => e.OrderId).Distinct().ToListAsync(cancellationToken))
-            .Where(id => !_sweptAgain.ContainsKey(id)).ToList();
+            .Where(id => !_sweptAgain.ContainsKey(id))
+            .Union(_removedAgain.Where(o => o.Value.At >= oldest && o.Value.At <= latest && (orderId == null || o.Key == orderId)).Select(o => o.Key)).ToList();
         var open = await accounts.CourtOrderJournalEntries.Where(e => e.CompletedAtUtc == null && (orderId == null || e.OrderId == orderId))
             .ToListAsync(cancellationToken);
         if (open.Count == 0)
@@ -247,10 +262,13 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var entries = await accounts.CourtOrderJournalEntries.AsNoTracking().Where(e => e.OrderId == orderId && e.CompletedAtUtc != null)
             .ToListAsync(cancellationToken);
-        // Only what this records database says was carried out: in one restored to before the order, the records are there again.
+        var now = DateTime.UtcNow;
+        var again = _removedAgain.GetValueOrDefault(orderId);
+        // Only what this records database says was carried out, or was removed from it again: in one restored to before the order, the
+        // records are there again.
         var lines = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
             .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken);
-        entries.RemoveAll(e => !lines.Contains(e.Id));
+        entries.RemoveAll(e => !lines.Contains(e.Id) && again.Lines?.Contains(e.LineId) != true);
         if (entries.Count == 0)
             return;
         var gone = entries.SelectMany(e => JsonSerializer.Deserialize<CourtOrderJournalContent>(e.Content, CourtOrderJournalFileStore.Json)!.Rows
@@ -300,8 +318,10 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
             logger.LogError(
                 "Something written while court order {OrderId} was carried out still names a record it removed, and the system cannot put it right "
                 + "by itself ({Count} rows; in a stored report or copy: {InContent}). Somebody has to look.", orderId, unresolved, named);
-        if (!preparing && entries.All(e => e.CompletedAtUtc <= DateTime.UtcNow - SweepAgainAfter))
+        if (!preparing && entries.All(e => e.CompletedAtUtc <= now - SweepAgainAfter))
             _sweptAgain.TryAdd(orderId, true);
+        if (!preparing && again.Lines is not null && again.At <= now - SweepAgainAfter)
+            _removedAgain.TryRemove(KeyValuePair.Create(orderId, again));
     }
 }
 

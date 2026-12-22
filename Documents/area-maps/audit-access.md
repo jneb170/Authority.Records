@@ -31,7 +31,7 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
-| `Audit/RestrictedRecordAccessLog.cs` | 87-201 | `RecordOpenedAsync` (109), `RefusalCheck` (145), `DecideRefusalAsync` (176) | Restricted opens; was a "not found" a refusal. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
+| `Audit/RestrictedRecordAccessLog.cs` | 89-215 | `RecordOpenedAsync` (118), `RefusalCheck` (154), `DecideRefusalAsync` (185) | Restricted opens; was a "not found" a refusal. A case's and a name record's own mark (held for a court order, 1.20) too. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
 
 One handler opens an `AuditScope` of its own: `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package, and writes through `IAuditWriter` itself, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 

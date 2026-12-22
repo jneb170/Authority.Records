@@ -14,7 +14,10 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>How many rows were deleted: of those the journal names, only the ones that had come back.</summary>
     public int RowsDeleted { get; private set; }
 
-    /// <summary>Rows of records that stay whose text may speak of a removed one, for a person to read.</summary>
+    /// <summary>
+    /// Rows that stay and may speak of a removed one, for a person to read: a text of another record, or a proposed update that waits
+    /// on somebody else's name.
+    /// </summary>
     public int TextsToRead { get; private set; }
 
     /// <summary>

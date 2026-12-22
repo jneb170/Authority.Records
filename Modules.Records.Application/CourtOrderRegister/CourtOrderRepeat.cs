@@ -38,6 +38,12 @@ public sealed class CourtOrderRepeat
         return new CourtOrderRepeat(order, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
     }
 
+    /// <summary>Whether the backup holds the order as it was just before all of <paramref name="removedLines"/> were removed.</summary>
+    public static async Task<bool> IsAsBeforeAsync(
+        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyCollection<Guid> removedLines, CancellationToken cancellationToken) =>
+        await db.CourtOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken) is { } order
+        && order.WasCarriedOutAs(removedLines);
+
     /// <summary>Writes on the order what carrying it out wrote on it the first time. The caller saves.</summary>
     /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
     public void Complete(IApplicationDbContext db, CourtOrderRemovalResult done, DateTime carriedOutAtUtc)

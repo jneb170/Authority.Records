@@ -481,12 +481,12 @@ of before the deploy back); the nightly reset is not (an empty database has noth
 
    | What it says | What to do |
    |---|---|
-   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record |
+   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first |
    | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
-   | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person. Read them |
+   | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person, and so may a proposed update that waits on somebody else's name. Read them |
    | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, its records are hidden, and whoever reads the entry decides |
    | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed without being carried out, or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
-   | The check did not end | The alert says so once, and the log has the error. Until a check ends, treat the restored records as if some of them should not be there |
+   | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
 
    **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not
    understand (written by a newer image, before a rollback) hides its records until the newer image runs again.

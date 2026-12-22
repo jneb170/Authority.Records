@@ -31,7 +31,7 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
     /// A record held for a court order that carries nothing else (roadmap 1.20, D29): of any type an order can name, a case and
     /// a name record included, which can carry no other mark.
     /// </summary>
-    /// <param name="agencyId">The agency whose order it is: a name record is the jurisdiction's, and hidden from every agency.</param>
+    /// <param name="agencyId">The record's own agency. A name record is the jurisdiction's, and hidden from every agency, whichever entered it.</param>
     public static RestrictedRecord HeldForCourtOrder(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, DateTime nowUtc)
     {
         if (!CourtOrders.RecordTypes.Contains(recordType))

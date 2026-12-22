@@ -179,8 +179,8 @@ public sealed class ReadToDecideCoverageTests
             ["Attachments/AttachmentWithholding.cs"] = (2,
                 "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
                 + "protected victim (roadmap 1.8, D12)."),
-            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (7,
-                "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
+            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (9,
+                "The restrictable record a request named (a name record's and a case's own mark, held for a court order, included), with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
             ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),

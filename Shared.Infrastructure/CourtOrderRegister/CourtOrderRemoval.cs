@@ -244,7 +244,9 @@ internal sealed partial class CourtOrderRemoval(
                 else
                     NotCleared("NameProposedUpdates", line, 1);
             }
-            else if (p.Pending && !order.Again)
+            else if (p.Pending && order.Again)
+                TextsToRead++; // nobody is asked first now, so somebody is told after
+            else if (p.Pending)
                 Refuse(people[p.NameId], "Somebody on the record has a proposed update waiting, which may be from it. Apply it or turn it down first.");
     }
 

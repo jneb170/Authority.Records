@@ -394,7 +394,9 @@ public sealed class IncidentReleaseBuilder(
 /// </summary>
 internal sealed class ReleaseProtections
 {
-    private enum Guard { None, AgeUnknown, Child, Pseudonym }
+    private enum Guard { None, AgeUnknown, Child, HeldForCourtOrder, Pseudonym }
+
+    private const string HeldNote = "This person's record is held: identifying details are withheld.";
 
     private readonly Dictionary<Guid, PersonGuard> _byInvolvement = [];
     private readonly Dictionary<Guid, PersonGuard> _byArrest = [];
@@ -611,6 +613,11 @@ internal sealed class ReleaseProtections
         }
         foreach (var person in pseudonymOf.Keys)
             Raise(person, Guard.Pseudonym);
+        // A person whose name record is held for a court order (roadmap 1.20, D29) is named to nobody outside, whatever part they
+        // had in a report that stays.
+        var people = nameIds.Concat(nameIds.Select(Person)).Distinct().ToList();
+        foreach (var nameId in people.Except(await db.NotHeldForCourtOrderAsync(people, cancellationToken)))
+            Raise(Person(nameId), Guard.HeldForCourtOrder);
 
         foreach (var x in involvements)
         {
@@ -706,6 +713,7 @@ internal sealed class ReleaseProtections
             result._byInvolvement[x.Id] = guard switch
             {
                 Guard.Pseudonym => new((ReleaseProtection.Withheld, null, "A victim pseudonym is on file: identifying details are withheld."), pseudonym),
+                Guard.HeldForCourtOrder => new((ReleaseProtection.Withheld, null, HeldNote), null),
                 Guard.Child => new((ReleaseProtection.Withheld, null, "A child at the time: identifying details are withheld."), null),
                 // On the report in a role that protects a child, with no age known: the stricter question, with its own
                 // key, so a "not a juvenile" answer for an offender role (person.{id}) never answers it.
@@ -794,6 +802,7 @@ internal sealed class ReleaseProtections
             {
                 Guard.Pseudonym => new((ReleaseProtection.Withheld, null, "A victim pseudonym is on file: identifying details are withheld."),
                     pseudonymOf.GetValueOrDefault(Person(arrest.NameId!.Value))),
+                Guard.HeldForCourtOrder => new((ReleaseProtection.Withheld, null, HeldNote), null),
                 Guard.Child => new((ReleaseProtection.Withheld, null, "A child at the time: identifying details are withheld."), null),
                 // On the report in a role that protects a child, with no age known: the stricter question (D12(b), (c)).
                 Guard.AgeUnknown => new((ReleaseProtection.NeedsAgeConfirmation, key + ".child",
