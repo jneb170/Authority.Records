@@ -2,8 +2,10 @@ using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing.Reports;
@@ -23,12 +25,13 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <para>
 /// The caller must be able to open every record in the scope and read every part of it, so that the package is complete or is
 /// not printed: a page left out for want of a permission would reach the court as the agency's whole file. A package is one
-/// output, logged against the order; it names no record in the output log or the audit trail (D21, D25), and the court it is
-/// for is on the paper alone.
+/// output, logged against the order; the order's rows in the output log and the audit trail name no record (D21, D25), and the
+/// court it is for is on the paper alone.
 /// </para>
 /// <para>
-/// One rule names a record all the same: opening a restricted one is always audited (1.3, D22). That row says the record was
-/// printed, by whom and when, and nothing of an order.
+/// Two rules put a record in the trail all the same: opening a restricted one is always audited (1.3, D22), and so is a
+/// protected victim's file shown to someone who may see it (1.27). Each record's rows stand apart from the order's and read as
+/// that record's own print would write them, so they say who opened it and when, and nothing of an order.
 /// </para>
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
@@ -50,13 +53,26 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     IUserLookupService users,
     IMugshotStorageService storage,
     IAgencyModules modules,
-    IRestrictedRecordAccessLog restrictedAccess) : IRequestHandler<PrintCourtOrderReturnPackageCommand, RecordReport>
+    IRestrictedRecordAccessLog restrictedAccess,
+    IAuditWriter auditWriter,
+    ILogger<PrintCourtOrderReturnPackageHandler> logger) : IRequestHandler<PrintCourtOrderReturnPackageCommand, RecordReport>
 {
     /// <summary>The most records in one package: each is a whole report with its photo, all in memory at once.</summary>
     public const int MaxRecords = 50;
 
-    /// <summary>What a restricted record's access row gives as the request: that the record was printed, and not why.</summary>
-    internal const string PrintedRecord = "PrintRecord";
+    /// <summary>
+    /// What a record's own audit rows give as the request: the print the record has anyway, or for a citation, which has none in
+    /// most states, the read that opened it. A name used by nothing but this package would say that an order reached the record.
+    /// </summary>
+    internal static (string RequestName, AuditKind Kind) OpenedAs(string recordType) => recordType switch
+    {
+        CourtOrders.ArrestRecord => (nameof(PrintArrestReportCommand), AuditKind.Print),
+        CourtOrders.CitationRecord => (nameof(GetCitationByIdQuery), AuditKind.View),
+        CourtOrders.IncidentRecord => (nameof(PrintIncidentReportCommand), AuditKind.Print),
+        CourtOrders.CaseRecord => (nameof(PrintCaseReportCommand), AuditKind.Print),
+        CourtOrders.NameRecord => (nameof(PrintNameReportCommand), AuditKind.Print),
+        _ => throw new ArgumentOutOfRangeException(nameof(recordType), recordType, "The return package prints no such record."),
+    };
 
     /// <summary>The handling line of every page, in place of the agency's internal-copy marking: the copy is the court's.</summary>
     internal const string Marking = "Records returned to the court under its order. Not for any other use.";
@@ -64,14 +80,23 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     /// <summary>What no package holds, said on the cover of every one, so that it is not taken for all the agency kept.</summary>
     internal const string NeverPrinted =
         "This package holds each record as its report prints it. It does not hold the history of changes and reviews, "
-        + "narratives and files deleted before the order, or what was reported to the state.";
+        + "the custody of evidence, recordings kept in other systems, narratives and files deleted before the order, "
+        + "or what was reported to the state.";
+
+    /// <summary>
+    /// Said of every name record alike, whether it has files or not: the system leaves a protected victim's files out of what it
+    /// lists (1.8, D12), so a count here could be short, and saying which count is short would say who is protected.
+    /// </summary>
+    internal const string NameFiles = "The report of a name record does not list or count the files and photos kept on that record.";
 
     /// <summary>The incident report's sections but its summary of the case, which follows the report in full.</summary>
     private static readonly IReadOnlyList<string> IncidentSections = [.. PrintSections.Incident.Where(s => s != PrintSections.Case)];
 
     /// <summary>
-    /// The reads a complete package needs, whatever is on the order: each is a part some report leaves out for a printer who
-    /// lacks it, or a kind of record. One whose module the agency does not use is nobody's, and is not asked for.
+    /// What a complete package needs, whatever is on the order: each is a part some report leaves out for a printer who lacks
+    /// it, or a kind of record. Each for the whole agency, as every print of many records asks (1.3): one held for a unit or for
+    /// the holder's own records leaves a linked record out of a report without saying so. One whose module the agency does not
+    /// use is nobody's, and is not asked for.
     /// </summary>
     internal static readonly IReadOnlyList<string> Needs =
     [
@@ -94,15 +119,16 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             throw new DomainException("court-order.disposition", "This order removes no record, so there is nothing to return to the court.");
 
         // A module limited to some units is in use, so someone else can print the whole.
-        if (Needs.Any(need => !currentUser.HasPermission(need)
+        if (Needs.Any(need => (!currentUser.HasPermission(need) || access.ScopeFor(need) is not PermissionScope.Agency)
                 && (ModuleCatalog.ForPermission(need) is not { } module || modules.IsEnabled(agencyId, module.Key))))
             throw new UnauthorizedAccessException(
-                "Printing the return package needs permission to print records and to read every kind of record and every part of a report.");
+                "Printing the return package needs permission, for the whole agency, to print records and to read every kind of record and every part of a report.");
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         if (readable.Count != order.ScopeLines.Count)
             throw Unreadable();
 
         var records = await RecordsAsync(access, lines, cancellationToken);
+        await RequireLinkedAsync(access, records, cancellationToken);
         if (records.Count > MaxRecords)
             throw new DomainException("court-order.scope", Text(
                 $"One package holds up to {MaxRecords} records, and this order removes {records.Count}. Print each record's own report instead."));
@@ -110,10 +136,20 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var bodies = new List<RecordReportBody>();
+        var opened = new List<(RecordReportBody Body, AuditScope Scope)>();
         foreach (var (recordType, recordId) in records)
-            bodies.Add(await BodyAsync(p, recordType, recordId, cancellationToken));
+        {
+            // What a report shows of a protected victim is named on the audit row of the request that shows it (1.27), and the
+            // order's row may name nothing of the kind: each report is built in a scope of its own, whose rows follow below.
+            var scope = OpenScope(agencyId, userId);
+            using (AuditScope.Enter(scope))
+                bodies.Add(await BodyAsync(p, recordType, recordId, cancellationToken));
+            opened.Add((bodies[^1], scope));
+        }
 
-        await RecordRestrictedOpensAsync(agencyId, userId, bodies, cancellationToken);
+        // Only once every report is built: a package that is refused has shown nothing.
+        foreach (var (body, scope) in opened)
+            await RecordOpenAsync(body, scope, cancellationToken);
 
         // The output log keeps the order alone: no court, no record and no list of what kinds of record were in it (D25).
         var reservation = await p.LogAsync(RecordOutputs.CourtOrderReturnPackage, AuditSubjects.CourtOrder, order.Id, order.Number,
@@ -156,6 +192,41 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         {
             if (!records.Contains((type, id)))
                 records.Add((type, id));
+        }
+    }
+
+    /// <summary>
+    /// Refuses when a record linked to one of <paramref name="records"/> is one the caller may not see (1.3): its report lists
+    /// the arrests, citations or incidents on it and leaves such a one out without a word, so the package would be short and
+    /// nobody told. The register already tells its workers that a record they cannot see is there (D8), and no more is said here.
+    /// </summary>
+    private async Task RequireLinkedAsync(RecordAccess access, IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    {
+        var ids = records.ToLookup(r => r.Type, r => r.Id);
+        List<Guid> arrests = [.. ids[CourtOrders.ArrestRecord]], citations = [.. ids[CourtOrders.CitationRecord]],
+            incidents = [.. ids[CourtOrders.IncidentRecord]];
+        var onArrests = await db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => arrests.Contains(l.ArrestId) || incidents.Contains(l.IncidentId))
+            .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
+        var onCitations = await db.IncidentCitationLinks.AsNoTracking()
+            .Where(l => citations.Contains(l.CitationId) || incidents.Contains(l.IncidentId))
+            .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
+
+        await RequireAsync(CourtOrders.ArrestRecord, Permissions.ArrestRead,
+            onArrests.Where(l => incidents.Contains(l.IncidentId)).Select(l => l.ArrestId));
+        await RequireAsync(CourtOrders.CitationRecord, Permissions.CitationRead,
+            onCitations.Where(l => incidents.Contains(l.IncidentId)).Select(l => l.CitationId));
+        await RequireAsync(CourtOrders.IncidentRecord, Permissions.IncidentRead,
+            onArrests.Where(l => arrests.Contains(l.ArrestId)).Select(l => l.IncidentId)
+                .Concat(onCitations.Where(l => citations.Contains(l.CitationId)).Select(l => l.IncidentId)));
+
+        async Task RequireAsync(string recordType, string read, IEnumerable<Guid> linked)
+        {
+            var asked = linked.Distinct().ToList();
+            // A read nobody holds, its module being switched off, is said on the paper instead (NotIncluded).
+            if (asked.Count > 0 && currentUser.HasPermission(read)
+                && (await CourtOrderRules.ReadableIdsAsync(db, access, recordType, asked, cancellationToken)).Count != asked.Count)
+                throw Unreadable();
         }
     }
 
@@ -218,19 +289,67 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         "This order's scope holds a record you cannot open in full, so you cannot print its return package.");
 
     /// <summary>
-    /// The restricted records in the package, each in an access row of its own (1.3, D22: such an open is always recorded, and
-    /// fails when it cannot be). Neither the request nor its correlation id is on it, so the trail does not say that an order
-    /// reached the record (D25).
+    /// The audit scope one record's report is built in: the caller and where they are, as the request's own, under a correlation
+    /// id of its own, so that nothing leads from the record's rows to the order's (D25).
     /// </summary>
-    private async Task RecordRestrictedOpensAsync(
-        Guid agencyId, Guid userId, IReadOnlyList<RecordReportBody> bodies, CancellationToken cancellationToken)
+    private AuditScope OpenScope(Guid agencyId, Guid userId)
     {
-        var scope = AuditScope.Current;
-        foreach (var body in bodies)
-            await restrictedAccess.RecordOpenedAsync(
-                new RestrictedAccessAttempt(PrintedRecord, AuditKind.Print, tenant.GetJurisdictionId(), agencyId, userId,
-                    scope?.Source ?? AuditSources.System, scope?.ClientAddress, scope?.SessionId, Guid.NewGuid()),
-                [new AuditSubject(body.RecordType, body.RecordId, body.RecordNumber)], cancellationToken);
+        var request = AuditScope.Current;
+        return new AuditScope(Guid.NewGuid(), request?.Source ?? AuditSources.System, request?.ClientAddress, request?.SessionId,
+            (tenant.GetJurisdictionId(), agencyId, userId));
+    }
+
+    /// <summary>
+    /// What the trail must hold of one record in the package, apart from the order's row and with nothing of the order on it: that
+    /// a restricted record was opened (1.3, D22), and each victim pseudonym whose protected files the report listed (1.27). A
+    /// record that is neither gets no row. As for any such open, a row that cannot be written refuses the print.
+    /// </summary>
+    private async Task RecordOpenAsync(RecordReportBody body, AuditScope scope, CancellationToken cancellationToken)
+    {
+        var (requestName, kind) = OpenedAs(body.RecordType);
+        var record = new AuditSubject(body.RecordType, body.RecordId, body.RecordNumber);
+        var (jurisdictionId, agencyId, userId) = scope.Actor;
+        await restrictedAccess.RecordOpenedAsync(
+            new RestrictedAccessAttempt(requestName, kind, jurisdictionId, agencyId, userId,
+                scope.Source, scope.ClientAddress, scope.SessionId, scope.CorrelationId),
+            [record], cancellationToken);
+
+        var shown = scope.ProtectedShown;
+        if (shown.Count == 0)
+            return;
+        IReadOnlyList<AuditSubject> subjects = [record, .. shown];
+        var entry = new AuditAccessEntry
+        {
+            Category = AuditCategories.Of(kind),
+            ActionType = kind.ToString(),
+            EventType = requestName,
+            RequestName = requestName,
+            Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            UserId = userId,
+            Source = scope.Source,
+            ClientAddress = scope.ClientAddress,
+            SessionId = scope.SessionId,
+            CorrelationId = scope.CorrelationId,
+            Subjects = subjects,
+            Message = AuditMessages.For(kind, requestName, subjects, null, AuditOutcomes.Succeeded),
+        };
+        try
+        {
+            // Not the request's token: a user who navigates away must not leave what was shown unrecorded.
+            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+            await auditWriter.WriteAsync(entry, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogCritical(exception,
+                "Audit logging of a protected detail shown in a print failed; correlation {CorrelationId}. CJIS AU-5 requires audit staff to be alerted.",
+                scope.CorrelationId);
+            throw new AuditUnavailableException(exception);
+        }
     }
 
     /// <summary>The first page: the order as the court wrote it, the records that follow, and what is not in the package.</summary>
@@ -254,7 +373,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 bodies.Select((b, i) => (IReadOnlyList<string?>)[
                     Text($"{i + 1}"), b.RecordLabel, b.Title, Standing(b.Watermark), Apart(b)]).ToList(),
                 Widths: [0.4f, 2f, 1.4f, 1.6f, 2f]),
-            new ReportNote("Attached files and further photos are listed or counted here, not printed: they are handed over as files."),
+            new ReportNote("Attached files and further photos are listed or counted here, not printed: they are handed over as files."
+                + (bodies.Any(b => b.RecordType == CourtOrders.NameRecord) ? " " + NameFiles : "")),
             new ReportNote(NeverPrinted),
         ]);
 
@@ -278,6 +398,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
     private static string Apart(RecordReportBody body)
     {
+        if (body.RecordType == CourtOrders.NameRecord)
+            return "Not listed on this report";
         var parts = new List<string>();
         if (body.AttachedFiles > 0)
             parts.Add(Text($"{body.AttachedFiles} {(body.AttachedFiles == 1 ? "file" : "files")}"));

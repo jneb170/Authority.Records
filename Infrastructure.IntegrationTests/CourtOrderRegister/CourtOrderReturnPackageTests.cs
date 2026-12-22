@@ -1,17 +1,25 @@
 using System.Text.Json;
 using Authority.Records.Testing;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Shared.Infrastructure.Attachments;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -22,6 +30,13 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
 {
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+    }
+
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));
 
     private static ReportTable Contents(RecordReport report) => Assert.IsType<ReportTable>(Assert.Single(report.Sections[0].Blocks, b => b is ReportTable));
@@ -53,6 +68,9 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
         Assert.Contains(report.Sections[0].Blocks, b => b is ReportNote { Text: PrintCourtOrderReturnPackageHandler.NeverPrinted });
         // In the scope's order, the incident's case with it though no line names it (D14).
         Assert.Equal(["Arrest report", "Incident report", "Case report", "Name record"], Contents(report).Rows.Select(x => x[2]));
+        // A name's report lists none of its files, and the cover says so rather than that there are none (1.8, D12).
+        Assert.Equal(["None", "None", "None", "Not listed on this report"], Contents(report).Rows.Select(x => x[4]));
+        Assert.Contains(report.Sections[0].Blocks, b => b is ReportNote note && note.Text.EndsWith(PrintCourtOrderReturnPackageHandler.NameFiles, StringComparison.Ordinal));
 
         // Whole: every section the record's own print can have, but the incident's summary of the case that follows in full.
         List<string> CodesOf(string label) => report.Sections.Where(s => s.Title.StartsWith(label + ":", StringComparison.Ordinal)).Select(s => s.Code).ToList();
@@ -156,6 +174,10 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
             ActWith(new HashSet<string>(Clerk.Except([need])));
             var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)));
             Assert.DoesNotContain(need, refused.Message);
+            // Held for some records only, it would leave a linked record out of a report and say nothing.
+            ActWith(Clerk, new Dictionary<string, PermissionScope> { [need] = PermissionScope.Own });
+            Assert.Contains("for the whole agency",
+                (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)))).Message);
         }
         ActWith(Clerk);
 
@@ -187,12 +209,88 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
         await using var db = CreateDb();
         var opened = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects)
             .SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Opened && a.Category == nameof(AuditKind.Print));
-        Assert.Equal((r.ArrestId, PrintCourtOrderReturnPackageHandler.PrintedRecord, (Guid?)UserA),
+        Assert.Equal((r.ArrestId, nameof(PrintArrestReportCommand), (Guid?)UserA),
             (Assert.Single(Named(opened))!.Value, opened.RequestName!, opened.UserId));
         Assert.DoesNotContain("ourt order", opened.Message + opened.Payload);
         Assert.DoesNotContain(orderId.ToString(), opened.Message + opened.Payload);
         var order = await db.AuditLogReadModels.IgnoreQueryFilters()
             .SingleAsync(a => a.RequestName == nameof(PrintCourtOrderReturnPackageCommand) && a.Outcome == AuditOutcomes.Succeeded);
         Assert.NotEqual(order.CorrelationId, opened.CorrelationId);
+    }
+
+    [Fact]
+    public async Task A_protected_victims_files_are_named_on_the_incidents_own_row_and_never_on_the_orders()
+    {
+        await using var uploads = new TestUploads();
+        var r = await ArrestAsync();
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, r.IncidentId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Front door"));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        Assert.Equal("1 file", Contents(report).Rows[0][4]);
+        await using var db = CreateDb();
+        var order = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects)
+            .SingleAsync(a => a.RequestName == nameof(PrintCourtOrderReturnPackageCommand) && a.Outcome == AuditOutcomes.Succeeded);
+        Assert.Equal([orderId], Named(order));
+
+        // 1.27: a holder's view of a protected victim's file is always in the trail, as the incident's own print writes it.
+        var shown = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects)
+            .SingleAsync(a => a.RequestName == nameof(PrintIncidentReportCommand));
+        Assert.Equal([(AuditSubjects.Incident, (Guid?)r.IncidentId), (AuditSubjects.VictimPseudonym, pseudonymId)],
+            shown.Subjects.OrderBy(s => s.RecordType).Select(s => (s.RecordType, s.RecordId)));
+        Assert.Equal((nameof(AuditKind.Print), AuditOutcomes.Succeeded, (Guid?)UserA), (shown.Category, shown.Outcome, shown.UserId));
+        Assert.NotEqual(order.CorrelationId, shown.CorrelationId);
+        Assert.DoesNotContain("ourt order", shown.Message + shown.Payload);
+        Assert.DoesNotContain(orderId.ToString(), shown.Message + shown.Payload);
+
+        // The one difference from that print's own row: it says how long it took and how much it sent.
+        await Send(new PrintIncidentReportCommand(r.IncidentId));
+        var ordinary = (await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking()
+            .Where(a => a.RequestName == nameof(PrintIncidentReportCommand)).ToListAsync()).Single(a => a.Id != shown.Id);
+        Assert.Equal((ordinary.Message, ordinary.Payload, ordinary.EventType, ordinary.ActionType, ordinary.Severity),
+            (shown.Message, shown.Payload, shown.EventType, shown.ActionType, shown.Severity));
+        Assert.Equal(Named(ordinary).Order(), Named(shown).Order());
+    }
+
+    [Fact]
+    public async Task A_record_linked_to_one_in_the_package_that_the_clerk_cannot_see_refuses_the_print()
+    {
+        var r = await ArrestAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        await Send(new RestrictRecordCommand(CourtOrders.ArrestRecord, r.ArrestId, nameof(RecordRestrictions.Internal), "Internal inquiry."));
+
+        // The incident is open to this clerk, and its report would leave the arrest out without a word.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedInternal])));
+        Assert.DoesNotContain("AR-26-CO1", Text(await Send(new PrintIncidentReportCommand(r.IncidentId))));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)));
+        Assert.Equal("court-order.scope.unreadable", refused.Code);
+        Assert.DoesNotContain("AR-26-CO1", refused.Message);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        Assert.Contains("AR-26-CO1", Text(await Send(new PrintCourtOrderReturnPackageCommand(orderId))));
+    }
+
+    [Fact]
+    public void Each_records_rows_are_named_for_a_request_the_record_has_anyway()
+    {
+        // A name only this package used would say, on the record's own trail, that an order reached it (D25).
+        Assert.Equal(
+            [nameof(PrintArrestReportCommand), nameof(GetCitationByIdQuery), nameof(PrintIncidentReportCommand), nameof(PrintCaseReportCommand), nameof(PrintNameReportCommand)],
+            new[] { CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord, CourtOrders.NameRecord }
+                .Select(t => PrintCourtOrderReturnPackageHandler.OpenedAs(t).RequestName));
+        Assert.All([CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord, CourtOrders.NameRecord], type =>
+        {
+            var (name, kind) = PrintCourtOrderReturnPackageHandler.OpenedAs(type);
+            var request = Assert.Single(typeof(PrintCourtOrderReturnPackageCommand).Assembly.GetTypes(), t => t.Name == name);
+            Assert.Equal(kind, Assert.Single(request.GetCustomAttributes(typeof(AuditedAttribute), false).Cast<AuditedAttribute>()).Kind);
+        });
     }
 }
