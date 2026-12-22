@@ -313,11 +313,13 @@ public sealed record SettingDefinition
     /// <summary>
     /// Whether a region's value is one this agency may use (roadmap 3.11, D8 and D9): every rule accepts it, the agency's
     /// state's floor included, and, where the setting is bounded, it is no looser than what the agency would have without
-    /// its region. So a region tightens a bounded setting and never loosens it.
+    /// its region. So a region tightens a bounded setting and never loosens it. A bounded setting with no value of its own
+    /// in the agency's state sets no bound there, so any value the rules accept tightens it.
     /// </summary>
     public bool RegionCounts(string value, SettingContext context) =>
         Validate(value, context) is null
-        && (StricterIs is null || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
+        && (StricterIs is null || Resolve(null, context.State) is null
+            || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
 
     /// <summary>
     /// Whether the region's lock stops <paramref name="own"/>, an agency's value the rules accept (roadmap 3.11, D7 and D8):
@@ -393,6 +395,7 @@ public static class SettingAreas
     public const string RecordLocks = "Record locks";
     public const string Incidents = "Incidents";
     public const string Names = "Names";
+    public const string Arrests = "Arrests";
     public const string Property = "Property";
 
     /// <summary>Evidence custody (roadmap 1.11, D27): tag numbers, intake witnesses and retention classes.</summary>
@@ -445,5 +448,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

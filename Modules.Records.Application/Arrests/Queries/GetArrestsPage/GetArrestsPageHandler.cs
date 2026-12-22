@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
@@ -36,6 +37,12 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         {
             var missing = await StopRecords.MissingDataAsync(_dbContext, InvolvementOwnerTypes.Arrest, cancellationToken);
             arrests = arrests.Where(a => missing.Contains(a.Id));
+        }
+
+        if (request.TrackingMissing)
+        {
+            var lacking = await ArrestsLackingNumber.QueryAsync(_dbContext, cancellationToken);
+            arrests = arrests.Where(a => lacking.Contains(a.Id));
         }
 
         // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the

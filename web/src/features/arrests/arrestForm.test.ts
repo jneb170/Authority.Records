@@ -207,6 +207,7 @@ describe('the save body', () => {
       locationId: 'loc-1',
       primaryIncidentId: 'inc-1',
       atTimeOfName: null,
+      charges: null,
       chargeIdsToAdd: [],
       incidentIdsToRemove: [],
     });
@@ -362,8 +363,7 @@ describe('the save body', () => {
       primaryIncidentId: 'inc-2',
       incidentIdsToAdd: ['inc-2'],
       incidentIdsToRemove: ['inc-1'],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
       refreshSnapshot: false,
     };
@@ -384,8 +384,7 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
     };
     const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
@@ -406,12 +405,29 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
     };
     const r = toUpdateRequest(values, arrest(), nameId, dirty(), ctx, links);
     expect(r.kind === 'ok' && r.body).toMatchObject({ refreshAtTimeOfName: false, atTimeOfName: null });
+  });
+
+  it('sends the charges as the whole list, never as ids beside it', () => {
+    const charges = [
+      { chargeId: 'c2', lineId: null, counts: 2, offenseDate: '2026-11-01', familyViolence: true },
+      { chargeId: 'c1', lineId: 'l1', counts: 1, offenseDate: null, familyViolence: null },
+    ];
+    const links = {
+      nameId,
+      primaryIncidentId: null,
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      charges,
+      primaryConflicts: [],
+      refreshSnapshot: false,
+    };
+    const r = toUpdateRequest(values, arrest(), nameId, dirty(), ctx, links);
+    expect(r.kind === 'ok' && r.body).toMatchObject({ charges, chargeIdsToAdd: [], chargeIdsToRemove: [] });
   });
 
   it('can give an arrest with no name its arrestee', () => {
@@ -420,8 +436,7 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
       refreshSnapshot: false,
     };

@@ -39,7 +39,7 @@ import { IncidentSearch } from '../arrests/IncidentLinks';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
 import { useAnnouncement } from '../arrests/useAnnouncement';
-import type { IncidentRef, StagedCharge } from '../arrests/links';
+import type { IncidentRef, StagedCharge } from './citationLinks';
 import { CitationPicklists, citationKeys, postCitation } from './api';
 import {
   citationNumMaxLength,

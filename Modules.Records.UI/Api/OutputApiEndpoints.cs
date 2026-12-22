@@ -255,6 +255,7 @@ public sealed record PrintReportRequest(IReadOnlyList<string>? Sections = null, 
 /// <param name="ArrestedTo">Arrested on or before this date.</param>
 /// <param name="Sort">One of <see cref="ArrestListSortFields"/>; the record number by default.</param>
 /// <param name="StopDataMissing">True for those from a motor vehicle stop with no stop data recorded only.</param>
+/// <param name="TrackingMissing">True for those that lack the state tracking number their charges need only.</param>
 public sealed record ArrestExportRequest(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -262,12 +263,13 @@ public sealed record ArrestExportRequest(
     string? Status = null,
     string? Sort = null,
     bool? Descending = null,
-    bool? StopDataMissing = null)
+    bool? StopDataMissing = null,
+    bool? TrackingMissing = null)
 {
     public GetArrestsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(SuspectContains), ArrestedFrom?.ToDateTime(TimeOnly.MinValue), ArrestedTo?.ToDateTime(TimeOnly.MinValue),
         OutputApiEndpoints.Blank(Status), Sort ?? ArrestListSortFields.RecordNumber, Descending ?? true,
-        StopDataMissing: StopDataMissing ?? false);
+        StopDataMissing: StopDataMissing ?? false, TrackingMissing: TrackingMissing ?? false);
 }
 
 /// <summary>The Citations list's filters and sort. Every one is optional.</summary>

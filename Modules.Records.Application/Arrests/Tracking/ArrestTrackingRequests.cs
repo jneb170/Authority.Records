@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -24,6 +25,8 @@ public sealed record GetArrestTrackingQuery(Guid ArrestId) : IRequest<ArrestTrac
 /// <param name="Version">Names these numbers in a save; null while the arrest has none.</param>
 /// <param name="ChargeNumbers">Each charge line that has numbers, with them; null for a reader who may not look up charges.</param>
 /// <param name="SameNumber">Other arrests the reader may see that carry the same state tracking number (D8): one arrest has one, so it is worth a look.</param>
+/// <param name="MissingDueOn">When the arrest still lacks the state tracking number its charges need, the day its report is due at the
+/// state (<see cref="ArrestsLackingNumber"/>); null when it lacks none.</param>
 public sealed record ArrestTrackingDto(
     string? BookingNumber,
     string? StateTrackingNumber,
@@ -31,17 +34,24 @@ public sealed record ArrestTrackingDto(
     IReadOnlyList<ArrestChargeNumbersDto>? ChargeNumbers,
     Guid? Version,
     ArrestTrackingLabels Labels,
-    IReadOnlyList<ArrestSameNumberDto> SameNumber);
+    IReadOnlyList<ArrestSameNumberDto> SameNumber,
+    DateOnly? MissingDueOn);
 
 public sealed record ArrestChargeNumbersDto(Guid LineId, IReadOnlyList<string> Numbers);
 
 public sealed record ArrestSameNumberDto(Guid ArrestId, long RecordNumber, string? ArrestNum);
 
-/// <summary>What the agency's state calls the numbers: "Tracking number (TRN)" in Texas.</summary>
-public sealed record ArrestTrackingLabels(string StateTrackingNumber, string ShortStateTrackingNumber, string StateIdNumber, string ChargeNumber, string ShortChargeNumber)
+/// <summary>
+/// What the agency's state calls the numbers ("Tracking number (TRN)" in Texas), and what each looks like where the state's format
+/// is on file; the hints are null elsewhere.
+/// </summary>
+public sealed record ArrestTrackingLabels(
+    string StateTrackingNumber, string ShortStateTrackingNumber, string StateIdNumber, string ChargeNumber, string ShortChargeNumber,
+    string? StateTrackingNumberHint, string? StateIdNumberHint, string? ChargeNumberHint)
 {
     public static ArrestTrackingLabels From(ArrestTrackingRules rules) =>
-        new(rules.NumberLabel, rules.ShortNumberLabel, rules.StateIdLabel, rules.SuffixLabel, rules.ShortSuffixLabel);
+        new(rules.NumberLabel, rules.ShortNumberLabel, rules.StateIdLabel, rules.SuffixLabel, rules.ShortSuffixLabel,
+            rules.NumberHint, rules.StateIdHint, rules.SuffixHint);
 }
 
 /// <summary>
@@ -86,11 +96,12 @@ public sealed class GetArrestTrackingHandler(IApplicationDbContext db, ICurrentU
     {
         // As the arrest's own read finds it: visible to the caller (the agency, tenant and record-restriction filters apply).
         var arrest = await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
-            .Where(a => a.Id == request.ArrestId).Select(a => new { a.Id, a.AgencyId }).FirstOrDefaultAsync(cancellationToken);
+            .Where(a => a.Id == request.ArrestId).Select(a => new { a.Id, a.AgencyId, a.ArrestedAt }).FirstOrDefaultAsync(cancellationToken);
         if (arrest is null)
             return null;
 
-        var rules = (await AgencyStateSettings.GetAsync(db, arrest.AgencyId, cancellationToken)).State.ArrestTracking;
+        var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
+        var rules = settings.State.ArrestTracking;
         var numbers = await db.ArrestTrackings.AsNoTracking().FirstOrDefaultAsync(t => t.ArrestId == arrest.Id, cancellationToken);
         var same = numbers?.StateTrackingNumber is { } number
             ? await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
@@ -106,7 +117,9 @@ public sealed class GetArrestTrackingHandler(IApplicationDbContext db, ICurrentU
             !currentUser.HasPermission(Permissions.ChargeRead) ? null
                 : (numbers?.Suffixes ?? []).GroupBy(s => s.ArrestChargeLinkId)
                     .Select(g => new ArrestChargeNumbersDto(g.Key, g.Select(s => s.Suffix).Order(StringComparer.Ordinal).ToList())).ToList(),
-            numbers?.NumbersVersion, ArrestTrackingLabels.From(rules), same);
+            numbers?.NumbersVersion, ArrestTrackingLabels.From(rules), same,
+            (await ArrestsLackingNumber.AmongAsync(db, settings, [arrest.Id], cancellationToken)).Count > 0
+                ? ArrestsLackingNumber.DueOn(arrest.ArrestedAt, settings) : null);
     }
 
     private const int MaxSameNumber = 10;

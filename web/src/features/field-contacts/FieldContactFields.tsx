@@ -137,9 +137,10 @@ export function FieldContactFields({
 
   const time = (name: 'contactedAt' | 'endedAt') => {
     const choice = `${name}Choice` as const;
+    // An answer kept from before (the form opened, or the contact read, in the repeated hour) asks nothing of another time.
     const asks =
-      watch(choice) !== undefined ||
-      (settings.ambiguousLocalTime === 'Ask' && resolveLocal(watch(name), context.zone)?.kind === 'ambiguous');
+      resolveLocal(watch(name), context.zone)?.kind === 'ambiguous' &&
+      (watch(choice) !== undefined || settings.ambiguousLocalTime === 'Ask');
     return (
       <div>
         <FormDateTimeField

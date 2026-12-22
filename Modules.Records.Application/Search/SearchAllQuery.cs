@@ -2,6 +2,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Search;
 
@@ -16,9 +17,9 @@ namespace Modules.Records.Application.Search;
 /// (1.14 PR 6, the 1.13 type filter): the organizations of that type, or those whose type is not recorded.
 /// </summary>
 /// <remarks>
-/// <see cref="Term"/> stays readable in the audit row with SSN- and phone-shaped runs made tokens (D16), and the three
+/// <see cref="Term"/> stays readable in the audit row with SSN- and phone-shaped runs made tokens (D16), and the four
 /// token properties let a "who searched this plate" lookup find it. A search that showed a holder a protected victim's
-/// true name keeps the term only as its token (<see cref="AuditScope.WithholdTypedCriteria"/>). <see cref="ToString"/> leaves the term out, so no
+/// true name, or found an arrest by its state ID number, keeps the term only as its token (<see cref="AuditScope.WithholdTypedCriteria"/>). <see cref="ToString"/> leaves the term out, so no
 /// log line holds it; nor does any URL (#342).
 /// </remarks>
 [RequiresPermission(Permissions.RecordsRead)]
@@ -48,6 +49,14 @@ public sealed record SearchAllQuery(
     /// <summary>The term's date-of-birth reading, for the audit's date-of-birth lookup.</summary>
     [AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)]
     public DateTime? DateOfBirthToken => Reading?.DateOfBirth?.ToDateTime(TimeOnly.MinValue);
+
+    /// <summary>
+    /// The term as a state ID number, by which an arrest is found (post-MVP item 5), for the audit's lookup of one: as typed, since the
+    /// lookup tries a number's other spellings (<see cref="AuditIdentifierTokens.Spellings"/>).
+    /// </summary>
+    [AuditRedact(AuditMask.Token, AuditIdentifier.StateIdNumber)]
+    public string? StateIdToken => Reading is { Token: { Length: <= ArrestTrackingRules.MaxStateIdLength } token }
+        && token.Count(char.IsAsciiDigit) >= SearchTermReader.MinimumCharacters ? token : null;
 
     public override string ToString() =>
         $"{nameof(SearchAllQuery)} {{ Kind = {Kind}, PageNumber = {PageNumber}, PageSize = {PageSize}, "

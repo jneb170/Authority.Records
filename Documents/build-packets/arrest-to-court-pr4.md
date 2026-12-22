@@ -1,11 +1,11 @@
 # Arrest to court PR 4: the custody and arrest type screens
 
 **Spec:** [Arrest to court](../specs/arrest-to-court.md), Progress line "PR 4: the custody and arrest type screens"
-**Base:** `ddc1ff3d` (22 December 2026)
+**Base:** arrest to court PR 2 (#873, 22 December 2026); check the paths again once PR 3 merges
 **Risk, model, effort:** React screens over rules the server holds, size M → Opus `high`
 **Review:** two rounds: Sonnet `high`, then Opus `high`; one checks what an agency outside Texas sees
 **Size:** M
-**Depends on:** arrest to court PRs 2 and 3
+**Depends on:** arrest to court PR 3 (PR 2 is built)
 **Collides with:** any packet that changes `web/src/features/arrests/ArrestScreen.tsx`, `Modules.Records.UI/Demo/DemoDataset.cs` or `scripts/demo-browser/a11y.js`
 
 ## Scope
@@ -19,7 +19,7 @@
 - `web/src/features/arrests/ArrestTracking.tsx` (by arrest to court PR 2): the section to follow, whole.
 - `Modules.Records.Application/Arrests/Custody/ArrestCustodyRequests.cs` (by arrest to court PR 3): the requests and their refusals.
 - [Frontend conventions](../../.claude/skills/frontend-conventions/SKILL.md#testing-a-screen), and its date and time field and InfoTip rules.
-- `Modules.Records.UI/Demo/DemoDataset.cs:1175-1240` (the demo's arrests).
+- `Modules.Records.UI/Demo/DemoDataset.cs:1193-1290` (the demo's arrests and their numbers, which derive from the record number because the history seeder runs apart).
 
 ## Files
 **Create**

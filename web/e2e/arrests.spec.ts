@@ -13,7 +13,7 @@ import {
  * A draft arrest of this visitor's own, made through the API (the demo seeds only a few arrests, and tests that lock
  * them would meet each other and the axe crawl). The visitor's create quota allows it.
  */
-async function createArrest(page: Page): Promise<{ id: string; recordNumber: number }> {
+async function createArrest(page: Page, also: object = {}): Promise<{ id: string; recordNumber: number }> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
@@ -23,7 +23,7 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   };
   const response = await page.request.post('/api/v1/arrests', {
     headers: { [anti.headerName]: anti.requestToken },
-    data: { nameId: names.items[0]?.id, arrestedAt: '2026-11-20T14:30:00' },
+    data: { nameId: names.items[0]?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
   });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()) as { id: string; recordNumber: number };
@@ -287,15 +287,75 @@ test('adds a charge and sets the location in Modify, saved together and read bac
     .first()
     .click();
   await expect(page.getByText('To be added on save')).toBeVisible();
+  const list = page.getByRole('list', { name: 'Charges on this arrest' });
+  await list.getByRole('textbox', { name: 'Counts' }).fill('3');
+  await list.getByLabel('Offense date', { exact: true }).fill('2026-11-18');
+  await list.getByRole('button', { name: /Family violence/ }).click();
+  await page.getByRole('option', { name: 'No', exact: true }).click();
 
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await page.reload();
-  const list = page.getByRole('list', { name: 'Charges on this arrest' });
   await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  await expect(list.getByText('3 counts · Offense date Nov 18, 2026 · Not family violence')).toBeVisible();
   await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
   noErrors();
 });
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const)
+  test(`records the booking and tracking numbers without Modify, and warns before a numbered charge goes, at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const noErrors = watchForErrors(page, [422]);
+    await signInAsVisitor(page);
+    const charges = (await (await page.request.get('/api/v1/charges?q=burglary&effectiveOn=2026-11-20')).json()) as {
+      id: string;
+      offenseName: string;
+      levelLabel?: string | null;
+    }[];
+    const felony = charges.find((c) => c.levelLabel?.startsWith('Felony') || c.levelLabel?.startsWith('State jail'));
+    expect(felony, 'a burglary the state is to be told of').toBeDefined();
+    const arrest = await createArrest(page, { charges: [{ chargeId: felony?.id, counts: 2 }] });
+    await page.goto(`/app/arrests/${arrest.id}`);
+    const numbers = page.getByRole('region', { name: 'Booking and tracking numbers' });
+    await expect(numbers.getByText(/^Tracking number \(TRN\) missing\. The arrest report is due/)).toBeVisible();
+
+    await numbers.getByRole('button', { name: 'Edit the numbers' }).click();
+    await expect(numbers.getByRole('textbox', { name: 'Booking number' })).toBeFocused();
+    await page.keyboard.type('26-00118');
+    await numbers.getByRole('textbox', { name: 'Tracking number (TRN)' }).fill('1234567890');
+    await numbers.getByRole('textbox', { name: /^TRS, charge 1/ }).fill('A001, A002');
+    await numbers.getByRole('button', { name: 'Save the numbers' }).click();
+    await expect(numbers.getByRole('link', { name: /^Tracking number \(TRN\): That TRN/ })).toBeVisible();
+    await numbers.getByRole('textbox', { name: 'Tracking number (TRN)' }).fill('123 456 789 X');
+    await page.keyboard.press('Enter');
+    await expect(numbers.getByText('The numbers are saved.')).toBeVisible();
+    await expect(numbers.getByText('123456789X')).toBeVisible();
+    await expect(numbers.getByText(/missing/)).toHaveCount(0);
+
+    // The numbers moved nothing the report's own save depends on, and a charge taken off says what goes with it.
+    await page.getByRole('button', { name: /^Modify/ }).click();
+    await expect(page.getByText('You are editing')).toBeVisible();
+    const list = page.getByRole('list', { name: 'Charges on this arrest' });
+    await list.getByRole('button', { name: /^Remove/ }).click();
+    await expect(list.getByText('A001, A002 go with this charge.')).toBeVisible();
+    await list.getByRole('button', { name: /^Undo removal/ }).click();
+    await list.getByRole('textbox', { name: 'Counts' }).fill('3');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await expect(page.getByText('Saved.')).toBeVisible();
+    await page
+      .getByRole('button', { name: /^Release/ })
+      .first()
+      .click();
+    await expect(list.getByText('3 counts')).toBeVisible();
+    await expect(numbers.getByText('A001, A002')).toBeVisible();
+    noErrors();
+  });
 
 test('a new arrest from the keyboard: the arrestee, a charge, Create, and the record says so', async ({ page }) => {
   const noErrors = watchForErrors(page);

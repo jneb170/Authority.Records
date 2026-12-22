@@ -2,7 +2,8 @@
 // just created, which asked-for incidents the create did not link, and, when the follow-up save failed, the arrest
 // type and charges that are not saved yet, with the server's answer. The record takes it once.
 import type { QueryClient } from '@tanstack/react-query';
-import type { IncidentRef, StagedCharge } from './links';
+import type { ChargeLine } from './chargeLines';
+import type { IncidentRef } from './links';
 
 export interface CreatedHandover {
   recordNumber: number;
@@ -11,7 +12,7 @@ export interface CreatedHandover {
   /** The incident the arrest was started from, to lead back to. */
   from?: { id: string; label: string } | undefined;
   /** When the type and charges could not be saved after the create: what to stage again, and why. */
-  unsaved?: { arrestTypeId: string; charges: StagedCharge[]; problem: unknown } | undefined;
+  unsaved?: { arrestTypeId: string; charges: ChargeLine[]; problem: unknown } | undefined;
 }
 
 const key = (id: string) => ['arrests', 'handover', id] as const;
