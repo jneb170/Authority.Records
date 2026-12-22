@@ -6991,6 +6991,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("AgencyId", "CallReceivedUtc");
 
+                    b.HasIndex("ConnectionId", "CallNumber");
+
                     b.HasIndex("ConnectionId", "CallReceivedUtc");
 
                     b.HasIndex("ConnectionId", "SourceKey", "SourceKeyUse")

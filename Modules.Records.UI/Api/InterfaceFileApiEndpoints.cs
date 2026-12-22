@@ -50,7 +50,7 @@ public static class InterfaceFileApiEndpoints
         Upload(connections.MapPost("/{id:guid}/files", (Guid id, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct) =>
                 ReceiveAsync(http, content => new ImportInterfaceFileCommand(id, content), "batches", uploads, sender, ct)))
             .WithSummary("Import a file to a live connection")
-            .WithDescription("Needs interface.review. " + FileRules + "The same file sent again adds nothing, and changes "
+            .WithDescription("Needs interface.review. " + FileRules + "The same file sent again adds no call still held, and changes "
                 + "nothing a later file said. Refused for a connection that "
                 + "is not live (interface.file.status) or whose connector takes no file (interface.file.connector), and for a demo visitor.");
 

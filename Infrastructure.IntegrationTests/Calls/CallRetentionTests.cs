@@ -97,6 +97,22 @@ public sealed class CallRetentionTests : CallHarness
         Assert.Equal(["K-1"], await HeldAsync());
     }
 
+    [Fact]
+    public async Task A_deleted_call_its_old_file_brings_back_is_as_old_as_the_file_and_goes_again()
+    {
+        var connection = await DispatchAsync();
+        await SetDaysAsync(Days);
+        await ImportAsync(connection, new Row("K-1"));
+        Time.Advance(TimeSpan.FromDays(Days + 1));
+        await RunCleanerAsync();
+        Assert.Empty(await HeldAsync());
+
+        AsAdmin();
+        await ImportAsync(connection, new Row("K-1"));
+        await RunCleanerAsync();
+        Assert.Empty(await HeldAsync());
+    }
+
     private async Task DeleteReportAsync(long recordNumber)
     {
         As(Supervisor, Permissions.IncidentDelete);

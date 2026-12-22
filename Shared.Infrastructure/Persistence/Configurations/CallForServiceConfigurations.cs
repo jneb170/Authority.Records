@@ -46,6 +46,8 @@ public sealed class CallForServiceConfiguration : IEntityTypeConfiguration<CallF
         // The list, newest first, and a day's numbers on one connection.
         builder.HasIndex(x => new { x.AgencyId, x.CallReceivedUtc });
         builder.HasIndex(x => new { x.ConnectionId, x.CallReceivedUtc });
+        // The calls of one number, for each message of a call not held under its own key (CallForServiceWriter).
+        builder.HasIndex(x => new { x.ConnectionId, x.CallNumber });
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

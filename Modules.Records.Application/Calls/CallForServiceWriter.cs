@@ -37,7 +37,8 @@ public static class CallForServiceWriter
             .Where(c => c.JurisdictionId == message.JurisdictionId && c.AgencyId == message.AgencyId
                         && c.ConnectionId == message.ConnectionId && c.SourceKey == key)
             .ToListAsync(cancellationToken);
-        var call = CallForService.Match(sameKey, details);
+        var call = CallForService.Match(sameKey, details)
+                   ?? CallForService.MatchAcrossKeys(await SameNumberAsync(db, message, details, cancellationToken), details);
         if (call is null)
         {
             var use = sameKey.Count == 0 ? 1 : sameKey.Max(c => c.SourceKeyUse) + 1;
@@ -53,6 +54,22 @@ public static class CallForServiceWriter
         await KeepApartAsync(db, protector, call, apart, nowUtc, cancellationToken);
         db.InterfaceMessageRecords.Add(InterfaceMessageRecord.For(message, InterfaceMessageRecord.CallForServiceType, call.Id));
         return InterfaceMessageOutcome.Stored;
+    }
+
+    /// <summary>
+    /// The connection's calls of the message's number near its time: what a message of a call held before the mapping began, or
+    /// stopped, reading dispatch's own identifier is compared with. Without it that call would be held twice, the second with
+    /// no link to the first's reports, so shown to who may not see them (D11).
+    /// </summary>
+    private static Task<List<CallForService>> SameNumberAsync(
+        IApplicationDbContext db, InterfaceMessage message, CallForServiceDetails details, CancellationToken cancellationToken)
+    {
+        var from = details.CallReceivedUtc - CallForService.SameNumberWithin;
+        var to = details.CallReceivedUtc + CallForService.SameNumberWithin;
+        return db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(c => c.JurisdictionId == message.JurisdictionId && c.AgencyId == message.AgencyId && c.ConnectionId == message.ConnectionId
+                        && c.CallNumber == details.CallNumber && c.CallReceivedUtc >= from && c.CallReceivedUtc <= to)
+            .ToListAsync(cancellationToken);
     }
 
     /// <summary>

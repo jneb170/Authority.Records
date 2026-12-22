@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222021639_CallsForService")]
+    [Migration("20261222025754_CallsForService")]
     partial class CallsForService
     {
         /// <inheritdoc />
@@ -6993,6 +6993,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasKey("Id");
 
                     b.HasIndex("AgencyId", "CallReceivedUtc");
+
+                    b.HasIndex("ConnectionId", "CallNumber");
 
                     b.HasIndex("ConnectionId", "CallReceivedUtc");
 

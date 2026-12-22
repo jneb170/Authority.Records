@@ -87,7 +87,17 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         // In the same save as the report: neither is kept without the other.
         if (call is not null)
             _dbContext.CallIncidentLinks.Add(new CallIncidentLink(call, incident, _tenantProvider.GetUserId(), now));
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (call is not null)
+        {
+            // Deleted since it was read, by the agency's own period for calls: nothing of the report was kept.
+            if (await _dbContext.CallsForService.AsNoTracking().AnyAsync(c => c.Id == call.Id, cancellationToken))
+                throw;
+            throw new InvalidOperationException(CallNotFound, ex);
+        }
 
         return incident.RecordNumber;
     }

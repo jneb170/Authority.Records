@@ -324,8 +324,8 @@ public static class CourtOrderStoreCatalog
         new("WarrantValidations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
         new("ReleaseRequests", CourtOrderStoreClass.OtherRecord, null, "Description", "ClosingSummary"),
         // Dispatch's calls for service (roadmap 1G.0 PR 5a, D11, D12, D36). A call is its own record, not a part of the report
-        // written from it: its address, units and remarks can still tell of an expunged event, so an order's work list shows the
-        // calls linked to the report (the link below). The caller and the remarks are encrypted, in a table of their own.
+        // written from it: its address, units and remarks can still tell of an expunged event. The slice that carries an order out
+        // reaches it through its link to the report (CallIncidentLinks). The caller and the remarks are encrypted, in a table of their own.
         new("CallsForService", CourtOrderStoreClass.OtherRecord, null, "Units", "Officers"),
         new("CallRemarks", CourtOrderStoreClass.OtherRecord, "CallsForService"),
         new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),

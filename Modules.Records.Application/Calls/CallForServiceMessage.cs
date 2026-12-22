@@ -81,6 +81,7 @@ public static class CallForServiceMessage
         "One call for service as the dispatch system keeps it now: a newer message about the same call replaces it.")
     {
         ContentPermission = Permissions.CallRemarks,
+        ContentMayTellOfAChild = true,
         Fields =
         [
             new(CallNumber, "Call number", InterfaceFieldKind.Text, Required: true, MaxLength: CallForService.CallNumberMaxLength)

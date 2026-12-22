@@ -2,12 +2,14 @@ using System.Text;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
@@ -24,8 +26,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
 /// Calls for service on PostgreSQL (roadmap 1G.0 PR 5a), which production runs and the pipeline tests do not: a file's calls
-/// stored by two workers at once, two first messages of one call at once ending as one call, and who sees a call (D11), the
-/// list and the numbering check as PostgreSQL runs them.
+/// stored by two workers at once, two first messages of one call at once ending as one call, who sees a call (D11), the
+/// list and the numbering check as PostgreSQL runs them, and an old call's deletion while a report is started from it.
 /// </summary>
 public sealed class PostgresCallForServiceTests : IDisposable
 {
@@ -149,6 +151,112 @@ public sealed class PostgresCallForServiceTests : IDisposable
         Assert.Equal([new CallNumberingBreakDto("26-0005", "26-0006", 2)], breaks.Breaks);
     }
 
+    [PostgresFact]
+    public async Task An_old_call_goes_with_its_remarks_and_one_a_report_is_being_started_from_stays_on_postgres()
+    {
+        var connection = await DispatchAsync();
+        await ReceiveAsync(connection, new[] { "26-0001", "26-0002" }
+            .Select(no => $"{{\"no\":\"{no}\",\"received\":\"2026-12-20T14:05\",\"type\":\"THEFT\",\"remarks\":\"r\"}}"));
+        await Worker().RunOnceAsync(CancellationToken.None);
+        await using (var db = Database.CreateAppContext())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Database.TenantId, Database.AgencyId, ConfigurationKeys.InterfaceCallDays, "800"));
+            await db.SaveChangesAsync();
+        }
+        _time.Advance(TimeSpan.FromDays(801));
+
+        // The report's save has written its link and not yet committed when the cleaner comes to the call: the cleaner waits for
+        // it, finds the call has a report, and leaves this pass undone.
+        await using (var starting = Database.CreateAppContext())
+        {
+            await using var transaction = await starting.Database.BeginTransactionAsync();
+            await StartReportAsync(starting, "26-0002");
+            var cleaning = Task.Run(() => Cleaner().RunOnceAsync(CancellationToken.None));
+            await UntilTheCleanerWaitsAsync(cleaning);
+            await transaction.CommitAsync();
+            await cleaning.WaitAsync(TimeSpan.FromMinutes(2));
+        }
+        Assert.Equal((2, 2, 0), await HeldAsync());
+
+        await Cleaner().RunOnceAsync(CancellationToken.None);
+        Assert.Equal((1, 1, 1), await HeldAsync());
+        await using var after = Database.CreateAppContext();
+        Assert.Equal("26-0002", (await after.CallsForService.IgnoreQueryFilters().SingleAsync()).CallNumber);
+    }
+
+    [PostgresFact]
+    public async Task A_call_deleted_while_a_report_is_started_from_it_is_not_found_and_leaves_no_report_on_postgres()
+    {
+        await ReceiveAsync(await DispatchAsync(), ["{\"no\":\"26-0001\",\"received\":\"2026-12-20T14:05\",\"type\":\"THEFT\"}"]);
+        await Worker().RunOnceAsync(CancellationToken.None);
+        Guid callId;
+        await using (var db = Database.CreateAppContext())
+            callId = (await db.CallsForService.SingleAsync()).Id;
+
+        // The cleaner gets there first, as the report itself is about to be saved.
+        var tenant = new OfficerTenant(Database.TenantId, Database.AgencyId);
+        await using var starting = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).AddInterceptors(new BeforeTheIncident(async () =>
+            {
+                await using var other = Database.CreateAppContext();
+                Assert.Equal(1, await other.CallsForService.Where(c => c.Id == callId).ExecuteDeleteAsync());
+            })).Options,
+            tenant,
+            new TestDomainEventDispatcher());
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => new CreateIncidentHandler(starting, tenant, new IncidentFactory(), time: _time)
+            .Handle(new CreateIncidentCommand(new IncidentDetails { IncidentNum = "I-1", LocalNum = string.Empty }, FromCallId: callId), CancellationToken.None));
+
+        Assert.Equal(CreateIncidentHandler.CallNotFound, refusal.Message);
+        await using var after = Database.CreateAppContext();
+        Assert.Equal((0, 0), (await after.CallsForService.CountAsync(), await after.Incidents.IgnoreQueryFilters().CountAsync()));
+    }
+
+    /// <summary>The officer, signed in to the agency.</summary>
+    private sealed class OfficerTenant(Guid jurisdictionId, Guid agencyId) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => jurisdictionId;
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => Officer;
+        public void SetJurisdictionId(Guid value) => throw new NotSupportedException();
+    }
+
+    /// <summary>Runs <paramref name="act"/> as the save that adds the incident starts.</summary>
+    private sealed class BeforeTheIncident(Func<Task> act) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<Incident>().Any(e => e.State == EntityState.Added))
+                await act();
+            return result;
+        }
+    }
+
+    /// <summary>The calls held, their remarks, and the audit rows that say calls were deleted.</summary>
+    private async Task<(int Calls, int Remarks, int Deletions)> HeldAsync()
+    {
+        await using var db = Database.CreateAppContext();
+        return (await db.CallsForService.IgnoreQueryFilters().CountAsync(), await db.CallRemarks.CountAsync(),
+            await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync(a => a.EventType == "SystemCallsDeleted"));
+    }
+
+    /// <summary>Waits until the deletion waits for the lock another transaction holds; fails if it ended without waiting.</summary>
+    private async Task UntilTheCleanerWaitsAsync(Task cleaning)
+    {
+        await using var db = Database.CreateAppContext();
+        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        while (await db.Database.SqlQueryRaw<int>(
+                   "SELECT COUNT(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' "
+                   + "AND query LIKE 'DELETE FROM \"CallsForService\"%'").SingleAsync(guard.Token) == 0)
+        {
+            Assert.False(cleaning.IsCompleted, "The cleaner ended without waiting for the report being started.");
+            await Task.Delay(20, guard.Token);
+        }
+    }
+
+    private InterfaceContentCleaner Cleaner() => new(
+        _services!, new StartedLifetime(), Options.Create(new InterfaceContentCleanerOptions()), _time, NullLogger<InterfaceContentCleaner>.Instance);
+
     private async Task<string[]> ListedAsync(RecordAccess access, GetCallsPageQuery? query = null)
     {
         await using var db = new AppDbContext(
@@ -164,6 +272,18 @@ public sealed class PostgresCallForServiceTests : IDisposable
     private async Task<Guid> LinkAsync(string callNumber, RecordRestrictions restrictions)
     {
         await using var db = Database.CreateAppContext();
+        var incident = await StartReportAsync(db, callNumber);
+        // Through the ledger, as a person marks it: the stamper works out the flags in the save.
+        if (restrictions != RecordRestrictions.None)
+            db.Set<RecordRestriction>().Add(RecordRestriction.Apply(
+                Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, incident.Id, restrictions, "Under review.", Admin, Now));
+        await db.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    /// <summary>Saves a report started from the call, and its link, through <paramref name="db"/>.</summary>
+    private async Task<Incident> StartReportAsync(AppDbContext db, string callNumber)
+    {
         var call = await db.CallsForService.SingleAsync(c => c.CallNumber == callNumber);
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
@@ -174,12 +294,7 @@ public sealed class PostgresCallForServiceTests : IDisposable
         db.Incidents.Add(incident);
         db.CallIncidentLinks.Add(new CallIncidentLink(call, incident, Admin, Now));
         await db.SaveChangesAsync();
-        // Through the ledger, as a person marks it: the stamper works out the flags in the save.
-        if (restrictions != RecordRestrictions.None)
-            db.Set<RecordRestriction>().Add(RecordRestriction.Apply(
-                Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, incident.Id, restrictions, "Under review.", Admin, Now));
-        await db.SaveChangesAsync();
-        return incident.Id;
+        return incident;
     }
 
     private async Task<int> WaitingAsync()

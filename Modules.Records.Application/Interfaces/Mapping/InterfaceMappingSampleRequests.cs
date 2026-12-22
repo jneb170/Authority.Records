@@ -76,8 +76,8 @@ public sealed record UploadInterfaceMappingSampleCommand(
 
 /// <summary>
 /// Opens the sample of one message type: its fields with examples, and "suggest matches". Null when none is stored. Needs
-/// interface.content too, and the message type's own permission for its content (<see cref="InterfaceMessageType.ContentPermission"/>)
-/// unless the reader uploaded the sample.
+/// interface.content too, and unless the reader uploaded the sample, the message type's own permission for its content
+/// (<see cref="InterfaceMessageType.ContentPermission"/>) and seeing juvenile records where it can tell of a child.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
 [Audited(AuditKind.Admin)]
@@ -137,15 +137,21 @@ internal static class InterfaceMappingSampleRules
 
     /// <summary>
     /// A sample holds what its message type's messages hold, so a type whose content takes a permission of its own (a call's
-    /// caller and remarks, D11, D32) takes it here too: interface.content adds to a reader's own access and never replaces it.
+    /// caller and remarks, D11, D32) takes it here too, and one that can tell of a child takes seeing juvenile records: no
+    /// crosswalk has been asked about a sample's calls. interface.content adds to a reader's own access and never replaces it.
     /// The person who uploaded the sample had the file, and may open what they uploaded.
     /// </summary>
-    private static void RequireTypeContent(ICurrentUserContext currentUser, InterfaceMessageType type, InterfaceMappingSample sample, Guid userId)
+    private static void RequireTypeContent(
+        ICurrentUserContext currentUser, RecordAccess access, InterfaceMessageType type, InterfaceMappingSample sample, Guid userId)
     {
-        if (type.ContentPermission is { } permission && !currentUser.HasPermission(permission)
-            && (userId == Guid.Empty || sample.UploadedByUserId != userId))
+        if (userId != Guid.Empty && sample.UploadedByUserId == userId)
+            return;
+        var lacking = type.ContentPermission is { } permission && !currentUser.HasPermission(permission) ? permission
+            : type.ContentMayTellOfAChild && !access.QualifiesForJuvenile ? Permissions.RestrictedJuvenile
+            : null;
+        if (lacking is not null)
             throw new UnauthorizedAccessException(
-                $"This sample holds {type.Name} messages, which take the permission {permission} to open unless you uploaded the sample yourself. "
+                $"This sample holds {type.Name} messages, which take the permission {lacking} to open unless you uploaded the sample yourself. "
                 + "Upload a sample of your own, or ask someone who holds it.");
     }
 
@@ -167,7 +173,7 @@ internal static class InterfaceMappingSampleRules
                                       && s.MessageTypeKey == type.Key && s.MessageTypeVersion == type.Version, cancellationToken);
         if (sample is null)
             return null;
-        RequireTypeContent(currentUser, type, sample, userId);
+        RequireTypeContent(currentUser, db.Access, type, sample, userId);
         var content = await protector.RevealAsync(sample.Protected, InterfaceMappingSample.ProtectionContext(sample.Id), cancellationToken);
         try
         {

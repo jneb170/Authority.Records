@@ -148,7 +148,9 @@ public sealed class SetInterfaceCrosswalkEntryHandler(
     {
         InterfaceMappingSampleRules.RequireContent(currentUser, "Answering a crosswalk");
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var connection = await InterfaceMappingRules.ConnectionForChangeAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        // Who sees a call follows its type's answer for as long as the call is kept, so also once its connection is retired.
+        var connection = await InterfaceMappingRules.ConnectionForChangeAsync(
+            db, agencyId, request.ConnectionId, cancellationToken, retiredToo: request.ListKey == CallForServiceMessage.TypeListKey);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State);
         var list = InterfaceMappingRules.CodeLists(connector).FirstOrDefault(l => l.Key == request.ListKey)

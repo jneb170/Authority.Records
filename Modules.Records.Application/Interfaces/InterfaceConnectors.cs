@@ -192,6 +192,12 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// </summary>
     public string? ContentPermission { get; init; }
 
+    /// <summary>
+    /// Whether a message of the type can tell of a child before anything says so (a call of a type about a child, D11): its
+    /// content then also takes seeing juvenile records.
+    /// </summary>
+    public bool ContentMayTellOfAChild { get; init; }
+
     /// <summary>The field with <paramref name="key"/>, or null.</summary>
     public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);
 

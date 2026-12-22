@@ -94,8 +94,8 @@ public sealed class CallForServiceMessageTests
     {
         var item = InterfaceMappingRunner.Run(Type, Smallest, Item(("no", "\u0001\u0002"), ("received", "2026-12-20T14:05"), ("type", "THEFT")),
             Answers(("THEFT", CallForServiceMessage.GeneralType)), Chicago);
-        if (item.Problems.Count == 0)
-            Assert.Equal("Call number", Assert.Throws<CallFieldMissingException>(() => CallForServiceMessage.Read(item)).FieldName);
+        Assert.Empty(item.Problems);
+        Assert.Equal("Call number", Assert.Throws<CallFieldMissingException>(() => CallForServiceMessage.Read(item)).FieldName);
     }
 
     [Fact]

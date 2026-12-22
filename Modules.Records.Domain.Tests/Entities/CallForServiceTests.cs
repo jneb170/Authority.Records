@@ -113,6 +113,29 @@ public sealed class CallForServiceTests
     }
 
     [Fact]
+    public void A_call_held_by_its_number_is_the_one_a_message_with_the_sources_identifier_names_and_the_other_way_round()
+    {
+        var call = Call(Details("t-1"), use: 2);
+        Assert.Same(call, CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddDays(1))));
+        Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddDays(15))));
+        Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-2", "CAD-9")));
+
+        // It is known by the identifier from then on, and keeps it when a message leaves it out.
+        Assert.True(call.Update(Details("T-1", "CAD-9"), Stamp(minutes: 1), Now));
+        Assert.Equal(("id:CAD-9", 1, "CAD-9"), (call.SourceKey, call.SourceKeyUse, call.SourceCallId));
+        Assert.Same(call, CallForService.MatchAcrossKeys([call], Details("T-1")));
+        Assert.True(call.Update(Details("T-1"), Stamp(minutes: 2), Now));
+        Assert.Equal(("id:CAD-9", 1, "CAD-9"), (call.SourceKey, call.SourceKeyUse, call.SourceCallId));
+
+        // Two identifiers are two calls, whatever their numbers.
+        Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-10")));
+        // An older message teaches it nothing.
+        var untaught = Call(Details("T-3"), Stamp(minutes: 5));
+        Assert.False(untaught.Update(Details("T-3", "CAD-11"), Stamp(minutes: 1), Now));
+        Assert.Equal("no:T-3", untaught.SourceKey);
+    }
+
+    [Fact]
     public void A_closed_type_without_its_code_is_refused_because_no_mark_would_cover_it()
     {
         Assert.Throws<ArgumentException>(() => Call(Details() with { TypeClosed = "RUNAWAY" }));

@@ -33,8 +33,8 @@ public sealed class InterfaceContentCleanerOptions
 /// call for service is deleted after the agency's own period for calls, when it has set one (PR 5a, D34).
 /// </summary>
 /// <remarks>
-/// A hold on a record a message names (1.20R) will keep that message's content: no hold exists yet, and no message names a
-/// record until PR 4 maps one, so nothing is skipped today. Register it in one host only (the UI host).
+/// A hold on a record a message names (1.20R) will keep that message's content, and a hold on a call the call: no hold exists
+/// yet, so nothing is skipped today. Register it in one host only (the UI host).
 /// </remarks>
 public sealed class InterfaceContentCleaner(
     IServiceProvider services,

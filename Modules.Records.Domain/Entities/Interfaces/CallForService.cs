@@ -98,7 +98,8 @@ public readonly record struct CallUpdateStamp(int? Sequence, DateTime? UpdatedUt
 /// Identity. A call is known by its connection and the source's own identifier, or by its call number when the source sends
 /// none (<see cref="SourceKey"/>). Some systems start their numbers again (each year or month, or when a counter runs out), so the same
 /// number with a received time more than <see cref="SameNumberWithin"/> away is another call (<see cref="SourceKeyUse"/>); a
-/// source's own identifier is never used twice.
+/// source's own identifier is never used twice. A mapping may begin or stop reading that identifier while calls are held
+/// (<see cref="MatchAcrossKeys"/>): the call held under the one is the call that comes under the other, never a second one.
 /// </para>
 /// <para>
 /// Who sees it is <c>WhereVisibleTo</c> (D11): <c>call.read</c>; a call linked to reports only for who can see every one of them;
@@ -181,7 +182,11 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
     public DateTime LastMessageReceivedUtc { get; private set; }
     public int LastMessagePosition { get; private set; }
 
-    /// <summary>When we first held the call. Not when dispatch received it (<see cref="CallReceivedUtc"/>).</summary>
+    /// <summary>
+    /// When the call first came to us (<see cref="CallUpdateStamp.ReceivedUtc"/>), which its keeping is counted from: a call
+    /// deleted and brought back by its old file is as old as that file. Not when dispatch received it
+    /// (<see cref="CallReceivedUtc"/>).
+    /// </summary>
     public DateTime FirstHeldUtc { get; private set; }
 
     /// <summary>When a message last changed it here.</summary>
@@ -210,6 +215,22 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
                 .OrderBy(c => (c.CallReceivedUtc - details.CallReceivedUtc).Duration())
                 .FirstOrDefault();
 
+    /// <summary>
+    /// The call <paramref name="details"/> tells of among <paramref name="sameNumber"/>, the connection's calls of the same number,
+    /// when none is held under its own <see cref="SourceKey"/>: one kept by its number alone, for a message that names the
+    /// source's identifier, and one kept by its identifier for a message that names none. Null when there is none within
+    /// <see cref="SameNumberWithin"/>. Two calls that each have an identifier are never one call.
+    /// </summary>
+    public static CallForService? MatchAcrossKeys(IEnumerable<CallForService> sameNumber, CallForServiceDetails details) =>
+        sameNumber.Where(c => c.IsKnownAcrossKeysBy(details))
+            .OrderBy(c => (c.CallReceivedUtc - details.CallReceivedUtc).Duration())
+            .FirstOrDefault();
+
+    private bool IsKnownAcrossKeysBy(CallForServiceDetails details) =>
+        IsSourceIdentifier(SourceKey) != IsSourceIdentifier(KeyOf(details.SourceCallId, details.CallNumber))
+        && KeyOf(null, CallNumber) == KeyOf(null, details.CallNumber)
+        && (CallReceivedUtc - details.CallReceivedUtc).Duration() <= SameNumberWithin;
+
     /// <summary>A call not held yet, from the first message of it.</summary>
     /// <param name="use">1, or one more than the last call of the same number on the connection (<see cref="SourceKeyUse"/>).</param>
     public static CallForService Receive(
@@ -227,7 +248,7 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
             ConnectionId = connectionId,
             SourceKey = KeyOf(details.SourceCallId, details.CallNumber),
             SourceKeyUse = use,
-            FirstHeldUtc = nowUtc,
+            FirstHeldUtc = stamp.ReceivedUtc,
         };
         call.Take(details, stamp, nowUtc);
         return call;
@@ -235,15 +256,22 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// Replaces the call by a newer message of it (D10); a message older than the newest applied changes nothing and answers
-    /// false (<see cref="InterfaceMessageOutcome.Superseded"/>). A message says the whole call: a field it leaves out is emptied.
+    /// false (<see cref="InterfaceMessageOutcome.Superseded"/>). A message says the whole call: a field it leaves out is emptied,
+    /// but for the source's identifier, which once known stays what the call is known by (<see cref="MatchAcrossKeys"/>).
     /// </summary>
     public bool Update(CallForServiceDetails details, CallUpdateStamp stamp, DateTime nowUtc)
     {
-        if (KeyOf(details.SourceCallId, details.CallNumber) != SourceKey)
+        var key = KeyOf(details.SourceCallId, details.CallNumber);
+        if (key != SourceKey && !IsKnownAcrossKeysBy(details))
             throw new ArgumentException("The message is about another call.", nameof(details));
         if (stamp.IsOlderThan(Stamp))
             return false;
-        Take(details, stamp, nowUtc);
+        if (key != SourceKey && IsSourceIdentifier(key))
+        {
+            SourceKey = key;
+            SourceKeyUse = 1;
+        }
+        Take(IsSourceIdentifier(key) ? details : details with { SourceCallId = SourceCallId }, stamp, nowUtc);
         return true;
     }
 

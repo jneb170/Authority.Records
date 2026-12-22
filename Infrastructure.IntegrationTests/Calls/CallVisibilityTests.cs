@@ -7,8 +7,11 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -125,6 +128,31 @@ public sealed class CallVisibilityTests : CallHarness
     }
 
     [Fact]
+    public async Task A_call_hidden_by_its_report_stays_hidden_when_the_mapping_begins_or_stops_reading_dispatchs_own_id()
+    {
+        var connection = await DispatchAsync();
+        Row[] day = [new("T-1") { Case = "CAD-9" }];
+        await ImportAsync(connection, day);
+        var held = await StoredCallAsync("T-1");
+        await RestrictAsync(await StartAsync(Officer, held.Id));
+        Assert.Empty(await SeenAsync(Investigator));
+
+        AsAdmin();
+        await PutLiveAsync(connection.Id, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")]);
+        Assert.Equal(1, Of(await ImportAsync(connection, day), InterfaceMessageOutcome.Stored));
+        var known = Assert.Single(await StoredCallsAsync());
+        Assert.Equal((held.Id, "id:CAD-9"), (known.Id, known.SourceKey));
+        Assert.Empty(await SeenAsync(Investigator));
+
+        AsAdmin();
+        await PutLiveAsync(connection.Id, Lines);
+        await ImportAsync(connection, new Row("T-1") { Case = "CAD-9", Units = "B2" });
+        known = Assert.Single(await StoredCallsAsync());
+        Assert.Equal((held.Id, "id:CAD-9", "B2"), (known.Id, known.SourceKey, known.Units));
+        Assert.Empty(await SeenAsync(Investigator));
+    }
+
+    [Fact]
     public async Task A_call_of_a_type_about_a_child_or_with_no_answer_is_kept_from_who_may_not_see_juvenile_records()
     {
         var connection = await DispatchAsync();
@@ -199,6 +227,89 @@ public sealed class CallVisibilityTests : CallHarness
         });
         await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "RUNAWAY", CallForServiceMessage.GeneralType);
         Assert.Equal(["F-1"], await SeenAsync(Officer));
+    }
+
+    [Fact]
+    public async Task A_mapping_that_reads_the_type_from_another_field_takes_the_juvenile_permission_while_such_calls_are_held()
+    {
+        var connection = await DispatchAsync();
+        var fromTheCity = Lines.Where(l => l.To != CallForServiceMessage.TypeReceivedCode)
+            .Append(Answered(CallForServiceMessage.TypeReceivedCode, "City")).ToList();
+        void AsSetUp(params string[] also)
+        {
+            ActAs(UserA, AgencyA);
+            ActWith(new[]
+            {
+                Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent, Permissions.InterfaceActivate, Permissions.InterfaceReview,
+            }.Concat(also).ToHashSet());
+        }
+
+        // While every call held is a general one, the change shows nobody anything.
+        await ImportAsync(connection, new Row("M-0"));
+        AsSetUp();
+        await PutLiveAsync(connection.Id, fromTheCity);
+        await PutLiveAsync(connection.Id, Lines);
+
+        await ImportAsync(connection, new Row("M-1") { Nature = "RUNAWAY" });
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "PLANO", CallForServiceMessage.GeneralType);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PutLiveAsync(connection.Id, fromTheCity));
+        await ImportAsync(connection, new Row("M-1") { Nature = "RUNAWAY" });
+        Assert.Equal(["M-0"], await SeenAsync(Officer));
+
+        // Another change of the mapping is not held up, and who sees juvenile records may make this one.
+        AsSetUp();
+        var drafts = await Send(new GetInterfaceMappingsQuery(connection.Id));
+        foreach (var draft in drafts.Where(m => m.Status == InterfaceMappingStatus.Draft))
+            await Send(new DiscardInterfaceMappingDraftCommand(connection.Id, draft.Id, draft.Revision));
+        await PutLiveAsync(connection.Id, Lines.Where(l => l.To != CallForServiceMessage.PlaceName).ToList());
+        AsSetUp(Permissions.RestrictedJuvenile);
+        await PutLiveAsync(connection.Id, fromTheCity);
+    }
+
+    [Fact]
+    public async Task Who_sees_a_retired_connections_calls_can_still_be_corrected()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("F-1") { Nature = "ALARM" });
+        AsAdmin();
+        var version = (await Send(new GetInterfaceConnectionQuery(connection.Id))).Version;
+        await Send(new RetireInterfaceConnectionCommand(connection.Id, version));
+        Assert.Equal(["F-1"], await SeenAsync(Officer));
+
+        AsAdmin();
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "ALARM", CallForServiceMessage.AboutChildType);
+        Assert.Empty(await SeenAsync(Officer));
+
+        // Nothing else about it changes again.
+        AsAdmin();
+        var refusal = await Assert.ThrowsAsync<DomainException>(() =>
+            AnswerAsync(connection.Id, CallForServiceMessage.DispositionListKey, "RPT", CallForServiceMessage.NoReport));
+        Assert.Equal("interface.connection.retired", refusal.Code);
+    }
+
+    [Fact]
+    public async Task A_sample_of_calls_opens_to_who_uploaded_it_or_may_read_remarks_and_see_juvenile_records()
+    {
+        var connection = await DispatchAsync();
+        AsAdmin();
+        var type = InterfaceMessageTypes.CallForService;
+        await Send(new UploadInterfaceMappingSampleCommand(connection.Id, type.Key, type.Version,
+            File(new Row("S-1") { Nature = "RUNAWAY", Caller = CallerName, Remarks = RemarkText })));
+        var open = new GetInterfaceMappingSampleQuery(connection.Id, type.Key, type.Version);
+        string[] setUp = [Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent];
+
+        Task<InterfaceMappingSampleDto?> OpenAsync(Guid user, params string[] also)
+        {
+            ActAs(user, AgencyA);
+            ActWith(setUp.Concat(also).ToHashSet());
+            return Send(open);
+        }
+
+        Assert.NotNull(await OpenAsync(UserA));
+        Assert.Contains(Permissions.CallRemarks, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => OpenAsync(UserB))).Message);
+        Assert.Contains(Permissions.RestrictedJuvenile,
+            (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => OpenAsync(UserB, Permissions.CallRemarks))).Message);
+        Assert.NotNull(await OpenAsync(UserB, Permissions.CallRemarks, Permissions.RestrictedJuvenile));
     }
 
     [Fact]
