@@ -69,7 +69,7 @@ query from the user's permissions and scopes. Read the class comment (7-48) firs
 | 521-597 | `AllOf` (526), `CanReadOwner` (538), `CanSeeDeletedOwner` (557), owner-type lists, `DeletedRecordTypes` (598) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
 | 613-662 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
-## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,403 lines)
+## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,411 lines)
 
 `internal static class`. Keeps record restrictions (Juvenile flag and the rest) and access grants current inside the
 save that changes them, in that save's transaction: if it fails the save fails, so no record is committed visible
@@ -80,13 +80,13 @@ it). It reads past every query filter (it decides, it never shows).
 |---|---|---|
 | 30-125 | class comment, `Touched` (33) | What a save touched: incidents, arrests, citations, field contacts, names, narratives, and which parts a user took. |
 | **141-279** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report or the contact, arrestee, offender, link, a name's birth date, merge or relink). |
-| **299-340** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 577, `AddLinkedAsync` 622), recompute the flags (`StampAsync` 708), audit each flag change (`AuditRow` 1087), write grants (`GrantWriter` 1116). |
-| 349-453 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
-| 456-570 | `EverythingAsync` (456), `SyncAccessListGrantsAsync` (493), `BackfillContributorsAsync` (525) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
-| 653-752 | `RulesAsync` (653), `AroundUtc`, `OccurrenceDates`, `StampAsync` (708) | The agency's juvenile age and restricting roles; flag recompute. |
-| 759-872 | `RecordFacts`, `FactsCache` (765), `EndOrphanedListsAsync` (802), `LockRecordsAsync` (858) | Per-record facts the rules read; ending access lists a record no longer needs. |
-| 877-1085 | `JuvenileIncidentsAsync` (877), `JuvenileArrestsAsync` (951), `JuvenileCitationsAsync` (990), `JuvenileFieldContactsAsync` (1025), `BirthsAsync` (1060), `NibrsAgeHigh` (1071), `NarrativeOwnersAsync` (1074) | The Juvenile rule per record type. |
-| 1116-1402 | `GrantWriter` (1116): `EnsureAsync` 1134, `SeenBeforeAsync` 1152, `AddAuthorsAsync` 1224, `SyncCaseGrantsAsync` 1265, `SyncOfficerGrantsAsync` 1347 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
+| **299-343** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 585, `AddLinkedAsync` 630), recompute the flags (`StampAsync` 716), audit each flag change (`AuditRow` 1095), write grants (`GrantWriter` 1124). |
+| 352-456 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
+| 459-578 | `EverythingAsync` (459), `SyncAccessListGrantsAsync` (498), `BackfillContributorsAsync` (533) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
+| 661-760 | `RulesAsync` (661), `AroundUtc`, `OccurrenceDates`, `StampAsync` (716) | The agency's juvenile age and restricting roles; flag recompute. |
+| 767-880 | `RecordFacts`, `FactsCache` (773), `EndOrphanedListsAsync` (810), `LockRecordsAsync` (866) | Per-record facts the rules read; ending access lists a record no longer needs. |
+| 885-1093 | `JuvenileIncidentsAsync` (885), `JuvenileArrestsAsync` (959), `JuvenileCitationsAsync` (998), `JuvenileFieldContactsAsync` (1033), `BirthsAsync` (1068), `NibrsAgeHigh` (1079), `NarrativeOwnersAsync` (1082) | The Juvenile rule per record type. |
+| 1124-1410 | `GrantWriter` (1124): `EnsureAsync` 1142, `SeenBeforeAsync` 1160, `AddAuthorsAsync` 1232, `SyncCaseGrantsAsync` 1273, `SyncOfficerGrantsAsync` 1355 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
 
 ## Also read before changing one of these
 

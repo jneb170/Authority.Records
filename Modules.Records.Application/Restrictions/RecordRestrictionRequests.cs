@@ -69,12 +69,18 @@ public sealed record RecordRestrictionEntryDto(
     DateTime? LiftedAtUtc,
     string? LiftReason);
 
-public sealed record RecordAccessListUserDto(Guid UserId, string Name, DateTime AddedAtUtc);
+/// <param name="LimitedTo">
+/// The categories the user is let past when only those (the list came with a field contact from the record it was made from,
+/// roadmap 1.17, A9): while the contact carries another, being listed does not show it to them. Null for a user a person listed,
+/// whom it lets past every category. Setting the list keeps such an entry as it is while the user stays on it.
+/// </param>
+public sealed record RecordAccessListUserDto(Guid UserId, string Name, DateTime AddedAtUtc, IReadOnlyList<string>? LimitedTo);
 
 /// <param name="LimitedTo">
 /// The categories the unit's members are let past when only those (the unit's default restriction put it on the list, PR 4c,
-/// third part), as <see cref="RestrictionCategories.Names"/> gives them; null for a unit a person listed, which lets them past
-/// every category. Setting the list keeps such an entry as it is while the unit stays on it.
+/// third part, or the list came with a field contact from the record it was made from), as <see cref="RestrictionCategories.Names"/>
+/// gives them; null for a unit a person listed, which lets them past every category. Setting the list keeps such an entry as it
+/// is while the unit stays on it.
 /// </param>
 public sealed record RecordAccessListUnitDto(Guid UnitId, string Name, DateTime AddedAtUtc, IReadOnlyList<string>? LimitedTo);
 
@@ -122,8 +128,9 @@ public sealed record LiftRecordRestrictionCommand(string RecordType, Guid Record
 /// <paramref name="UnitIds"/> (its active units). A user on the list sees the record whatever its restrictions; a unit
 /// covers those assigned to it or to a unit beneath it, on the day they look. Only on a record marked Sensitive or Internal,
 /// and only by a user who holds the permission for every category it carries. A unit its default restriction put on the
-/// list for that category only (<see cref="RecordAccessListEntry.LimitedTo"/>) stays so while it stays on the list; taken off
-/// and named again, it covers every category, as any unit this request lists.
+/// list for that category only, or a user or unit whose entry came from the record a field contact was made from
+/// (<see cref="RecordAccessListEntry.LimitedTo"/>), stays so while it stays on the list; taken off and named again, it covers
+/// every category, as any this request lists.
 /// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
@@ -370,6 +377,8 @@ public sealed class GetRecordRestrictionsHandler(
             .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
         string Name(Guid id) => names.TryGetValue(id, out var name) ? name : "Unknown user";
+        static IReadOnlyList<string>? LimitedTo(RecordAccessListEntry entry) =>
+            entry.LimitedTo is { } only ? RestrictionCategories.Names((RecordRestrictions)only) : null;
         var access = db.Access;
         // As the commands check: record.restrict at a scope covering the record, and each category at a scope reaching it
         // (roadmap 1.3, PR 5), so a screen offers nothing the server refuses.
@@ -385,10 +394,9 @@ public sealed class GetRecordRestrictionsHandler(
                 r.Id, r.Flag.ToString(), r.Reason, r.AppliedBy, Name(r.AppliedBy), r.AppliedAtUtc,
                 r.LiftedBy, r.LiftedBy is { } by ? Name(by) : null, r.LiftedAtUtc, r.LiftReason)).ToList(),
             listed.Where(e => e.UserId is not null)
-                .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc)).ToList(),
+                .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc, LimitedTo(e))).ToList(),
             listed.Where(e => e.UnitId is not null)
-                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc,
-                    e.LimitedTo is { } only ? RestrictionCategories.Names((RecordRestrictions)only) : null)).ToList(),
+                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc, LimitedTo(e))).ToList(),
             // The requests' own checks, so a screen offers nothing the server refuses.
             restricts && access.UnqualifiedOn((int)flags, record.OwningUnitId) == 0,
             restricts
@@ -408,8 +416,8 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
 
         // The person applying goes on the record's list (below), so, as for setting the list, they must hold every category
         // it carries already: someone who sees a Juvenile record only through their part in it cannot list themselves.
-        RestrictableRecords.RequireQualifies(db.Access, await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken), record,
-            "mark it");
+        var carried = await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken);
+        RestrictableRecords.RequireQualifies(db.Access, carried, record, "mark it");
 
         var flag = (int)category;
         if (await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == record.Id && r.Category == flag && r.LiftedAtUtc == null, cancellationToken))
@@ -420,10 +428,15 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
         db.RecordRestrictionLedger.Add(entry);
 
         // The person applying it keeps sight of it (spec, "Categories and who qualifies"): they go on the access list, and
-        // the list's change is audited as any other is.
-        if (!await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == record.Id && e.UserId == userId, cancellationToken))
+        // the list's change is audited as any other is. One a copied list let past some categories only (roadmap 1.17, A9) is
+        // let past what the record carries from now on, all of which they hold or are applying.
+        var own = await db.RecordAccessListEntries.FirstOrDefaultAsync(e => e.RecordId == record.Id && e.UserId == userId, cancellationToken);
+        if (own is null || own.LimitedTo is not null)
         {
-            db.RecordAccessListEntries.Add(RecordAccessListEntry.ForUser(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, userId, userId, now));
+            if (own is null)
+                db.RecordAccessListEntries.Add(RecordAccessListEntry.ForUser(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, userId, userId, now));
+            else
+                own.AlsoPast(carried | category);
             db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
                 $"The {RestrictableRecordTypes.Noun(record.RecordType)}'s access list changed: the person marking it was added.",
                 new { usersAdded = new[] { userId }, usersRemoved = Array.Empty<Guid>(), unitsAdded = Array.Empty<Guid>(), unitsRemoved = Array.Empty<Guid>() },

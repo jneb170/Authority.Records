@@ -29699,6 +29699,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "limitedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -29710,7 +29719,8 @@
         "required": [
           "userId",
           "name",
-          "addedAtUtc"
+          "addedAtUtc",
+          "limitedTo"
         ],
         "type": "object"
       },

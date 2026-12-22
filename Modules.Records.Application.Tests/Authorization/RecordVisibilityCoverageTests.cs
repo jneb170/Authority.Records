@@ -142,7 +142,7 @@ public sealed class RecordVisibilityCoverageTests
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
         // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it, and a case task's
         // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it.
-        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 11,
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 12,
         // Links read only after AgencyRecordAccess.CanAccessOwnerAsync found the incident visible; the linked arrests or
         // citations are then read through WhereVisibleTo.
         ["Arrests/Queries/GetArrestsByIncident/GetArrestsByIncidentHandler.cs"] = 1,

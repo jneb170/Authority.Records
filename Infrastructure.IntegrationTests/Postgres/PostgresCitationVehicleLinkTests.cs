@@ -27,10 +27,13 @@ public sealed class PostgresCitationVehicleLinkTests
         Assert.Empty(database.Query("SELECT to_regclass('\"CitationVehicleLinks\"')::text WHERE to_regclass('\"CitationVehicleLinks\"') IS NOT NULL"));
 
         Guid withMake, withoutMake, noPlate, draft;
-        await using (var db = database.CreateAppContext())
+        await using (var app = database.CreateAppContext())
+        // The rows alone, through a context with the same model and none of AppDbContext's own steps: those read every
+        // restrictable record's tables as they are today, and a table added since (FieldContacts) is not here yet.
+        await using (var db = new DbContext(new DbContextOptionsBuilder().UseNpgsql(app.Database.GetConnectionString()).UseModel(app.Model).Options))
         {
             var texas = new PicklistItem(database.TenantId, database.AgencyId, PicklistTypes.State, "TX", "Texas", 1);
-            db.PicklistItems.Add(texas);
+            db.Add(texas);
             withMake = Add(db, database, "QZX4417", texas.Id, "Toyota", 2019, issued: true);
             withoutMake = Add(db, database, "KTR2208", texas.Id, null, null, issued: true);
             noPlate = Add(db, database, null, null, null, null, issued: true);
@@ -67,15 +70,15 @@ public sealed class PostgresCitationVehicleLinkTests
         Assert.Equal(vehicles, Rows(database, "CitationVehicles"));
     }
 
-    private static Guid Add(Modules.Records.Application.Abstractions.IApplicationDbContext db, PostgresTestDatabase database,
+    private static Guid Add(DbContext db, PostgresTestDatabase database,
         string? plate, Guid? state, string? make, int? year, bool issued)
     {
         var citation = new Citation(database.TenantId, database.AgencyId, "Speeding", new DateTime(2026, 10, 14, 9, 30, 0),
             "PG-" + Guid.NewGuid().ToString("N")[..8]);
-        db.Citations.Add(citation);
+        db.Add(citation);
         if (issued)
-            ((DbContext)db).Entry(citation).Property(nameof(Citation.IsIssued)).CurrentValue = true;
-        db.CitationVehicles.Add(new CitationVehicle(database.TenantId, database.AgencyId, citation.Id, plate, state, 2027, year, make,
+            db.Entry(citation).Property(nameof(Citation.IsIssued)).CurrentValue = true;
+        db.Add(new CitationVehicle(database.TenantId, database.AgencyId, citation.Id, plate, state, 2027, year, make,
             null, null, false, false));
         return citation.Id;
     }

@@ -97,8 +97,8 @@ public sealed class RecordRestriction : IMultiTenant, IAgencyOwned
 
 /// <summary>
 /// A user or a unit named on a restricted record's access list (roadmap 1.3, PR 4c, D20). A user on the list sees the
-/// record whatever its restrictions; a unit covers the users assigned to it, or to a unit beneath it, on the day they
-/// look, past every restriction, or past only <see cref="LimitedTo"/> for the entry a unit's default restriction wrote. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
+/// record whatever its restrictions (or see <see cref="LimitedTo"/>); a unit covers the users assigned to it, or to a unit beneath it, on the day they
+/// look, past every restriction, or past only <see cref="LimitedTo"/> for an entry a unit's default restriction wrote or a copy brought. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
 /// visibility rule reads users as it reads every other part in a record; units are read by the rule directly.
 /// Exactly one of <see cref="UserId"/> and <see cref="UnitId"/> is set.
 /// </summary>
@@ -121,7 +121,9 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
     /// The restriction categories (<see cref="RecordRestrictions"/> bits) the entry lets its unit's members past, when it
     /// lets them past only those: a unit's default restriction (PR 4c, third part) lists the unit for its own category, so
     /// a record that also carries another (a juvenile arrestee, a category a person adds later) stays hidden from members
-    /// who do not qualify for that one. Null for an entry a person put on the list, which lets its user or unit past every
+    /// who do not qualify for that one. A field contact made from a restricted record lists its users and units for the
+    /// categories that record carried (<see cref="CopyTo"/>); a user listed so has the list's grant only while the contact
+    /// carries nothing else. Null for an entry a person put on the list, which lets its user or unit past every
     /// category the record carries, as the person who set it held them all (D37).
     /// </summary>
     public int? LimitedTo { get; private set; }
@@ -155,17 +157,22 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// The same user or unit on the list of <paramref name="recordId"/>, let past the same categories (roadmap 1.17, A9: a
-    /// contact made from a restricted record).
+    /// The same user or unit on the list of <paramref name="recordId"/>, a record made from this one (roadmap 1.17, A9), let
+    /// past only what the entry lets them past here: of <paramref name="carried"/>, the categories this record carries now.
+    /// Whoever set the list decided about this record, so a category only the new one has (a juvenile passenger, its unit's
+    /// default) stays closed to them. Null when that leaves nothing.
     /// </summary>
-    public RecordAccessListEntry CopyTo(string recordType, Guid recordId, DateTime nowUtc)
+    public RecordAccessListEntry? CopyTo(string recordType, Guid recordId, RecordRestrictions carried, DateTime nowUtc)
     {
+        var past = LimitedTo is { } limited ? (int)carried & limited : (int)carried;
+        if (past == 0)
+            return null;
         var copy = Create(JurisdictionId, AgencyId, recordType, recordId, UserId, UnitId, AddedBy, nowUtc);
-        copy.LimitedTo = LimitedTo;
+        copy.LimitedTo = past;
         return copy;
     }
 
-    /// <summary>Lets the entry's unit past <paramref name="category"/> as well; an entry that lets it past every category stays so.</summary>
+    /// <summary>Lets the entry's user or unit past <paramref name="category"/> as well; an entry that lets it past every category stays so.</summary>
     public void AlsoPast(RecordRestrictions category)
     {
         if (LimitedTo is { } limited)

@@ -257,7 +257,7 @@ public sealed record CourtOrderCandidateDto(
 /// </summary>
 /// <param name="RecordType">Warrant, ProtectionOrder or FieldContact.</param>
 /// <param name="On">The day it was issued, or the contact happened; null for a deleted one the caller may not see, which is shown by its number only.</param>
-/// <param name="Roles">How it names a matched person: Subject (a warrant), Restrained or Protected (a protection order), Detained, Driver, Witness and the like (a field contact).</param>
+/// <param name="Roles">How it names a matched person: Subject (a warrant), Restrained or Protected (a protection order), Contacted, Driver, Passenger or Companion (a field contact).</param>
 /// <param name="PersonNameIds">The matched name records it names (see <c>persons</c>).</param>
 /// <param name="Decision">SetAside or Undecided.</param>
 /// <param name="SetAsideReason">DifferentPerson, NotCoveredByOrder, Other or HandledByHand.</param>

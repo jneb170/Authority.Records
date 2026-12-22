@@ -330,7 +330,10 @@ internal static class RecordRestrictionStamper
         await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Incident, touched.Incidents, cancellationToken);
         await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Arrest, touched.Arrests, cancellationToken);
         await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.FieldContact, touched.FieldContacts, cancellationToken);
-        await SyncAccessListGrantsAsync(db, touched.EveryAccessList ? [.. touched.Records] : touched.AccessLists, now, cancellationToken);
+        // A record whose flags this save changes as well: a user listed for some categories only gains or loses the grant with them.
+        var reflagged = db.ChangeTracker.Entries<RestrictedRecord>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).Select(e => e.Entity.RecordId);
+        await SyncAccessListGrantsAsync(db, touched.EveryAccessList ? [.. touched.Records] : [.. touched.AccessLists.Union(reflagged)], now, cancellationToken);
 
         foreach (var change in changes)
             db.AuditLogReadModels.Add(AuditRow(change, userId, now));
@@ -488,7 +491,9 @@ internal static class RecordRestrictionStamper
     /// <summary>
     /// Sets the <see cref="RecordAccessReason.AccessList"/> grants of <paramref name="recordIds"/> to the users on their
     /// access lists (PR 4c): a user added gets one, a user taken off loses it. Units on a list are read by the visibility
-    /// rule directly, since who a unit covers changes with assignments.
+    /// rule directly, since who a unit covers changes with assignments. A grant lets its user past every restriction, so a user
+    /// listed for some categories only (<see cref="RecordAccessListEntry.LimitedTo"/>, a copied list) has one while the record
+    /// carries no other; the flags are read from the tracker, where <see cref="StampAsync"/> has just set them.
     /// </summary>
     private static async Task SyncAccessListGrantsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, DateTime now, CancellationToken cancellationToken)
     {
@@ -498,11 +503,14 @@ internal static class RecordRestrictionStamper
         // Entries this save is ending (EndOrphanedListsAsync) are still stored until it saves: they no longer count.
         var ending = db.ChangeTracker.Entries<RecordAccessListEntry>()
             .Where(e => e.State == EntityState.Deleted).Select(e => e.Entity.Id).ToHashSet();
+        var flags = db.ChangeTracker.Entries<RestrictedRecord>()
+            .Where(e => e.State is not (EntityState.Deleted or EntityState.Detached)).ToDictionary(e => e.Entity.RecordId, e => e.Entity.Restrictions);
         var listed = (await db.Set<RecordAccessListEntry>().IgnoreQueryFilters().AsNoTracking()
             .Where(e => ids.Contains(e.RecordId) && e.UserId != null)
-            .Select(e => new { e.Id, e.JurisdictionId, e.AgencyId, e.RecordType, e.RecordId, UserId = e.UserId!.Value })
+            .Select(e => new { e.Id, e.JurisdictionId, e.AgencyId, e.RecordType, e.RecordId, UserId = e.UserId!.Value, e.LimitedTo })
             .ToListAsync(cancellationToken))
             .Where(e => !ending.Contains(e.Id))
+            .Where(e => e.LimitedTo is not { } past || (flags.GetValueOrDefault(e.RecordId) & ~past) == 0)
             .ToList();
         var grants = await db.Set<RecordAccessGrant>()
             .Where(g => ids.Contains(g.RecordId) && g.Reason == RecordAccessReason.AccessList)

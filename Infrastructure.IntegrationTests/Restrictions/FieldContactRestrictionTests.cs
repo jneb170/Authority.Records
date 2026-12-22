@@ -11,6 +11,7 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Organization.Commands;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -205,10 +206,21 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         Assert.True(await SeesAsync(contact.Id, UserA, RoleNames.Officer));
         Assert.Equal((true, true), await NamesSeenAsync());
 
-        // A second contact as an adult's companion, on which nothing restricts them, brings the name into the open.
+        // A second contact names them in a part that restricts nobody, and brings the name into the open; the first, where the
+        // child drove, stays hidden.
+        var second = await NameAsync(YearsAgo(16));
+        var drove = await ContactAsync(UserA, TestFieldContacts.Named(second, UserA, FieldContactPersonRole.Driver));
         await SetAsync(ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "Contacted,Driver");
-        await ContactAsync(UserA, TestFieldContacts.Unidentified(30, 40), TestFieldContacts.Named(child, UserA, FieldContactPersonRole.Companion));
         As(Officer, RoleNames.Officer);
+        await using (var db = CreateDb())
+            Assert.False(await db.Names.AnyAsync(n => n.Id == second.Id));
+        await ContactAsync(UserA, TestFieldContacts.Unidentified(30, 40), TestFieldContacts.Named(second, UserA, FieldContactPersonRole.Companion));
+        Assert.False(await SeesAsync(drove.Id, Officer, RoleNames.Officer));
+        await using (var db = CreateDb())
+            Assert.True(await db.Names.AnyAsync(n => n.Id == second.Id));
+
+        // The setting reached the contacts already there: a passenger no longer restricts the first one.
+        Assert.True(await SeesAsync(contact.Id, Officer, RoleNames.Officer));
         Assert.Equal((true, true), await NamesSeenAsync());
     }
 
@@ -470,11 +482,13 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         new("Speeding", DateTime.UtcNow.Date.AddDays(-3).AddHours(10), [], number);
 
     /// <summary>The contact PR 5's "record stop data" will make from <paramref name="citationId"/>, in one save with the copy.</summary>
-    private async Task<FieldContact> MadeFromAsync(Guid citationId, Guid author)
+    private async Task<FieldContact> MadeFromAsync(Guid citationId, Guid author, params FieldContactPersonInput[] persons)
     {
+        if (persons.Length == 0)
+            persons = [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver)];
         var place = await CreateLocationAsync("Elm " + Guid.NewGuid().ToString("N")[..6]);
         As(author, RoleNames.Officer);
-        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, author, TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver));
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, author, persons);
         await using var db = CreateDb();
         db.FieldContacts.Add(contact);
         await RestrictionCopy.AddToAsync(db, RestrictableRecordTypes.Citation, citationId, contact, author, CancellationToken.None);
@@ -513,6 +527,84 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         As(Supervisor, RoleNames.Supervisor);
         await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Citation, citation, RestrictionCategories.Sensitive, "No longer needed."));
         Assert.Equal(RecordRestrictions.Sensitive, await FlagsAsync(contact.Id));
+    }
+
+    [Fact]
+    public async Task A_copied_list_lets_its_people_past_what_the_citation_carried_and_not_past_a_juvenile_on_the_contact()
+    {
+        foreach (var user in new[] { Supervisor, Commander, Partner, Officer })
+            UserAgencies[user] = AgencyA;
+        var (vice, _) = await UnitsAsync();
+        _organization.Assign(Officer, vice);
+        var citation = await CitationAsync(RestrictionCategories.Sensitive);
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Citation, citation, [Supervisor, Commander], [vice]));
+
+        async Task<(bool User, bool Unit)> ListedSeeAsync(Guid contactId) =>
+            (await SeesAsync(contactId, Commander, RoleNames.Officer), await SeesAsync(contactId, Officer, RoleNames.Officer));
+
+        // The people the citation was opened to see the contact while it carries what the citation did.
+        Assert.Equal((true, true), await ListedSeeAsync((await MadeFromAsync(citation, UserA)).Id));
+
+        // The passenger is a child: nobody opened that to them.
+        var passenger = await NameAsync(YearsAgo(15));
+        var contact = await MadeFromAsync(citation, UserA, TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver),
+            TestFieldContacts.Named(passenger, UserA, FieldContactPersonRole.Passenger));
+        Assert.Equal(RecordRestrictions.Sensitive | RecordRestrictions.Juvenile, await FlagsAsync(contact.Id));
+        Assert.Equal((false, false), await ListedSeeAsync(contact.Id));
+        Assert.True(await SeesAsync(contact.Id, UserA, RoleNames.Officer)); // the author
+
+        As(Supervisor, RoleNames.Supervisor);
+        var shown = await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.FieldContact, contact.Id));
+        Assert.All(shown!.Users, u => Assert.Equal(["Sensitive"], u.LimitedTo));
+        Assert.Equal(["Sensitive"], Assert.Single(shown.Units).LimitedTo);
+
+        // Nor when a passenger taken for an adult turns out to be a child, until the date of birth is put right.
+        var companion = await NameAsync(YearsAgo(30));
+        var corrected = await MadeFromAsync(citation, UserA, TestFieldContacts.Named(companion, UserA, FieldContactPersonRole.Passenger));
+        async Task BornAsync(DateTime birth)
+        {
+            As(UserA, RoleNames.Officer);
+            await using var db = CreateDb();
+            var stored = await db.Names.SingleAsync(n => n.Id == companion.Id);
+            db.Entry(stored).Property(n => n.DateOfBirth).CurrentValue = birth;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((true, true), await ListedSeeAsync(corrected.Id));
+        await BornAsync(YearsAgo(15));
+        Assert.Equal((false, false), await ListedSeeAsync(corrected.Id));
+        await BornAsync(YearsAgo(30));
+        Assert.Equal((true, true), await ListedSeeAsync(corrected.Id));
+
+        // The rebuild restores the same grants.
+        ActWith(new HashSet<string> { Permissions.AdminMaintenance });
+        await Send(new RebuildReadModelsCommand());
+        Assert.Equal((false, false), await ListedSeeAsync(contact.Id));
+        Assert.Equal((true, true), await ListedSeeAsync(corrected.Id));
+
+        // Someone who holds what it carries now decides about the contact itself: listed again by them, the user sees it all.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.FieldContact, contact.Id, [Supervisor], []));
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.FieldContact, contact.Id, [Supervisor, Commander], []));
+        Assert.Equal((true, false), await ListedSeeAsync(contact.Id));
+    }
+
+    [Fact]
+    public async Task A_supervisor_on_a_copied_list_who_marks_the_contact_Internal_keeps_sight_of_it()
+    {
+        (UserAgencies[Supervisor], UserAgencies[Partner]) = (AgencyA, AgencyA);
+        var citation = await CitationAsync(RestrictionCategories.Sensitive);
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Citation, citation, [Supervisor, Partner], []));
+        var contact = await MadeFromAsync(citation, UserA);
+
+        // restricted.internal is not a supervisor's: only their place on the list shows them the contact afterwards.
+        Assert.DoesNotContain(Permissions.RestrictedInternal, RolePermissions.For(RoleNames.Supervisor));
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, contact.Id, RestrictionCategories.Internal, "Names an officer."));
+
+        Assert.True(await SeesAsync(contact.Id, Supervisor, RoleNames.Supervisor));
+        Assert.False(await SeesAsync(contact.Id, Partner, RoleNames.Officer)); // listed for Sensitive only
     }
 
     [Fact]
@@ -636,6 +728,41 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         var found = (await Send(new GetJurisdictionAuditLogsQuery(search))).Items;
         Assert.Contains(found, i => i.AggregateId == deleted.Id && i.RecordNumber == deletedNumber && i.Payload.Contains("Entered twice"));
         Assert.All(found, i => Assert.Null(i.NavigationUrl)); // no screen shows a contact yet
+    }
+
+    [Fact]
+    public async Task A_text_search_of_the_trail_reaches_every_row_until_a_contact_the_reader_may_not_see_is_deleted()
+    {
+        var contact = await OpenContactAsync();
+        await using (var db = CreateDb())
+        {
+            for (var i = 0; i <= AuditLogQueryExecutor.SearchCheckLimit; i++)
+                db.AuditLogReadModels.Add(AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "Probe", AuditLogSeverities.Information,
+                    new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i), JurisdictionId, Guid.NewGuid(), 0, "Probe", "Probe", null, "quayside", "{}",
+                    agencyId: AgencyA));
+            await db.SaveChangesAsync();
+        }
+
+        // Every restriction and every deleted incident is theirs to see; deleted field contacts are not.
+        var search = new AuditLogSearchRequest(SearchText: "quayside", PageSize: 10,
+            FromUtc: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), ToUtc: new DateTime(2026, 1, 20, 0, 0, 0, DateTimeKind.Utc));
+        async Task<int> FoundAsync()
+        {
+            ActAs(Commander, AgencyA);
+            ActWith(RolePermissions.For(RoleNames.Auditor).Concat(RolePermissions.For(RoleNames.Command))
+                .Concat([Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal, Permissions.IncidentDelete])
+                .Except([Permissions.FieldContactDelete]).ToHashSet(StringComparer.Ordinal));
+            return (await Send(new GetJurisdictionAuditLogsQuery(search))).TotalCount;
+        }
+        Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit + 1, await FoundAsync());
+
+        As(UserA, RoleNames.Officer);
+        await using (var db = CreateDb())
+        {
+            (await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).SoftDelete(UserA, "Entered twice");
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit, await FoundAsync());
     }
 
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>

@@ -17,21 +17,27 @@ public sealed class RecordAccessListEntryTests
         : RecordAccessListEntry.ForUnit(Jurisdiction, Agency, RestrictableRecordTypes.Incident, Guid.NewGuid(), Unit, Guid.NewGuid(), Now);
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(RecordRestrictions.Sensitive)]
-    public void A_copy_names_the_same_unit_on_the_other_record_and_lets_it_past_no_more(RecordRestrictions? limitedTo)
+    [InlineData(null, RecordRestrictions.Sensitive, RecordRestrictions.Sensitive)]
+    [InlineData(null, RecordRestrictions.Sensitive | RecordRestrictions.Juvenile, RecordRestrictions.Sensitive | RecordRestrictions.Juvenile)]
+    [InlineData(RecordRestrictions.Sensitive, RecordRestrictions.Sensitive | RecordRestrictions.Juvenile, RecordRestrictions.Sensitive)]
+    public void A_copy_names_the_same_unit_on_the_other_record_and_lets_it_past_what_it_does_here_and_no_more(
+        RecordRestrictions? limitedTo, RecordRestrictions carried, RecordRestrictions past)
     {
         var entry = UnitEntry(limitedTo);
         var contact = Guid.NewGuid();
 
-        var copy = entry.CopyTo(RestrictableRecordTypes.FieldContact, contact, Now.AddDays(1));
+        var copy = entry.CopyTo(RestrictableRecordTypes.FieldContact, contact, carried, Now.AddDays(1))!;
 
         Assert.NotEqual(entry.Id, copy.Id);
         Assert.Equal((RestrictableRecordTypes.FieldContact, contact), (copy.RecordType, copy.RecordId));
-        Assert.Equal((entry.JurisdictionId, entry.AgencyId, entry.UserId, entry.UnitId, entry.AddedBy, entry.LimitedTo),
+        Assert.Equal((entry.JurisdictionId, entry.AgencyId, entry.UserId, entry.UnitId, entry.AddedBy, (int?)past),
             (copy.JurisdictionId, copy.AgencyId, copy.UserId, copy.UnitId, copy.AddedBy, copy.LimitedTo));
         Assert.NotEqual(contact, entry.RecordId);
     }
+
+    [Fact]
+    public void An_entry_that_lets_its_unit_past_nothing_the_record_carries_is_not_copied()
+        => Assert.Null(UnitEntry(RecordRestrictions.Sensitive).CopyTo(RestrictableRecordTypes.FieldContact, Guid.NewGuid(), RecordRestrictions.Internal, Now));
 
     [Fact]
     public void A_limited_entry_is_let_past_another_category_beside_its_own_and_an_unlimited_one_stays_unlimited()

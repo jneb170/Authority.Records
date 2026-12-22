@@ -367,7 +367,12 @@ internal static class AuditLogQueryExecutor
         AuditLogPseudonyms pseudonyms,
         CancellationToken cancellationToken)
     {
-        if (reader.SeesEveryRestriction && !pseudonyms.MayHide && reader is { CanSeeDeletedIncidents: true, CanSeeDeletedFieldContacts: true })
+        // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
+        // role holds no fieldcontact.delete, still searches every row until then.
+        var agencyId = reader.AgencyId;
+        if (reader is { SeesEveryRestriction: true, CanSeeDeletedIncidents: true } && !pseudonyms.MayHide
+            && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
+                .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
 
         var candidates = await query

@@ -60,7 +60,7 @@ public static class RestrictableRecordTypes
 
     public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation, FieldContact];
 
-    /// <summary>The type as a sentence starts with it: "Incident", "Arrest", "Citation", "Field contact".</summary>
+    /// <summary>The type as a sentence starts with it: "Incident", "Arrest", "Citation", "Field contact"; any other name as it is.</summary>
     public static string Title(string recordType) => recordType == FieldContact ? "Field contact" : recordType;
 
     /// <summary>The type inside a sentence: "incident", "arrest", "citation", "field contact".</summary>

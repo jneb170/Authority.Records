@@ -22,6 +22,8 @@ internal static class RestrictionCopy
     /// <para>The caller must be able to see the source, which is "not found" otherwise (D17). Each entry stays the decision of
     /// whoever took it on the source (who applied it, who listed whom), as a unit's default does; the audit rows are the
     /// caller's. Later changes to either record's restrictions are not mirrored.</para>
+    /// <para>A copied list lets its people past what the source carries and nothing more (<see cref="RecordAccessListEntry.CopyTo"/>):
+    /// a contact with a juvenile on it, made from a citation that is only Sensitive, stays closed to them unless they qualify.</para>
     /// <para>Juvenile is not copied: the stamper works it out from the contact's own people. A seal is a court's and cannot be
     /// copied, so nothing is made from a sealed record.</para>
     /// </remarks>
@@ -32,7 +34,8 @@ internal static class RestrictionCopy
         var source = await RestrictableRecords.FindAsync(db, sourceType, sourceId, cancellationToken);
         if (source.AgencyId != contact.AgencyId)
             throw new InvalidOperationException("A field contact takes the restrictions of a record of its own agency only.");
-        if ((await RestrictableRecords.FlagsAsync(db, source.Id, cancellationToken)).HasFlag(RecordRestrictions.Sealed))
+        var carried = await RestrictableRecords.FlagsAsync(db, source.Id, cancellationToken);
+        if (carried.HasFlag(RecordRestrictions.Sealed))
             throw new DomainException("record.sealed", "This record is sealed, so no field contact can be made from it.");
 
         var applied = await db.RecordRestrictionLedger.AsNoTracking()
@@ -42,11 +45,14 @@ internal static class RestrictionCopy
         if (applied.Count == 0)
             return;
         // A list exists only while a person's restriction is on its record, so it is read only here.
-        var listed = await db.RecordAccessListEntries.AsNoTracking()
-            .Where(e => e.RecordId == source.Id && e.AgencyId == source.AgencyId)
-            .ToListAsync(cancellationToken);
-
         var now = DateTime.UtcNow;
+        var listed = (await db.RecordAccessListEntries.AsNoTracking()
+                .Where(e => e.RecordId == source.Id && e.AgencyId == source.AgencyId)
+                .ToListAsync(cancellationToken))
+            .Select(e => e.CopyTo(RestrictableRecordTypes.FieldContact, contact.Id, carried, now))
+            .OfType<RecordAccessListEntry>()
+            .ToList();
+
         var noun = RestrictableRecordTypes.Noun(source.RecordType);
         // The contact's number is given as it is written; its rows name it by id.
         var target = new RestrictableRecord(RestrictableRecordTypes.FieldContact, contact.Id, contact.JurisdictionId, contact.AgencyId, null);
@@ -61,7 +67,7 @@ internal static class RestrictionCopy
         }
         if (listed.Count == 0)
             return;
-        db.RecordAccessListEntries.AddRange(listed.Select(e => e.CopyTo(RestrictableRecordTypes.FieldContact, contact.Id, now)));
+        db.RecordAccessListEntries.AddRange(listed);
         db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(target, "RecordAccessListChanged",
             $"The field contact was given the access list of the {noun} it was made from.",
             new
