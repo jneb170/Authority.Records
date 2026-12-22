@@ -132,6 +132,18 @@ public sealed class RecordOutputTests
     }
 
     [Fact]
+    public void A_return_package_is_a_print_of_the_order_and_of_no_record()
+    {
+        var orderId = Guid.NewGuid();
+        var output = RecordOutput.Print(Jurisdiction, Agency, 2026, 4, RecordOutputs.CourtOrderReturnPackage, RecordOutputs.Pdf, "CourtOrder", orderId, 7, [], null, User, At);
+
+        Assert.Contains(RecordOutputs.CourtOrderReturnPackage, RecordOutputs.PrintTypes);
+        Assert.Equal("Court order return package", RecordOutputs.Label(output.OutputType));
+        Assert.Equal((RecordOutputs.Print, "CourtOrder", (Guid?)orderId, (string?)null, (string?)null),
+            (output.Kind, output.SubjectRecordType, output.SubjectId, output.Sections, output.Recipient));
+    }
+
+    [Fact]
     public void An_output_belongs_to_an_agency_and_is_numbered_from_one()
     {
         Assert.Throws<ArgumentException>(() => RecordOutput.Export(Jurisdiction, Guid.Empty, 2026, 1, RecordOutputs.IncidentList,

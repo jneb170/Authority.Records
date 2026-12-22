@@ -28,6 +28,12 @@ public static class CourtOrders
     // even log one, and that role does not exist yet.
     public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal];
 
+    /// <summary>
+    /// True when the effect cannot be undone once it is carried out, so the order must be final first (D5): destroying the
+    /// records, or swapping the person on them.
+    /// </summary>
+    public static bool NeedsFinalDate(string effect) => effect is Remove or ReIdentify;
+
     // ---- Dispositions (D11 to D18): one per scope line. Remove, ReIdentify, Restrict and Seal double as dispositions. ----
 
     /// <summary>Take one person out of an incident or a case that stays (D14).</summary>
@@ -216,6 +222,45 @@ public static class CourtOrders
 
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";
+
+    // ---- Copies that left the agency (D30): the ways a record in the scope reached someone ----
+
+    /// <summary>A print of the record, or of the case a report belongs to.</summary>
+    public const string PrintedCopy = "Print";
+    /// <summary>A list or a report's records exported as a file with the record in it.</summary>
+    public const string ExportedCopy = "Export";
+    /// <summary>A file kept on the record, downloaded as it was stored.</summary>
+    public const string DownloadedFileCopy = "File";
+    /// <summary>A filing sent to the prosecutor, with its packet.</summary>
+    public const string ProsecutorFilingCopy = "ProsecutorFiling";
+    /// <summary>A later disclosure to the prosecutor on a filing already sent.</summary>
+    public const string ProsecutorDisclosureCopy = "ProsecutorDisclosure";
+    /// <summary>A filing packet taken out of the system, a draft's preview included.</summary>
+    public const string FilingPacketCopy = "FilingPacket";
+    /// <summary>A copy released under a public information request.</summary>
+    public const string ReleasedCopy = "ReleaseCopy";
+    /// <summary>A media blotter issued with the record on it.</summary>
+    public const string MediaBlotterCopy = "MediaBlotter";
+    /// <summary>A report to the state's crime reporting program.</summary>
+    public const string StateReportCopy = "StateReport";
+
+    public static readonly IReadOnlyList<string> CopyKinds =
+        [PrintedCopy, ExportedCopy, DownloadedFileCopy, ProsecutorFilingCopy, ProsecutorDisclosureCopy, FilingPacketCopy,
+         ReleasedCopy, MediaBlotterCopy, StateReportCopy];
+
+    public static string CopyKindLabel(string kind) => kind switch
+    {
+        PrintedCopy => "Print",
+        ExportedCopy => "Exported list",
+        DownloadedFileCopy => "Attached file downloaded",
+        ProsecutorFilingCopy => "Filed with the prosecutor",
+        ProsecutorDisclosureCopy => "Disclosed to the prosecutor",
+        FilingPacketCopy => "Filing packet downloaded",
+        ReleasedCopy => "Public information release",
+        MediaBlotterCopy => "Media blotter",
+        StateReportCopy => "State crime report",
+        _ => kind,
+    };
 
     /// <summary>
     /// The dispositions a scope line may take, by the order's effect and the record's type (the table after D20). An arrest or a

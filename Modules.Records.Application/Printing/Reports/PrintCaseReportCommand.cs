@@ -58,13 +58,30 @@ public sealed class PrintCaseReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintCaseReportCommand, RecordReport>
 {
+    /// <summary>Named on the front page when the printer may read the case but not its incident (roadmap 1.8, D25).</summary>
+    internal const string IncidentFilesNotIncluded = "The incident's attachments (not available)";
+
+    public async Task<RecordReport> Handle(PrintCaseReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new CaseReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The case report's own words, read as the case page reads them, before anything is logged.
+/// </summary>
+internal sealed class CaseReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
     private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
     {
         // Roadmap 1.8, D25: the files' index, read through the list the case page reads, which needs records.read.
         [PrintSections.Attachments] = [Permissions.RecordsRead],
     };
 
-    public async Task<RecordReport> Handle(PrintCaseReportCommand request, CancellationToken cancellationToken)
+    public async Task<RecordReportBody> BuildAsync(PrintCaseReportCommand request, CancellationToken cancellationToken)
     {
         if (!currentUser.HasPermission(Permissions.CaseRead))
             throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
@@ -95,7 +112,6 @@ public sealed class PrintCaseReportHandler(
             ?? throw new InvalidOperationException("Case record not found.");
         var s = detail.Summary;
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.CaseSections, PrintSections.CaseReport, Needs, notIncluded);
@@ -190,6 +206,8 @@ public sealed class PrintCaseReportHandler(
         }
 
         var incidentFilesLeftOut = false;
+        var attachedFiles = 0;
+        var filesWithheld = false;
         if (sections.Contains(PrintSections.Attachments))
         {
             // Roadmap 1.8, D25: the case's own files, then its incident's ("CASE-A1" and "INC-A1" apart), as indexes. The case's
@@ -202,9 +220,11 @@ public sealed class PrintCaseReportHandler(
             else
             {
                 incidentFilesLeftOut = true;
-                notIncluded.Add(IncidentFilesNotIncluded);
+                notIncluded.Add(PrintCaseReportHandler.IncidentFilesNotIncluded);
             }
             built.Add(AttachmentPrintSection.Build(files, p, pseudonyms, caseFilesOnly: incidentFilesLeftOut));
+            attachedFiles = files.Count;
+            filesWithheld = files.Any(f => f.Withheld);
         }
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
@@ -213,14 +233,9 @@ public sealed class PrintCaseReportHandler(
         var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front)
             .Select(c => c == PrintSections.Attachments && incidentFilesLeftOut ? PrintSections.Attachments + ":case" : c)
             .ToList();
-        var reservation = await p.LogAsync(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, containsJuvenile: juvenile, cancellationToken);
-        return new RecordReport(header, "Case report", $"Case on incident {number}", null, built, notIncluded);
+        return new RecordReportBody(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber, "Case report", $"Case on incident {number}",
+            null, built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld);
     }
-
-    /// <summary>Named on the front page when the printer may read the case but not its incident (roadmap 1.8, D25).</summary>
-    internal const string IncidentFilesNotIncluded = "The incident's attachments (not available)";
 
     private static string? Join(string? a, string? b) =>
         string.IsNullOrWhiteSpace(a) ? b : string.IsNullOrWhiteSpace(b) ? a : $"{a}. {b}";

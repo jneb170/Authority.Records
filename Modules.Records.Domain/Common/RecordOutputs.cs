@@ -62,7 +62,14 @@ public static class RecordOutputs
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
     public const string CitationForm = "CitationForm";
 
-    public static readonly IReadOnlyList<string> PrintTypes = [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm];
+    /// <summary>
+    /// The records a court order removes, printed for the court before they are deleted (roadmap 1.20 PR 4, D14). Its subject
+    /// is the order, never a record: the output log outlives both (D21).
+    /// </summary>
+    public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
+
+    public static readonly IReadOnlyList<string> PrintTypes =
+        [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, CourtOrderReturnPackage];
 
     // ---- Output types: exports ----
 
@@ -135,6 +142,7 @@ public static class RecordOutputs
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",
+        CourtOrderReturnPackage => "Court order return package",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",

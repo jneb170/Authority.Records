@@ -72,6 +72,20 @@ public sealed class PrintIncidentReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintIncidentReportCommand, RecordReport>
 {
+    public async Task<RecordReport> Handle(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new IncidentReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The incident report's own words, read as the incident page reads them, before anything is logged.
+/// </summary>
+internal sealed class IncidentReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
     private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
     {
         [PrintSections.Persons] = [Permissions.RecordsRead],
@@ -82,7 +96,7 @@ public sealed class PrintIncidentReportHandler(
         [PrintSections.Case] = [Permissions.CaseRead],
     };
 
-    public async Task<RecordReport> Handle(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    public async Task<RecordReportBody> BuildAsync(PrintIncidentReportCommand request, CancellationToken cancellationToken)
     {
         if (!currentUser.HasPermission(Permissions.IncidentRead))
             throw new UnauthorizedAccessException("Printing an incident needs permission to read incidents.");
@@ -94,7 +108,6 @@ public sealed class PrintIncidentReportHandler(
         if (incident is null || incident.IsDeleted)
             throw new InvalidOperationException("Incident record not found.");
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.IncidentSections, PrintSections.Incident, Needs, notIncluded);
@@ -105,6 +118,8 @@ public sealed class PrintIncidentReportHandler(
         var built = new List<ReportSection>();
         var printed = new List<string>();
         var juvenile = false;
+        var attachedFiles = 0;
+        var filesWithheld = false;
         // The conduct date for the juvenile rule: the incident's occurred date in its own zone.
         DateTime? occurredDate = incident.OccurredOn is { } occurredUtc
             ? p.LocalDate(occurredUtc, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId)
@@ -309,6 +324,8 @@ public sealed class PrintIncidentReportHandler(
             // it from (D12), removed ones left out; never a file itself.
             var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Incident, incident.Id, cancellationToken);
             built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            attachedFiles = files.Count;
+            filesWithheld = files.Any(f => f.Withheld);
             printed.Add(PrintSections.Attachments);
         }
 
@@ -336,7 +353,7 @@ public sealed class PrintIncidentReportHandler(
                     }).ToList(), "No arrests linked."));
             }
             else
-                notIncluded.Add("Arrests (no permission)");
+                notIncluded.Add(ArrestsNotIncluded);
 
             if (p.Can(Permissions.CitationRead))
             {
@@ -356,7 +373,7 @@ public sealed class PrintIncidentReportHandler(
                     }).ToList(), "No citations linked."));
             }
             else
-                notIncluded.Add("Citations (no permission)");
+                notIncluded.Add(CitationsNotIncluded);
 
             if (blocks.Count > 0)
             {
@@ -387,18 +404,20 @@ public sealed class PrintIncidentReportHandler(
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
-        var reservation = await p.LogAsync(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
-
-        return new RecordReport(header, "Incident report", $"Incident {number}",
+        return new RecordReportBody(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber, "Incident report", $"Incident {number}",
             incident.IsVoided ? "VOID"
                 : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
                 : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
                     or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
                 : null,
-            built, notIncluded);
+            built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld);
     }
+
+    /// <summary>Named as left out for a printer who cannot read arrests, whether or not any is linked.</summary>
+    internal const string ArrestsNotIncluded = "Arrests (no permission)";
+
+    /// <summary>Named as left out for a printer who cannot read citations, whether or not any is linked.</summary>
+    internal const string CitationsNotIncluded = "Citations (no permission)";
 
     /// <summary>Who approved each approved supplement among <paramref name="narratives"/>, and when, from its link (1.1 PR 6).</summary>
     private async Task<IReadOnlyDictionary<Guid, (Guid By, DateTime At)>> SupplementApprovalsAsync(

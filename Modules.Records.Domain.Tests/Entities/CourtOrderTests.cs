@@ -512,6 +512,42 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void An_order_is_carried_out_only_once_confirmed_final_and_off_hold()
+    {
+        var final = new DateOnly(2026, 11, 20);
+        var order = Scoped();
+        Assert.Equal("court-order.status", Code(() => order.EnsureReadyToCarryOut(Today)));
+
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        Assert.Equal("court-order.date", Code(() => order.EnsureReadyToCarryOut(Today))); // no date it became final
+        order.Update(Details() with { FinalOn = final }, null, Today);
+        order.EnsureReadyToCarryOut(Today);
+        order.EnsureReadyToCarryOut(final); // on the day itself
+        Assert.Equal("court-order.date", Code(() => order.EnsureReadyToCarryOut(final.AddDays(-1))));
+
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        Assert.Equal("court-order.hold", Code(() => order.EnsureReadyToCarryOut(Today)));
+        order.ReleaseHold();
+        order.EnsureReadyToCarryOut(Today);
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.Remove, true)]
+    [InlineData(CourtOrders.ReIdentify, true)]
+    [InlineData(CourtOrders.Restrict, false)]
+    [InlineData(CourtOrders.Seal, false)]
+    public void Only_an_effect_that_cannot_be_undone_waits_for_the_order_to_be_final(string effect, bool waits) =>
+        Assert.Equal(waits, CourtOrders.NeedsFinalDate(effect));
+
+    [Fact]
+    public void Every_kind_of_copy_that_left_has_its_own_words()
+    {
+        var labels = CourtOrders.CopyKinds.Select(CourtOrders.CopyKindLabel).ToList();
+        Assert.Equal(CourtOrders.CopyKinds.Count, labels.Distinct().Count());
+        Assert.All(CourtOrders.CopyKinds.Where(k => k != CourtOrders.PrintedCopy), k => Assert.NotEqual(k, CourtOrders.CopyKindLabel(k)));
+    }
+
+    [Fact]
     public void One_person_cannot_close_an_order_as_no_records()
     {
         var order = Log();

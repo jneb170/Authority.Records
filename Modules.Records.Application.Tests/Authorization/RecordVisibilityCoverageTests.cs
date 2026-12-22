@@ -205,6 +205,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Officers/OfficersOfRecordWriter.cs"] = 3,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
+        // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, for the clerk who can open the
+        // arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
+        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
