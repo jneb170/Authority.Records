@@ -236,7 +236,8 @@ failure or PR event (read the failing step's lines, never the whole job log; nev
 disable or weaken a test to get green; a job gets one re-run at most), when the PR is
 **clean**, how to mark it ready and tell the draft run's stale Skipped checks from the real
 runs, the `--auto-merge` rules, what a merge does and does not deploy, and the one-time
-repository setup the owner does.
+repository setup the owner does. When several PRs are waiting to merge, its "Waiting in line:
+stacked PRs" section says how one is tested on top of the one ahead, and when it may merge.
 
 Every comment, review or reply posted on GitHub ends with a footer. In a Claude Code cloud
 session, use the footer the session's instructions give. Anywhere else, end it with:

@@ -74,6 +74,56 @@ open** when, in addition, no thread is unresolved.
    `master` in full and deploys it when it moved; to deploy sooner, the owner runs
    `Build & Deploy (AWS Lightsail)` from the Actions tab.
 
+## Waiting in line: stacked PRs
+
+Several PRs waiting to merge need not run their checks one after another. A PR may be stacked
+on the one ahead of it: its branch holds that PR's head, so its checks test the code `master`
+will have once both have merged. The `master` ruleset allows this (it does not require a branch
+to be up to date), and `scripts/ci/master-skip.py` skips the tests on the merge push as usual.
+GitHub enforces none of the rules below.
+
+Whoever orders the line (the conductor or coordinator) says which PR yours is behind; don't
+stack on your own. Stack only on a PR that is ready, reviewed and running or passing its
+checks, and keep at most two PRs stacked behind the front one (a full run is about 13 jobs at
+once, so more would mostly wait for runners).
+
+To stack PR B on PR A:
+
+1. Finish B's review rounds first, so reviewers don't read A's diff.
+2. `git fetch origin master <A's branch>` and `git merge --no-edit origin/<A's branch>`. Never
+   rebase. Resolve conflicts, regenerate a migration snapshot if both changed the model, run
+   `scripts/test-affected.py` and the two check scripts, and push.
+3. B's base stays `master` (a PR based on another branch gets no CI). Mark it ready as in
+   "Finish". Add as the first line under the attribution in its body:
+   `Stacked on #A: do not merge before it.`
+4. **Never enable auto-merge on a stacked PR.** Its own checks would satisfy the ruleset and
+   merge A's commits with it, ahead of A.
+
+Merge from the front, one at a time. B may merge without another run only when all of these
+hold, with `HEAD` being the pushed head that passed:
+
+- every PR below it shows `merged: true`;
+- `git fetch origin master` and then
+  `[ "$(git merge-tree --write-tree origin/master HEAD)" = "$(git rev-parse 'HEAD^{tree}')" ]`
+  succeeds: the merge would give `master` exactly the tree that was tested;
+- B is clean, as for any PR.
+
+Wait for the checks on A's merge commit to finish first (a minute or two when they are
+skipped), or the push for B's merge runs the whole suite again. If the tree test fails
+(something else reached `master`, or A changed after you stacked), merge as usual
+(`origin/master`) and wait for a new run.
+
+When a PR in the line fails:
+
+- **It gets a fix:** each PR behind it merges the new head of the one just below, in order
+  from the front, pushes and runs again. A PR behind never fixes the failure in its own branch.
+- **It leaves the line** (abandoned, or a long wait for the owner): the PRs behind hold its
+  commits and must drop them. Start a new branch from `origin/master` (or from the PR still
+  ahead), cherry-pick only your own commits, open a new PR and close the old one. **Do not
+  revert the merge of the other branch:** once that revert is on `master`, merging the dropped
+  PR later silently leaves its changes out. Note in the new body which review rounds carry
+  over; if your own diff changed beyond conflict fixes, review the change.
+
 ## One-time GitHub setup (done by the repository owner)
 
 These are repository settings; the agent cannot change them.
