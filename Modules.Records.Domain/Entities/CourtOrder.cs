@@ -620,6 +620,26 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         ConfirmedByUserId = byUserId;
     }
 
+    /// <summary>
+    /// Refuses a step that acts on the confirmed scope before the order may be carried out: confirmed by the second person
+    /// (D6), not on hold (D7) and, where it takes a record or a person away for good, final on the agency's calendar (D5),
+    /// since a removal cannot be undone if the order is reversed.
+    /// </summary>
+    /// <param name="today">Today on the agency's calendar.</param>
+    public void EnsureReadyToCarryOut(DateOnly today)
+    {
+        if (Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
+        if (IsOnHold)
+            throw new DomainException("court-order.hold", "The order is on hold.");
+        if (!CourtOrders.NeedsFinalDate(Effect))
+            return;
+        if (FinalOn is not { } final)
+            throw new DomainException("court-order.date", "Record the date the order became final before it is carried out.");
+        if (final > today)
+            throw new DomainException("court-order.date", "The order is not final yet.");
+    }
+
     /// <summary>Puts the order on hold (D7): it cannot be confirmed or carried out, and its date keeps counting.</summary>
     public void Hold(string reason, string? note, Guid byUserId, DateTime nowUtc)
     {
