@@ -27,7 +27,8 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// <summary>
 /// Accepts a suggestion (roadmap 1G.0, D15): the reviewer's own act. It sends the commands the report's screens send, as the reviewer,
 /// so their permission for the report, its lock, its rules, the review freeze and the demo's limit all apply as they do there, and
-/// each command leaves the audit rows it always leaves. <c>interface.review</c> alone accepts nothing.
+/// each command writes the change rows it always writes; the accept's own access row covers them (roadmap 1.4, D4).
+/// <c>interface.review</c> alone accepts nothing.
 /// </summary>
 /// <param name="Revision">The version of what it proposes the reviewer read; refused when dispatch has changed it since.</param>
 /// <param name="Values">The reviewer's own values, for "edit then accept"; null takes those suggested.</param>

@@ -165,11 +165,12 @@ internal static class CallSuggestionWriter
             at => report.ReportedOnUtc is { } reported && SuggestedValues.ToTheMinute(reported) == SuggestedValues.Minute(at));
 
         // The report holds a place of the location index, chosen by whoever wrote it, not the address: so it is a change of the
-        // address that is suggested, for a report that has a place. Dispatch leaving the address out corrects nothing.
+        // address that is suggested, for a report that has a place. Dispatch leaving the address out corrects nothing, and neither does
+        // sending one after a message without any: the call no longer says which one was corrected, if one was.
         var held = waiting?.Any(v => PlaceFields.Contains(v.Field)) == true
             ? (Address: Waiting(CallForServiceMessage.Address)?.Earlier, Place: Waiting(CallForServiceMessage.PlaceName)?.Earlier, City: Waiting(CallForServiceMessage.City)?.Earlier)
             : (before.Address, Place: before.PlaceName, before.City);
-        if (report.LocationId is not null && (call.Address ?? call.PlaceName) is not null
+        if (report.LocationId is not null && (call.Address ?? call.PlaceName) is not null && (held.Address ?? held.Place) is not null
             && !(Same(held.Address, call.Address) && Same(held.Place, call.PlaceName) && Same(held.City, call.City)))
         {
             foreach (var (field, now, earlier) in new[]

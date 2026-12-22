@@ -139,6 +139,26 @@ public sealed class SuggestionMakingTests : SuggestionHarness
     }
 
     [Fact]
+    public async Task An_address_sent_again_after_a_message_without_one_corrects_nothing()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "1" });
+        await StartAsync(Officer, "26-0001", await CreateLocationAsync("Oak", "Plano"));
+        AsAdmin();
+
+        await ImportAsync(connection, new Row("26-0001") { Seq = "2", Address = "", City = "" });
+        await ImportAsync(connection, new Row("26-0001") { Seq = "3" });
+        Assert.Empty(await StoredSuggestionsAsync());
+
+        // One that was rejected doesn't come back that way either.
+        await ImportAsync(connection, new Row("26-0001") { Seq = "4", Address = "700 Elm St" });
+        await Send(new RejectSuggestionCommand((await StoredSuggestionAsync()).Id, 1, InterfaceSuggestionRejection.WrongInformation));
+        await ImportAsync(connection, new Row("26-0001") { Seq = "5", Address = "" });
+        await ImportAsync(connection, new Row("26-0001") { Seq = "6", Address = "700 Elm St" });
+        Assert.Equal(InterfaceSuggestionStatus.Rejected, (await StoredSuggestionAsync()).Status);
+    }
+
+    [Fact]
     public async Task What_the_writer_changed_on_the_report_is_theirs_and_makes_no_suggestion()
     {
         var connection = await DispatchAsync();
