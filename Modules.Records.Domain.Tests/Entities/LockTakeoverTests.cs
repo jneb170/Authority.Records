@@ -62,7 +62,7 @@ public sealed class LockTakeoverTests
             (r, c, t) => ((Name)r).AcquireLock(c, t),
             (r, c, reason, t) => ((Name)r).TakeOverLock(c, reason, t)),
         new TakeoverCase("Location",
-            () => new Location(JurisdictionId, "Main St", "Springfield"),
+            () => new LocationFactory().Create(JurisdictionId, "Main St", "Springfield"),
             (r, c, t) => ((Location)r).AcquireLock(c, t, AgencyId),
             (r, c, reason, t) => ((Location)r).TakeOverLock(c, reason, t, TakerAgencyId)),
         new TakeoverCase("Narrative",
@@ -263,7 +263,7 @@ public sealed class LockTakeoverTests
     [Fact]
     public void LocationAndNarrativeTakeover_RecordTheNewHoldersAgency()
     {
-        var location = new Location(JurisdictionId, "Main St", "Springfield");
+        var location = new LocationFactory().Create(JurisdictionId, "Main St", "Springfield");
         location.AcquireLock(User(Guid.NewGuid()), Timeout, AgencyId);
         location.TakeOverLock(User(Guid.NewGuid(), canOverrideLocks: true), "Off shift", Timeout, TakerAgencyId);
         Assert.Equal(TakerAgencyId, location.LockedByAgencyId);

@@ -422,7 +422,7 @@ public sealed class PostgresSearchTermTests : IDisposable
     private async Task<Guid> LocationAsync(string streetNumber, string street)
     {
         await using var app = Database.CreateAppContext();
-        var location = new Location(Database.TenantId, street, "Plano", streetNumber: streetNumber);
+        var location = new LocationFactory().Create(Database.TenantId, street, "Plano", streetNumber: streetNumber);
         app.Locations.Add(location);
         await app.SaveChangesAsync();
         app.LocationReadModels.Add(LocationReadModel.From(location));

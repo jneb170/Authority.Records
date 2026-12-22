@@ -110,6 +110,8 @@ export function agencySummary(s: RegionSetting): string {
 /** What a change does to the region's value and lock, one sentence each, from what the region holds now. */
 export function changeLines(s: RegionSetting, from: Held, to: Held): string[] {
   const lines: string[] = [];
+  // The one kind of value a region sets that a person may have one of their own over (PR 9a).
+  const people = s.kind === 'KeyCombination';
   const fallback = s.defaultValue === null ? 'the default' : `the default, ${quoted(s, s.defaultValue)}`;
   if (to.value === null)
     lines.push(
@@ -124,13 +126,19 @@ export function changeLines(s: RegionSetting, from: Held, to: Held): string[] {
   else lines.push(`The region’s value changes from ${quoted(s, from.value)} to ${quoted(s, to.value)}.`);
 
   if (from.locked && !to.locked)
-    lines.push(`The ${s.lockMeans === 'Limit' ? 'limit' : 'lock'} is lifted: each agency may use its own value.`);
+    lines.push(
+      `The ${s.lockMeans === 'Limit' ? 'limit' : 'lock'} is lifted: each agency may use its own value.${
+        people ? ' So may each person who chose a shortcut for themselves.' : ''
+      }`,
+    );
   else if (to.locked)
     lines.push(
       `${from.locked ? 'It stays' : 'It is'} ${
         s.lockMeans === 'Limit'
           ? `a limit: an agency may set a ${stricterWord(s)} value, never a looser one.`
-          : 'locked: no agency can use a value of its own.'
+          : `locked: no agency can use a value of its own.${
+              people ? ' Neither can anybody who chose a shortcut for themselves.' : ''
+            }`
       }`,
     );
   return lines;

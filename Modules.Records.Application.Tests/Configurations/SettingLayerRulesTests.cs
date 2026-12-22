@@ -71,25 +71,30 @@ public sealed class SettingLayerRulesTests
         Assert.Equal(
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier],
             SettingsCatalog.All.Where(d => SettingLayerRules.HeldByRegion(d) && !SettingLayerRules.RegionMayLock(d)).Select(d => d.Key));
-        // What a person keeps in UserSettings; their shortcuts have a table of their own until PR 9a.
+        // What a person keeps in UserSettings.
         Assert.Equal(
-            [ConfigurationKeys.Density, ConfigurationKeys.Theme],
+            [
+                ConfigurationKeys.Density, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease,
+                ConfigurationKeys.HotkeySave, ConfigurationKeys.Theme,
+            ],
             SettingsCatalog.All.Where(SettingLayerRules.HeldByUser).Select(d => d.Key).Order(StringComparer.Ordinal));
-        Assert.All(SettingLayerRules.OwnKeptElsewhere, key => Assert.True(SettingsCatalog.Get(key).Layers.HasFlag(SettingLayers.User)));
     }
 
     /// <summary>
-    /// D18: a person's own value is one of a closed set, so nothing typed, and nothing about anybody else, is ever stored in
-    /// <c>UserSettings</c>; no order for a person's data has to look there.
+    /// D18: a person's own value is one of a closed set (a choice, or keys a shortcut can be), so nothing typed, and nothing about
+    /// anybody else, is ever stored in <c>UserSettings</c>; no order for a person's data has to look there.
     /// </summary>
     [Fact]
     public void A_persons_own_setting_takes_a_value_of_a_closed_set()
     {
         foreach (var d in SettingsCatalog.All.Where(SettingLayerRules.HeldByUser))
         {
+            Assert.All(["Maria Garcia", "Maria", "Alt+Maria", "Alt+M Garcia"], typed => Assert.NotNull(d.Validate(typed)));
+            Assert.Null(d.Validate(d.Default(StateProfile.Texas)!));
+            if (d.Kind == SettingKind.KeyCombination)
+                continue;
             Assert.Equal(SettingKind.Choice, d.Kind);
             Assert.All(d.AllowedValues!, v => Assert.Null(d.Validate(v.Code)));
-            Assert.NotNull(d.Validate("Maria Garcia"));
             Assert.Contains(d.Default(StateProfile.Texas), d.AllowedValues!.Select(v => v.Code));
         }
     }

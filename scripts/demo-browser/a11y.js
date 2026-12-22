@@ -267,8 +267,8 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/users', admin: true },
     { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },
     { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
-    // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
-    { route: '/app/settings/shortcuts' },
+    // My settings (roadmap 3.11 PR 9a): the signed-in user's own theme, density and keyboard shortcuts.
+    { route: '/app/settings' },
     // Search all records (roadmap 1.14): the empty screen, and the results of a seeded search (the stalking victim, shown
     // to the visitor with the pseudonym beside the name, and the reports and places that match). The term is typed, as
     // it never travels in an address.

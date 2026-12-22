@@ -12,7 +12,7 @@ import { adminRoutes } from './features/admin/routes';
 import { agencyRoutes } from './features/agencies/routes';
 import { installationRoutes } from './features/installation/routes';
 import { regionRoutes } from './features/region/routes';
-import { hotkeyRoutes } from './features/hotkeys/routes';
+import { mySettingsRoutes } from './features/mySettings/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
 import { chargeRoutes } from './features/charges/routes';
@@ -73,7 +73,7 @@ const routeTree = rootRoute.addChildren([
     ...agencyRoutes,
     ...installationRoutes,
     ...regionRoutes,
-    ...hotkeyRoutes,
+    ...mySettingsRoutes,
     ...narrativeTemplateRoutes,
     ...picklistRoutes,
     ...chargeRoutes,

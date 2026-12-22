@@ -477,7 +477,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         // At a place found in the index, entered before the window: only the contacts count.
-        var place = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+        var place = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
         db.Locations.Add(place);
         var contact = TestFieldContacts.New(_jurisdictionId, _agencyId, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
         if (deleted)

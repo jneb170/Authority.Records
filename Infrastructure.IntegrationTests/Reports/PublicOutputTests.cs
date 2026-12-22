@@ -20,6 +20,7 @@ using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Reports;
 
@@ -1563,7 +1564,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Guid locationId;
         await using (var db = CreateDb())
         {
-            var location = new Location(JurisdictionId, "Main", "Austin", streetNumber: "1234", preDirectionId: north, zip: "78701");
+            var location = new LocationFactory().Create(JurisdictionId, "Main", "Austin", streetNumber: "1234", preDirectionId: north, zip: "78701");
             db.Locations.Add(location);
             await db.SaveChangesAsync();
             locationId = location.Id;
@@ -1612,7 +1613,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
     private async Task<Guid> LocationAsync(string number, string street, string zip)
     {
-        var location = new Location(JurisdictionId, street, "Austin", streetNumber: number, zip: zip);
+        var location = new LocationFactory().Create(JurisdictionId, street, "Austin", streetNumber: number, zip: zip);
         await using var db = CreateDb();
         db.Locations.Add(location);
         await db.SaveChangesAsync();

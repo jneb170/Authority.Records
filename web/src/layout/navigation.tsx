@@ -18,6 +18,7 @@ import {
   Building2,
   Car,
   ChartNoAxesColumn,
+  CircleUserRound,
   Database,
   FileLock,
   FileWarning,
@@ -58,8 +59,10 @@ export interface NavEntry {
   icon: ReactNode;
   /** Shown beside the label: how much waits there (layout/IncomingCount.tsx). It reads its own number. */
   count?: ReactNode;
-  /** Shown when the user holds any of these. */
+  /** Shown when the user holds any of these. Empty for `everyone`. */
   anyOf: string[];
+  /** Shown to anybody signed in, whatever they hold: a Super user and a session in no agency too. */
+  everyone?: boolean;
   /** When given, the user must also hold any one of these (so the entry needs both groups, each by any-of). */
   andAnyOf?: string[];
   /** A route in this app. */
@@ -271,10 +274,17 @@ export const navigation: NavSection[] = [
     ],
   },
   {
-    // The signed-in user's own settings (roadmap 5.3): every role holds config.read, so everyone sees it.
-    title: 'My settings',
+    // The signed-in user's own settings (roadmap 3.11, D30): their default theme and density, and their shortcuts.
+    title: 'Personal',
     entries: [
-      { label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' },
+      {
+        label: 'My settings',
+        icon: icon(CircleUserRound),
+        anyOf: [],
+        everyone: true,
+        to: '/settings',
+        neverLanding: true,
+      },
     ],
   },
   {
@@ -346,6 +356,7 @@ export function visibleNavigation(permissions: readonly string[], demoOffered: b
 
 /** Whether the permissions satisfy the entry's rule: any of `anyOf`, and, where given, any of `andAnyOf` too. */
 export function entryAllowed(entry: NavEntry, permissions: readonly string[]): boolean {
+  if (entry.everyone) return true;
   return (
     entry.anyOf.some((p) => permissions.includes(p)) &&
     (!entry.andAnyOf || entry.andAnyOf.some((p) => permissions.includes(p)))

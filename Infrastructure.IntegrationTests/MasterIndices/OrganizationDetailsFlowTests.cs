@@ -15,6 +15,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -221,7 +222,7 @@ public sealed class OrganizationDetailsFlowTests : MasterIndexHarness
     [Fact]
     public async Task Premises_in_another_jurisdiction_are_refused()
     {
-        var elsewhere = new Location(Guid.NewGuid(), "Main St", "Dallas", streetNumber: "100");
+        var elsewhere = new LocationFactory().Create(Guid.NewGuid(), "Main St", "Dallas", streetNumber: "100");
         await using (var db = CreateDb())
         {
             db.Locations.Add(elsewhere);

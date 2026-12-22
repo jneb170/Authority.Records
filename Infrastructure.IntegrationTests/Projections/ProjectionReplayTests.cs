@@ -204,7 +204,7 @@ public sealed class ProjectionReplayTests : IDisposable
     public async Task A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
         Start(database);
-        var location = new Location(_jurisdictionId, "First St", "Austin");
+        var location = new LocationFactory().Create(_jurisdictionId, "First St", "Austin");
         await SaveAsync(db => db.Locations.Add(location));
         await SaveAsync(async db => Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St"));
         await SaveAsync(async db => Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Third St"));
@@ -394,7 +394,7 @@ public sealed class ProjectionReplayTests : IDisposable
     public async Task The_rebuild_writes_the_same_field_contact_rows_as_the_projection(string database)
     {
         Start(database);
-        var place = new Location(_jurisdictionId, "100 Main", "Austin");
+        var place = new LocationFactory().Create(_jurisdictionId, "100 Main", "Austin");
         var kept = NewFieldContact(place.Id, FieldContactKind.Consensual);
         var deleted = NewFieldContact(place.Id, FieldContactKind.Detention);
         var another = NewFieldContact(place.Id, FieldContactKind.MotorVehicleStop, Guid.NewGuid());
@@ -434,7 +434,7 @@ public sealed class ProjectionReplayTests : IDisposable
     public async Task A_field_contacts_older_events_delivered_again_leave_its_row_as_the_contact_stands(string database)
     {
         Start(database);
-        var place = new Location(_jurisdictionId, "100 Main", "Austin");
+        var place = new LocationFactory().Create(_jurisdictionId, "100 Main", "Austin");
         var contact = NewFieldContact(place.Id, FieldContactKind.Consensual);
         await SaveAsync(db => { db.Locations.Add(place); db.FieldContacts.Add(contact); });
         await SaveAsync(async db => (await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).SoftDelete(_userId, "Entered twice"));
@@ -463,7 +463,7 @@ public sealed class ProjectionReplayTests : IDisposable
         var name = NewName("Versioned");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-VERSION");
         var citation = new Citation(_jurisdictionId, _agencyId, "Versioned", IssuedAt, "CT-VERSION");
-        var location = new Location(_jurisdictionId, "First St", "Austin");
+        var location = new LocationFactory().Create(_jurisdictionId, "First St", "Austin");
         var narrative = new Narrative(_jurisdictionId, "Statement", "First text");
         await SaveAsync(db =>
         {
@@ -808,7 +808,7 @@ public sealed class ProjectionReplayTests : IDisposable
         Start(database);
         // The screens show "Updated … by" only when the row names an editor. A new record's own ModifiedBy is its
         // creator, and a lock step is not an edit.
-        var location = new Location(_jurisdictionId, "First St", "Austin");
+        var location = new LocationFactory().Create(_jurisdictionId, "First St", "Austin");
         var incident = NewIncident("Unedited");
         await SaveAsync(db => { db.Locations.Add(location); db.Incidents.Add(incident); });
         await SaveAsync(async db => (await db.Locations.SingleAsync(l => l.Id == location.Id)).AcquireLock(Context, LockTimeout));

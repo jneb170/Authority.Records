@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -12,8 +13,8 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// and no validator, permission check or record handler takes it (D19, held by <c>SettingsTableAccessTests</c>).
 /// <para>
 /// The person's own value (<see cref="ReadMineAsync"/> alone reads it), else the agency's, else its region's, else the
-/// product's. A region's locked value stops every value below it. The user's own shortcuts are laid over it by their reader
-/// (<c>MyHotkeysReader</c>) until their rows move to <c>UserSettings</c> (PR 9a), and a role's values join in PR 10.
+/// product's. A region's locked value stops every value below it, and a person's own shortcut gives way where another action
+/// already has its keys (D25). A role's values join in PR 10.
 /// </para>
 /// </summary>
 public sealed class MySettings
@@ -23,21 +24,27 @@ public sealed class MySettings
     /// <summary>The person's own rows, by key; empty where the settings were read with no user.</summary>
     private readonly IReadOnlyDictionary<string, string> _own;
 
+    /// <summary>The person's own shortcuts another action already has the keys of, each with that action's setting.</summary>
+    private readonly Lazy<IReadOnlyDictionary<string, SettingDefinition>> _keysTaken;
+
     private MySettings(AgencySettings layers, IReadOnlyDictionary<string, string> own)
     {
         _layers = layers;
         _own = own;
+        _keysTaken = new(() => AgencyShortcuts.OwnKeysTaken(this));
     }
 
     /// <summary>
     /// The signed-in person's, their own values included, in the agency they are working in (D20, D25). Somebody who works in
     /// none has their region's and their own; a Super user, who has no region either, the product's and their own (D23).
     /// </summary>
-    public static async Task<MySettings> ReadMineAsync(IApplicationDbContext db, ITenantProvider tenant, CancellationToken cancellationToken)
+    /// <param name="read">That agency's settings where the caller has read them already; null reads them.</param>
+    public static async Task<MySettings> ReadMineAsync(
+        IApplicationDbContext db, ITenantProvider tenant, CancellationToken cancellationToken, AgencySettings? read = null)
     {
         var (_, agencyId, _) = AuditActor.Of(tenant);
         var region = RegionOf(tenant);
-        var layers = region is null ? AgencySettings.From([]) : await AgencySettings.ReadAsync(db, agencyId ?? Guid.Empty, cancellationToken);
+        var layers = read ?? (region is null ? AgencySettings.From([]) : await AgencySettings.ReadAsync(db, agencyId ?? Guid.Empty, cancellationToken));
         var own = await OwnRows(db, region, tenant.GetUserId()).AsNoTracking()
             .ToDictionaryAsync(s => s.Key, s => s.Value, StringComparer.Ordinal, cancellationToken);
         return new MySettings(layers, own);
@@ -89,14 +96,35 @@ public sealed class MySettings
     internal SettingInUse InUse(SettingDefinition definition)
     {
         var without = WithoutOwn(definition);
-        return LockedBy(definition) is null && Own(definition) is { } own ? new SettingInUse(own, SettingSource.User) : without;
+        return LockedBy(definition) is null && Own(definition) is { } own && KeysTakenBy(definition) is null
+            ? new SettingInUse(own, SettingSource.User)
+            : without;
+    }
+
+    /// <summary>
+    /// The setting of the action that already has the keys of the person's own shortcut, which is then not used here (D25): theirs
+    /// is one for every agency, and each agency has keys of its own. Null for any other setting, and where it is used.
+    /// </summary>
+    internal SettingDefinition? KeysTakenBy(SettingDefinition definition) =>
+        definition.Kind == SettingKind.KeyCombination ? _keysTaken.Value.GetValueOrDefault(definition.Key) : null;
+
+    /// <summary>The same layers with these values of the person's own instead of theirs: null for a key they would no longer have.</summary>
+    internal MySettings WithOwn(IReadOnlyDictionary<string, string?> changes)
+    {
+        var own = new Dictionary<string, string>(_own, StringComparer.Ordinal);
+        foreach (var (key, value) in changes)
+            if (value is null)
+                own.Remove(key);
+            else
+                own[key] = value;
+        return new MySettings(_layers, own);
     }
 
     /// <summary>The layer whose lock stops a person's own value (D20), or null when none does. So far only a region can lock.</summary>
     internal SettingSource? LockedBy(SettingDefinition definition) => IsLocked(definition) ? SettingSource.Region : null;
 
-    /// <summary>The person's own row as it is stored: a value the setting no longer has is none.</summary>
-    private string? Own(SettingDefinition definition) =>
+    /// <summary>The person's own value as it is stored, used here or not: a value the setting no longer has is none.</summary>
+    internal string? Own(SettingDefinition definition) =>
         definition.Layers.HasFlag(SettingLayers.User) ? Taken(definition, _own.GetValueOrDefault(definition.Key)) : null;
 
     /// <summary>What the person would have with no value of their own, which taking theirs away goes back to.</summary>
