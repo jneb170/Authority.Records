@@ -137,6 +137,13 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
     /// </summary>
     public static readonly TimeSpan SameNumberWithin = TimeSpan.FromDays(14);
 
+    /// <summary>
+    /// How near two times received are for a call held by its number and one named by an identifier to be one call
+    /// (<see cref="MatchAcrossKeys"/>): a call sent again keeps its time, and a source that has to send identifiers may use a number
+    /// again the next day.
+    /// </summary>
+    public static readonly TimeSpan SameCallAcrossKeysWithin = TimeSpan.FromHours(1);
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
     public Guid ConnectionId { get; private set; }
@@ -219,7 +226,7 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
     /// The call <paramref name="details"/> tells of among <paramref name="sameNumber"/>, the connection's calls of the same number,
     /// when none is held under its own <see cref="SourceKey"/>: one kept by its number alone, for a message that names the
     /// source's identifier, and one kept by its identifier for a message that names none. Null when there is none within
-    /// <see cref="SameNumberWithin"/>. Two calls that each have an identifier are never one call.
+    /// <see cref="SameCallAcrossKeysWithin"/>. Two calls that each have an identifier are never one call.
     /// </summary>
     public static CallForService? MatchAcrossKeys(IEnumerable<CallForService> sameNumber, CallForServiceDetails details) =>
         sameNumber.Where(c => c.IsKnownAcrossKeysBy(details))
@@ -229,7 +236,7 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
     private bool IsKnownAcrossKeysBy(CallForServiceDetails details) =>
         IsSourceIdentifier(SourceKey) != IsSourceIdentifier(KeyOf(details.SourceCallId, details.CallNumber))
         && KeyOf(null, CallNumber) == KeyOf(null, details.CallNumber)
-        && (CallReceivedUtc - details.CallReceivedUtc).Duration() <= SameNumberWithin;
+        && (CallReceivedUtc - details.CallReceivedUtc).Duration() <= SameCallAcrossKeysWithin;
 
     /// <summary>A call not held yet, from the first message of it.</summary>
     /// <param name="use">1, or one more than the last call of the same number on the connection (<see cref="SourceKeyUse"/>).</param>

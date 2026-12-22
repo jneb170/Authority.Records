@@ -57,18 +57,19 @@ public static class CallForServiceWriter
     }
 
     /// <summary>
-    /// The connection's calls of the message's number near its time: what a message of a call held before the mapping began, or
+    /// The connection's calls of the message's number, whatever its letters' case, received about when it was: what a message of a call held before the mapping began, or
     /// stopped, reading dispatch's own identifier is compared with. Without it that call would be held twice, the second with
     /// no link to the first's reports, so shown to who may not see them (D11).
     /// </summary>
     private static Task<List<CallForService>> SameNumberAsync(
         IApplicationDbContext db, InterfaceMessage message, CallForServiceDetails details, CancellationToken cancellationToken)
     {
-        var from = details.CallReceivedUtc - CallForService.SameNumberWithin;
-        var to = details.CallReceivedUtc + CallForService.SameNumberWithin;
+        var from = details.CallReceivedUtc - CallForService.SameCallAcrossKeysWithin;
+        var to = details.CallReceivedUtc + CallForService.SameCallAcrossKeysWithin;
+        var number = details.CallNumber.ToUpperInvariant();
         return db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(c => c.JurisdictionId == message.JurisdictionId && c.AgencyId == message.AgencyId && c.ConnectionId == message.ConnectionId
-                        && c.CallNumber == details.CallNumber && c.CallReceivedUtc >= from && c.CallReceivedUtc <= to)
+                        && c.CallNumber.ToUpper() == number && c.CallReceivedUtc >= from && c.CallReceivedUtc <= to)
             .ToListAsync(cancellationToken);
     }
 

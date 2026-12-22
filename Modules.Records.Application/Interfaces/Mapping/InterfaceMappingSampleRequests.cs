@@ -147,7 +147,7 @@ internal static class InterfaceMappingSampleRules
         if (userId != Guid.Empty && sample.UploadedByUserId == userId)
             return;
         var lacking = type.ContentPermission is { } permission && !currentUser.HasPermission(permission) ? permission
-            : type.ContentMayTellOfAChild && !access.QualifiesForJuvenile ? Permissions.RestrictedJuvenile
+            : type.ContentMayTellOfAChild && !access.QualifiesForUnownedJuvenile ? Permissions.RestrictedJuvenile
             : null;
         if (lacking is not null)
             throw new UnauthorizedAccessException(

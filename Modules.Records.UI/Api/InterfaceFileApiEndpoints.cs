@@ -66,7 +66,8 @@ public static class InterfaceFileApiEndpoints
             .WithSummary("Breaks in the numbering of the calls a connection sent")
             .WithDescription("Needs interface.review. For up to 31 days of the agency's calendar, by when dispatch received the calls: the "
                 + "numbers missing between the lowest and highest of each series (numbers alike but for their last digits). A message held "
-                + "or skipped, or a dispatch center that numbers several agencies together, also leaves a break. It names no call.");
+                + "or skipped, a dispatch center that numbers several agencies together, or a call deleted after the agency's period for calls "
+                + "also leaves a break. It names no call.");
     }
 
     private static RouteHandlerBuilder Upload(RouteHandlerBuilder route) => route

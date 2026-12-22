@@ -88,13 +88,16 @@ public sealed class CallRetentionTests : CallHarness
     [Fact]
     public async Task One_agencys_period_deletes_no_other_agencys_calls()
     {
+        // Both agencies hold an old call; one has a period and the other has none.
         await ImportAsync(await DispatchAsync(), new Row("K-1"));
-        await SetDaysAsync(Days, AgencyB);
+        await ImportAsync(await DispatchAsync(agencyId: AgencyB), new Row("K-2"));
+        await SetDaysAsync(Days);
 
         Time.Advance(TimeSpan.FromDays(Days + 1));
         await RunCleanerAsync();
 
-        Assert.Equal(["K-1"], await HeldAsync());
+        Assert.Equal(["K-2"], await HeldAsync());
+        Assert.Equal("System deleted 1 call for service kept for the agency's 800 days.", Assert.Single(await DeletionsAsync()).Message);
     }
 
     [Fact]

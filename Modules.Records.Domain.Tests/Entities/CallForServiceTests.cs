@@ -116,8 +116,9 @@ public sealed class CallForServiceTests
     public void A_call_held_by_its_number_is_the_one_a_message_with_the_sources_identifier_names_and_the_other_way_round()
     {
         var call = Call(Details("t-1"), use: 2);
-        Assert.Same(call, CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddDays(1))));
-        Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddDays(15))));
+        Assert.Same(call, CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddMinutes(5))));
+        // A source that starts its numbers again each day: tomorrow's T-1 is another call.
+        Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-1", "CAD-9", Received.AddHours(20))));
         Assert.Null(CallForService.MatchAcrossKeys([call], Details("T-2", "CAD-9")));
 
         // It is known by the identifier from then on, and keeps it when a message leaves it out.

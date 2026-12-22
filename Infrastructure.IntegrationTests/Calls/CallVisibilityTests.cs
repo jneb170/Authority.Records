@@ -131,15 +131,14 @@ public sealed class CallVisibilityTests : CallHarness
     public async Task A_call_hidden_by_its_report_stays_hidden_when_the_mapping_begins_or_stops_reading_dispatchs_own_id()
     {
         var connection = await DispatchAsync();
-        Row[] day = [new("T-1") { Case = "CAD-9" }];
-        await ImportAsync(connection, day);
-        var held = await StoredCallAsync("T-1");
+        await ImportAsync(connection, new Row("t-1") { Case = "CAD-9" });
+        var held = await StoredCallAsync("t-1");
         await RestrictAsync(await StartAsync(Officer, held.Id));
         Assert.Empty(await SeenAsync(Investigator));
 
         AsAdmin();
         await PutLiveAsync(connection.Id, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")]);
-        Assert.Equal(1, Of(await ImportAsync(connection, day), InterfaceMessageOutcome.Stored));
+        Assert.Equal(1, Of(await ImportAsync(connection, new Row("T-1") { Case = "CAD-9" }), InterfaceMessageOutcome.Stored));
         var known = Assert.Single(await StoredCallsAsync());
         Assert.Equal((held.Id, "id:CAD-9"), (known.Id, known.SourceKey));
         Assert.Empty(await SeenAsync(Investigator));
@@ -258,12 +257,41 @@ public sealed class CallVisibilityTests : CallHarness
 
         // Another change of the mapping is not held up, and who sees juvenile records may make this one.
         AsSetUp();
-        var drafts = await Send(new GetInterfaceMappingsQuery(connection.Id));
-        foreach (var draft in drafts.Where(m => m.Status == InterfaceMappingStatus.Draft))
-            await Send(new DiscardInterfaceMappingDraftCommand(connection.Id, draft.Id, draft.Revision));
+        await DiscardDraftAsync(connection.Id);
         await PutLiveAsync(connection.Id, Lines.Where(l => l.To != CallForServiceMessage.PlaceName).ToList());
         AsSetUp(Permissions.RestrictedJuvenile);
         await PutLiveAsync(connection.Id, fromTheCity);
+    }
+
+    [Fact]
+    public async Task A_mapping_that_changes_what_a_call_is_known_by_takes_who_may_see_every_call_with_a_report()
+    {
+        InterfaceMappingLineDto[] byCase = [.. Lines, Copy(CallForServiceMessage.CallId, "Case")],
+            byUnits = [.. Lines, Copy(CallForServiceMessage.CallId, "Units")];
+        var connection = await DispatchAsync();
+        await PutLiveAsync(connection.Id, byCase);
+        await ImportAsync(connection, new Row("T-1") { Case = "CAD-9", Units = "EV-1" });
+        var report = await StartAsync(Officer, (await StoredCallAsync("T-1")).Id);
+        void AsSetUp() => As(Officer, Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent, Permissions.InterfaceActivate);
+
+        // While the person may see the report, they may decide; and dropping the identifier loses no call.
+        AsSetUp();
+        await PutLiveAsync(connection.Id, byUnits);
+        await PutLiveAsync(connection.Id, byCase);
+        await RestrictAsync(report);
+        As(Investigator, Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent, Permissions.InterfaceActivate);
+        var refusal = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PutLiveAsync(connection.Id, byUnits));
+        Assert.Contains("a report you may not see", refusal.Message);
+        await DiscardDraftAsync(connection.Id);
+        await PutLiveAsync(connection.Id, Lines);
+        // Nor by dropping it first: the call held has an identifier already.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PutLiveAsync(connection.Id, byUnits));
+    }
+
+    private async Task DiscardDraftAsync(Guid connectionId)
+    {
+        var draft = (await Send(new GetInterfaceMappingsQuery(connectionId))).Single(m => m.Status == InterfaceMappingStatus.Draft);
+        await Send(new DiscardInterfaceMappingDraftCommand(connectionId, draft.Id, draft.Revision));
     }
 
     [Fact]

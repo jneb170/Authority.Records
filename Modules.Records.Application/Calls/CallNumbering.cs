@@ -20,7 +20,8 @@ public sealed record CallNumberingBreaksDto(IReadOnlyList<CallNumberingBreakDto>
 /// "Reconciliation": a call that never arrived). It answers only the numbers missing, never a call's nor how many are held. A
 /// call its reader may not see is not reported missing, because it is not: someone who compares the list with the breaks can
 /// work out that such a number exists, and nothing else of it. So each check is recorded. A message held for a person, one
-/// skipped, and a dispatch center that numbers several agencies in one series each leave a break that is not a call lost.
+/// skipped, a dispatch center that numbers several agencies in one series, and a call deleted after the agency's period for calls
+/// each leave a break that is not a call lost.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceReview)]
 [Audited(AuditKind.Admin)]
