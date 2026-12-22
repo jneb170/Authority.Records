@@ -12,6 +12,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -277,6 +278,69 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, nameId, agencyId ?? AgencyA, UserA, ["Height"],
             new NameProposedValues { HeightInches = 70 }, DateTime.UtcNow));
         await db.SaveChangesAsync();
+    }
+
+    private const string HoldsEvidence = "It holds evidence that is still in custody. The evidence has to be dealt with first.";
+
+    private long _planted = 9000;
+
+    /// <summary>An item the agency holds, taken in on one report and listed on others.</summary>
+    private async Task<Guid> EvidenceAsync(Guid takenInOn, params (string Type, Guid Id)[] listedOn)
+    {
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", ++_planted), ("Status", RecordStatus.Open));
+        foreach (var (type, id) in listedOn)
+            await PlantAsync("PropertyInvolvements", ("PropertyItemId", property), ("OwnerType", type), ("OwnerId", id));
+        return await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", takenInOn),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", $"E-{property:N}"[..12]));
+    }
+
+    private async Task DisposedAsync(Guid item)
+    {
+        await using var db = CreateDb();
+        await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.Disposed));
+    }
+
+    [Fact]
+    public async Task A_record_that_holds_evidence_in_custody_stays_until_the_evidence_is_dealt_with()
+    {
+        // The incident's evidence is held for the arrest's prosecution through their link (1.11, D11): the hold would end with it.
+        var linked = await WithoutTextArrestAsync();
+        var forIt = await EvidenceAsync(linked.IncidentId, (InvolvementOwnerTypes.Incident, linked.IncidentId));
+        var linkedOrder = await ConfirmedAsync((CourtOrders.ArrestRecord, linked.ArrestId));
+        Assert.EndsWith("Line 1: " + HoldsEvidence, await LineRefusedAsync(linkedOrder), StringComparison.Ordinal);
+
+        // An item the arrest lists, taken in on another report (D26).
+        var lists = await WithoutTextArrestAsync("AR-26-CO2", "Fennimore", "Fenn");
+        var elsewhere = await CreateIncidentAsync();
+        await WithoutTextAsync(elsewhere);
+        var listed = await EvidenceAsync(elsewhere, (InvolvementOwnerTypes.Arrest, lists.ArrestId), (InvolvementOwnerTypes.Incident, elsewhere));
+        var listsOrder = await ConfirmedAsync((CourtOrders.ArrestRecord, lists.ArrestId));
+        Assert.EndsWith("Line 1: " + HoldsEvidence, await LineRefusedAsync(listsOrder), StringComparison.Ordinal);
+
+        await DisposedAsync(forIt);
+        await DisposedAsync(listed);
+        await CarryOutAsync(linkedOrder);
+        await CarryOutAsync(listsOrder);
+        await using var db = CreateDb();
+        Assert.Empty(await db.Arrests.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(2, await db.EvidenceItems.IgnoreQueryFilters().CountAsync());
+        Assert.Equal(2, await db.PropertyInvolvements.IgnoreQueryFilters().CountAsync()); // the arrest's own entry went with it
+    }
+
+    [Fact]
+    public async Task A_case_that_holds_its_incidents_evidence_stays_until_the_evidence_is_dealt_with()
+    {
+        var incident = await CreateIncidentAsync();
+        await WithoutTextAsync(incident);
+        var caseId = await OpenCaseAsync(incident);
+        var item = await EvidenceAsync(incident, (InvolvementOwnerTypes.Incident, incident));
+        var orderId = await ConfirmedAsync((CourtOrders.CaseRecord, caseId));
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Empty(await db.Cases.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]

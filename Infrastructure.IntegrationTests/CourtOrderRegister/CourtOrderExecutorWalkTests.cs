@@ -73,6 +73,8 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
 
     [Theory]
     [InlineData("EvidenceItems", "OwnerId", "Evidence was taken on it")]
+    [InlineData("EvidenceHolds", "OwnerId", "A hold on its evidence is on file")]
+    [InlineData("EvidenceHoldReleases", "OwnerId", "A hold on its evidence is on file")]
     [InlineData("InterfaceMessageRecords", "RecordId", "Another part of the system still names it")]
     [InlineData("RecordOutputSubjects", "RecordId", "Another part of the system still names it")]
     public async Task A_row_that_another_slice_has_to_deal_with_first_refuses_the_order_and_nothing_changes(string table, string column, string says)

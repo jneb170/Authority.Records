@@ -45,6 +45,7 @@ public sealed class CitationSoftDeleteProjectionTests : IDisposable
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>(); // every command requires a role
+        services.AddScoped<IUserLookupService>(_ => new TestUserNames(new Dictionary<Guid, string>()));
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
 

@@ -5,6 +5,7 @@ using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
@@ -14,18 +15,21 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
     private readonly TimeProvider _time;
 
     public SoftDeleteIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        EvidenceLinkHolds? linkHolds = null)
     {
         _time = time ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
     }
 
     public Task Handle(SoftDeleteIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
@@ -49,6 +53,11 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         incident.Delete(_modificationContext, lockTimeout);
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, incident.AgencyId, InvolvementOwnerTypes.Incident, incident.Id, cancellationToken);
+        // Nor while its link to an arrest or a citation holds theirs (D11).
+        var linkedIds = await _dbContext.IncidentArrestLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.ArrestId)
+            .Concat(_dbContext.IncidentCitationLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.CitationId))
+            .ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Incident, linkedIds, [incident.Id], cancellationToken);
 
         if (!save)
             return;

@@ -406,6 +406,13 @@ public static class CourtOrderStoreCatalog
         // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
         Row("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories").GoesWith("EvidenceInventoryId"),
+        // A hold on evidence and what ended it (roadmap 1.11, D11) name an item or a report by id, and a cause number and typed words
+        // that can be the person's. They are inserted once and never deleted, as the chain of custody is, so while one names a report
+        // the report is not removed: the exemption that takes the chain takes them too (PR 4d).
+        Row("EvidenceHolds", CourtOrderStoreClass.OtherRecord, null, "Note", "OrderNumber")
+            .Stops("OwnerId", Reports).GoesWith("EvidenceItemId", "EvidenceItems"),
+        Row("EvidenceHoldReleases", CourtOrderStoreClass.OtherRecord, null, "Reason", "Reference")
+            .Stops("OwnerId", Reports).GoesWith("EvidenceHoldId", "EvidenceHolds").GoesWith("EvidenceItemId", "EvidenceItems"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         Row("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason")

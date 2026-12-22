@@ -295,6 +295,7 @@ internal sealed partial class CourtOrderRemoval(
     private static string StopReason(string table) => table switch
     {
         "EvidenceItems" => "Evidence was taken on it. The system cannot remove a chain of custody yet.",
+        "EvidenceHolds" or "EvidenceHoldReleases" => "A hold on its evidence is on file. The system cannot remove one yet.",
         "CaseFilingDisclosedItems" => "Something of it was disclosed under a filing that stays.",
         _ => "Another part of the system still names it, and cannot be cleared yet.",
     };

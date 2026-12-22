@@ -261,6 +261,10 @@ internal static partial class AuditLogEntryFactory
     private static string AttachmentReference(string? ownerType, int sequence) =>
         AttachmentOwnerTypes.PrefixOf(ownerType) is { } prefix ? $"{prefix}-A{sequence}" : $"A{sequence}";
 
+    /// <summary>What a hold is on: the item's tag, or its report's kind, which the row's record says (1.11, D11).</summary>
+    private static string HeldBy(string? tagNumber, string? ownerType) =>
+        tagNumber is null ? $"every item on this {ownerType?.ToLowerInvariant()}" : tagNumber;
+
     private static string Truncate(string value, int maxLength)
     {
         if (value.Length <= maxLength)
@@ -772,6 +776,33 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata(digital.Change == DigitalEvidenceReferenceChanges.Withdrawn ? "Warning" : "Information",
                 "DigitalEvidenceReference", digital.Change,
                 Truncate($"Digital evidence reference {digital.Change.ToLowerInvariant()} ({digital.SystemCode}, {digital.CategoryCode}).", AuditMessageMaxLength));
+        }
+
+        // A hold on evidence (1.11, D11): the reason's code and the item's tag. Never the court, a number, a date or the words typed
+        // (the spec's "What rows hold"). One on a report names it in the payload, so the row is withheld with the report.
+        if (domainEvent is EvidenceHoldPlacedDomainEvent placed)
+        {
+            return new AuditLogMetadata("Information", "EvidenceHold", "Placed",
+                Truncate($"Evidence hold placed ({placed.ReasonCode}) on {HeldBy(placed.TagNumber, placed.OwnerType)}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceHoldLiftedDomainEvent lifted)
+        {
+            return new AuditLogMetadata("Warning", "EvidenceHold", "Lifted",
+                Truncate($"Evidence hold lifted ({lifted.ReasonCode}) from {HeldBy(lifted.TagNumber, lifted.OwnerType)}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceDerivedHoldReleasedDomainEvent released)
+        {
+            return new AuditLogMetadata("Warning", "EvidenceHold", released.Release,
+                Truncate(released.Release switch
+                {
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.VoidedReport) =>
+                        $"Evidence of a voided {released.OwnerType.ToLowerInvariant()} released from its hold.",
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.LinkEnded) =>
+                        $"Evidence this {released.OwnerType.ToLowerInvariant()} held through a link released with the link.",
+                    _ => $"Prosecution recorded as concluded for the evidence of this {released.OwnerType.ToLowerInvariant()}.",
+                }, AuditMessageMaxLength));
         }
 
         if (domainEvent is ShiftChangedDomainEvent shift)

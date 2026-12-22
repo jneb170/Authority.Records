@@ -16,6 +16,7 @@ using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.DigitalEvidence;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Evidence.Inventories;
@@ -391,6 +392,54 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         await SeedDigitalEvidenceAsync(Guid.NewGuid(), withdrawn: false); // another visitor's
         Assert.True(await AllowedAsync(mine: 3, shared: 4));
         Assert.False(await AllowedAsync(mine: 3, shared: 3));
+    }
+
+    [Fact]
+    public async Task A_hold_on_evidence_and_a_release_count_against_both_create_caps()
+    {
+        // Roadmap 1.11 PR 4a: each is a row kept for ever, and a visitor could place as many as they liked.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(PlaceEvidenceHoldCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(ReleaseDerivedHoldCommand)));
+        var place = new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, Guid.NewGuid());
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<PlaceEvidenceHoldCommand, Guid>(place, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedHoldAndLiftAsync(_demoUserId); // the hold and its lift
+        Assert.True(await AllowedAsync(mine: 3, shared: 0));
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+        await SeedHoldAndLiftAsync(Guid.NewGuid()); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 5));
+        Assert.False(await AllowedAsync(mine: 3, shared: 4));
+    }
+
+    /// <summary>A hold on a report and its lift, both by <paramref name="userId"/> now, their creator stamped afterwards.</summary>
+    private async Task SeedHoldAndLiftAsync(Guid userId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (now, visitor) = (DateTime.UtcNow, new EvidencePerson(userId, "A visitor", null));
+        var hold = EvidenceHold.OnReport(_jurisdictionId, _agencyId, InvolvementOwnerTypes.Incident, Guid.NewGuid(),
+            new EvidenceHoldTerms(EvidenceHoldReason.LegalHold, null, null, null), visitor, now);
+        var lift = EvidenceHoldRelease.Lift(hold, null, "No longer needed.", null, null, visitor, now);
+        db.EvidenceHolds.Add(hold);
+        db.EvidenceHoldReleases.Add(lift);
+        await db.SaveChangesAsync();
+        await db.EvidenceHolds.IgnoreQueryFilters().Where(h => h.Id == hold.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.CreatedBy, userId).SetProperty(h => h.CreatedAt, now));
+        await db.EvidenceHoldReleases.IgnoreQueryFilters().Where(r => r.Id == lift.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedBy, userId).SetProperty(r => r.CreatedAt, now));
     }
 
     [Fact]
