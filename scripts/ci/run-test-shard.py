@@ -91,8 +91,18 @@ def validate_classes(classes: list[str]) -> None:
 # 11.5-14.6 min against the job's 15-min limit while the other took about 6. Roughly 9 s a test
 # there against about 0.3 s elsewhere is about 30; adjust from the job timings, and keep the job's
 # timeout-minutes as the safety net.
+# Real-PostgreSQL classes outside the Postgres namespace need a row of their own. Projection replay
+# (every case runs on SQLite and on PostgreSQL) and the PostgreSQL evidence classes were weighed as fast
+# tests, so shard 1 got replay on top of its other slow classes and ran close to the job limit. 15 moves
+# the heaviest of them apart (about 2-6 s a test).
+# NIBRS submission on PostgreSQL turns parallel running off, so its minutes add to a shard's wall time on
+# top of everything else there. Its row (four tests, about 70 s each) keeps the rest of that shard light.
+# The first matching prefix wins, so it stays above the Postgres row.
 WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
+    ("Infrastructure.IntegrationTests.Postgres.PostgresNibrsSubmissionTests", 1200),
     ("Infrastructure.IntegrationTests.Postgres.", 30),
+    ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 15),
+    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidence", 15),
 )
 
 
