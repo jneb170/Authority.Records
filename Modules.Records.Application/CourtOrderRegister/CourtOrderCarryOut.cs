@@ -52,7 +52,7 @@ public sealed class CarryOutCourtOrderHandler(
         // One rebuild of the read models writes back what it read before the records went, so neither starts while the other runs.
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
             ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
-        await using var removal = await executor.BeginAsync(db, order, cancellationToken);
+        await using var removal = await executor.BeginAsync(db, order, onlyLook: false, cancellationToken);
 
         // Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's
         // to decide, not this command's.
@@ -75,6 +75,7 @@ public sealed class CarryOutCourtOrderHandler(
             .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
         var plan = await removal.PlanAsync(await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken), cancellationToken);
         Refuse(lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles));
+        RefuseUnread(lines, plan.Texts ?? []);
 
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
@@ -82,9 +83,25 @@ public sealed class CarryOutCourtOrderHandler(
         db.CourtOrderStoreCounts.AddRange(done.Counts);
         db.CourtOrderPendingFiles.AddRange(done.Files);
         db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(order.Id, copies));
+        // The decisions about the texts are done with: the journal says what was taken out, and where.
+        db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
         order.CarryOut(request.ScopeVersion, today, done.Lines, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The order waits while one text is unread, or has changed since it was read (D23). How many there are is said to anybody who carries
+    /// orders out, as the count of matches nobody could open is (D8); the review itself shows a text only to who may read its record.
+    /// </summary>
+    private static void RefuseUnread(List<CourtOrderScopeLine> lines, IReadOnlyList<CourtOrderText> texts)
+    {
+        var unread = texts.Where(t => !t.Reviewed).GroupBy(t => lines.FindIndex(l => l.Id == t.LineId) + 1).OrderBy(g => g.Key)
+            .Select(g => $"Line {g.Key}: {g.Count()}.").ToList();
+        if (unread.Count > 0)
+            throw new DomainException(CourtOrderTexts.UnreviewedCode,
+                "The order was not carried out, and nothing was deleted. Records that stay have texts that may speak of the person, and nobody has "
+                + $"read them, or they changed since. Texts to read: {string.Join(' ', unread)}");
     }
 
     private const string HiddenReason = "Something stands in its way. Somebody who can open its record can see what it is.";
@@ -94,11 +111,13 @@ public sealed class CarryOutCourtOrderHandler(
     /// order's page and by nothing else (D25); what stands in the way of a line whose record the caller cannot open is a fact about
     /// that record, so they are told only that something does.
     /// </summary>
-    private static void Refuse(List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IEnumerable<CourtOrderObstacle> obstacles)
+    internal static void Refuse(
+        List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IEnumerable<CourtOrderObstacle> obstacles,
+        string said = "The order was not carried out, and nothing was deleted.")
     {
         var reasons = obstacles.Select(o => readable.Contains(o.LineId) ? o : o with { Reason = HiddenReason }).Distinct().Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, o.Reason))
             .OrderBy(o => o.Line).Select(o => $"Line {o.Line}: {o.Reason}").ToList();
         if (reasons.Count > 0)
-            throw new DomainException(CannotFinishCode, $"The order was not carried out, and nothing was deleted. {string.Join(' ', reasons)}");
+            throw new DomainException(CannotFinishCode, $"{said} {string.Join(' ', reasons)}");
     }
 }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
 
@@ -342,6 +344,7 @@ public sealed class CourtOrderRestoreCheck(
                 foreach (var row in await tables.SelectAsync(table, column, entries.Select(e => e.Key).ToList(), [column], cancellationToken))
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
+            back.UnionWith(await TextsCameBackAsync(scope.ServiceProvider, tables, known, cancellationToken));
         }
         var orders = known.Select(e => e.Entry!.OrderId).Distinct().ToList();
         var waiting = (await db.CourtOrderPendingFiles.IgnoreQueryFilters().AsNoTracking().Where(f => orders.Contains(f.OrderId))
@@ -363,6 +366,37 @@ public sealed class CourtOrderRestoreCheck(
                 back.Add(entry.Id);
             }
         return back;
+    }
+
+    /// <summary>
+    /// The entries of which a text is again as it was before it was redacted. Only one that can be proved to be: any other text
+    /// than the one the order left is, as a rule, one that somebody has gone on writing since.
+    /// </summary>
+    private static async Task<HashSet<Guid>> TextsCameBackAsync(
+        IServiceProvider services, CourtOrderTables tables, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+    {
+        var back = new HashSet<Guid>();
+        foreach (var entry in known.Where(e => e.Content!.Texts is not null))
+            foreach (var (text, spans, was) in await CourtOrderRemoval.JournaledTextsAsync(
+                         tables, entry.Content!.Texts!, (table, id, value) => PlainAsync(services, table, id, value, cancellationToken), cancellationToken))
+                if (CourtOrderTexts.Digest(was) != text.Sha256 && CourtOrderRemoval.CanRedactAgain(text, spans, was, out _))
+                    back.Add(entry.Id);
+        return back;
+    }
+
+    private static async Task<string?> PlainAsync(IServiceProvider services, string table, Guid row, object? stored, CancellationToken cancellationToken)
+    {
+        if (stored is not byte[] bytes)
+            return stored as string;
+        try
+        {
+            return Encoding.UTF8.GetString(await services.GetRequiredService<IFieldProtector>()
+                .RevealAsync(bytes, CallRemarks.ProtectionContext(row), cancellationToken));
+        }
+        catch (FieldProtectionException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -489,7 +523,7 @@ public sealed class CourtOrderRestoreCheck(
         // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
         var orderStands = order is not null
             || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
-        var removed = removal.RowsDeleted > 0 || files > 0 || order is null;
+        var removed = removal.RowsDeleted > 0 || files > 0 || removal.TextsRedactedAgain > 0 || order is null;
         var finished = order is { IsFinished: true };
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredRecordsRemoved, of.OrderId, of.JurisdictionId, of.AgencyId,
             (removed
@@ -499,7 +533,7 @@ public sealed class CourtOrderRestoreCheck(
                     : "Records that a court order had removed, and a restored backup had brought back, were gone already. The order is not finished: it has others.")
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
             + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
-            new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsToRead = removal.TextsToRead }));
+            new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
 

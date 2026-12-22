@@ -56,10 +56,15 @@ internal static class CourtOrderGather
         return gone.Count > 0;
     }
 
-    /// <summary>The outbox and the dead letters: an event of a removed row, or of another that names one, would bring it back.</summary>
-    public static async Task TakeMessagesAsync(CourtOrderTables tables, CourtOrderRows taken, CancellationToken cancellationToken)
+    /// <summary>
+    /// The outbox and the dead letters: an event of a removed row, or of another that names one, would bring it back; and one of a
+    /// record whose text was redacted carries the text as it was (D23).
+    /// </summary>
+    /// <param name="changed">The rows that stay whose text changed, and the records they belong to, each with its line.</param>
+    public static async Task TakeMessagesAsync(
+        CourtOrderTables tables, CourtOrderRows taken, IReadOnlyDictionary<Guid, Guid> changed, CancellationToken cancellationToken)
     {
-        var lines = new Dictionary<Guid, Guid>();
+        var lines = new Dictionary<Guid, Guid>(changed);
         foreach (var row in taken.Tables.SelectMany(t => taken.In(t).Values))
             if (row.Id is { } id)
                 lines.TryAdd(id, row.Line);

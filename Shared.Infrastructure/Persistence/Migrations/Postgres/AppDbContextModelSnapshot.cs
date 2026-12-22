@@ -5679,6 +5679,60 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("CourtOrderStoreCounts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderTextReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ScopeVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Spans")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Store")
+                        .IsRequired()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<string>("TextSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("CourtOrderTextReviews", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14710,6 +14764,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderStoreCount", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.CourtOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderTextReview", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.CourtOrder", null)
                         .WithMany()

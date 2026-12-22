@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Modules.Records.Domain.Common;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -19,8 +21,14 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// </remarks>
 public sealed class CourtOrderJournalEntry
 {
-    /// <summary>The form of <see cref="Content"/> this code writes. A reader that does not know a form must not skip the entry (A4).</summary>
-    public const int CurrentFormat = 1;
+    /// <summary>
+    /// The form of <see cref="Content"/> without texts, as PR 4b wrote it. A reader that does not know a form must not skip the entry
+    /// (A4), so an entry that has no text is still written in the form the previous version reads.
+    /// </summary>
+    public const int FormatOfRows = 1;
+
+    /// <summary>The form with <see cref="CourtOrderJournalContent.Texts"/> (PR 5a).</summary>
+    public const int FormatWithTexts = 2;
 
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
@@ -60,7 +68,7 @@ public sealed class CourtOrderJournalEntry
         LineId = lineId;
         Disposition = disposition;
         RecordsEpoch = recordsEpoch;
-        Format = CurrentFormat;
+        Format = content.Texts is null ? FormatOfRows : FormatWithTexts;
         Content = JsonSerializer.Serialize(content, CourtOrderJournalFileStore.Json);
         ContentSha256 = Digest(Content);
         WrittenAtUtc = nowUtc;
@@ -97,12 +105,18 @@ public sealed class CourtOrderJournalEntry
 /// </param>
 /// <param name="Emptied">The rows that stayed and lost a pointer to a removed row, or what they held of it.</param>
 /// <param name="Files">The files to delete, by store and key.</param>
+/// <param name="Texts">The texts of records that stay which somebody read for this line (D23, D29); null when there was none.</param>
 public sealed record CourtOrderJournalContent(
     string RecordType,
     Guid RecordId,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Rows,
     IReadOnlyList<CourtOrderJournalEmptied> Emptied,
-    IReadOnlyList<CourtOrderJournalFile> Files);
+    IReadOnlyList<CourtOrderJournalFile> Files,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CourtOrderJournalText>? Texts = null);
+
+/// <summary>One text as the order left it: where it is, what was taken out, and the digest of what remained. It quotes nothing.</summary>
+/// <param name="Spans">The parts taken out, in the text as it was (<see cref="CourtOrderTexts.Write"/>); empty when nothing in it spoke of the person.</param>
+public sealed record CourtOrderJournalText(string Table, string Column, string Id, string Spans, string Sha256);
 
 public sealed record CourtOrderJournalEmptied(string Table, string Column, IReadOnlyList<string> Ids);
 

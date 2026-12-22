@@ -1,0 +1,122 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>
+/// What the person of a court order is written as (roadmap 1.20 PR 5a, D23): the names, aliases, dates of birth, phones and
+/// identifiers of their name records and of what the arrests and citations on the order copied of them, and the order's own words. It
+/// marks where to look first; it cannot find a nickname, a misspelling or a description, so a person reads every text all the same.
+/// </summary>
+internal sealed class CourtOrderPersonTerms
+{
+    private readonly StateProfile _state;
+    private readonly List<ProtectedTerm> _terms = [];
+    private readonly List<(string Value, ReleaseSpanKind Kind)> _identifiers = [];
+
+    private CourtOrderPersonTerms(StateProfile state) => _state = state;
+
+    /// <param name="access">Reads the person's own records to decide what to look for; nothing of them is shown.</param>
+    public static async Task<CourtOrderPersonTerms> ReadAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<Guid> personNames, StateProfile state, CancellationToken cancellationToken)
+    {
+        var terms = new CourtOrderPersonTerms(state);
+        terms.AddSubject(order.SubjectName);
+        terms.AddBirth(order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue));
+
+        List<Guid> Of(string type) => order.ScopeLines.Where(l => l.RecordType == type && l.Disposition == CourtOrders.Remove).Select(l => l.RecordId).ToList();
+        var (names, _) = await ReleaseDecideReads.NamesAsync(db, access, personNames.Concat(Of(CourtOrders.NameRecord)).Distinct().ToList(), cancellationToken);
+        foreach (var name in names.Values)
+        {
+            terms.AddName(name.LastOrBusinessName, name.FirstName, name.MiddleName);
+            foreach (var (last, first, middle) in name.Aliases)
+                terms.AddName(last, first, middle);
+            terms.AddBirth(name.DateOfBirth);
+            foreach (var birth in name.OtherDatesOfBirth)
+                terms.AddBirth(birth);
+            terms.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(name.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
+            foreach (var identifier in name.Identifiers)
+                terms.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddPhones(name.Phones);
+        }
+        foreach (var copy in (await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, Of(CourtOrders.ArrestRecord), cancellationToken)).Values
+                     .Concat((await ReleaseDecideReads.CitationSnapshotsAsync(db, access, Of(CourtOrders.CitationRecord), cancellationToken)).Values))
+        {
+            terms.AddName(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName);
+            terms.AddBirth(copy.DateOfBirth);
+            terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(copy.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
+            terms.AddPhones(copy.Phones);
+        }
+        return terms;
+    }
+
+    /// <summary>
+    /// Where the text says one of them. The finder also marks what any release copy withholds of anybody, a victim's e-mail address
+    /// among it: that is not this person's, so it is left out.
+    /// </summary>
+    public IReadOnlyList<CourtOrderTextSpan> In(string text)
+    {
+        var anybodys = ReleaseSpanFinder.Find(text, _state, [], []).Select(s => (s.Start, s.Length)).ToHashSet();
+        var own = _identifiers.Select(i => Digits(i.Value)).Where(d => d.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ReleaseSpanFinder.Find(text, _state, _terms, _identifiers)
+            .Where(s => !anybodys.Contains((s.Start, s.Length)) || own.Contains(Digits(text.Substring(s.Start, s.Length))))
+            .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).ToList();
+    }
+
+    /// <summary>Whether somebody's name, as it is written, is one of the person's: each word of a last name with a first name, or a whole name.</summary>
+    public bool Names(string name) => In(name) is { Count: > 0 } spans && spans.Sum(s => s.Length) * 2 > name.Trim().Length;
+
+    private static string Digits(string value) => string.Concat(value.Where(char.IsLetterOrDigit));
+
+    /// <summary>The name as the order writes it, "Last, First Middle" or "First Middle Last", and its words.</summary>
+    private void AddSubject(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        Add(name);
+        var parts = name.Split(',', 2, StringSplitOptions.TrimEntries);
+        if (parts.Length == 2)
+            Add($"{parts[1]} {parts[0]}");
+        foreach (var word in name.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Where(w => w.Trim('.').Length > 1))
+            Add(word);
+    }
+
+    private void AddName(string? last, string? first, string? middle)
+    {
+        foreach (var part in new[] { last, first, middle, Whole(first, middle, last), Whole(first, null, last) })
+            Add(part);
+    }
+
+    private static string? Whole(string? first, string? middle, string? last) =>
+        string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(last)
+            ? null
+            : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+
+    private void Add(string? text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+            _terms.Add(new ProtectedTerm(text.Trim(), IsPhone: false, null));
+    }
+
+    private void AddBirth(DateTime? birth)
+    {
+        if (birth is { } date)
+            _terms.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), IsPhone: false, null, IsDate: true));
+    }
+
+    private void AddPhones(IEnumerable<string> phones)
+    {
+        foreach (var phone in phones.Where(p => !string.IsNullOrWhiteSpace(p)))
+            _terms.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null));
+    }
+
+    private void AddIdentifier(string? value, ReleaseSpanKind kind)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            _identifiers.Add((value.Trim(), kind));
+    }
+}

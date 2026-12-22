@@ -7,6 +7,7 @@ using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.Names.DomainEventHandlers;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Narratives.DomainEventHandlers;
 using Modules.Records.Application.Vehicles.DomainEventHandlers;
 using Modules.Records.Domain.Entities;
 
@@ -51,6 +52,8 @@ internal static class CourtOrderResync
             await VehicleReadModelSync.SyncAsync(db, id, cancellationToken);
         foreach (var id in survivors.FieldContacts)
             await FieldContactReadModelSync.SyncAsync(db, id, cancellationToken);
+        foreach (var id in survivors.Narratives)
+            await NarrativeReadModelSync.SyncAsync(db, id, cancellationToken);
 
         // The incident's report to the state is no longer what the state accepted: the check that would have noticed the arrest
         // being taken off runs on an event, so it is asked for here (D24).

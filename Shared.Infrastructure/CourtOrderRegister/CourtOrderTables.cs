@@ -28,6 +28,12 @@ internal sealed class CourtOrderTable
     /// <summary>The tables its foreign keys point at: this one's rows are deleted before theirs.</summary>
     public HashSet<string> PointsAt { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>How long a text column can be, for those with a limit.</summary>
+    public Dictionary<string, int> MaxLengths { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The database refuses to change its rows (a chain of custody).</summary>
+    public required bool IsAppendOnly { get; init; }
+
     public void AddColumn(string property, string column)
     {
         _all.Add(column);
@@ -87,12 +93,17 @@ internal sealed class CourtOrderTables
                 Sql = _sql.DelimitIdentifier(group.Key.Table, group.Key.Schema),
                 KeyColumns = key.Select(p => p.GetColumnName(here)!).ToList(),
                 HasOwnId = key.Count == 1 && key[0].ClrType == typeof(Guid),
+                IsAppendOnly = group.Any(e => EvidenceAppendOnlyGuard.AppendOnlyTypes.Contains(e.ClrType)),
             };
             foreach (var type in group)
             {
                 foreach (var property in type.GetProperties())
                     if (property.GetColumnName(here) is { } column)
+                    {
                         table.AddColumn(property.Name, column);
+                        if (property.ClrType == typeof(string) && property.GetMaxLength() is { } length)
+                            table.MaxLengths[column] = length;
+                    }
                 foreach (var json in type.GetNavigations().Select(n => n.TargetEntityType).Where(t => t.IsMappedToJson() && t.IsOwned()))
                     if (json.GetContainerColumnName() is { } container)
                         table.AddColumn(container, container);

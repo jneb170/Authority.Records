@@ -120,8 +120,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
     /// <summary>The real executor, with a moment between its deletes and its commit for a test to write in.</summary>
     private sealed class WatchedExecutor(CourtOrderExecutor inner, CourtOrderExecutorServices test) : ICourtOrderExecutor
     {
-        public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
-            new WatchedRemoval(await inner.BeginAsync(db, order, cancellationToken), (AppDbContext)db, test);
+        public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken) =>
+            new WatchedRemoval(await inner.BeginAsync(db, order, onlyLook, cancellationToken), (AppDbContext)db, test);
     }
 
     private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval

@@ -128,6 +128,7 @@ public interface IApplicationDbContext
     DbSet<CourtOrder> CourtOrders { get; }
     /// <summary>What carrying out each scope line cleared, per table (roadmap 1.20, D27).</summary>
     DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => throw new NotSupportedException("This context has no court order carry-outs.");
+    DbSet<CourtOrderTextReview> CourtOrderTextReviews => throw new NotSupportedException("This context has no court order carry-outs.");
     /// <summary>The copies that had left the agency when an order was carried out (D30).</summary>
     DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => throw new NotSupportedException("This context has no court order carry-outs.");
     /// <summary>The files of removed records still to delete (D31).</summary>
