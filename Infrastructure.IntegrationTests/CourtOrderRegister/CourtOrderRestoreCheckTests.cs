@@ -724,9 +724,9 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         return (r, orderId);
     }
 
-    /// <summary>Takes evidence in on the arrest, which the journal knows nothing of: until PR 4d it stands in the way.</summary>
-    private async Task TakeEvidenceAsync(Guid arrestId) =>
-        await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", arrestId),
+    /// <summary>Takes evidence in on the record, which the journal knows nothing of: until PR 4d it stands in the way.</summary>
+    private async Task TakeEvidenceAsync(Guid recordId, string type = InvolvementOwnerTypes.Arrest) =>
+        await PlantAsync("EvidenceItems", ("OwnerType", type), ("OwnerId", recordId),
             ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7004L), ("Status", RecordStatus.Open))),
             ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7004"));
 
@@ -791,6 +791,39 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         await CarryOutAsync(orderId);
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         await AssertCopiesAsync(orderId, "Harris County DA");
+
+        // What was written then says of both lines what the old entry cannot: after the next restore the system does it.
+        await RestoreAsync();
+        Assert.Equal(new CourtOrderRestoreReport(4, RemovedAgain: 2, 0, 0, Damaged: 1), await CheckAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        await AssertCopiesAsync(orderId, "Harris County DA");
+    }
+
+    /// <summary>Two orders that were both carried out name the arrest. The first takes it, and something stands in the way of the rest of the second.</summary>
+    [Fact]
+    public async Task An_order_of_which_a_part_went_with_another_order_is_not_said_to_be_finished_while_the_rest_waits()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(r.NameId, "CT-26-ODD");
+        var first = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var second = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation));
+        BackUp();
+        await CarryOutAsync(first);
+        await RestoreAsync();
+        await CarryOutAsync(second);
+        await RestoreAsync();
+        await TakeEvidenceAsync(citation, InvolvementOwnerTypes.Citation);
+
+        Assert.Equal(new CourtOrderRestoreReport(3, RemovedAgain: 1, Unresolved: 1, Held: 1, 0), await CheckAsync());
+
+        Assert.Equal((CourtOrders.CarriedOut, CourtOrders.Confirmed), ((await GetAsync(first)).Status, (await GetAsync(second)).Status));
+        Assert.Single(await RowsOfTheCheckAsync(), a => a.AggregateId == second && a.Message.Contains("The order is not finished", StringComparison.Ordinal));
+        Assert.DoesNotContain(await RowsOfTheCheckAsync(), a => a.AggregateId == second && a.Message.Contains("the order is finished", StringComparison.Ordinal));
+
+        await ClearTheWayAsync();
+        Assert.Equal(new CourtOrderRestoreReport(3, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(second)).Status);
     }
 
     /// <summary>A rebuild that only puts the removal off leaves the order to the system all the same.</summary>

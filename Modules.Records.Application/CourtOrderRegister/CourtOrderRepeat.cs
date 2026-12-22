@@ -62,6 +62,9 @@ public sealed class CourtOrderRepeat
         _order.CarryOutAgain(_removedLines, done.Lines, restricted.Union(gone.Except(counted)).ToHashSet(), carriedOutAtUtc);
     }
 
+    /// <summary>Whether the order is carried out: nothing of it is left to do.</summary>
+    public bool IsFinished => _order.CarriedOutAtUtc is not null;
+
     /// <summary>
     /// Leaves the order to the system until the rest of it, or all, can be removed again, with the copies that left as they are
     /// known now: another order can take a record before this one does. False when that was done before. The caller saves.

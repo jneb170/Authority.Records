@@ -189,8 +189,10 @@ public sealed class CourtOrderRestoreCheck(
         var toFinish = apply ? await AwaitedAsync(known.Where(e => !doubted.Contains(e.Id)), cancellationToken) : [];
 
         // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
-        // leave an order that neither the check nor a person can finish.
-        var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0].OrderId).ToHashSet();
+        // leave an order that neither the check nor a person can finish. A line that a person carried out by hand since has a later entry.
+        var latest = known.GroupBy(e => e.Entry!.LineId).ToDictionary(g => g.Key, g => g.Max(e => e.Entry!.WrittenAtUtc));
+        var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0])
+            .Where(c => !latest.TryGetValue(c.LineId, out var since) || since <= c.WrittenAtUtc).Select(c => c.OrderId).ToHashSet();
         bool CanRepeat(IEnumerable<CourtOrderJournaled> order) => !order.Any(e => doubted.Contains(e.Id) || notUnderstood.Contains(e.Entry!.OrderId));
 
         var (again, unresolved, held) = (0, 0, 0);
@@ -488,10 +490,13 @@ public sealed class CourtOrderRestoreCheck(
         var orderStands = order is not null
             || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
         var removed = removal.RowsDeleted > 0 || files > 0 || order is null;
+        var finished = order is { IsFinished: true };
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredRecordsRemoved, of.OrderId, of.JurisdictionId, of.AgencyId,
             (removed
                 ? "Records that a court order had removed were back, as after a restored backup, and were removed again."
-                : "The last of the records that a court order had removed, and a restored backup had brought back, was gone already: the order is finished.")
+                : finished
+                    ? "The last of the records that a court order had removed, and a restored backup had brought back, was gone already: the order is finished."
+                    : "Records that a court order had removed, and a restored backup had brought back, were gone already. The order is not finished: it has others.")
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
             + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
             new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsToRead = removal.TextsToRead }));
@@ -500,7 +505,8 @@ public sealed class CourtOrderRestoreCheck(
 
         if (!removed)
         {
-            logger.LogWarning("Nothing is left of the records that court order {OrderId} removed and a restored backup had brought back. The order is finished.", of.OrderId);
+            logger.LogWarning(
+                "Records that court order {OrderId} removed and a restored backup had brought back were gone already. The order is finished: {Finished}.", of.OrderId, finished);
             return ([], false);
         }
         logger.LogWarning(
