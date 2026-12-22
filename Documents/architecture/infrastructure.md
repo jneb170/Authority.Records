@@ -83,11 +83,11 @@ Background service that periodically deletes processed outbox messages older tha
 
 ### Jurisdiction Services (`Jurisdiction/`)
 
-`JurisdictionRulesService` — loads `JurisdictionConfiguration` from the database and provides typed rule checks:
-- `MustCloseAllArrests` — whether all arrests must be closed before an incident can close
-- `MustCloseAllCitations` — whether all citations must be closed before an incident can close
+`JurisdictionRulesService` — the two close rules, asked with a record's own jurisdiction and agency and read through the settings' layers (`AgencySettings.ReadOf`, roadmap 3.11 PR 4a), whoever is signed in:
+- `MustCloseAllArrests` — an arrest closes only when it is final, and an incident only when its arrests are closed
+- `MustCloseAllCitations` — as it stands, refuses to close any citation; nothing can switch it on (`Documents/specs/3.11-customization-layers.md`, "Left for PR 5")
 
-`JurisdictionConfigurationRepository` — EF Core repository for `JurisdictionConfiguration` entities.
+`JurisdictionConfigurationRepository` — EF Core repository for `JurisdictionConfiguration`, read for the Google Maps key alone: seven of its other columns moved to `JurisdictionSettings` rows (roadmap 3.11 PR 4a) and are only written, for the previous image, until PR 4b drops them.
 
 ### Dependency Injection (`DependencyInjection.cs`)
 

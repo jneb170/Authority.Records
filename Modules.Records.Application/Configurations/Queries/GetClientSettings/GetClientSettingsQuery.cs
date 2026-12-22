@@ -95,7 +95,6 @@ public sealed record ClientHotkeysDto(string New, string Modify, string Save, st
 public sealed class GetClientSettingsHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IJurisdictionConfigurationRepository jurisdictionConfiguration,
     IAgencyNameLookup agencyNames,
     IOptions<AttachmentUploadOptions> uploads)
     : IRequestHandler<GetClientSettingsQuery, ClientSettingsDto>
@@ -119,7 +118,9 @@ public sealed class GetClientSettingsHandler(
             LockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.LockTimeoutSeconds),
             NarrativeLockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.NarrativeLockTimeoutSeconds),
             IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields)),
-            Hotkeys: await HotkeysAsync(cancellationToken),
+            // The ones that apply to the caller: the agency's, each replaced by the caller's own where they set one (roadmap 5.3).
+            // The screen that changes them reads the two apart (GET /api/v1/me/hotkeys).
+            Hotkeys: (await MyHotkeysReader.ReadAsync(db, tenantProvider, cancellationToken, settings)).Effective,
             HasStateCitationForm: settings.State.HasTexasCitationForm,
             CitationMinimumWaivedOnEarlierHearingDemand: settings.State.CitationMinimumWaivedOnEarlierHearingDemand,
             CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)),
@@ -131,9 +132,4 @@ public sealed class GetClientSettingsHandler(
             EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag,
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)));
     }
-
-    // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).
-    // The screen that changes them reads the agency's and the caller's own apart (GET /api/v1/me/hotkeys).
-    private async Task<ClientHotkeysDto> HotkeysAsync(CancellationToken cancellationToken) =>
-        (await MyHotkeysReader.ReadAsync(db, tenantProvider, jurisdictionConfiguration, cancellationToken)).Effective;
 }

@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
 
 /// <summary>
 /// What the arrest still lacks that the rules already in force require (roadmap 2.6): the linked name, an arrest time not
-/// in the future and, where the agency's jurisdiction requires it, finality (the arrest close policy's rules,
+/// in the future and, where the agency or its region requires it, finality (the arrest close policy's rules,
 /// <see cref="ArrestClosePolicy.Requirements"/>), and the arrest type where the agency's ArrestType picklist requires one
 /// (<see cref="ArrestTypeRequirement"/>: finalizing refuses an arrest without one; saving it before then is allowed). Nothing new is required here. Where the agency reviews arrest
 /// reports, the review panel says whether approval is needed; it is not an item of the record. Null when the arrest is not
@@ -53,7 +53,7 @@ public sealed class GetArrestReadinessHandler(
             return null;
 
         var failing = ArrestClosePolicy
-            .Requirements(jurisdictionRules.MustCloseAllArrests(arrest.JurisdictionId), DateTime.UtcNow, agencyTimeZones.GetTimeZone(arrest.AgencyId))
+            .Requirements(jurisdictionRules.MustCloseAllArrests(arrest.JurisdictionId, arrest.AgencyId), DateTime.UtcNow, agencyTimeZones.GetTimeZone(arrest.AgencyId))
             .Where(r => !r.Specification.IsSatisfiedBy(arrest))
             .Select(r => r.Item)
             .ToList();

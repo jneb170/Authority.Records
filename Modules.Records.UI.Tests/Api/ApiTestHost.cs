@@ -559,9 +559,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(jurisdictionId, Guid.Empty),
             new NoDispatch());
-        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
-        configuration.SetNameAutoLinking(true);
-        db.JurisdictionConfigurations.Add(configuration);
+        db.JurisdictionSettings.Add(new Modules.Records.Domain.Entities.JurisdictionSetting(
+            jurisdictionId, Modules.Records.Domain.Common.ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"));
         await db.SaveChangesAsync();
     }
 

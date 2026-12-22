@@ -54,7 +54,9 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
 
         var exported = new List<ExportedSetting>();
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
+        // The agency's own rows: a setting it may not hold is its region's (roadmap 3.11, D4).
+        foreach (var definition in SettingsCatalog.All.Where(d =>
+                     d.Scope == SettingScope.Agency && !d.IdentifiesAgency && SettingLayerRules.HeldByAgency(d)))
         {
             var stored = settings.StoredValue(definition.Key);
             if (definition.Required)

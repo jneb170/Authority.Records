@@ -164,8 +164,8 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 
 ## Keyboard shortcuts
 
-`useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the jurisdiction's hotkeys from
-`/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
+`useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the caller's hotkeys (their own
+over the region's, roadmap 3.11) from `/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
 inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
 `SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
 (`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`). A subform saved by itself

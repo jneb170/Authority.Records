@@ -337,6 +337,7 @@ public static class CourtOrderStoreCatalog
         new("PicklistItems", CourtOrderStoreClass.NoPersonData),
         new("PicklistSettings", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionConfigurations", CourtOrderStoreClass.NoPersonData),
+        new("JurisdictionSettings", CourtOrderStoreClass.NoPersonData),
         new("AgencyConfigurations", CourtOrderStoreClass.NoPersonData),
         new("AgencyRoles", CourtOrderStoreClass.NoPersonData),
         new("AgencyModules", CourtOrderStoreClass.NoPersonData),
