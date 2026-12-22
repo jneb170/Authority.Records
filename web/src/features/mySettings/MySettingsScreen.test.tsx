@@ -213,12 +213,19 @@ describe('the keyboard shortcuts', () => {
       /Locked by your region Your own, Alt P, is kept and comes back when the lock is lifted\./,
     );
     expect(await field('Release')).toHaveAccessibleDescription(/^Locked by your region Stops editing/);
-    expect(screen.queryByRole('button', { name: /Clear (Save|Release)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Clear .*Release/ })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     await user.type(await field('New'), 'Alt+M');
     await press('Save shortcuts');
     expect(mock.save).toHaveBeenLastCalledWith([{ key: 'HotkeyNew', value: 'Alt+M' }]);
+
+    // Theirs may still be taken away by itself, which is all the lock leaves them.
+    await press('Clear your own Save shortcut');
+    expect(await field('Save')).toHaveValue('Alt+G');
+    expect(await field('Save')).toHaveAccessibleDescription(/Your own, Alt P, goes when you save\./);
+    await press('Save shortcuts');
+    expect(mock.save).toHaveBeenLastCalledWith([{ key: 'HotkeySave', value: null }]);
 
     // Asked for none of their own, the user is not given one back when the lock is lifted.
     await press('Reset all shortcuts');
@@ -246,6 +253,21 @@ describe('the keyboard shortcuts', () => {
       /Not used in this agency, where Alt P is for Modify\. Here, Save is Alt G\./,
     );
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  // Given the same keys while a lock kept one of the two out of use: the other is the user's own doing, in every agency.
+  it('says where the user gave two actions the same keys themselves', async () => {
+    const theirs = { ownValue: 'Alt+P', keysTakenBy: null };
+    mock.read.mockResolvedValue(
+      mySettingsOf({
+        HotkeyNew: { ...theirs, keysTakenBy: 'HotkeyModify' },
+        HotkeyModify: { ...theirs, value: 'Alt+P', source: 'User' },
+      }),
+    );
+    show();
+    expect(await field('New')).toHaveAccessibleDescription(
+      /Not used, because you chose Alt P for Modify too\. Here, New is Alt N\./,
+    );
   });
 
   it('has nothing to reset where the user chose nothing', async () => {

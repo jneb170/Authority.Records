@@ -103,7 +103,7 @@ public static class MyWorkApiEndpoints
                 + "came from: User when it is yours, else Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. "
                 + "ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. "
                 + "HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys "
-                + "of another action of the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density "
+                + "of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density "
                 + "(auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device "
                 + "comes first there, and the server does not know it. canSave is false for the shared demo account, which keeps none.");
 

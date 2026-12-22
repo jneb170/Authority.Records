@@ -73,6 +73,26 @@ public sealed class OwnSettingsTests : MasterIndexHarness
         Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
     }
 
+    /// <summary>
+    /// Keys a person chose are the keys of the same action in an agency they also work in. Sent back there as they are kept, by a
+    /// page that sends all four, they are no less theirs in the others.
+    /// </summary>
+    [Fact]
+    public async Task A_shortcut_sent_as_it_is_kept_stays_where_an_agency_gives_the_same()
+    {
+        ActAs(UserB, AgencyB);
+        await Send(new UpdateAgencyHotkeysCommand(null, null, "Alt+P", null));
+        ActAs(UserA, AgencyA);
+        await SetAsync((Save, "Alt+P"));
+
+        ActAs(UserA, AgencyB);
+        await Send(new SetMyHotkeysCommand("Alt+B", null, "Alt+P", null));
+
+        Assert.Equal([(New, "Alt+B"), (Save, "Alt+P")], await ShortcutsAsync());
+        ActAs(UserA, AgencyA);
+        Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
+    }
+
     // ---- A region's lock ----
 
     /// <summary>

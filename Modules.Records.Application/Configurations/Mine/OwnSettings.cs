@@ -37,7 +37,7 @@ internal static class OwnSettings
         var mine = await MySettings.ReadMineAsync(db, tenant, cancellationToken);
         var rows = await MySettings.OwnRows(db, region, me).ToListAsync(cancellationToken);
         var before = rows.ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
-        var wanted = changes.Select(c => (Setting: SettingsCatalog.Get(c.Key), To: Wanted(c, mine), Asked: !string.IsNullOrWhiteSpace(c.Value))).ToList();
+        var wanted = changes.Select(c => (Setting: SettingsCatalog.Get(c.Key), To: Wanted(c, mine, before.GetValueOrDefault(c.Key)), Asked: !string.IsNullOrWhiteSpace(c.Value))).ToList();
         EnsureUsable(mine, before, wanted, field);
 
         var changed = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -97,13 +97,18 @@ internal static class OwnSettings
         return await MySettings.ReadMineAsync(db, tenant, cancellationToken);
     }
 
-    /// <summary>The value to keep, or null for none: what the person would have anyway is no choice of their own (D36).</summary>
-    private static string? Wanted(MySettingChange change, MySettings mine)
+    /// <summary>
+    /// The value to keep, or null for none: what the person would have anyway is no choice of their own (D36). One they chose
+    /// already and send as it is stays, though the agency they are in now gives the same: it is theirs in the others too.
+    /// </summary>
+    private static string? Wanted(MySettingChange change, MySettings mine, string? stored)
     {
         if (string.IsNullOrWhiteSpace(change.Value))
             return null;
         var definition = SettingsCatalog.Get(change.Key);
         var to = definition.Canonical(change.Value);
+        if (stored is not null && definition.SameValue(to, stored))
+            return stored;
         return definition.SameValue(to, mine.WithoutOwn(definition).Value) ? null : to;
     }
 

@@ -204,7 +204,7 @@ public sealed class OwnShortcutsCopyTests
     // ---- Support ----
 
     /// <summary>The migration before PR 9a's.</summary>
-    private const string BeforeRelease = "StopUsingRegionSettingColumns";
+    private const string BeforeRelease = "AddInterfaceMessageProcessAgain";
 
     /// <summary>A row of the old table as the versions before PR 9a read and wrote it, its id aside.</summary>
     private sealed record OldRow(Guid JurisdictionId, Guid AgencyId, Guid UserId, string Action, string Binding, DateTime UpdatedAtUtc);

@@ -63,8 +63,9 @@
   font-size: var(--font-size-200);
 }
 
+/* Out of the row and still there: a live region that appears with its text may not be read out. */
 .notice:empty {
-  display: none;
+  position: absolute;
 }
 
 .lock,

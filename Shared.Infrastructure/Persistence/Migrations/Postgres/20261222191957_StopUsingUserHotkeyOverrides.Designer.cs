@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222182307_StopUsingUserHotkeyOverrides")]
+    [Migration("20261222191957_StopUsingUserHotkeyOverrides")]
     partial class StopUsingUserHotkeyOverrides
     {
         /// <inheritdoc />
@@ -8222,6 +8222,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DuplicateOfMessageId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("EarlierAttempts")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("FileFirstReceivedUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8261,6 +8264,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("OutcomeReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("ProcessAgainByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ProcessAgainUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ProcessedUtc")
                         .HasColumnType("timestamp with time zone");
@@ -8315,6 +8324,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique()
                         .HasDatabaseName("IX_InterfaceMessages_Connection_Mode_SourceMessageId")
                         .HasFilter("\"SourceMessageId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "AgencyId", "ReceivedUtc" }, "IX_InterfaceMessages_NeedsPerson")
+                        .HasFilter("\"Outcome\" IN ('Held', 'Failed')");
 
                     b.ToTable("InterfaceMessages", (string)null);
                 });

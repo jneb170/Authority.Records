@@ -61,7 +61,9 @@ export function ShortcutsSection({ mine }: { mine: MySettings }) {
   });
   const own = (s: MySetting) => s.ownValue ?? '';
   const changes: MySettingChange[] = shortcuts
-    .filter(({ key, setting }) => !setting.lockedBy && typed[key] !== undefined && typed[key].trim() !== own(setting))
+    // Under a lock, theirs may only go: what was typed before the region locked it is not sent.
+    .filter(({ key, setting }) => !setting.lockedBy || typed[key] === '')
+    .filter(({ key, setting }) => typed[key] !== undefined && typed[key].trim() !== own(setting))
     .map(({ key }) => ({ key, value: typed[key]?.trim() || null }));
   // Counted as unsaved input (classic B0, D17), with no prompt on leaving.
   useReportUnsaved(changes.length > 0);
@@ -102,6 +104,7 @@ export function ShortcutsSection({ mine }: { mine: MySettings }) {
             key={key}
             label={label}
             setting={setting}
+            takenBy={shortcuts.find((other) => other.key === setting.keysTakenBy)}
             canSave={mine.canSave}
             typed={typed[key]}
             error={errors?.[key]}
@@ -135,6 +138,7 @@ export function ShortcutsSection({ mine }: { mine: MySettings }) {
 function ShortcutRow({
   label,
   setting,
+  takenBy,
   canSave,
   typed,
   error,
@@ -142,15 +146,25 @@ function ShortcutRow({
 }: {
   label: Label;
   setting: MySetting;
+  /** The action that has the keys of the user's own shortcut, which is then not used here (D25). */
+  takenBy: { label: Label; setting: MySetting } | undefined;
   canSave: boolean;
   typed: string | undefined;
   error: string | undefined;
   onType: (value: string) => void;
 }) {
-  const { ownValue, inheritedValue, lockedBy, keysTakenBy } = setting;
+  const { ownValue, inheritedValue, lockedBy } = setting;
   const given = inheritedValue ?? '';
-  const takenBy = myShortcuts.find((s) => s.key === keysTakenBy)?.label;
   const value = typed ?? ownValue ?? '';
+
+  // The user may still take their own away, and only that: it goes with the next save.
+  const going = !!lockedBy && typed === '';
+  const clear = canSave && (
+    <Button onPress={() => onType('')} isDisabled={going || !value}>
+      <RotateCcw aria-hidden="true" />
+      Clear <span className="sr-only">{lockedBy ? `your own ${label} shortcut` : `${label} shortcut`}</span>
+    </Button>
+  );
 
   if (lockedBy)
     return (
@@ -168,10 +182,14 @@ function ShortcutRow({
                 <Lock aria-hidden="true" />
                 Locked by your {lockedBy.toLowerCase()}
               </span>{' '}
-              {ownValue && `Your own, ${showBinding(ownValue)}, is kept and comes back when the lock is lifted.`}
+              {ownValue &&
+                (going
+                  ? `Your own, ${showBinding(ownValue)}, goes when you save.`
+                  : `Your own, ${showBinding(ownValue)}, is kept and comes back when the lock is lifted.`)}
             </span>
           }
         />
+        {ownValue && clear}
       </div>
     );
 
@@ -186,8 +204,10 @@ function ShortcutRow({
             {takenBy && ownValue && (
               <span className={styles.caution}>
                 <AlertTriangle aria-hidden="true" />
-                Not used in this agency, where {showBinding(ownValue)} is for {takenBy}. Here, {label} is{' '}
-                {showBinding(given)}.
+                {takenBy.setting.source === 'User'
+                  ? `Not used, because you chose ${showBinding(ownValue)} for ${takenBy.label} too.`
+                  : `Not used in this agency, where ${showBinding(ownValue)} is for ${takenBy.label}.`}{' '}
+                Here, {label} is {showBinding(given)}.
               </span>
             )}
           </>
@@ -200,12 +220,7 @@ function ShortcutRow({
         error={error}
         isReadOnly={!canSave}
       />
-      {canSave && (
-        <Button onPress={() => onType('')} isDisabled={!value}>
-          <RotateCcw aria-hidden="true" />
-          Clear <span className="sr-only">{label} shortcut</span>
-        </Button>
-      )}
+      {clear}
     </div>
   );
 }
