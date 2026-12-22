@@ -264,7 +264,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |
 | 4.4 | Notifications (in-app and email) | 4 | M | 3 | Not built |
 | 4.5 | Single sign-on and phishing-resistant MFA | 4 | M | 3 | TOTP MFA exists |
-| 4.6 | Calls-for-service import from file | 4 | M | 3 | In progress (specified with 1G.0; two PRs of its own): PR 5a built (a dispatch file in CSV, JSON or XML uploaded to a connection, the calls and who sees them, a report started from a call; server and API, no screens); left: how long a call is kept (a setting and its deletion), the screens (1G.0 PRs 6 to 8) and the demo (PR 10) |
+| 4.6 | Calls-for-service import from file | 4 | M | 3 | In progress (specified with 1G.0; two PRs of its own): PR 5a built (a dispatch file in CSV, JSON or XML uploaded to a connection, the calls and who sees them, a report started from a call; how long a call is kept; server and API, no screens); left: the screens (1G.0 PRs 6 to 8) and the demo (PR 10) |
 | 4.7 | Links to body camera and digital evidence | 4 | M | 3 | Not built |
 | 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |

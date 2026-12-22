@@ -40,6 +40,7 @@ public static class SettingLayerRules
         ConfigurationKeys.ReleaseResponseDays,
         ConfigurationKeys.ReleaseObservedHolidayDays,
         ConfigurationKeys.ReleaseNonBusinessDays,
+        ConfigurationKeys.InterfaceCallDays,
     };
 
     /// <summary>

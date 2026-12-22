@@ -1724,6 +1724,41 @@ public static class SettingsCatalog
             "How many days what a message carried is kept, encrypted, before it is deleted. Its summary, its outcome and the record of " +
             "what left the agency are kept longer. A hold on a record the message names keeps its content too.",
             ConfigurationKeys.MinInterfaceContentDays, ConfigurationKeys.MaxInterfaceContentDays, ConfigurationKeys.DefaultInterfaceContentDays),
+        new()
+        {
+            Key = ConfigurationKeys.InterfaceCallDays,
+            Area = SettingAreas.Interfaces,
+            Title = "Days a call for service is kept",
+            Description = "How many days a call dispatch sent is kept here, counted from when it came, before it is deleted with its caller and " +
+                          "remarks. Not set: no call is deleted. A call a report was started from is kept as long as the report. Set it once " +
+                          "whoever manages the agency's records has decided it: deletion cannot be undone, and nothing here yet holds back a call " +
+                          "that a lawsuit, an audit or a records request asks for, so clear it while one is pending.",
+            Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
+            Minimum = ConfigurationKeys.MinInterfaceCallDays,
+            Maximum = ConfigurationKeys.MaxInterfaceCallDays,
+            StateMinimum = s => s.MinimumCallRetentionDays,
+            DefaultFor = _ => null,
+            UnsetMeans = "Not set: no call is deleted.",
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinInterfaceCallDays, ConfigurationKeys.MaxInterfaceCallDays,
+                $"InterfaceCallDays must be a whole number of days between {ConfigurationKeys.MinInterfaceCallDays} and {ConfigurationKeys.MaxInterfaceCallDays}."),
+            CheckForAgency = (v, ctx) => ctx.State.MinimumCallRetentionDays is { } floor && int.TryParse(v.Trim(), out var days) && days < floor
+                ? $"InterfaceCallDays must be at least {floor} for an agency in {ctx.State.Name}" +
+                  (ctx.State.CallRetentionAuthority is { } schedule ? $" ({schedule})." : ".")
+                : null,
+            LegalBasisFor = s => s.CallRetentionAuthority is { } schedule
+                ? $"{schedule}. The agency must have adopted the schedule, and its records management officer looks at the records for historical value before any is disposed of."
+                : "Confirm how long your state's records schedule has a dispatch record kept: it is not on file here.",
+            // The floor is held here for every reader: a value under it, stored before the floor existed, deletes nothing.
+            ResolveWith = (stored, s) =>
+                stored is not null
+                && IsWhole(stored, Math.Max(ConfigurationKeys.MinInterfaceCallDays, s.MinimumCallRetentionDays ?? 0),
+                    ConfigurationKeys.MaxInterfaceCallDays, out var days)
+                    ? days.ToString()
+                    : null,
+            Permission = Abstractions.Permissions.InterfaceConfigure,
+        },
         InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyGraceHours, "Hours an old key works after a rotation",
             "After a system's key is replaced, how many hours the old key still works, so the other party has time to change it. 0 stops it at once.",
             ConfigurationKeys.MinInterfaceKeyGraceHours, ConfigurationKeys.MaxInterfaceKeyGraceHours, ConfigurationKeys.DefaultInterfaceKeyGraceHours),

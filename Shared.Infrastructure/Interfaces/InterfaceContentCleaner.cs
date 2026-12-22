@@ -8,6 +8,7 @@ using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Interfaces;
@@ -28,7 +29,8 @@ public sealed class InterfaceContentCleanerOptions
 /// message received more than the agency's content period ago (<see cref="InterfaceSettings.ContentDays"/>) is deleted, and the
 /// message keeps its summary, digest, outcome and tries, with the time its content was cleared; a message received in test
 /// mode more than 7 days ago is deleted whole, content and tries with it, since it was a test result and moved no record; and a
-/// crosswalk value no one has answered, last met before the period, is deleted (a message brought it: it is content too).
+/// crosswalk value no one has answered, last met before the period, is deleted (a message brought it: it is content too). A
+/// call for service is deleted after the agency's own period for calls, when it has set one (PR 5a, D34).
 /// </summary>
 /// <remarks>
 /// A hold on a record a message names (1.20R) will keep that message's content: no hold exists yet, and no message names a
@@ -103,6 +105,7 @@ public sealed class InterfaceContentCleaner(
                 var (cleared, deleted) = await CleanAgencyAsync(jurisdictionId, agencyId, cancellationToken);
                 contents += cleared;
                 tests += deleted;
+                await DeleteOldCallsAsync(jurisdictionId, agencyId, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -179,6 +182,44 @@ public sealed class InterfaceContentCleaner(
                 "Interface content of agency {AgencyId}: {Contents} messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days, {Unanswered} unanswered crosswalk values deleted.",
                 agencyId, contents, (now - contentBefore).Days, testMessages, unanswered);
         return (contents, testMessages);
+    }
+
+    /// <summary>
+    /// Deletes the agency's calls held here for more than its own period (<see cref="InterfaceSettings.CallDays"/>), each with its
+    /// caller and remarks; none while the agency has set no period. Never one a report was started from, a deleted report
+    /// included: it is kept as long as the report. Their messages stay, as every message does, and one audit row says how many
+    /// went. A hold (1.20R's) will keep a call too: none exists yet, and the setting says so.
+    /// </summary>
+    private async Task<int> DeleteOldCallsAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdictionId);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var system = SystemAccess.Begin();
+        using var engine = InterfaceEngineWork.Begin();
+
+        if ((await InterfaceSettings.ReadAsync(db, agencyId, cancellationToken)).CallDays is not { } days)
+            return 0;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var heldBefore = now.AddDays(-days);
+        // From when it came, and never less than the period from the call itself, whichever is later.
+        var old = db.CallsForService.IgnoreQueryFilters().Where(c =>
+            c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.FirstHeldUtc < heldBefore && c.CallReceivedUtc < heldBefore
+            && !db.CallIncidentLinks.IgnoreQueryFilters().Any(l => l.CallId == c.Id));
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // The caller and remarks go with their call, by the database's own cascade: deleted first, they would be lost to a call
+        // a report is started from at that moment, which this leaves (or fails on, and the next pass leaves).
+        var deleted = await old.ExecuteDeleteAsync(cancellationToken);
+        if (deleted > 0)
+        {
+            db.AuditLogReadModels.Add(AuditLogEntryFactory.CreateSystemCallsDeleted(jurisdictionId, agencyId, deleted, days, heldBefore, now));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        if (deleted > 0)
+            logger.LogInformation("Calls for service of agency {AgencyId}: {Calls} deleted after {Days} days.", agencyId, deleted, days);
+        return deleted;
     }
 
     private async Task<bool> WaitForStartAsync(CancellationToken stoppingToken)

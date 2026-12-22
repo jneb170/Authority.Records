@@ -312,6 +312,8 @@ public sealed class SettingsCatalogTests
         // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
         { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
         { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
+        { ConfigurationKeys.InterfaceCallDays, null }, { ConfigurationKeys.InterfaceCallDays, " 0800 " }, { ConfigurationKeys.InterfaceCallDays, "730" },
+        { ConfigurationKeys.InterfaceCallDays, "364" }, { ConfigurationKeys.InterfaceCallDays, "3651" },
         { ConfigurationKeys.InterfaceKeyGraceHours, null }, { ConfigurationKeys.InterfaceKeyGraceHours, "0" },
         { ConfigurationKeys.InterfaceKeyGraceHours, "-1" }, { ConfigurationKeys.InterfaceKeyGraceHours, "73" },
         { ConfigurationKeys.InterfaceKeyLifetimeDays, null }, { ConfigurationKeys.InterfaceKeyLifetimeDays, "30" },
@@ -732,6 +734,7 @@ public sealed class SettingsCatalogTests
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
             case ConfigurationKeys.InterfaceContentDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).ContentDays.ToString();
+            case ConfigurationKeys.InterfaceCallDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDays?.ToString();
             case ConfigurationKeys.InterfaceKeyGraceHours: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyGraceHours.ToString();
             case ConfigurationKeys.InterfaceKeyLifetimeDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyLifetimeDays.ToString();
             case ConfigurationKeys.InterfaceSendTries: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SendTries.ToString();

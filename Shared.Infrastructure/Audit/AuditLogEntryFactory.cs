@@ -1533,6 +1533,28 @@ internal static partial class AuditLogEntryFactory
         _ => status.ToString(),
     };
 
+    /// <summary>
+    /// The calls for service the agency's own period deleted in one pass (roadmap 1G.0, D34): how many and by what period, never
+    /// which. Nobody did this but the setting, whose change is a row of its own.
+    /// </summary>
+    public static AuditLogReadModel CreateSystemCallsDeleted(
+        Guid jurisdictionId, Guid agencyId, int calls, int keptDays, DateTime heldBeforeUtc, DateTime occurredOnUtc) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: "SystemCallsDeleted",
+            severity: "Warning",
+            occurredOnUtc: occurredOnUtc,
+            jurisdictionId: jurisdictionId,
+            aggregateId: agencyId,
+            aggregateVersion: 0,
+            recordType: "CallForService",
+            actionType: "Deleted",
+            userId: null,
+            message: $"System deleted {calls} {(calls == 1 ? "call" : "calls")} for service kept for the agency's {keptDays} days.",
+            payload: JsonSerializer.Serialize(new { Calls = calls, KeptDays = keptDays, HeldBeforeUtc = heldBeforeUtc }),
+            agencyId: agencyId);
+
     private sealed record AuditLogMetadata(
         string Severity,
         string RecordType,
