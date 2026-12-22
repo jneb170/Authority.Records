@@ -67,8 +67,15 @@ public sealed class CourtOrderCopyLeft
     public string LineIds { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The incident it is a copy of, where that incident was not on the order: only someone who can open the incident is shown
-    /// the copy. Emptied when the incident itself is removed.
+    /// Whether it is a copy of an incident: only someone who can open the incident is shown it, also when the line they can open
+    /// is that of an arrest on it.
+    /// </summary>
+    public bool IsOfIncident { get; private set; }
+
+    /// <summary>
+    /// The incident it is a copy of, where that incident was not on the order. Null for one that was (its own line, among
+    /// <see cref="LineIds"/>, says who may open it), and emptied when a later order removes the incident: nobody can be asked any
+    /// more, so the copy is shown to nobody and still counted.
     /// </summary>
     public Guid? OfIncidentId { get; private set; }
 
@@ -79,7 +86,7 @@ public sealed class CourtOrderCopyLeft
 
     public CourtOrderCopyLeft(
         Guid orderId, int position, string kind, string? recipient, DateOnly onDate, string? format, string? reference, Guid? byUserId,
-        IEnumerable<Guid> lineIds, Guid? ofIncidentId)
+        IEnumerable<Guid> lineIds, bool isOfIncident, Guid? ofIncidentId)
     {
         if (!CourtOrders.CopyKinds.Contains(kind))
             throw new ArgumentException("Not a kind of copy the register lists.", nameof(kind));
@@ -93,6 +100,7 @@ public sealed class CourtOrderCopyLeft
         Reference = reference;
         ByUserId = byUserId;
         LineIds = string.Join(' ', lineIds.Order().Select(id => id.ToString("D")));
+        IsOfIncident = isOfIncident;
         OfIncidentId = ofIncidentId;
     }
 

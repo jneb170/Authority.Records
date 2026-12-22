@@ -63,6 +63,7 @@ public sealed class CarryOutCourtOrderHandler(
 
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         var notBuilt = lines.Where(l => !CourtOrderStoreRules.IsBuilt(l.Disposition, l.RetainClosed))
             .Select(l => new CourtOrderObstacle(l.Id, "What it asks for cannot be carried out yet.")).ToList();
 
@@ -70,7 +71,7 @@ public sealed class CarryOutCourtOrderHandler(
         // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
         var copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
         var plan = await removal.PlanAsync(await PersonNamesAsync(access, lines, cancellationToken), cancellationToken);
-        Refuse(lines, notBuilt.Concat(plan.Obstacles));
+        Refuse(lines, readable, notBuilt.Concat(plan.Obstacles));
 
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order, plan.Survivors, cancellationToken);
@@ -78,11 +79,13 @@ public sealed class CarryOutCourtOrderHandler(
         db.CourtOrderStoreCounts.AddRange(done.Counts);
         db.CourtOrderPendingFiles.AddRange(done.Files);
         db.CourtOrderCopiesLeft.AddRange(copies.Select((c, i) => new CourtOrderCopyLeft(
-            order.Id, i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.OfIncidentId)));
+            order.Id, i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId)));
         order.CarryOut(request.ScopeVersion, today, done.Lines, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);
     }
+
+    private const string HiddenReason = "Something stands in its way. Somebody who can open its record can see what it is.";
 
     private static IDisposable HoldRebuilds(Guid jurisdictionId)
     {
@@ -118,11 +121,12 @@ public sealed class CarryOutCourtOrderHandler(
 
     /// <summary>
     /// Refuses the order when anything stands in the way of any line: never part of it (D31). A line is named by its place on the
-    /// order's page and by nothing else (D25).
+    /// order's page and by nothing else (D25); what stands in the way of a line whose record the caller cannot open is a fact about
+    /// that record, so they are told only that something does.
     /// </summary>
-    private static void Refuse(List<CourtOrderScopeLine> lines, IEnumerable<CourtOrderObstacle> obstacles)
+    private static void Refuse(List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IEnumerable<CourtOrderObstacle> obstacles)
     {
-        var reasons = obstacles.Distinct().Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, o.Reason))
+        var reasons = obstacles.Select(o => readable.Contains(o.LineId) ? o : o with { Reason = HiddenReason }).Distinct().Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, o.Reason))
             .OrderBy(o => o.Line).Select(o => $"Line {o.Line}: {o.Reason}").ToList();
         if (reasons.Count > 0)
             throw new DomainException(CannotFinishCode, $"The order was not carried out, and nothing was deleted. {string.Join(' ', reasons)}");

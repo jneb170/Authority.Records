@@ -14,17 +14,17 @@ internal sealed partial class CourtOrderRemoval
 {
     /// <summary>
     /// The release copies of an incident that stays: what was decided about the removed arrest on them, and the file of an issued
-    /// one the arrest was left in. The copy's own row stays, and its download answers that the file is no longer held.
+    /// one the arrest was left in. The copy's own row stays, and its download answers that the file is no longer held. Found by
+    /// what the copy holds and not by the incident, which the arrest may have been taken off since.
     /// </summary>
     private async Task TakeReleaseElementsAsync(CancellationToken cancellationToken)
     {
         var arrests = _taken.Ids("Arrests");
-        if (arrests.Count == 0 || _incidents.Count == 0)
+        if (arrests.Count == 0)
             return;
-        // An element's key begins with what it is about: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder).
         const string prefix = "arrest.";
-        const int length = 43;
-        var keys = arrests.ToDictionary(id => $"{prefix}{id:D}", id => _taken.LineOf("Arrests", id), StringComparer.Ordinal);
+        const int length = CourtOrderGather.ReleaseKeyLength;
+        var keys = arrests.ToDictionary(CourtOrderGather.ReleaseKeyOf, id => _taken.LineOf("Arrests", id), StringComparer.Ordinal);
         var wanted = keys.Keys.ToList();
         var decisions = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.JurisdictionId == order.JurisdictionId)
             .SelectMany(c => c.Decisions, (c, d) => new { CopyId = c.Id, c.Status, d.Id, d.Decision, d.ElementKey })
@@ -114,7 +114,7 @@ internal sealed partial class CourtOrderRemoval
         var staying = _incidents.Keys.ToList();
         var submissions = db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == order.AgencyId);
 
-        if (await submissions.AnyAsync(s => s.Status == NibrsSubmissionStatus.Preparing, cancellationToken))
+        if (await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
             foreach (var line in removed.Values.Distinct())
                 Refuse(line, "A monthly report to the state is being prepared. Try again when it is done.");
 
@@ -211,6 +211,8 @@ internal sealed partial class CourtOrderRemoval
             });
         }
 
+        await FindFormerReportsAsync(cut, cancellationToken);
+        _reported.UnionWith(cut.Keys);
         var reported = ids.Concat(cut.Keys).ToList();
         foreach (var s in await db.NibrsReportStates.IgnoreQueryFilters().AsNoTracking().Where(s => reported.Contains(s.SourceId))
                      .Select(s => new { s.Id, s.SourceId, s.DeletedOn, s.AcceptedProjection }).ToListAsync(cancellationToken))
@@ -240,6 +242,48 @@ internal sealed partial class CourtOrderRemoval
         foreach (var id in await db.Set<NibrsSubmissionResponse>().IgnoreQueryFilters().AsNoTracking().Where(r => sent.Contains(r.SubmissionId))
                      .Select(r => r.SubmissionId).ToListAsync(cancellationToken))
             NotCleared("NibrsSubmissionResponses", reached[id], 1);
+    }
+
+    /// <summary>
+    /// A report the state accepted of an incident a removed arrest or citation was taken off before: when it was keyed in by hand,
+    /// no submission says who was on it, but the arrestee's segment still has the record's number.
+    /// </summary>
+    private async Task FindFormerReportsAsync(Dictionary<Guid, Guid> cut, CancellationToken cancellationToken)
+    {
+        var arrests = _taken.Ids("Arrests");
+        var citations = _taken.Ids("Citations");
+        var numbers = (await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => arrests.Contains(a.Id))
+                .Select(a => new { a.Id, Number = a.ArrestNum }).ToListAsync(cancellationToken))
+            .Select(a => (Line: _taken.LineOf("Arrests", a.Id), a.Number))
+            .Concat((await db.Citations.IgnoreQueryFilters().AsNoTracking().Where(c => citations.Contains(c.Id))
+                    .Select(c => new { c.Id, Number = c.CitationNum }).ToListAsync(cancellationToken))
+                .Select(c => (Line: _taken.LineOf("Citations", c.Id), c.Number)))
+            .Where(x => !string.IsNullOrWhiteSpace(x.Number));
+        foreach (var (line, number) in numbers)
+        {
+            var transaction = NibrsTransactionNumber.From(number).Value;
+            if (transaction.Length == 0)
+                continue;
+            foreach (var s in await db.NibrsReportStates.IgnoreQueryFilters().AsNoTracking()
+                         .Where(s => s.AgencyId == order.AgencyId && s.SourceKind == NibrsReportSourceKind.Incident && s.AcceptedProjection.Contains(transaction))
+                         .Select(s => new { s.SourceId, s.AcceptedProjection }).ToListAsync(cancellationToken))
+                if (!_taken.Has("Incidents", s.SourceId) && NibrsReportJson.TryReadAnyVersion(s.AcceptedProjection) is NibrsIncidentReport report
+                    && report.Arrestees.Any(a => a.TransactionNumber == transaction)
+                    && !await AnotherHasNumberAsync(s.SourceId, transaction, cancellationToken))
+                    cut.TryAdd(s.SourceId, line);
+        }
+    }
+
+    /// <summary>Whether an arrest or a citation that stays on the incident reports under this number: the segment is then its own.</summary>
+    private async Task<bool> AnotherHasNumberAsync(Guid incidentId, string transaction, CancellationToken cancellationToken)
+    {
+        var numbers = (await db.IncidentArrestLinks.IgnoreQueryFilters().AsNoTracking().Where(l => l.IncidentId == incidentId)
+                .Join(db.Arrests.IgnoreQueryFilters(), l => l.ArrestId, a => a.Id, (_, a) => new { a.Id, Number = a.ArrestNum }).ToListAsync(cancellationToken))
+            .Where(a => !_taken.Has("Arrests", a.Id))
+            .Concat((await db.IncidentCitationLinks.IgnoreQueryFilters().AsNoTracking().Where(l => l.IncidentId == incidentId)
+                    .Join(db.Citations.IgnoreQueryFilters(), l => l.CitationId, c => c.Id, (_, c) => new { c.Id, Number = c.CitationNum }).ToListAsync(cancellationToken))
+                .Where(c => !_taken.Has("Citations", c.Id)));
+        return numbers.Any(n => NibrsTransactionNumber.From(n.Number).Value == transaction);
     }
 
     private const string HeldByState =

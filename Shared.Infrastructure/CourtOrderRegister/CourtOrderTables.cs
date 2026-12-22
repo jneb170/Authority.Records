@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using Modules.Records.Application.CourtOrderRegister;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -47,6 +48,15 @@ internal sealed class CourtOrderTable
         Columns(name) is { Count: 1 } one
             ? one.First()
             : throw new InvalidOperationException($"The court order catalog names {Name}.{name}, which is not one column of the table.");
+
+    /// <summary>The columns that empty a pointer, with what says the kind of record it names.</summary>
+    public Dictionary<string, object?> Emptying(CourtOrderStoreKey key)
+    {
+        var set = new Dictionary<string, object?>(StringComparer.Ordinal) { [Column(key.Column)] = null };
+        if (key.TypeColumn is { } type)
+            set[Column(type)] = null;
+        return set;
+    }
 }
 
 /// <summary>Every table of the model by name, and the SQL the walk runs on them, on the context's own connection and transaction.</summary>

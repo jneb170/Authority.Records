@@ -90,7 +90,10 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             : await StoredAsync(order.Id, readable, cancellationToken);
         var incidents = await CourtOrderRules.ReadableIdsAsync(
             db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken);
-        var copies = found.Where(c => c.OfIncidentId is not { } of || incidents.Contains(of)).ToList();
+        // A copy of an incident on the order is shown with that incident's line, not with the line of an arrest on it alone.
+        var ofIncidents = order.ScopeLines.Where(l => l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord && readable.Contains(l.Id))
+            .Select(l => l.Id).ToHashSet();
+        var copies = found.Where(c => !c.IsOfIncident || (c.OfIncidentId is { } of ? incidents.Contains(of) : c.LineIds.Any(ofIncidents.Contains))).ToList();
 
         var userIds = copies.Select(c => c.ByUserId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList();
         IReadOnlyDictionary<Guid, string> names = userIds.Count == 0
@@ -109,19 +112,21 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
     private async Task<IReadOnlyList<CourtOrderCopy>> StoredAsync(Guid orderId, IReadOnlySet<Guid> readable, CancellationToken cancellationToken) =>
         (await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == orderId).OrderBy(c => c.Position).ToListAsync(cancellationToken))
         .Select(c => new CourtOrderCopy(
-            c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.OfIncidentId))
+            c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.IsOfIncident,
+            c.OfIncidentId))
         .Where(c => c.LineIds.Count > 0)
         .ToList();
 }
 
 /// <summary>A copy that left, as the register keeps it: whom, when, how and by whom, and the scope lines whose record is in it.</summary>
-/// <param name="OfIncidentId">
-/// The incident it is a copy of, where that incident is not in the scope itself and the copy is listed for an arrest or a citation
-/// on it: whoever is shown the copy must be able to open the incident. Null for a copy of a record in the scope.
+/// <param name="IsOfIncident">
+/// Whether it is a copy of an incident, or of its case's filing: whoever is shown it must be able to open that incident, also where
+/// it is listed for an arrest or a citation on it.
 /// </param>
+/// <param name="OfIncidentId">That incident, where neither it nor its case is in the scope; its line says so otherwise.</param>
 internal sealed record CourtOrderCopy(
     string Kind, string? Recipient, DateOnly On, string? Format, string? Reference, Guid? ByUserId, IReadOnlyCollection<Guid> LineIds,
-    Guid? OfIncidentId);
+    bool IsOfIncident, Guid? OfIncidentId);
 
 /// <summary>
 /// Finds the copies of a scope's records that left the agency (D30), from every store that says one did: the output log, the
@@ -226,7 +231,8 @@ internal static class CourtOrderCopies
     private sealed class Found(TimeZoneInfo zone)
     {
         private sealed record Copy(
-            string? Recipient, DateOnly On, DateTime AtUtc, string? Format, string? Reference, Guid? ByUserId, Guid? OfIncidentId)
+            string? Recipient, DateOnly On, DateTime AtUtc, string? Format, string? Reference, Guid? ByUserId, bool IsOfIncident,
+            Guid? OfIncidentId)
         {
             public HashSet<Guid> Lines { get; } = [];
         }
@@ -235,10 +241,10 @@ internal static class CourtOrderCopies
 
         /// <param name="source">The row that says the copy left; with <paramref name="part"/>, what tells one copy from another.</param>
         /// <param name="on">The day it left where the row holds a calendar day; otherwise <paramref name="atUtc"/>'s.</param>
-        /// <param name="of">The incident it is a copy of, where that is not in the scope (<see cref="CourtOrderCopy.OfIncidentId"/>).</param>
+        /// <param name="ofIncident">Whether it is a copy of an incident (<see cref="CourtOrderCopy.IsOfIncident"/>), and <paramref name="of"/> the incident where it is not in the scope.</param>
         public void Add(
             string kind, Guid source, int part, IEnumerable<Guid> lines, string? recipient, DateTime atUtc, string? format,
-            string? reference, Guid? byUserId, DateOnly? on = null, Guid? of = null)
+            string? reference, Guid? byUserId, DateOnly? on = null, bool ofIncident = false, Guid? of = null)
         {
             var reached = lines.ToList();
             if (reached.Count == 0)
@@ -248,7 +254,7 @@ internal static class CourtOrderCopies
                 var instant = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc);
                 _copies[(kind, source, part)] = copy = new Copy(
                     recipient, on ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(instant, zone)), instant, format, reference,
-                    byUserId == Guid.Empty ? null : byUserId, of);
+                    byUserId == Guid.Empty ? null : byUserId, ofIncident, of);
             }
             copy.Lines.UnionWith(reached);
         }
@@ -257,7 +263,8 @@ internal static class CourtOrderCopies
             _copies.OrderByDescending(c => c.Value.On).ThenByDescending(c => c.Value.AtUtc)
                 .ThenBy(c => c.Key.Kind, StringComparer.Ordinal).ThenBy(c => c.Value.Reference, StringComparer.Ordinal)
                 .Select(c => new CourtOrderCopy(
-                    c.Key.Kind, c.Value.Recipient, c.Value.On, c.Value.Format, c.Value.Reference, c.Value.ByUserId, c.Value.Lines, c.Value.OfIncidentId))
+                    c.Key.Kind, c.Value.Recipient, c.Value.On, c.Value.Format, c.Value.Reference, c.Value.ByUserId, c.Value.Lines,
+                    c.Value.IsOfIncident, c.Value.OfIncidentId))
                 .ToList();
     }
 
@@ -368,7 +375,7 @@ internal static class CourtOrderCopies
             foreach (var d in f.Disclosures)
                 found.Add(d.Number == 1 ? CourtOrders.ProsecutorFilingCopy : CourtOrders.ProsecutorDisclosureCopy, f.Id, d.Number,
                     whole[f.Id].Concat(named[(f.Id, d.Number)]), office, d.DisclosedAtUtc, null,
-                    d.Number == 1 ? Text($"Filing {f.Number}") : Text($"Filing {f.Number}, disclosure {d.Number}"), d.CertifiedByUserId, of: of);
+                    d.Number == 1 ? Text($"Filing {f.Number}") : Text($"Filing {f.Number}, disclosure {d.Number}"), d.CertifiedByUserId, ofIncident: true, of: of);
             foreach (var x in handedOut[f.Id])
                 // A draft's preview keeps no copy of what it held. It held the people on the report, so it counts for every arrest and
                 // citation on that report: a copy too many on the list costs a call, one missing is a copy nobody asks for.
@@ -377,7 +384,8 @@ internal static class CourtOrderCopies
                         ? named[(f.Id, number)]
                         : events.Where(e => e.Incidents.Contains(f.IncidentId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                     null, x.ExportedAtUtc, null,
-                    x.DisclosureNumber is { } nth ? Text($"Filing {f.Number}, disclosure {nth}") : Text($"Filing {f.Number}, draft"), x.ExportedByUserId, of: of);
+                    x.DisclosureNumber is { } nth ? Text($"Filing {f.Number}, disclosure {nth}") : Text($"Filing {f.Number}, draft"), x.ExportedByUserId,
+                    ofIncident: true, of: of);
         }
     }
 
@@ -496,7 +504,7 @@ internal static class CourtOrderCopies
                 string.IsNullOrWhiteSpace(request?.RequesterOrganization) ? request?.RequesterName : $"{request.RequesterName}, {request.RequesterOrganization}",
                 c.IssuedAtUtc, RecordOutputs.FormatLabel(RecordOutputs.Pdf),
                 request is null ? null : Text($"{ReleaseRequests.FormatNumber(request.Year, request.Number)}, copy {c.Sequence}"), c.IssuedByUserId,
-                of: reach.LinesOf(c.RecordId).Any() ? null : c.RecordId);
+                ofIncident: true, of: reach.LinesOf(c.RecordId).Any() ? null : c.RecordId);
         }
     }
 
@@ -554,7 +562,7 @@ internal static class CourtOrderCopies
         var accepted = await db.NibrsReportStates.AsNoTracking()
             .Where(s => s.AgencyId == access.AgencyId
                         && (ids.Contains(s.SourceId) || (s.SourceKind == NibrsReportSourceKind.Incident && reports.Contains(s.SourceId))))
-            .Select(s => new { s.Id, s.SourceId, s.AcceptedOn, s.AcceptedAtUtc, s.AcceptedByUserId, s.AcceptedReference })
+            .Select(s => new { s.Id, s.SourceId, s.SourceKind, s.AcceptedOn, s.AcceptedAtUtc, s.AcceptedByUserId, s.AcceptedReference })
             .ToListAsync(cancellationToken);
         // One accepted from a submission is that submission's, listed above when it holds the record: the acceptance is recorded
         // on the submission's item at the same instant. Any other is a report, or a correction, keyed into the state's own system.
@@ -563,7 +571,7 @@ internal static class CourtOrderCopies
             found.Add(CourtOrders.StateReportCopy, s.Id, 0,
                 reach.LinesOf(s.SourceId).Concat(events.Where(e => e.Incidents.Contains(s.SourceId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                 StateProgram, s.AcceptedAtUtc, null, s.AcceptedReference, s.AcceptedByUserId, s.AcceptedOn,
-                of: reach.LinesOf(s.SourceId).Any() ? null : s.SourceId);
+                ofIncident: s.SourceKind == NibrsReportSourceKind.Incident, of: reach.LinesOf(s.SourceId).Any() ? null : s.SourceId);
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

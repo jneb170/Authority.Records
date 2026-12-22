@@ -140,7 +140,11 @@ public sealed class CourtOrderJournalFileStore(IHostEnvironment environment, IOp
         var temporary = Path.Combine(Root, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var written = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            // Readable by the app's own user only, also in a folder somebody else made (a mounted volume).
+            if (!OperatingSystem.IsWindows())
+                written.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var file = new FileStream(temporary, written))
             {
                 await JsonSerializer.SerializeAsync(file, value, value.GetType(), Json, cancellationToken);
                 await file.FlushAsync(cancellationToken);

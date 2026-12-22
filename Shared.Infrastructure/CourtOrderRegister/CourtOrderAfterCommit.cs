@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -13,21 +14,34 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.CourtOrderRegister;
 
 /// <summary>
-/// What is left to do once an order's records are deleted for good (roadmap 1.20, D31 and A4): delete their files, which no
-/// rollback could have brought back, say on the order that it is carried out once the last is gone, and mark the journal's
-/// entries complete. Everything it does can be done again, so it runs right after the commit and then in the background until
-/// nothing is left.
+/// What is left to do once an order's records are deleted for good (roadmap 1.20, D31 and A4): mark the journal's entries
+/// complete, delete what a request already running wrote about a record that was going, delete the files, which no rollback
+/// could have brought back, and say on the order that it is carried out once the last is gone. Everything it does can be done
+/// again, so it runs right after the commit and then in the background until nothing is left. What fails for one order is
+/// logged and stops no other.
 /// </summary>
 public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrderJournalStore journal, ILogger<CourtOrderAfterCommit> logger)
 {
     /// <summary>How old an intent must be before it is reported: a younger one may belong to an order being carried out now.</summary>
     internal static readonly TimeSpan IntentGrace = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// When the rows written meanwhile are looked for a second time: by then no request that read the record before it went is
+    /// still running.
+    /// </summary>
+    internal static readonly TimeSpan SweepAgainAfter = TimeSpan.FromMinutes(10);
+
+    /// <summary>How far back the second look goes after a restart, which forgets which orders had theirs.</summary>
+    internal static readonly TimeSpan SweepAgainWithin = TimeSpan.FromDays(1);
+
     // One pass at a time: the pass after a commit and the background one would try the same files.
     private readonly SemaphoreSlim _one = new(1, 1);
 
     // Said once per process, not every pass.
     private readonly ConcurrentDictionary<Guid, bool> _reported = new();
+
+    // The orders that had their second look.
+    private readonly ConcurrentDictionary<Guid, bool> _sweptAgain = new();
 
     /// <summary>A pass for one order right after its commit. The order is carried out whatever happens here: the background pass tries again.</summary>
     public async Task TryRunAsync(Guid orderId, CancellationToken cancellationToken)
@@ -38,7 +52,7 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "The files of court order {OrderId} are not all deleted yet; trying again shortly.", orderId);
+            logger.LogError(exception, "The work after court order {OrderId} was carried out is not finished; trying again shortly.", orderId);
         }
     }
 
@@ -49,13 +63,27 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         try
         {
             using var system = SystemAccess.Begin();
+            // The journal first: that the records' own transaction was committed is known now, whatever fails after it.
+            foreach (var order in await OrdersToSweepAsync(orderId, cancellationToken))
+                await ForOneAsync(order, () => SweepAsync(order, cancellationToken));
             foreach (var (id, jurisdictionId) in await OrdersWithFilesAsync(orderId, cancellationToken))
-                await DeleteFilesAsync(id, jurisdictionId, cancellationToken);
-            await CompleteJournalAsync(orderId, cancellationToken);
+                await ForOneAsync(id, () => DeleteFilesAsync(id, jurisdictionId, cancellationToken));
         }
         finally
         {
             _one.Release();
+        }
+    }
+
+    private async Task ForOneAsync(Guid orderId, Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "The work after court order {OrderId} was carried out is not finished; trying again shortly.", orderId);
         }
     }
 
@@ -64,7 +92,8 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
-                .Where(o => o.CarriedOutAtUtc != null && o.Status == CourtOrders.Confirmed && (orderId == null || o.Id == orderId))
+                .Where(o => o.CarriedOutAtUtc != null && (orderId == null || o.Id == orderId)
+                            && (o.Status == CourtOrders.Confirmed || db.CourtOrderPendingFiles.Any(f => f.OrderId == o.Id)))
                 .Select(o => new { o.Id, o.JurisdictionId }).ToListAsync(cancellationToken))
             .Select(o => (o.Id, o.JurisdictionId)).ToList();
     }
@@ -91,8 +120,9 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
                     file.Id, orderId, file.Attempts);
             }
         }
-        if (left == 0)
-            (await db.CourtOrders.IgnoreQueryFilters().FirstAsync(o => o.Id == orderId, cancellationToken)).FilesDeleted();
+        // A file written meanwhile can be found after the order was already said to be carried out.
+        if (left == 0 && await db.CourtOrders.IgnoreQueryFilters().FirstAsync(o => o.Id == orderId, cancellationToken) is { Status: CourtOrders.Confirmed } order)
+            order.FilesDeleted();
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -122,65 +152,120 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     }
 
     /// <summary>
-    /// Marks complete the entries whose scope line names them: their transaction was committed. Any other entry is an intent
-    /// whose attempt was rolled back or never ended. It is reported, and what it names is never touched on its word: the records
-    /// are still the agency's, and a person carries the order out again (A4).
+    /// Marks complete the entries whose scope line names them, since their transaction was committed, and answers their orders,
+    /// with those whose second look is due. Any other entry is an intent whose attempt was rolled back or never ended. It is
+    /// reported, and what it names is never touched on its word: the records are still the agency's, and a person carries the
+    /// order out again (A4).
     /// </summary>
-    private async Task CompleteJournalAsync(Guid? orderId, CancellationToken cancellationToken)
+    private async Task<List<Guid>> OrdersToSweepAsync(Guid? orderId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var now = DateTime.UtcNow;
+        var (oldest, latest) = (now - SweepAgainWithin, now - SweepAgainAfter);
+        var again = (await accounts.CourtOrderJournalEntries.AsNoTracking()
+                .Where(e => e.CompletedAtUtc >= oldest && e.CompletedAtUtc <= latest && (orderId == null || e.OrderId == orderId))
+                .Select(e => e.OrderId).Distinct().ToListAsync(cancellationToken))
+            .Where(id => !_sweptAgain.ContainsKey(id)).ToList();
         var open = await accounts.CourtOrderJournalEntries.Where(e => e.CompletedAtUtc == null && (orderId == null || e.OrderId == orderId))
             .ToListAsync(cancellationToken);
         if (open.Count == 0)
-            return;
+            return again;
 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var orders = open.Select(e => e.OrderId).Distinct().ToList();
         var carriedOut = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
                 .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken))
             .ToHashSet();
-        foreach (var entry in open)
+        foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {
-            if (carriedOut.Contains(entry.Id))
+            try
             {
-                await SweepAsync(db, entry, cancellationToken);
-                entry.Complete(DateTime.UtcNow);
+                // The file first: an entry the accounts database calls complete is not looked at again.
+                entry.Complete(now);
                 await journal.WriteCompletionAsync(entry, cancellationToken);
                 await accounts.SaveChangesAsync(cancellationToken);
             }
-            else if (entry.WrittenAtUtc < DateTime.UtcNow - IntentGrace && _reported.TryAdd(entry.Id, true))
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                logger.LogWarning(
-                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish. "
-                    + "Nothing was deleted by it. If the order is not carried out, somebody has to do it again.", entry.Id, entry.OrderId);
+                accounts.Entry(entry).State = EntityState.Unchanged;
+                logger.LogError(exception, "Journal entry {EntryId} of court order {OrderId} could not be marked complete; trying again shortly.",
+                    entry.Id, entry.OrderId);
             }
         }
+        foreach (var entry in open.Where(e => !carriedOut.Contains(e.Id) && e.WrittenAtUtc < now - IntentGrace && _reported.TryAdd(e.Id, true)))
+            logger.LogWarning(
+                "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish. "
+                + "Nothing was deleted by it. If the order is not carried out, somebody has to do it again.", entry.Id, entry.OrderId);
+        return [.. again, .. open.Where(e => carriedOut.Contains(e.Id)).Select(e => e.OrderId).Distinct()];
     }
 
     /// <summary>
-    /// A request that was already running while the order was carried out can have written a row that names a record it no longer
-    /// finds: no foreign key holds most of them. Such a row belongs to a record that is gone, and goes too.
+    /// A request that was already running while the order was carried out can have written rows that name a record it no longer
+    /// finds: no foreign key holds most of them. Such a row belongs to a record that is gone, and goes too, by the rules it would
+    /// have gone by, its photograph, narrative or file with it. A row that stays and names one loses the pointer. What no rule
+    /// can put right is reported, for a person. Asked right after the commit, and once more when no such request can be running.
     /// </summary>
-    private async Task SweepAsync(AppDbContext db, CourtOrderJournalEntry entry, CancellationToken cancellationToken)
+    private async Task SweepAsync(Guid orderId, CancellationToken cancellationToken)
     {
-        var content = System.Text.Json.JsonSerializer.Deserialize<CourtOrderJournalContent>(entry.Content, CourtOrderJournalFileStore.Json)!;
+        await using var scope = scopes.CreateAsyncScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var entries = await accounts.CourtOrderJournalEntries.AsNoTracking().Where(e => e.OrderId == orderId && e.CompletedAtUtc != null)
+            .ToListAsync(cancellationToken);
+        // Only what this records database says was carried out: in one restored to before the order, the records are there again.
+        var lines = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
+            .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken);
+        entries.RemoveAll(e => !lines.Contains(e.Id));
+        if (entries.Count == 0)
+            return;
+        var gone = entries.SelectMany(e => JsonSerializer.Deserialize<CourtOrderJournalContent>(e.Content, CourtOrderJournalFileStore.Json)!.Rows
+                .SelectMany(t => t.Value.Where(id => Guid.TryParse(id, out _)).Select(id => (Table: t.Key, Id: Guid.Parse(id), Line: e.LineId))))
+            .ToList();
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var tables = new CourtOrderTables(db);
-        var gone = new List<(string Table, Guid Id, Guid Line)>();
-        foreach (var (table, ids) in content.Rows)
-            gone.AddRange(ids.Where(id => Guid.TryParse(id, out _)).Select(id => (table, Guid.Parse(id), entry.LineId)));
+        var walk = new CourtOrderWalk(tables);
         var rows = new CourtOrderRows();
-        await new CourtOrderWalk(tables).FollowAsync(rows, gone, null, [CourtOrderKeyRule.GoesWith], cancellationToken);
+        await walk.FollowAsync(rows, gone, null, [CourtOrderKeyRule.GoesWith], cancellationToken);
+        while (await CourtOrderGather.TakeSharedAsync(db, walk, rows, [], cancellationToken))
+        {
+        }
+        await CourtOrderGather.TakeMessagesAsync(tables, rows, cancellationToken);
+        foreach (var (_, store, key) in await CourtOrderGather.FilesAsync(tables, rows, cancellationToken))
+            db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
+        await db.SaveChangesAsync(cancellationToken);
+
         var journaled = gone.Select(g => (g.Table, g.Id)).ToHashSet();
-        var swept = 0;
+        var (swept, unresolved) = (0, 0);
+        foreach (var of in rows.Tables.ToList())
+            foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Empties, CourtOrderKeyRule.RefersTo, CourtOrderKeyRule.Stops))
+            {
+                var table = tables[store.Table];
+                foreach (var row in (await tables.SelectAsync(table, table.Column(key.Column), rows.Ids(of), [], cancellationToken))
+                             .Where(r => !rows.Has(store.Table, CourtOrderTables.KeyOf(table, r))))
+                {
+                    if (key.Rule == CourtOrderKeyRule.Empties)
+                        swept += await tables.UpdateAsync(table, CourtOrderTables.ToGuid(row[0]), table.Emptying(key), cancellationToken);
+                    else
+                        unresolved++;
+                }
+            }
         foreach (var table in tables.InDeleteOrder(rows.Tables))
             foreach (var by in rows.In(table.Name).Values.Where(r => r.Id is not { } id || !journaled.Contains((table.Name, id)))
                          .GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
                 swept += await tables.DeleteAsync(table, by.Key, by.Select(r => r.Id ?? r.Of).Distinct().ToList(), cancellationToken);
+        var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
         if (swept > 0)
-            logger.LogWarning("Deleted {Count} rows written about a removed record while court order {OrderId} was carried out.", swept, entry.OrderId);
+            logger.LogWarning("Cleared {Count} rows written about a removed record while court order {OrderId} was carried out.", swept, orderId);
+        if (unresolved > 0 || named)
+            logger.LogError(
+                "Something written while court order {OrderId} was carried out still names a record it removed, and the system cannot put it right "
+                + "by itself ({Count} rows; in a stored report or copy: {InContent}). Somebody has to look.", orderId, unresolved, named);
+        if (entries.All(e => e.CompletedAtUtc <= DateTime.UtcNow - SweepAgainAfter))
+            _sweptAgain.TryAdd(orderId, true);
     }
 }
 

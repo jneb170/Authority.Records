@@ -1,0 +1,132 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// What goes with a removed record by a rule the catalog's keys cannot say: what lives while a link to it does, the files, the
+/// messages, and what names the record inside a content. The removal asks these, and so does the pass after it, which cleans
+/// up behind a request that was already running.
+/// </summary>
+internal static class CourtOrderGather
+{
+    private static readonly CourtOrderKeyRule[] Follows = [CourtOrderKeyRule.GoesWith];
+
+    /// <summary>
+    /// Narratives and photographs live while a link to them does. A narrative goes with its last link. A photograph goes when it
+    /// was the removed arrest's and no other arrest's, with its link to the person's name record; one that is another arrest's
+    /// too stays that arrest's (the spec, "Links and shared rows"). Answers whether anything was added.
+    /// </summary>
+    /// <param name="keptNarratives">Set to the narratives that stay because a surviving record links to them too, each with its line.</param>
+    public static async Task<bool> TakeSharedAsync(
+        AppDbContext db, CourtOrderWalk walk, CourtOrderRows taken, Dictionary<Guid, Guid> keptNarratives, CancellationToken cancellationToken)
+    {
+        var links = taken.Ids("NarrativeLinks");
+        var narratives = (await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking().Where(l => links.Contains(l.Id))
+                .Select(l => new { l.Id, l.NarrativeId }).ToListAsync(cancellationToken))
+            .Where(l => !taken.Has("Narratives", l.NarrativeId))
+            .GroupBy(l => l.NarrativeId).ToDictionary(g => g.Key, g => taken.LineOf("NarrativeLinks", g.First().Id));
+        var narrativeIds = narratives.Keys.ToList();
+        var linkedStill = (await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking().Where(l => narrativeIds.Contains(l.NarrativeId))
+                .Select(l => new { l.Id, l.NarrativeId }).ToListAsync(cancellationToken))
+            .Where(l => !taken.Has("NarrativeLinks", l.Id)).Select(l => l.NarrativeId).ToHashSet();
+        keptNarratives.Clear();
+        foreach (var kept in narratives.Where(n => linkedStill.Contains(n.Key)))
+            keptNarratives[kept.Key] = kept.Value;
+
+        var photoLinks = taken.Ids("MugshotLinks");
+        var photos = (await db.MugshotLinks.IgnoreQueryFilters().AsNoTracking().Where(l => photoLinks.Contains(l.Id))
+                .Select(l => new { l.Id, l.MugshotId, l.OwnerType }).ToListAsync(cancellationToken))
+            .Where(l => !taken.Has("Mugshots", l.MugshotId)).GroupBy(l => l.MugshotId)
+            .ToDictionary(g => g.Key, g => (Line: taken.LineOf("MugshotLinks", g.First().Id), OfArrest: g.Any(l => l.OwnerType == MugshotOwnerTypes.Arrest)));
+        var photoIds = photos.Keys.ToList();
+        var left = (await db.MugshotLinks.IgnoreQueryFilters().AsNoTracking().Where(l => photoIds.Contains(l.MugshotId))
+                .Select(l => new { l.Id, l.MugshotId, l.OwnerType }).ToListAsync(cancellationToken))
+            .Where(l => !taken.Has("MugshotLinks", l.Id)).ToLookup(l => l.MugshotId, l => l.OwnerType);
+
+        var gone = narratives.Where(n => !linkedStill.Contains(n.Key)).Select(n => ("Narratives", n.Key, n.Value))
+            .Concat(photos.Where(p => p.Value.OfArrest ? left[p.Key].All(owner => owner == MugshotOwnerTypes.Name) : !left[p.Key].Any())
+                .Select(p => ("Mugshots", p.Key, p.Value.Line)))
+            .ToList();
+        await walk.FollowAsync(taken, gone, null, Follows, cancellationToken);
+        return gone.Count > 0;
+    }
+
+    /// <summary>The outbox and the dead letters: an event of a removed row, or of another that names one, would bring it back.</summary>
+    public static async Task TakeMessagesAsync(CourtOrderTables tables, CourtOrderRows taken, CancellationToken cancellationToken)
+    {
+        var lines = new Dictionary<Guid, Guid>();
+        foreach (var row in taken.Tables.SelectMany(t => taken.In(t).Values))
+            if (row.Id is { } id)
+                lines.TryAdd(id, row.Line);
+        foreach (var store in CourtOrderStoreCatalog.All.Where(s => CourtOrderStoreRules.For(s, CourtOrders.Remove) == CourtOrderStoreEffect.Searched))
+        {
+            var table = tables[store.Table];
+            foreach (var (id, names) in await tables.SearchAsync(table, table.Column("Content"),
+                         table.Columns("AggregateId").FirstOrDefault(), lines.Keys, cancellationToken))
+                taken.Add(store.Table, id, lines[names]);
+        }
+    }
+
+    /// <summary>The files of the photographs and attachments taken, each with the line that takes it. Read before their rows go.</summary>
+    public static async Task<List<(Guid Line, string Store, string Key)>> FilesAsync(
+        CourtOrderTables tables, CourtOrderRows taken, CancellationToken cancellationToken)
+    {
+        var files = new List<(Guid, string, string)>();
+        foreach (var (name, column, store) in new[]
+                 {
+                     ("Mugshots", "StoragePath", CourtOrderPendingFile.MugshotStore), ("Attachments", "StorageKey", CourtOrderPendingFile.RecordFileStore),
+                 })
+        {
+            var table = tables[name];
+            foreach (var row in await tables.SelectAsync(table, table.KeyColumns[0], taken.Ids(name), [table.Column(column)], cancellationToken))
+                if (row[^1] is string key && !string.IsNullOrWhiteSpace(key))
+                    files.Add((taken.LineOf(name, CourtOrderTables.ToGuid(row[0])), store, key));
+        }
+        return files;
+    }
+
+    /// <summary>
+    /// Whether anything that stays still names a removed record inside a content, where no key says so: a decision on a release
+    /// copy, a blotter, a report to the state.
+    /// </summary>
+    public static async Task<bool> NamedInContentAsync(
+        AppDbContext db, CourtOrderTables tables, CourtOrderRows taken, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var arrests = taken.Ids("Arrests");
+        if (arrests.Count > 0)
+        {
+            var keys = arrests.Select(ReleaseKeyOf).ToList();
+            if (await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().SelectMany(c => c.Decisions)
+                    .AnyAsync(d => keys.Contains(d.ElementKey.Substring(0, ReleaseKeyLength)), cancellationToken))
+                return true;
+        }
+        var reported = arrests.Concat(taken.Ids("Citations")).Concat(taken.Ids("Incidents")).ToList();
+        if (reported.Count == 0)
+            return false;
+        var prepared = tables["PreparedPublicOutputs"];
+        if ((await tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null, reported, cancellationToken)).Count > 0)
+            return true;
+        var written = reported.Select(id => id.ToString("D")).ToList();
+        return await db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == agencyId)
+            .AnyAsync(s => (s.IncludedReports != null && written.Any(w => s.IncludedReports.Contains(w)))
+                           || s.Items.Any(i => (i.SourceId != null && reported.Contains(i.SourceId.Value))
+                                               || (i.ContributingRecords != null && written.Any(w => i.ContributingRecords.Contains(w)))),
+                cancellationToken);
+    }
+
+    /// <summary>Whether a month's report to the state is being prepared now: it may already have read a record that is about to go.</summary>
+    public static Task<bool> PreparingAsync(AppDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(s => s.AgencyId == agencyId && s.Status == NibrsSubmissionStatus.Preparing, cancellationToken);
+
+    /// <summary>What the key of a release copy's element about an arrest begins with: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder).</summary>
+    public static string ReleaseKeyOf(Guid arrestId) => $"arrest.{arrestId:D}";
+
+    /// <summary>The length of <see cref="ReleaseKeyOf"/>.</summary>
+    public const int ReleaseKeyLength = 43;
+}
