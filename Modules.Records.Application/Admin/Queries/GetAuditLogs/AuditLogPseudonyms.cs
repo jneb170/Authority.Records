@@ -43,16 +43,17 @@ internal sealed record AuditRowRecords(
 /// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
 /// arrest's incidents, or names a field contact linked to it (roadmap 1.17), whose own screen shows its texts and the reasons
-/// typed on it under the incident's pseudonyms. A name's own rows keep their text, and so do an arrest's and a citation's unless they name the
+/// typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
-/// 7 December 2026).
+/// 7 December 2026). The rows about name records are withheld together, whichever name they are about
+/// (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
 /// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>
 internal sealed class AuditLogPseudonyms
 {
     /// <summary>Nothing to withhold: no pseudonym is in force where the reader may not see the true name.</summary>
-    public static readonly AuditLogPseudonyms None = new(null, null, new HashSet<Guid>());
+    public static readonly AuditLogPseudonyms None = new(null, null, new HashSet<Guid>(), withholdsNameRows: false);
 
     /// <summary>The text shown instead of a row's own when it is tied to an incident with a pseudonym in force.</summary>
     public const string WithheldMessage =
@@ -62,12 +63,22 @@ internal sealed class AuditLogPseudonyms
     private readonly ICurrentUserContext? _user;
     private readonly IReadOnlySet<Guid> _agencies;
 
-    private AuditLogPseudonyms(RecordAccess? reader, ICurrentUserContext? user, IReadOnlySet<Guid> agencies)
+    private AuditLogPseudonyms(
+        RecordAccess? reader, ICurrentUserContext? user, IReadOnlySet<Guid> agencies, bool withholdsNameRows)
     {
         _reader = reader;
         _user = user;
         _agencies = agencies;
+        WithholdsNameRows = withholdsNameRows;
     }
+
+    /// <summary>
+    /// Whether the rows about name records, every one alike, are withheld from this reader (<see cref="AuditLogNameRows"/>):
+    /// their own agency's screens show pseudonyms, one is in force, and they do not hold
+    /// <see cref="Permissions.RecordsPseudonym"/> agency-wide. A narrowed grant does not lift it, as it does not for a file's
+    /// earlier reference (roadmap 1.8): lifting it for some names would mark the others.
+    /// </summary>
+    public bool WithholdsNameRows { get; }
 
     /// <summary>
     /// Whether any row may be withheld from this reader: a pseudonym is in force, in an agency whose screens show pseudonyms,
@@ -76,8 +87,14 @@ internal sealed class AuditLogPseudonyms
     public bool MayHide => _agencies.Count > 0;
 
     /// <param name="jurisdictionId">The jurisdiction the viewer reads; null for the super-user's viewer of every one.</param>
+    /// <param name="ownAgency">
+    /// True for an agency's viewer, false for the super-user's. Another agency's pseudonym does not withhold name rows from an
+    /// agency's reader, whose own name searches and screens show that person (roadmap 1.14, Risks); any agency's does from the
+    /// super-user's viewer.
+    /// </param>
     public static async Task<AuditLogPseudonyms> ForAsync(
-        IApplicationDbContext db, RecordAccess reader, ICurrentUserContext? user, Guid? jurisdictionId, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess reader, ICurrentUserContext? user, Guid? jurisdictionId, bool ownAgency,
+        CancellationToken cancellationToken)
     {
         var inForce = InForce(db, jurisdictionId);
         // A holder agency-wide sees every true name of their own agency; another agency's incident is not theirs to see.
@@ -91,7 +108,9 @@ internal sealed class AuditLogPseudonyms
         foreach (var agencyId in agencies)
             if (await ScreensShowPseudonymsAsync(db, agencyId, cancellationToken))
                 showing.Add(agencyId);
-        return showing.Count == 0 ? None : new AuditLogPseudonyms(reader, user, showing);
+        return showing.Count == 0
+            ? None
+            : new AuditLogPseudonyms(reader, user, showing, withholdsNameRows: !ownAgency || showing.Contains(reader.AgencyId));
     }
 
     /// <summary>

@@ -64,6 +64,7 @@ using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
@@ -621,6 +622,30 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Equal(4, (await SendAsync(AdminEmail, new GetAuditSettingsQuery())).Settings.Count);
         runs += 2;
 
+        // Command does not hold records.pseudonym, and the seeded data has one in force: every row about a name is marked by one
+        // condition over its type, files, photos, payload and listed records, and left out of the request and text filters
+        // (roadmap 1.27, the owner's ruling of 22 December 2026).
+        var number = await ReadAsync(async db => await (from p in db.VictimPseudonyms.IgnoreQueryFilters()
+                                                        join n in db.Names.IgnoreQueryFilters() on p.NameId equals n.Id
+                                                        where p.WithdrawnAtUtc == null
+                                                        select n.RecordNumber).FirstAsync());
+        await SendAsync(AdminEmail, new GetNameByRecordNumberQuery(number));
+        var byNumber = new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: number, SubjectRecordType: "Name"));
+        var view = (await SendAsync(AdminEmail, byNumber)).Items.First(i => i.EventType == nameof(GetNameByRecordNumberQuery));
+        var withheld = (await SendAsync(CommandEmail, byNumber)).Items.Single(i => i.Id == view.Id);
+        Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, null, number, true),
+            (withheld.Message, withheld.Payload, withheld.CorrelationId, withheld.RecordNumber, withheld.NameDetailsWithheld));
+        foreach (var request in new[]
+                 {
+                     new AuditLogSearchRequest(CorrelationId: view.CorrelationId),
+                     new AuditLogSearchRequest(SearchText: view.Message, FromUtc: view.OccurredOnUtc.AddDays(-1), ToUtc: view.OccurredOnUtc.AddDays(1)),
+                 })
+        {
+            Assert.DoesNotContain((await SendAsync(CommandEmail, new GetJurisdictionAuditLogsQuery(request))).Items, i => i.Id == view.Id);
+            runs++;
+        }
+        runs += 3;
+
         // The Super log runs the same filters and sorts over every jurisdiction, in three scopes.
         await EnsureAccountAsync(SuperEmail, RoleNames.Super, enrolMfa: false);
         foreach (var scope in ConstantsOf(typeof(AuditLogScopes)))
@@ -830,6 +855,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             var tag = taken.GetProperty("tagNumber").GetString()!;
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events",
                 new { kind = "Accepted", itemIds = new[] { id }, locationId = locations["MAIN-GEN"], sealIntact = true }), "Accepted");
+            await SweepDispositionsAsync(tech, writer, id);
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events", new
             {
                 kind = "CheckedOut", tags = new[] { tag }, party = new { partyCode = "CrimeLaboratory", personName = "Analyst Sweep" },
@@ -900,6 +926,47 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             if (now.IsSwitchedOn != module.IsSwitchedOn)
                 await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
         }
+    }
+
+    /// <summary>
+    /// Requests to dispose of evidence (roadmap 1.11 PR 5a): the item asked to be kept, which is the kind every state offers, the list
+    /// with every sort both ways and each filter, the request as the technician and as the item's case officer read it, then denied, so
+    /// that the item is free again.
+    /// </summary>
+    private async Task SweepDispositionsAsync(ApiClient tech, ApiClient caseOfficer, Guid itemId)
+    {
+        const string dispositions = "/api/v1/evidence-dispositions";
+        var request = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "Retain", terms = new { reason = "Swept." }, itemIds = new[] { itemId } }),
+            $"POST {dispositions}", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var runs = 0;
+        foreach (var sort in ConstantsOf(typeof(Modules.Records.Application.Evidence.Dispositions.EvidenceDispositionSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                Assert.Contains(PageItems(await GetOkAsync(tech, $"{dispositions}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}")),
+                    d => d.GetProperty("id").GetGuid() == request);
+                runs++;
+            }
+        }
+        foreach (var (filter, listed) in new[]
+                 {
+                     ("status=Requested", true), ("status=Approved", false), ("kind=Retain", true), ("kind=Destroy", false), ($"itemId={itemId}", true),
+                     ("awaitingMySignOff=true", false), // nobody signs off an item that is kept
+                 })
+        {
+            foreach (var client in new[] { tech, caseOfficer })
+                Assert.Equal(listed, PageItems(await GetOkAsync(client, $"{dispositions}?{filter}&pageSize={ListPaging.MaxPageSize}")).Any(d => d.GetProperty("id").GetGuid() == request));
+            runs += 2;
+        }
+        Assert.False(ItemOf(await GetOkAsync(tech, $"{dispositions}/{request}")).GetProperty("isCaseOfficer").GetBoolean());
+        Assert.True(ItemOf(await GetOkAsync(caseOfficer, $"{dispositions}/{request}")).GetProperty("isCaseOfficer").GetBoolean());
+        using var commander = await SignedInAsync(DemoEmail);
+        var denied = await ReadOkAsync(await commander.PostAsync($"{dispositions}/{request}/decisions",
+            new { termsVersion = 1, approve = false, itemIds = new[] { itemId }, note = "Swept." }), "decisions");
+        Assert.Equal("Denied", denied.GetProperty("status").GetString());
+        output.WriteLine($"Evidence dispositions: {runs + 4} requests.");
+
+        static JsonElement ItemOf(JsonElement request) => Assert.Single(request.GetProperty("items").EnumerateArray());
     }
 
     /// <summary>

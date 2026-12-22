@@ -419,6 +419,19 @@ public static class ConfigurationKeys
     public const string EvidenceRetentionRules = "EvidenceRetentionRules";
 
     /// <summary>
+    /// Who signs off every item that is or ever was held as evidence before anyone may approve its disposal (roadmap 1.11, D14):
+    /// <c>CaseOfficer</c>, <c>Prosecutor</c>, both separated by a comma, or <c>None</c> (<c>EvidenceDispositionSignOffs</c>). Default both.
+    /// The rules ask for the prosecutor in some cases whatever this says. Changed with <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceDispositionSignOffs = "EvidenceDispositionSignOffs";
+
+    /// <summary>
+    /// Whether a second person watches each destruction of evidence and confirms it in their own session (roadmap 1.11, D15):
+    /// <c>Required</c> (the default) or <c>NotRequired</c> (<c>EvidenceDestructionWitness</c>). Changed with <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceDestructionWitness = "EvidenceDestructionWitness";
+
+    /// <summary>
     /// A looser <see cref="EvidenceIntakeWitness"/> that waits its 30 days (roadmap 1.11, D27): when it takes effect, then the value
     /// (<c>WaitingChange</c>). The setting's own row keeps the value in force until then. Written by the settings commands alone.
     /// </summary>
@@ -429,6 +442,12 @@ public static class ConfigurationKeys
 
     /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceRetentionRules"/>.</summary>
     public const string EvidenceRetentionRulesPending = "EvidenceRetentionRulesPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceDispositionSignOffs"/>.</summary>
+    public const string EvidenceDispositionSignOffsPending = "EvidenceDispositionSignOffsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceDestructionWitness"/>.</summary>
+    public const string EvidenceDestructionWitnessPending = "EvidenceDestructionWitnessPending";
 
     /// <summary>
     /// The states the agency left while it held evidence, each with the time its evidence rules stop applying, 30 days after the change

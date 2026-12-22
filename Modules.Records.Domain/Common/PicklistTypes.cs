@@ -137,6 +137,7 @@ public static class PicklistTypes
     public const string EvidencePackaging       = "EvidencePackaging";
     public const string EvidenceExternalParty   = "EvidenceExternalParty";   // A laboratory, court or other party an item is handed to
     public const string EvidenceCheckoutPurpose = "EvidenceCheckoutPurpose";
+    public const string EvidenceDestructionMethod = "EvidenceDestructionMethod"; // How a disposition destroys an item (D16)
     public const string DigitalEvidenceSystem   = "DigitalEvidenceSystem";   // The system that holds a recording an incident names (D22)
     public const string DigitalEvidenceCategory = "DigitalEvidenceCategory"; // What the recording shows: an arrest, a traffic stop, an interview
 
@@ -215,6 +216,7 @@ public static class PicklistTypes
         EvidencePackaging,
         EvidenceExternalParty,
         EvidenceCheckoutPurpose,
+        EvidenceDestructionMethod,
         DigitalEvidenceSystem,
         DigitalEvidenceCategory,
         AttachmentType,

@@ -2768,6 +2768,10 @@
           "message": {
             "type": "string"
           },
+          "nameDetailsWithheld": {
+            "default": false,
+            "type": "boolean"
+          },
           "navigationUrl": {
             "type": [
               "null",
@@ -3836,6 +3840,20 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "CancelEvidenceDispositionRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
         "type": "object"
       },
       "CancelEvidenceInventoryRequest": {
@@ -5661,6 +5679,48 @@
         },
         "required": [
           "disposition"
+        ],
+        "type": "object"
+      },
+      "ChangeEvidenceDispositionRequest": {
+        "properties": {
+          "addItemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "addTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceDispositionTermsRequest"
+              }
+            ]
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "termsVersion",
+          "terms"
         ],
         "type": "object"
       },
@@ -10277,6 +10337,42 @@
         ],
         "type": "object"
       },
+      "DecideEvidenceDispositionRequest": {
+        "properties": {
+          "approve": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "termsVersion",
+          "approve",
+          "itemIds"
+        ],
+        "type": "object"
+      },
       "DigitalEvidenceReferenceDto": {
         "properties": {
           "capturedAtUtc": {
@@ -11334,6 +11430,625 @@
         "required": [
           "locationsCreated",
           "picklistsSeeded"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionActed": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceDispositionStatus"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "status",
+          "termsVersion"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionChanged": {
+        "properties": {
+          "addedItemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceDispositionStatus"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "status",
+          "termsVersion",
+          "addedItemIds"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionDecisionDto": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedByName": {
+            "type": "string"
+          },
+          "decidedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceDispositionKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stands": {
+            "type": "boolean"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "requestNumber",
+          "kind",
+          "termsVersion",
+          "stands",
+          "approved",
+          "note",
+          "decidedByUserId",
+          "decidedByName",
+          "decidedAtUtc"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionDto": {
+        "properties": {
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "earlierTerms": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionTermsDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionItemDto"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceDispositionKind"
+          },
+          "needsDestructionWitness": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "partNotShown": {
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedByName": {
+            "type": "string"
+          },
+          "requestedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceDispositionStatus"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/EvidenceDispositionTermsDto"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "wordsWithheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "termsVersion",
+          "terms",
+          "earlierTerms",
+          "requestedByUserId",
+          "requestedByName",
+          "requestedAtUtc",
+          "cancelledAtUtc",
+          "cancelledByUserId",
+          "cancelledByName",
+          "cancelReason",
+          "wordsWithheld",
+          "partNotShown",
+          "needsDestructionWitness",
+          "items"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionItemDto": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "callerMayDecide": {
+            "type": "boolean"
+          },
+          "callerMaySignAsCaseOfficer": {
+            "type": "boolean"
+          },
+          "categoryCode": {
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionDecisionDto"
+            },
+            "type": "array"
+          },
+          "earlierDenials": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionDecisionDto"
+            },
+            "type": "array"
+          },
+          "endedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCaseOfficer": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retentionClass": {
+            "type": "string"
+          },
+          "signOffs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionSignOffDto"
+            },
+            "type": "array"
+          },
+          "signOffsNeeded": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSignOffKind"
+            },
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvidenceDispositionItemState"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "categoryCode",
+          "retentionClass",
+          "status",
+          "locationPath",
+          "state",
+          "endedAtUtc",
+          "endedByName",
+          "signOffsNeeded",
+          "blockers",
+          "isCaseOfficer",
+          "callerMaySignAsCaseOfficer",
+          "callerMayDecide",
+          "signOffs",
+          "decisions",
+          "earlierDenials"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionItemState": {
+        "enum": [
+          "Open",
+          "Removed",
+          "Denied",
+          "Cancelled"
+        ]
+      },
+      "EvidenceDispositionKind": {
+        "enum": [
+          "ReturnToOwner",
+          "Destroy",
+          "Sale",
+          "DeliverForDisposition",
+          "ConvertToAgencyUse",
+          "TransferPermanently",
+          "KeptByParty",
+          "WriteOff",
+          "Retain"
+        ]
+      },
+      "EvidenceDispositionListItemDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceDispositionKind"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedByName": {
+            "type": "string"
+          },
+          "requestedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceDispositionStatus"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "requestedByUserId",
+          "requestedByName",
+          "requestedAtUtc",
+          "itemCount"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionOpened": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "termsVersion",
+          "itemIds"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionSignOffDto": {
+        "properties": {
+          "documentReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "forOfficerWhoLeft": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceSignOffKind"
+          },
+          "prosecutorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOffice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stands": {
+            "type": "boolean"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "termsVersion",
+          "stands",
+          "forOfficerWhoLeft",
+          "prosecutorName",
+          "prosecutorOffice",
+          "signedOn",
+          "documentReference",
+          "recordedByUserId",
+          "recordedByName",
+          "recordedAtUtc"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionStatus": {
+        "enum": [
+          "Requested",
+          "Approved",
+          "Denied",
+          "Cancelled"
+        ]
+      },
+      "EvidenceDispositionTermsDto": {
+        "properties": {
+          "courtOrderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "destructionMethodCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderDirectsDisposition": {
+            "type": "boolean"
+          },
+          "partyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reviewOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "reason",
+          "partyCode",
+          "partyReference",
+          "destructionMethodCode",
+          "reviewOn",
+          "courtOrderId",
+          "orderDirectsDisposition",
+          "recordedByUserId",
+          "recordedByName",
+          "recordedAtUtc"
+        ],
+        "type": "object"
+      },
+      "EvidenceDispositionTermsRequest": {
+        "properties": {
+          "courtOrderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "destructionMethodCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderDirectsDisposition": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "partyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -12843,6 +13558,12 @@
           "EmergencyDetention",
           "Other",
           null
+        ]
+      },
+      "EvidenceSignOffKind": {
+        "enum": [
+          "CaseOfficer",
+          "Prosecutor"
         ]
       },
       "EvidenceStatus": {
@@ -27765,6 +28486,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfEvidenceDispositionListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDispositionListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfEvidenceInventoryLineDto": {
         "properties": {
           "firstItemNumber": {
@@ -35563,6 +36325,24 @@
         ],
         "type": "object"
       },
+      "RemoveEvidenceDispositionItemsRequest": {
+        "properties": {
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "itemIds"
+        ],
+        "type": "object"
+      },
       "RenameInterfaceConnectionRequest": {
         "properties": {
           "expectedVersion": {
@@ -38077,6 +38857,54 @@
         ],
         "type": "object"
       },
+      "RequestEvidenceDispositionRequest": {
+        "properties": {
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceDispositionKind"
+              }
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceDispositionTermsRequest"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "terms"
+        ],
+        "type": "object"
+      },
       "RequestReclassificationRequest": {
         "properties": {
           "categoryCode": {
@@ -40317,6 +41145,65 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "SignOffEvidenceDispositionRequest": {
+        "properties": {
+          "documentReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSignOffKind"
+              }
+            ]
+          },
+          "prosecutorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOffice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "termsVersion",
+          "itemIds"
         ],
         "type": "object"
       },
@@ -51247,7 +52134,7 @@
     },
     "/api/v1/audit/entries/search": {
       "post": {
-        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.",
+        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. Where a pseudonym is in force, a caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, possible duplicate or proposed update of it, protected or not) and every search or list of names with nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that caller. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -56333,6 +57220,357 @@
           }
         },
         "summary": "Give the agency the starter storage locations and the evidence picklists' default items it has none of",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions": {
+      "get": {
+        "description": "Needs evidence.read; it lists the requests with an item you may see, and those with an item whose case officer you are. Every filter is optional: status, kind, itemId (those the item is or was on) and awaitingMySignOff (those still open with an item that needs your sign-off as the case officer, an approved one too where the rules have come to ask for it; not those you may only sign for in place of an officer who left). sort is requested (the default, newest first) or number. pageSize defaults to 50; over 200 is a 400. itemCount counts the items still on it that you may see.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceDispositionStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Kind",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceDispositionKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ItemId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "AwaitingMySignOff",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEvidenceDispositionListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the requests to dispose of evidence",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "post": {
+        "description": "Needs evidence.custody. 1 to 500 items by itemIds, tags or both; an item is on one open request at a time. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs the destruction or return itself, which neither the agency's days nor the law's then delay. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. 422 evidence.disposition.not-available for a kind that is not offered yet: a ReturnToOwner anywhere, and for an agency in Texas every kind but Retain. It moves no item: the request waits for its sign-offs and an approval.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestEvidenceDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionOpened"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Ask to dispose of evidence, or to keep it: 201 with the request's id, its number and the items on it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions/{id}": {
+      "get": {
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), and callerMayDecide that you may approve or deny it. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class or custody reason, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One request to dispose of evidence: its terms, its items, what each still needs, and its sign-offs and decisions",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "put": {
+        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off and approval aside. Items are added only while nobody has signed off or decided. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs the destruction or return itself, which neither the agency's days nor the law's then delay. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeEvidenceDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionChanged"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change what a request asks for, and add items to it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions/{id}/cancel": {
+      "post": {
+        "description": "Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelEvidenceDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionActed"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Cancel a request, with the reason",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions/{id}/decisions": {
+      "post": {
+        "description": "Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of (422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off; a denial needs a note and takes the item off the request. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideEvidenceDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionActed"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Approve or deny items of a request",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions/{id}/items/remove": {
+      "post": {
+        "description": "Needs evidence.custody and sight of the items named, not of all of the request. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveEvidenceDispositionItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionActed"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take items off a request, at any step",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-dispositions/{id}/sign-offs": {
+      "post": {
+        "description": "kind CaseOfficer needs evidence.read, and you to be the primary investigator of the item's case, else the officer who answers for its report; where they have all left the agency, a holder of case.supervise over the report signs (422 evidence.sign-off.not-case-officer). kind Prosecutor needs evidence.custody, and takes prosecutorName, prosecutorOffice, signedOn and documentReference, all required; whoever asked for an item's disposition does not record it (422 evidence.separation-of-duties). Neither kind is given by whoever approved the item (the same code). One set aside is given again, by a prosecutor's document no older than the day that set it aside (422 with refusals, evidence.disposition.old-document); one that still counts is 422 evidence.disposition.signed-off. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignOffEvidenceDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDispositionActed"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Sign items off as their case officer, or record the prosecutor's sign-off",
         "tags": [
           "Evidence"
         ]

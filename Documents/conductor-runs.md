@@ -25,6 +25,9 @@ per child session, under these rules. Owner rulings are recorded per roadmap ite
 5. **Always:**
    - merge one PR at a time, only when it is green on a head holding `master` (or when the newer
      `master` commits share no files with it);
+   - PRs waiting to merge may be stacked, in the order the conductor sets. A stacked PR merges
+     only under the rules in the `ship` skill (`references/ci-and-finish.md`, "Waiting in line:
+     stacked PRs"), never ahead of the PR below it; the two conditions above don't apply to it;
    - leave declined review threads for the owner;
    - no deploy unless the owner asks;
    - the Nightly run stays off.
