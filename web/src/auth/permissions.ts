@@ -102,6 +102,7 @@ export const Permissions = {
   auditRead: 'audit.read',
   // Jurisdiction-level: held by a jurisdiction admin (Admin with no home agency), never by an agency role.
   agencySetUp: 'jurisdiction.agency-setup',
+  jurisdictionSettings: 'jurisdiction.settings',
   superJurisdictions: 'super.jurisdictions',
   superAuditRead: 'super.audit-read',
 } as const;

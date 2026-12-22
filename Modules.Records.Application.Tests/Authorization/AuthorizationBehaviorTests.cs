@@ -10,7 +10,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
-using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotkeys;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -198,10 +198,10 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task Only_admins_manage_the_charge_catalog_and_jurisdiction_settings()
+    public async Task Only_admins_manage_the_charge_catalog_and_the_agencys_shortcuts()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Supervisor));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new UpdateJurisdictionHotkeysCommand(null, null, null, null), RoleNames.Supervisor));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new UpdateAgencyHotkeysCommand(null, null, null, null), RoleNames.Supervisor));
         Assert.True(await Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Admin));
         // Officers still attach charges to their own records.
         Assert.True(await Run(SampleChargeOnIncident(), RoleNames.Officer));

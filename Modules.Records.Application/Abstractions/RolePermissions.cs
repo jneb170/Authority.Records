@@ -356,14 +356,14 @@ public static partial class RolePermissions
             || (JurisdictionByRole.TryGetValue(r, out var held) && held.Contains(permission))).ToArray();
 
     /// <summary>
-    /// The jurisdiction admin's powers (roadmap 1.26): held by the Admin role of a user with no agency of their own. Only
+    /// The jurisdiction admin's powers (roadmap 1.26 and 3.11): held by the Admin role of a user with no agency of their own. Only
     /// a Super user can make such a user (<c>Pages/Super/JurisdictionAdmins.razor</c>; the Users page refuses an agency
     /// admin a user without one of their agencies), so an agency's own Admin never holds them, and no agency can give them.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> JurisdictionByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleNames.Admin] = Set(Permissions.AgencySetUp),
+            [RoleNames.Admin] = Set(Permissions.AgencySetUp, Permissions.JurisdictionSettings),
         };
 
     /// <summary>

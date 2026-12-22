@@ -60,7 +60,7 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-395 | `AuditRead` (321), `AuditManage` (328), `All` (356), `Retired` (391) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-402 | `AuditRead` (321), `AuditManage` (328), `All` (363), `Retired` (398) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-229 | `AllowedFor` (156), `Grant` (184) | Scopes; stored as `permission@scope`. |
 | `Abstractions/RolePermissions.cs` | 14-398 | `RestrictedAccess` (289), `For` (331), `ScopeFor` (339), `LockedFor` (343) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |

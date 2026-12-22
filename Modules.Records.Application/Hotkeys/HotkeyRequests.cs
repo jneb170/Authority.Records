@@ -14,8 +14,8 @@ using System.Text.Json;
 
 namespace Modules.Records.Application.Hotkeys;
 
-// Per-user keyboard shortcuts (roadmap 5.3). The agency's shortcuts (its region's until an agency may set its own, roadmap
-// 3.11 PR 5) are the defaults; a user may set their own for any of the four actions and reset it to the agency's. Whose
+// Per-user keyboard shortcuts (roadmap 5.3). The agency's shortcuts (its own, or its region's, roadmap 3.11)
+// are the defaults; a user may set their own for any of the four actions and reset it to the agency's. Whose
 // shortcuts and which agency are the session's: no request names a user.
 
 /// <summary>
@@ -137,7 +137,7 @@ public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvide
         foreach (var action in HotkeyActions.All)
         {
             var value = HotkeyRules.Normalize(request.For(action));
-            if (value is not null && !SameKey(value, Agency(agency, action)))
+            if (value is not null && !HotkeyRules.Same(value, Agency(agency, action)))
                 wanted[action] = value;
         }
 
@@ -208,10 +208,6 @@ public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvide
 
     private static string For(ClientHotkeysDto keys, string action) => Agency(keys, action);
 
-    /// <summary>Two keys are the same when they normalise alike (the agency's value may be typed another way); unreadable ones compare as typed.</summary>
-    private static bool SameKey(string a, string b) =>
-        string.Equals(a, HotkeyRules.Normalize(b) ?? b, StringComparison.OrdinalIgnoreCase);
-
     private static void RefuseSharedKeys(SetMyHotkeysCommand request, ClientHotkeysDto effective)
     {
         var failures = new List<FluentValidation.Results.ValidationFailure>();
@@ -227,7 +223,7 @@ public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvide
                     continue;
                 var keyI = For(effective, actions[i]);
                 var keyJ = For(effective, actions[j]);
-                if (!SameKey(keyI, keyJ))
+                if (!HotkeyRules.Same(keyI, keyJ))
                     continue;
                 failures.Add(new FluentValidation.Results.ValidationFailure(
                     ActionProperty(actions[i]), $"{keyI} is already used for {HotkeyRules.Label(actions[j])}. Choose another shortcut."));

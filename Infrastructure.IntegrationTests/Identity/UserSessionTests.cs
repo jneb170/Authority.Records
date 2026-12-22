@@ -544,12 +544,13 @@ public sealed class UserSessionTests : IDisposable
         var user = await CreateUserAsync("officer@example.com");
         var inactive = Guid.NewGuid();
         var elsewhere = Guid.NewGuid();
+        var elsewhereRegion = Guid.NewGuid();
         var member = Guid.NewGuid();
         await AddAgenciesAsync(user,
             (user.AgencyId, user.JurisdictionId, "home Police", true),
             (member, user.JurisdictionId, "Bay Police", true),
             (inactive, user.JurisdictionId, "Aspen Police", false),
-            (elsewhere, Guid.NewGuid(), "Apex Police", true));
+            (elsewhere, elsewhereRegion, "Apex Police", true));
         await PasswordSignInAsync("officer@example.com");
 
         var state = (await _store.FindAsync(SessionOf(Cookie())!))!;
@@ -557,8 +558,27 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(user.AgencyId, state.HomeAgencyId);
         // Active and in the account's jurisdiction, by name ignoring case; the timer still counts every agency (1.5 D8).
         Assert.Equal([member, user.AgencyId], state.UsableAgencies.Select(a => a.Id));
-        Assert.Equal(new[] { user.AgencyId, member, inactive, elsewhere }.Order(), state.AgencyIds.Order());
+        Assert.Equal(new[] { user.AgencyId, member, inactive, elsewhere }.Order(), state.LimitedBy.Select(a => a.AgencyId).Order());
+        // Each with its own region (roadmap 3.11, D8): the one elsewhere is limited by its region, not by the account's.
+        Assert.Equal([(elsewhere, elsewhereRegion)], state.LimitedBy.Where(a => a.JurisdictionId != user.JurisdictionId).Select(a => (a.AgencyId, a.JurisdictionId)));
         Assert.Equal(user.AgencyId, ActiveAgency.Resolve(state));
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 5 (D9): the store says whose limits a session keeps to. A jurisdiction administrator, in no agency, has
+    /// the region's own; an account with no region either (a Super user) has none, which is the product's.
+    /// </summary>
+    [Fact]
+    public async Task An_account_in_no_agency_is_limited_by_its_region_and_one_in_neither_by_the_product()
+    {
+        var region = Guid.NewGuid();
+        await CreateUserAsync("region@example.com", region, Guid.Empty);
+        await PasswordSignInAsync("region@example.com");
+        Assert.Equal([new AgencyInRegion(region, Guid.Empty)], (await _store.FindAsync(SessionOf(Cookie())!))!.LimitedBy);
+
+        await CreateUserAsync("super@example.com", Guid.Empty, Guid.Empty);
+        await PasswordSignInAsync("super@example.com");
+        Assert.Empty((await _store.FindAsync(SessionOf(Cookie())!))!.LimitedBy);
     }
 
     [Fact]
@@ -731,7 +751,7 @@ public sealed class UserSessionTests : IDisposable
         return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().UserSessions.AsNoTracking().ToListAsync();
     }
 
-    private async Task<ApplicationUser> CreateUserAsync(string email)
+    private async Task<ApplicationUser> CreateUserAsync(string email, Guid? jurisdiction = null, Guid? agency = null)
     {
         using var scope = _provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -743,8 +763,8 @@ public sealed class UserSessionTests : IDisposable
             FirstName = "Test",
             LastName = "User",
             IsActive = true,
-            JurisdictionId = Guid.NewGuid(),
-            AgencyId = Guid.NewGuid(),
+            JurisdictionId = jurisdiction ?? Guid.NewGuid(),
+            AgencyId = agency ?? Guid.NewGuid(),
         };
         Assert.True((await users.CreateAsync(user, Password)).Succeeded);
         return user;
@@ -845,7 +865,7 @@ public sealed class UserSessionTests : IDisposable
     {
         public int Hours { get; set; } = 12;
 
-        public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+        public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(TimeSpan.FromHours(Hours));
 
         /// <summary>
@@ -854,7 +874,7 @@ public sealed class UserSessionTests : IDisposable
         /// </summary>
         public TimeSpan IdleLock { get; set; } = TimeSpan.FromDays(1);
 
-        public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+        public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(IdleLock);
     }
 
@@ -989,9 +1009,9 @@ public sealed class AgencySessionLimitsTests : IDisposable
         await SetAsync(AgencyB, "4");
         var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
 
-        Assert.Equal(TimeSpan.FromHours(4), await limits.AbsoluteLimitAsync([AgencyA, AgencyB, AgencyC]));
-        Assert.Equal(TimeSpan.FromHours(8), await limits.AbsoluteLimitAsync([AgencyA, AgencyC]));
-        Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync([AgencyC]));
+        Assert.Equal(TimeSpan.FromHours(4), await limits.AbsoluteLimitAsync(Of(AgencyA, AgencyB, AgencyC)));
+        Assert.Equal(TimeSpan.FromHours(8), await limits.AbsoluteLimitAsync(Of(AgencyA, AgencyC)));
+        Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync(Of(AgencyC)));
         // An account in no agency (Super) gets the default.
         Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync([]));
     }
@@ -1002,7 +1022,7 @@ public sealed class AgencySessionLimitsTests : IDisposable
         await SetAsync(AgencyA, "24");
         var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
 
-        Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync([AgencyA]));
+        Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync(Of(AgencyA)));
     }
 
     [Fact]
@@ -1010,12 +1030,12 @@ public sealed class AgencySessionLimitsTests : IDisposable
     {
         await SetAsync(AgencyA, "8");
         var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
-        Assert.Equal(TimeSpan.FromHours(8), await limits.AbsoluteLimitAsync([AgencyA]));
+        Assert.Equal(TimeSpan.FromHours(8), await limits.AbsoluteLimitAsync(Of(AgencyA)));
 
         await SetAsync(AgencyA, "2");
         _clock.Now += AgencySessionLimits.CacheLifetime;
 
-        Assert.Equal(TimeSpan.FromHours(2), await limits.AbsoluteLimitAsync([AgencyA]));
+        Assert.Equal(TimeSpan.FromHours(2), await limits.AbsoluteLimitAsync(Of(AgencyA)));
     }
 
     [Fact]
@@ -1028,12 +1048,65 @@ public sealed class AgencySessionLimitsTests : IDisposable
         await SetAsync(AgencyA, "6");
         var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
 
-        Assert.Equal(TimeSpan.FromMinutes(10), await limits.IdleLockAsync([AgencyA, AgencyB, AgencyC]));
-        Assert.Equal(TimeSpan.FromMinutes(15), await limits.IdleLockAsync([AgencyA]));
+        Assert.Equal(TimeSpan.FromMinutes(10), await limits.IdleLockAsync(Of(AgencyA, AgencyB, AgencyC)));
+        Assert.Equal(TimeSpan.FromMinutes(15), await limits.IdleLockAsync(Of(AgencyA)));
         // 45 is past the CJIS 30 minutes, so it is not used: the default is.
-        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([AgencyC]));
+        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync(Of(AgencyC)));
         Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([]));
-        Assert.Equal(TimeSpan.FromHours(6), await limits.AbsoluteLimitAsync([AgencyA, AgencyB]));
+        Assert.Equal(TimeSpan.FromHours(6), await limits.AbsoluteLimitAsync(Of(AgencyA, AgencyB)));
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 5 (D8): a region's limit is what its agencies start from, one with nothing stored included; locked, a
+    /// looser agency's own is put aside and a stricter one's stays. A jurisdiction administrator, in no agency, is held to the
+    /// region's; an account in neither, and another region's, are not. The limits never pass the product's bound.
+    /// </summary>
+    [Fact]
+    public async Task A_regions_limit_reaches_its_agencies_and_its_administrators_and_nobody_else()
+    {
+        var elsewhere = new AgencyInRegion(Guid.NewGuid(), AgencyC);
+        var administrator = new AgencyInRegion(Jurisdiction, Guid.Empty);
+        const string key = ConfigurationKeys.SessionIdleLockMinutes;
+        await SetAsync(AgencyA, "10", key);
+        await SetAsync(AgencyB, "25", key);
+        // A row stored for no agency (by hand) is nobody's choice.
+        await SetAsync(Guid.Empty, "30", key);
+
+        foreach (var (locked, looser) in new[] { (false, 25), (true, 15) })
+        {
+            await SetRegionAsync(key, "15", locked);
+            var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
+            Assert.Equal(10, await IdleAsync(limits, Of(AgencyA)));
+            Assert.Equal(looser, await IdleAsync(limits, Of(AgencyB)));
+            Assert.Equal(15, await IdleAsync(limits, Of(AgencyC)));
+            Assert.Equal(15, await IdleAsync(limits, Of(AgencyB, AgencyC)));
+            Assert.Equal(15, await IdleAsync(limits, [administrator]));
+            Assert.Equal(30, await IdleAsync(limits, [elsewhere]));
+            Assert.Equal(30, await IdleAsync(limits, []));
+            // The other limit has no region value.
+            Assert.Equal(TimeSpan.FromHours(12), await limits.AbsoluteLimitAsync(Of(AgencyC)));
+        }
+
+        // One stored by hand past the policy's bound is not used, lock and all.
+        await SetRegionAsync(key, "90", locked: true);
+        var refused = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
+        Assert.Equal((25, 30, 30), (await IdleAsync(refused, Of(AgencyB)), await IdleAsync(refused, Of(AgencyC)), await IdleAsync(refused, [administrator])));
+
+        static async Task<int> IdleAsync(AgencySessionLimits limits, IReadOnlyCollection<AgencyInRegion> agencies) =>
+            (int)(await limits.IdleLockAsync(agencies)).TotalMinutes;
+    }
+
+    private static AgencyInRegion[] Of(params Guid[] agencies) => [.. agencies.Select(a => new AgencyInRegion(Jurisdiction, a))];
+
+    private async Task SetRegionAsync(string key, string value, bool locked)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (await db.JurisdictionSettings.SingleOrDefaultAsync(s => s.Key == key) is { } existing)
+            existing.SetValue(value, locked, Guid.NewGuid());
+        else
+            db.JurisdictionSettings.Add(new JurisdictionSetting(Jurisdiction, key, value, locked));
+        await db.SaveChangesAsync();
     }
 
     private async Task SetAsync(Guid agency, string value, string key = ConfigurationKeys.SessionAbsoluteLimitHours)

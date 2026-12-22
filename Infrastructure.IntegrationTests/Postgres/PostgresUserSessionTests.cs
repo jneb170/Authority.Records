@@ -41,7 +41,7 @@ public sealed class PostgresUserSessionTests
         Assert.Equal(SignedIn, open.SignedInUtc);
         var candidate = Assert.Single(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10));
         Assert.Equal(sessionId, candidate.Id);
-        Assert.Contains(candidate.AgencyIds, a => a != Guid.Empty);
+        Assert.Contains(candidate.LimitedBy, a => a.AgencyId != Guid.Empty);
         // Paging past the last id finds nothing more.
         Assert.Empty(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10, afterId: sessionId));
 

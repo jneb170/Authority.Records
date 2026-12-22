@@ -11,12 +11,16 @@ namespace Modules.Records.Application.Configurations.Settings;
 public static class SettingLayerRules
 {
     /// <summary>
-    /// The settings that take the region layer despite a mark of D5, each with why: the specification's "Region reach"
-    /// table. Empty until the region's commands exist (PR 5), which names the two session limits (a region can only tighten
-    /// them, D8, so the region's permission is enough for its value).
+    /// The settings that take the region layer despite a mark of D5, each with why: the specification's "Region reach" table.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> RegionDespiteMarks { get; } =
-        new Dictionary<string, string>(StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, string> RegionDespiteMarks { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [ConfigurationKeys.SessionIdleLockMinutes] = SessionLimitReason,
+        [ConfigurationKeys.SessionAbsoluteLimitHours] = SessionLimitReason,
+    };
+
+    private const string SessionLimitReason =
+        "an agency changes it with admin.users, and a region can only tighten it (D8), so the region's permission is enough for the region's value";
 
     /// <summary>
     /// The experience settings allowed a permission other than <c>admin.config</c> and an agency check, each with why. Empty
@@ -61,26 +65,28 @@ public static class SettingLayerRules
         new HashSet<SettingKind> { SettingKind.Choice, SettingKind.ChoiceList, SettingKind.WholeNumber, SettingKind.KeyCombination };
 
     /// <summary>
-    /// The settings that declare the agency layer and are still the region's alone: who may change a value does not change
-    /// until PR 5 (D15), which empties this list. Open sooner, an agency administrator could set the close rules, which
-    /// nobody can today, or one agency's shortcuts apart from the region's.
+    /// The settings nobody may set yet, at any layer, each with why. The citation close rule was never switched on by anyone,
+    /// and what "on" should ask for is the owner's to settle: as built, it would refuse the close of every citation.
     /// </summary>
-    public static IReadOnlySet<string> AgencyLayerNotOpenYet { get; } = new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlyDictionary<string, string> NotOpenYet { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ConfigurationKeys.HotkeyNew,
-        ConfigurationKeys.HotkeyModify,
-        ConfigurationKeys.HotkeySave,
-        ConfigurationKeys.HotkeyRelease,
-        ConfigurationKeys.MustCloseAllArrests,
-        ConfigurationKeys.MustCloseAllCitations,
+        [ConfigurationKeys.MustCloseAllCitations] = "what it asks for is not settled",
     };
 
     /// <summary>
     /// Whether an agency may hold a value of its own (D4). Where it may not, its settings page and export leave the setting
     /// out, its commands and imports refuse it, and a row stored under the key all the same is never read.
     /// </summary>
-    public static bool HeldByAgency(SettingDefinition d) =>
-        d.Layers.HasFlag(SettingLayers.Agency) && !AgencyLayerNotOpenYet.Contains(d.Key);
+    public static bool HeldByAgency(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.Agency) && !NotOpenYet.ContainsKey(d.Key);
+
+    /// <summary>Whether a region may be given a value (D4): what its page lists and its commands accept.</summary>
+    public static bool HeldByRegion(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.Region) && !NotOpenYet.ContainsKey(d.Key);
+
+    /// <summary>
+    /// Whether a region may lock its value: only where a layer below may hold one. A setting of the region alone has nothing
+    /// to lock.
+    /// </summary>
+    public static bool RegionMayLock(SettingDefinition d) => HeldByRegion(d) && HeldByAgency(d);
 
     /// <summary>Why the setting may not take the region layer (D5), or nothing when it may.</summary>
     public static IReadOnlyList<string> RegionMarks(SettingDefinition d)
@@ -123,10 +129,10 @@ public static class SettingLayerRules
             {
                 problems.AddRange(RegionMarks(d).Select(m => $"{d.Key} takes the region layer, but {m} (D5)."));
             }
-            // The reader takes a region's value as it stands: nothing yet compares it, or an agency's value under its lock,
-            // with the stricter side. PR 5 builds that limit in SettingDefinition.InUse and takes this refusal out with it.
-            if (d.StricterIs is not null)
-                problems.Add($"{d.Key} takes the region layer, but it is bounded, and the limit that lets a region only tighten it is not built yet (D8).");
+            // A region stores no value equal to the product's default (D36), so a default that differs by state would come back
+            // in one of its agencies in place of the value the region chose.
+            if (UsStates.All.Any(st => !string.Equals(d.Default(new StateProfile(st.Code)), d.Default(StateProfile.Unknown), StringComparison.Ordinal)))
+                problems.Add($"{d.Key} takes the region layer, but its default differs by state: RegionSettingRows must keep a region's value equal to the product's default first (D36).");
         }
 
         if (d.Purpose == SettingPurpose.Experience)

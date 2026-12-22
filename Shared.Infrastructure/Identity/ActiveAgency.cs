@@ -77,15 +77,22 @@ public static class ActiveAgencyPermissions
 /// <param name="Agencies">The agencies the session may switch to, the active one included.</param>
 public sealed record ActiveAgencyFeature(Guid AgencyId, IReadOnlyList<SessionAgency> Agencies);
 
+/// <summary>
+/// An agency whose settings limit a session, and the region whose values it may be using (roadmap 3.11, D8): an agency that
+/// stores nothing has no row to tell its region by, so it is named here.
+/// </summary>
+/// <param name="AgencyId"><see cref="Guid.Empty"/> for an account of the region that belongs to no agency.</param>
+public readonly record struct AgencyInRegion(Guid JurisdictionId, Guid AgencyId);
+
 /// <summary>An account's agencies now, as the session checks and the switch read them (classic B0, D4).</summary>
 /// <param name="Home">The account's own agency (<see cref="ApplicationUser.AgencyId"/>); <see cref="Guid.Empty"/> when none.</param>
 /// <param name="Jurisdiction">The account's jurisdiction.</param>
-/// <param name="All">Every agency it belongs to, its own included, whatever their state (for 1.5 D8's strictest timer).</param>
+/// <param name="All">Every agency it belongs to, its own included, whatever their state, each with its own region (for 1.5 D8's strictest timer).</param>
 /// <param name="Usable">
 /// Those it may work in: active and in <paramref name="Jurisdiction"/>, by name (ordinal, ignoring case), then by code and
 /// id, so the first is the same on every read.
 /// </param>
-public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList<Guid> All, IReadOnlyList<SessionAgency> Usable)
+public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList<AgencyInRegion> All, IReadOnlyList<SessionAgency> Usable)
 {
     /// <summary>An account the database no longer holds: no agency at all.</summary>
     public static readonly AccountAgencies None = new(Guid.Empty, Guid.Empty, [], []);
@@ -108,6 +115,8 @@ public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList
         var agencies = await db.Agencies.AsNoTracking().Where(a => agencyIds.Contains(a.Id))
             .Select(a => new { a.Id, a.JurisdictionId, a.IsActive, a.Name, a.Code }).ToListAsync(cancellationToken);
 
+        var regionOf = agencies.ToDictionary(a => a.Id, a => a.JurisdictionId);
+
         return own.ToDictionary(u => u.Id, u =>
         {
             var all = agenciesOf[u.Id].Distinct().ToList();
@@ -119,7 +128,8 @@ public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList
                 .ThenBy(a => a.Code, StringComparer.Ordinal)
                 .ThenBy(a => a.Id)
                 .ToList();
-            return new AccountAgencies(u.AgencyId, u.JurisdictionId, all, usable);
+            return new AccountAgencies(
+                u.AgencyId, u.JurisdictionId, [.. all.Select(a => new AgencyInRegion(regionOf.GetValueOrDefault(a, u.JurisdictionId), a))], usable);
         }, StringComparer.Ordinal);
     }
 }
