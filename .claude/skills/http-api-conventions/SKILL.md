@@ -42,11 +42,11 @@ One per line, so two PRs adding different areas merge cleanly:
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
 - the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`; a jurisdiction admin only)
 - the agency's modules
-- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes)
+- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes; 3.11 PR 10: the order of the roles and the settings of a role, `/roles/settings`, `/roles/order`, `/roles/{role}/settings/{key}`)
 - the record prints and list exports
 - NIBRS
 - NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`; 6b: the work queue's submission kinds, `/nibrs/queue/submitted`, and the NIBRS views' `lastSubmission`)
-- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5), and what they set for themselves: their default theme and density and their shortcuts (`/me/settings`, 3.11 PRs 8 and 9a; any signed-in user, one in no agency included; `/me/hotkeys`, 5.3, answers for one more release)
+- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5), and what they set for themselves: their default theme and density, their shortcuts and their starting screen (`/me/settings`, 3.11 PRs 8, 9a and 10; any signed-in user, one in no agency included; `/me/hotkeys`, 5.3, answers for one more release)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
 - arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)

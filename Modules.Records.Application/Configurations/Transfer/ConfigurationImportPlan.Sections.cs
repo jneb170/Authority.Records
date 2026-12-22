@@ -277,6 +277,8 @@ internal static partial class ConfigurationImportPlan
         // The agency's active roles (1.3R, R12): a retired role grants nothing, whatever the file plans for it.
         public IReadOnlyList<string> ActiveRoles(Guid agencyId) => inner.ActiveRoles(agencyId);
 
+        public bool HasRole(Guid agencyId, string role) => inner.HasRole(agencyId, role);
+
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             ActiveRoles(agencyId).Prepend(RoleNames.Super).Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 

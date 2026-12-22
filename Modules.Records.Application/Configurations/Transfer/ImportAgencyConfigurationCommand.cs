@@ -313,9 +313,9 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
                 throw Changed();
             var value = row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue!;
             if (stored is not null)
-                stored.ApplyImported(value, userId);
+                stored.ApplyImported(value, userId, row.Locked);
             else if (value is not null)
-                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value));
+                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value, row.Locked == true));
         }
     }
 

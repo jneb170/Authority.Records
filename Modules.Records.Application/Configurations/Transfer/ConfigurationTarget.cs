@@ -95,7 +95,7 @@ internal sealed record ConfigurationTarget(
         foreach (var row in Settings.StoredRows
                      .Where(s => SettingsCatalog.Find(s.Key)?.Scope is not (SettingScope.System or SettingScope.Audit))
                      .OrderBy(s => s.Key, StringComparer.Ordinal))
-            Part("setting", row.Key, row.Value);
+            Part("setting", row.Key, row.Value, row.Locked);
         // The changes that wait (roadmap 1.11, D27) decide what a row does, so one made or withdrawn since asks for a new preview.
         foreach (var setting in SettingWaits.Delayed)
             if (Settings.Waiting(setting.Key) is { } waiting)
@@ -118,7 +118,7 @@ internal sealed record ConfigurationTarget(
         foreach (var section in sections.Order(StringComparer.Ordinal))
             Part("section", section);
         foreach (var setting in (document?.Settings ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
-            Part("setting", setting.Key, setting.Value);
+            Part("setting", setting.Key, setting.Value, setting.Locked);
         // A file that says its agency had nothing from its region is not one that does not say; what it had then is its state's default.
         if (document?.Inherited is not null)
             Part("inherited", document.Source?.State);

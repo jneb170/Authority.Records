@@ -184,7 +184,7 @@ public sealed class AgencySettings
             if (agencyIds is not null)
                 query = query.Where(c => agencyIds.Contains(c.AgencyId));
             rows = await query
-                .Select(c => new BulkRow(c.JurisdictionId, c.AgencyId, new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy)))
+                .Select(c => new BulkRow(c.JurisdictionId, c.AgencyId, new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy, c.Locked)))
                 .ToListAsync(cancellationToken);
         }
 
@@ -244,7 +244,7 @@ public sealed class AgencySettings
         Stored(Table(db, anyJurisdiction).Where(c => c.AgencyId == agencyId));
 
     private static IQueryable<StoredSetting> Stored(IQueryable<AgencyConfiguration> rows) =>
-        rows.Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy));
+        rows.Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy, c.Locked));
 
     /// <summary>The values of the signed-in user's own region: the jurisdiction filter stays on, so never another's.</summary>
     private static IQueryable<RegionSetting> RegionRows(IApplicationDbContext db) => Regional(RegionTable(db, anyJurisdiction: false));
@@ -418,5 +418,8 @@ public sealed class AgencySettings
     }
 }
 
-/// <summary>One stored setting row, with when and by whom it was last changed where that is known.</summary>
-public sealed record StoredSetting(string Key, string Value, DateTime? ChangedAtUtc, Guid? ChangedBy = null);
+/// <summary>
+/// One stored setting row, with when and by whom it was last changed where that is known, and whether the agency locked it
+/// against its roles and people (roadmap 3.11, D20).
+/// </summary>
+public sealed record StoredSetting(string Key, string Value, DateTime? ChangedAtUtc, Guid? ChangedBy = null, bool Locked = false);

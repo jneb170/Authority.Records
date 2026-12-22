@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Roles;
 
@@ -66,6 +67,10 @@ internal sealed class AgencyRolePermissions(
 
     public IReadOnlyList<string> ActiveRoles(Guid agencyId)
         => agencyId == Guid.Empty ? RoleNames.Agency : cache.Get(agencyId, Load).Active;
+
+    public bool HasRole(Guid agencyId, string role)
+        => AgencyRoleNames.IsDefaultKey(role)
+           || (agencyId != Guid.Empty && cache.Get(agencyId, Load) is var stored && (stored.Retired.Contains(role) || stored.Active.Contains(role)));
 
     public string NameOf(Guid agencyId, string role)
         => RoleNames.DisplayName(role, agencyId == Guid.Empty ? null : cache.Get(agencyId, Load).Names.GetValueOrDefault(role));
@@ -145,7 +150,7 @@ internal sealed class AgencyRolePermissions(
         var scopes = new Dictionary<string, IReadOnlyDictionary<string, PermissionScope>>(StringComparer.Ordinal);
         var retired = new HashSet<string>(StringComparer.Ordinal);
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        var custom = new List<string>();
+        var custom = new List<AgencyRole>();
         // A row the code does not know (a key no longer a default role's, or a custom row whose key no custom role can have)
         // holds nothing.
         foreach (var row in rows.Where(AgencyRoleNames.Counts))
@@ -157,7 +162,7 @@ internal sealed class AgencyRolePermissions(
             if (row.IsRetired)
                 retired.Add(row.RoleName);
             else if (!AgencyRoleNames.IsDefaultKey(row.RoleName))
-                custom.Add(row.RoleName);
+                custom.Add(row);
             // A role with a list of its own (every custom role), or kept on its legacy basis (1.3 PR 6, D26); any other
             // follows its default.
             if (!row.IsCustomized && !row.IsLegacy)
@@ -168,7 +173,7 @@ internal sealed class AgencyRolePermissions(
                 .ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
         }
         var active = RoleNames.Agency.Where(r => !retired.Contains(r))
-            .Concat(custom.Order(StringComparer.Ordinal))
+            .Concat(custom.OrderBy(r => r.CreatedAt).ThenBy(r => r.RoleName, StringComparer.Ordinal).Select(r => r.RoleName))
             .ToArray();
         return new StoredRoles(roles, scopes, retired, active, names);
     }
@@ -178,7 +183,7 @@ internal sealed class AgencyRolePermissions(
 /// One agency's stored roles: the permissions each holds, and those it holds at a scope narrower than agency (roadmap 1.3,
 /// PR 5). A default role with no row, or one that follows its default, is absent from both and holds its default, at its
 /// default scopes (PR 6). <see cref="Retired"/> are the roles that grant nothing (1.3R, R5), <see cref="Active"/> every
-/// other role of the agency (the default roles in <see cref="RoleNames.Agency"/> order, then the custom roles by key), and
+/// other role of the agency (the default roles in <see cref="RoleNames.Agency"/> order, then the custom roles as they were created), and
 /// <see cref="Names"/> the names the agency gave its roles (R4).
 /// </summary>
 internal sealed record StoredRoles(

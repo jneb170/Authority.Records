@@ -263,6 +263,19 @@ internal static partial class AuditLogEntryFactory
         return changed.Count == 0 ? null : string.Join(", ", changed);
     }
 
+    /// <summary>
+    /// The order the agency gave its roles (roadmap 3.11, D21), said as what it is now: with the one before beside it, the end of both
+    /// would run past the message's length. The payload holds both whole. A custom role is named by its key, as this has no names.
+    /// </summary>
+    private static string RoleOrderSet(string value, string by) =>
+        Truncate($"The order of the roles was changed.{by} Highest first: {Ranked(value)}.", AuditMessageMaxLength);
+
+    /// <summary>The order taken away again, with what it was.</summary>
+    private static string RoleOrderReset(string was, string by) =>
+        Truncate($"The order of the roles went back to the standard one.{by} It was, highest first: {Ranked(was)}.", AuditMessageMaxLength);
+
+    private static string Ranked(string order) => string.Join(", ", order.Split(',').Select(r => RoleNames.DisplayName(r)));
+
     private static string? DescribeKeptByTheApplication(string key, string value, string by)
     {
         if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
@@ -510,11 +523,18 @@ internal static partial class AuditLogEntryFactory
             if (RetentionRulesChanged(set) is { } rules)
                 return new AuditLogMetadata(set.PreviousValue is null && !set.Restored ? "Information" : "Warning", "Configuration",
                     set.PreviousValue is null && !set.Restored ? "Created" : "Updated", Truncate($"Configuration {set.Key} changed: {rules}.{by}", AuditMessageMaxLength));
+            if (set.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", RoleOrderSet(set.Value, by));
+            // The lock first (roadmap 3.11, D20), so that two long values never cut it off the message.
+            var also = set.LockChangedTo switch { true => "locked against roles' and people's own, and ", false => "unlocked, and ", null => "" };
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} {also}set to \"{set.Value}\" (was the default).{by}");
+            if (set.LockChangedTo is { } nowLocked && set.PreviousValue == set.Value)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    $"Configuration {set.Key} {(nowLocked ? "locked against roles' and people's own" : "unlocked")} at \"{set.Value}\".{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} {also}set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} {also}changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -707,6 +727,23 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Role", "Reinstated",
                 Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.RoleDisplayName, tokenizer)} reinstated{Confirmed(reinstated.Confirmed)}.",
                     AuditMessageMaxLength));
+
+        // What the agency gave the people of a role (roadmap 3.11, D22 and D28): how the product looks or starts, never access.
+        if (domainEvent is AgencyRoleSettingChangedDomainEvent roleSetting)
+        {
+            var ofRole = RoleShown(roleSetting.RoleName, roleSetting.RoleDisplayName, tokenizer);
+            var title = SettingsCatalog.Find(roleSetting.Key)?.Title ?? roleSetting.Key;
+            var (from, to) = (Quoted(roleSetting.PreviousValue), Quoted(roleSetting.Value));
+            var lockSaid = roleSetting.Locked == roleSetting.WasLocked ? roleSetting.Locked ? ", still locked" : ""
+                : roleSetting.Locked ? ", and locked" : ", and unlocked";
+            return new AuditLogMetadata("Information", "Role", "SettingChanged", Truncate(
+                $"Role {ofRole}: {title} " + (roleSetting.Value is not null && roleSetting.Value == roleSetting.PreviousValue
+                    ? $"{(roleSetting.Locked ? "locked" : "unlocked")} at {to}."
+                    : $"changed from {from} to {to}{lockSaid}."),
+                AuditMessageMaxLength));
+
+            static string Quoted(string? value) => value is null ? "the agency's" : $"\"{value}\"";
+        }
 
         // The upgrade to the default role set kept a role on its legacy basis (1.3 PR 6, D26): the row names what the agency
         // keeps beyond the new default, so the log shows why its role holds more than a new agency's.
@@ -936,11 +973,14 @@ internal static partial class AuditLogEntryFactory
                         ? $"Configuration {settled.Key}: the change that waited took effect on {due.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC"
                         : $"Configuration {settled.Key}: the waiting change was withdrawn before it took effect")
                     + $" (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+            if (deleted.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Deleted",
+                    RoleOrderReset(deleted.PreviousValue, deleted.Imported ? " By import of a configuration file." : string.Empty));
             // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\"{(deleted.WasLocked ? ", locked" : string.Empty)}).{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
