@@ -92,8 +92,9 @@ def validate_classes(classes: list[str]) -> None:
 # there against about 0.3 s elsewhere is about 30; adjust from the job timings, and keep the job's
 # timeout-minutes as the safety net.
 # Real-PostgreSQL classes outside the Postgres namespace need a row of their own. Projection replay
-# (most of its cases run twice, on SQLite and PostgreSQL) and the PostgreSQL evidence classes did not have
-# one, landed in one shard together and took it to the job limit; 15 spreads them (about 2-6 s a test).
+# (every case runs on SQLite and on PostgreSQL) and the PostgreSQL evidence classes were weighed as fast
+# tests, so shard 1 got replay on top of its other slow classes and ran close to the job limit. 15 moves
+# the heaviest of them apart (about 2-6 s a test).
 WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
     ("Infrastructure.IntegrationTests.Postgres.", 30),
     ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 15),
