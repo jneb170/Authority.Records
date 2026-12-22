@@ -23,6 +23,7 @@ Exits 1 and prints one line per problem; plain Python 3, no dependencies.
 from __future__ import annotations
 
 import argparse
+import datetime
 import functools
 import json
 import os
@@ -54,7 +55,11 @@ LISTS = {"hands", "closed_by"}
 
 KEY = re.compile(r"^([a-z_]+):(?: (.*))?$")
 # Plain text another YAML reader would take for a number, a date, a boolean or nothing: it must be quoted.
-NOT_TEXT = re.compile(r"^(?:[-+.\d][\d_.,:eExXa-fA-F+-]*|[-+]?\.(?:inf|nan)|true|false|yes|no|on|off|null|~|y|n|=|<<)$", re.IGNORECASE)
+NOT_TEXT = re.compile(
+    r"^(?:[-+.\d][\d_.,:eExXa-fA-F+-]*|[-+]?\.(?:inf|nan)|\d{4}-\d\d?-\d\d?(?:t|\s+)\d.*"
+    r"|true|false|yes|no|on|off|null|~|y|n|=|<<)$",
+    re.IGNORECASE,
+)
 CONTROL_TABLE = "| Control | Requirement in brief |"
 VERIFY_NOTE = re.compile(r"<!-- VERIFY: (.*?)-->", re.DOTALL)
 OWNER_LINE = re.compile(r"^- \[[ xX]\] \*\*(O\d+)\.")
@@ -62,11 +67,11 @@ PR_LINE = re.compile(r"^- \[([ xX])\] \*\*PR (\d+[a-z]?)\b")
 PR_TOKEN = re.compile(r"^(\S+) PR (\d+)([a-z]?)$")
 TEST_NAME = re.compile(r"^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$")
 WEB_TEST = re.compile(r"^(web/\S+\.test\.tsx?)#(.+)$")
-WEB_SKIPPED_GROUP = re.compile(r"^\s*describe\.(?:skip|todo)\b")
+WEB_SKIPPED_GROUP = re.compile(r"^\s*describe\.(?:skip|skipIf|runIf|todo)\b")
 CONTROL_ID = re.compile(r"^(?:[A-Z]{2}-\d|\d+\.\d)")
 CLASS_LINE = re.compile(r"^(\s*)(?:[a-z]+\s+)*(?:class|record)\s+(\w+)")
 TEST_ATTRIBUTE = re.compile(r"\[(?:\w+, )*\w*(?:Fact|Theory)\b")
-RECORD = re.compile(r"^\d{4}-\d{2}-\d{2}, \S")
+RECORD = re.compile(r"^(\d{4}-\d{2}-\d{2}), \S")
 
 
 class Tree:
@@ -167,6 +172,8 @@ def scalar(raw: str) -> str:
             value = json.loads(raw)
         except ValueError:
             raise ValueError(f"not a double-quoted value: {raw}") from None
+        if not value.strip():
+            raise ValueError("an empty value")
         return value
     if raw == "" or raw != raw.strip():
         raise ValueError("an empty value or stray spaces")
@@ -244,10 +251,15 @@ def parse_matrix(text: str) -> tuple[list[Row], list[str]]:
             elif raw == ">-":
                 block = []
                 while i < len(lines) and re.match(r" {6}\S", lines[i]):
+                    if lines[i] != lines[i].rstrip():
+                        err(i + 1, f"{key}: a space at the end of the line")
                     block.append(lines[i].strip())
                     i += 1
                 if not block:
                     raise ValueError("an empty block")
+                after = next((line for line in lines[i:] if line.strip()), "")
+                if after.startswith("      "):
+                    raise ValueError("a block is lines indented by six, with no blank line inside")
                 row[key] = " ".join(block)
             else:
                 row[key] = inline_list(raw) if key in LISTS else scalar(raw)
@@ -273,6 +285,14 @@ def digest_ids(tree: Tree) -> list[str]:
 
 def has_word(text: str, word: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
+
+
+def is_record(value: str) -> bool:
+    m = RECORD.match(value)
+    try:
+        return m is not None and datetime.date.fromisoformat(m.group(1)) is not None
+    except ValueError:
+        return False
 
 
 def names_of(row_id: str) -> list[str]:
@@ -308,7 +328,8 @@ def check_web_test(tree: Tree, rel: str, title: str) -> str | None:
 
 def check_dotnet_test(tree: Tree, class_name: str, method: str) -> str | None:
     """Why the pointer is wrong, or None: the class declares the method, under a Fact or Theory that is not skipped."""
-    declared = re.compile(rf"^(\s*)public\b.*\b{re.escape(method)}\s*\(")
+    # The attributes may stand on the method's own line. Nothing before the name may be a body that only calls it.
+    declared = re.compile(rf"^(\s*)((?:\[.*\]\s*)?)public\b[^=(]*\b{re.escape(method)}\s*(?:<[^>]*>\s*)?\(")
     for rel in tree.test_classes.get(class_name, []):
         lines = tree.lines(rel)
         for n, line in enumerate(lines):
@@ -321,12 +342,14 @@ def check_dotnet_test(tree: Tree, class_name: str, method: str) -> str | None:
             )
             if owner != class_name:
                 continue
-            above = []
+            above = [m.group(2)]
             for previous in reversed(lines[:n]):  # up to the end of the member before it
+                if previous.lstrip().startswith("//"):
+                    continue
                 if not previous.strip() or previous.rstrip()[-1] in "{};":
                     break
                 above.append(previous)
-            attributes = "\n".join(a for a in above if not a.lstrip().startswith("//"))
+            attributes = "\n".join(above)
             if not TEST_ATTRIBUTE.search(attributes):
                 return "is not a test (no Fact or Theory attribute)"
             if re.search(r"\bSkip\s*=", attributes):
@@ -349,7 +372,7 @@ def check_pointer(tree: Tree, kind: str, value: str, status: str) -> str | None:
         wrong = check_dotnet_test(tree, *name.groups())
         return f"test {value} {wrong}" if wrong else None
     if kind == "record":
-        return None if RECORD.match(value) else f"a record is `YYYY-MM-DD, what and where it is kept`: {value}"
+        return None if is_record(value) else f"a record is `YYYY-MM-DD, what and where it is kept`: {value}"
     if kind == "owner":
         return None if value in tree.owner_lines else f"{value} is not a line of the owner's checklist in {SPEC}"
     # code, infra and doc are a path from the repository root, with what to look for in the file after a `#`.
@@ -358,15 +381,18 @@ def check_pointer(tree: Tree, kind: str, value: str, status: str) -> str | None:
         return f"infra evidence is a file under infra/ and its resource, `infra/…#resource`: {value}"
     if kind == "infra" and not any(f.startswith("infra/") for f in tree.files):
         return "`infra` evidence cannot make a row met before infra/ exists" if status == "met" else None
-    if kind == "code" and rel.endswith(".md"):
-        return f"a document is not code, point at it as `doc`: {value}"
+    if kind in ("code", "infra") and rel.endswith(".md"):
+        return f"a document is not {kind}, point at it as `doc`: {value}"
     if rel not in tree.files:
         return f"file not found: {rel}"
     if kind == "doc":
         if not rel.endswith(".md") or not member:
             return f"a doc is `path.md#Heading`: {value}"
         return None if member in tree.headings(rel) else f"no heading “{member}” in {rel}"
-    return None if not member or has_word(tree.text(rel), member) else f"“{member}” is not in {rel}"
+    text = tree.text(rel)
+    if kind == "infra":  # a resource named only in a comment is not declared
+        text = "\n".join(line for line in tree.lines(rel) if not line.lstrip().startswith(("#", "//")))
+    return None if not member or has_word(text, member) else f"“{member}” is not in {rel}"
 
 
 def check_closer(tree: Tree, token: str) -> str | None:

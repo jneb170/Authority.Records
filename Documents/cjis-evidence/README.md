@@ -33,7 +33,7 @@ specification fails the check until every row it was to close has been looked at
 |---|---|
 | `test` | `Class.Method`, or `web/….test.tsx#title`. A skipped test does not count |
 | `code` | A path, with `#text` that the file must hold. A document is a `doc`, not code |
-| `infra` | A Terraform or template resource, `infra/…#resource`. None makes a row met before `infra/` exists |
+| `infra` | A Terraform or template resource, `infra/…#resource`, outside a comment. None makes a row met before `infra/` exists |
 | `doc` | `path.md#Heading` |
 | `record` | `YYYY-MM-DD, what it is and where it is kept` |
 | `owner` | A line of the owner's checklist, `O1` to `O16` |
@@ -46,6 +46,10 @@ specification fails the check until every row it was to close has been looked at
   the provider or the CSA answers for a part, the row is at most `partly` and `stops_at` names their part.
 - A limitation worth writing down makes a row `partly`.
 - `duty` names the checklist line that covers it. Tests or code beside it are what the software gives the person.
+
+`cloud: both` does not by itself give a row the hand `agency`. The policy splits such a control between the agency and
+its provider. The row names the agency only where it must do something beyond using the software, and names it alone
+where the decision is the agency's (AC-3(14), AC-21, AC-22).
 
 Two readings apply throughout. "Approved" random numbers, hashes and encryption are read as approved algorithms;
 whether the module that runs them is FIPS validated is answered once, at SC-13 b. The session identifier that

@@ -228,7 +228,7 @@ controls:
       Everything between a browser and the host is sent over TLS, and plain HTTP is only redirected. No boundary
       device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key set,
       typed addresses go to Google.
-    closed_by: [1.6I PR 6, 1.6 PR 8a]
+    closed_by: [1.6I PR 6, 1.6 PR 8a, unplanned]
     evidence:
       - code: deploy/aws/Caddyfile#Strict-Transport-Security
       - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
@@ -553,8 +553,8 @@ controls:
     status: partly
     stops_at: >-
       The application logs all five kinds. Actions of the privileged accounts of the host and its database (root, the
-      database superuser) are not logged.
-    closed_by: [1.6I PR 5, 1.6 PR 7]
+      database superuser) are not logged, and no log of what is done in the database itself is planned.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
       - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
@@ -564,8 +564,10 @@ controls:
   - id: "AU-3"
     title: Each record says what, when, where, from where, the outcome and who
     cloud: provider
-    hands: [application]
-    status: met
+    hands: [application, hosting]
+    status: partly
+    stops_at: The application's records say all of it. The host, its database and the cloud account keep no such record.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: AuditBehaviorTests.A_view_writes_one_row_naming_its_record_and_the_actor
       - test: AuditSearchApiTests.AnAuditReader_FindsWhoListedAndPrintedARecord_ByItsNumber_WithEachRequestsSessionAndOutcome
@@ -667,8 +669,12 @@ controls:
   - id: "AU-8"
     title: Time stamps to a hundredth of a second, in UTC
     cloud: provider
-    hands: [application]
-    status: met
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application's records have them. The host, its database and the cloud account keep no audit records, and
+      nobody has checked the time stamps of the logs they do write.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: AuditIntegrityTests.Rows_are_MACd_when_saved_sealed_into_their_chains_and_verify
       - code: Modules.Records.Application/ReadModels/AuditLogReadModel.cs#OccurredOnUtc
@@ -702,8 +708,12 @@ controls:
   - id: "AU-11"
     title: Audit records are kept at least a year
     cloud: provider
-    hands: [application]
-    status: met
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      The application keeps its trail for the agency's time, 365 days at least. The logs of the host and its containers
+      are kept until they reach a size, not for a time.
+    closed_by: [1.6I PR 5, 1.6 PR 7, 1.6 PR 8a]
     evidence:
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
       - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
@@ -715,8 +725,8 @@ controls:
     status: partly
     stops_at: >-
       The application does, and an agency can choose to log lookups of reference data too. The host, its database and
-      the cloud account generate no audit trail that is kept.
-    closed_by: [1.6I PR 5, 1.6 PR 7]
+      the cloud account generate no audit trail that is kept, and none is planned for the database itself.
+    closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
       - test: AuditSettingsTests.Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off
@@ -2284,8 +2294,9 @@ controls:
     hands: [hosting]
     status: partly
     stops_at: >-
-      Each build fails on high and critical advisories for the .NET and front-end packages. Nothing scans the images,
-      the host or the database, and nothing runs on a schedule against what is deployed.
+      A build of the server or the front end fails on high and critical advisories for its packages, and the nightly
+      run builds both when the code has changed. Nothing scans the images, the host or the database, and nothing runs
+      on a schedule against what is deployed.
     closed_by: [1.6I PR 5, 1.6 PR 11]
     evidence:
       - code: .github/workflows/deploy.yml#NuGetAuditMode=all
@@ -2305,7 +2316,8 @@ controls:
     hands: [hosting]
     status: partly
     stops_at: >-
-      The package advisories are read fresh in each build. There is no other scan to update or to give access to.
+      The package advisories are read fresh whenever the packages are restored for a build. There is no other scan to
+      update or to give access to.
     closed_by: [1.6I PR 5, 1.6 PR 11]
     evidence:
       - code: .github/workflows/deploy.yml#NuGetAuditMode=all
@@ -2569,8 +2581,9 @@ controls:
     hands: [hosting]
     status: partly
     stops_at: >-
-      The host's firewall opens the web ports and SSH and nothing else inbound. Outbound traffic is not limited.
-    closed_by: [1.6I PR 6, 1.6 PR 8a]
+      The host's firewall opens the web ports and SSH and nothing else inbound. Outbound traffic is not limited, and
+      nothing planned limits it.
+    closed_by: [1.6I PR 6, unplanned]
     evidence:
       - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
 
@@ -2711,8 +2724,12 @@ controls:
   - id: "SC-23"
     title: The authenticity of sessions is protected
     cloud: both
-    hands: [application]
-    status: met
+    hands: [application, hosting]
+    status: partly
+    stops_at: >-
+      Browsers reach the host over TLS, and a session's cookie and tokens hold for that session and host alone. The
+      cookie crosses the hop from the proxy to the application over plain HTTP on the same host.
+    closed_by: [1.6 PR 4c]
     evidence:
       - test: ServerSessionTests.An_antiforgery_token_from_another_session_of_the_same_user_is_refused
       - test: ServerSessionTests.The_session_two_factor_and_antiforgery_cookies_are_host_prefixed_secure_and_scoped_to_the_host
@@ -2779,12 +2796,14 @@ controls:
     hands: [hosting, vendor]
     status: partly
     stops_at: >-
-      The host installs its security updates by itself, and a build fails on a known flaw in a package. The images are
-      rebuilt only when the code changes, so a flaw in a base image can stay.
+      The host installs Ubuntu's security updates by itself. Docker's are not among them, and a new kernel waits for a
+      monthly reboot by hand. Dependabot opens a pull request for a known flaw in a package. The images are rebuilt
+      only when the code changes, so a flaw in a base image can stay.
     closed_by: [1.6 PR 11, O12, O16]
     evidence:
       - code: deploy/aws/cloud-init.sh#unattended-upgrades
       - code: .github/workflows/deploy.yml#NuGetAuditMode=all
+      - code: .github/dependabot.yml
 
   - id: "SI-2 c (time frames)"
     title: Updates are installed within 15, 30, 60 or 90 days
@@ -2811,7 +2830,9 @@ controls:
     cloud: provider
     hands: [hosting]
     status: partly
-    stops_at: The packages are checked in each build. The images and the host are not checked.
+    stops_at: >-
+      Dependabot watches the packages for known flaws, and a build checks those it restores. Nothing checks which
+      updates the host and the running images are missing.
     closed_by: [1.6I PR 5, 1.6 PR 11]
     evidence:
       - code: .github/workflows/deploy.yml#NuGetAuditMode=all

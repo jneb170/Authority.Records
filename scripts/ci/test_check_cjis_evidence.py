@@ -42,7 +42,7 @@ SPEC_16 = """# 1.6
 - [ ] **O12. The vendor's written documents**
 - [x] **O15.** The agency's list
 """
-SPEC_33 = "- [ ] **PR 4: Remove.**\n- [x] **PR 3a: one half**\n- [ ] **PR 3b: the other**\n"
+SPEC_33 = "- [ ] **PR 4: Remove.**\n- [X] **PR 3a: one half**\n- [ ] **PR 3b: the other**\n"
 TESTS_CS = """namespace X.Tests;
 
 public sealed class GateTests
@@ -74,6 +74,15 @@ public sealed class GateTests
 
     [Fact]
     public void After_a_nested_class() { }
+
+    [Fact] public void On_one_line() => Shared();
+    [Fact(Skip = "later")] public void Not_now_on_one_line() => Shared();
+
+    private void Shared() { }
+
+    [Theory, InlineData("Skip")]
+    // was a Fact;
+    public void Of_a_type<T>(T value) { }
 }
 
 public sealed class OtherTests
@@ -92,6 +101,9 @@ describe.skip('a skipped group', () => {
   describe('inside it', () => {
     it('is not run either', () => {})
   })
+})
+describe.skipIf(true)('a group that may not run', () => {
+  it('may not run', () => {})
 })
 describe('the next group', () => {
   it('runs after a skipped group', () => {})
@@ -188,8 +200,19 @@ class CheckCjisEvidenceTests(unittest.TestCase):
     def test_a_theory_with_data_over_several_lines_and_a_postgres_fact_are_tests(self):
         self.assertEqual(self.check(self.ac3(evidence="test: GateTests.Refuses_each\ntest: GateTests.On_postgres"), MOBILE), [])
 
+    def test_a_test_may_stand_on_one_line_or_be_generic(self):
+        self.assertEqual(self.check(self.ac3(evidence="test: GateTests.On_one_line\ntest: GateTests.Of_a_type"), MOBILE), [])
+
+    def test_only_a_test_projects_file_holds_tests(self):
+        for path in ("X/SeedTests.cs", "X.Tests/obj/SeedTests.cs"):
+            self.write(path, "public class SeedTests\n{\n    [Fact]\n    public void Seeds() { }\n}\n")
+        self.assertIn("SeedTests.Seeds is in no test file", self.one(self.ac3(evidence="test: SeedTests.Seeds"), MOBILE))
+
     def test_a_skipped_test_and_a_method_that_is_no_test_are_reported(self):
         self.assertIn("GateTests.Not_now is skipped", self.one(self.ac3(evidence="test: GateTests.Not_now"), MOBILE))
+        self.assertIn("GateTests.Not_now_on_one_line is skipped",
+                      self.one(self.ac3(evidence="test: GateTests.Not_now_on_one_line"), MOBILE))
+        self.assertIn("GateTests.Shared is in no test file", self.one(self.ac3(evidence="test: GateTests.Shared"), MOBILE))
         for name in ("Helper", "Switched_off"):
             self.assertIn(f"GateTests.{name} is not a test", self.one(self.ac3(evidence=f"test: GateTests.{name}"), MOBILE))
 
@@ -215,7 +238,7 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         for title in ("runs in a group", "runs after a skipped group"):
             self.assertEqual(self.check(self.ac3(evidence=f"test: web/src/Lock.test.tsx#{title}"), MOBILE), [], title)
         for title, problem in (("is not run", "test not found in"), ("is switched off", "test not found in"),
-                               ("is not run either", "test is in a skipped group of")):
+                               ("is not run either", "test is in a skipped group of"), ("may not run", "test is in a skipped group of")):
             error = self.one(self.ac3(evidence=f"test: web/src/Lock.test.tsx#{title}"), MOBILE)
             self.assertIn(f"{problem} web/src/Lock.test.tsx: {title}", error)
         self.assertIn("file not found: web/src/Gone.test.tsx", self.one(self.ac3(evidence="test: web/src/Gone.test.tsx#x"), MOBILE))
@@ -239,7 +262,8 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertIn("O99 is not a line of the owner's checklist", self.one(AC3, MOBILE.replace("O15", "O99")))
         hosting = {"hands": "[hosting]"}
         self.assertEqual(self.check(self.ac3(evidence="record: 2026-12-22, restore drill, evidence bucket", **hosting), MOBILE), [])
-        self.assertIn("a record is `YYYY-MM-DD", self.one(self.ac3(evidence="record: restore drill", **hosting), MOBILE))
+        for value in ("restore drill", "2026-02-30, restore drill", "2026-12-22 restore drill"):
+            self.assertIn("a record is `YYYY-MM-DD", self.one(self.ac3(evidence=f"record: {value}", **hosting), MOBILE), value)
 
     def test_infra_evidence_resolves_once_infra_exists(self):
         row = {"hands": "[hosting]", "evidence": "infra: infra/main.tf#aws_kms_key"}
@@ -248,6 +272,8 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.write("infra/main.tf", 'resource "aws_kms_key" "db" {}\n')
         self.assertEqual(self.check(self.ac3(**row), MOBILE), [])
         self.write("infra/main.tf", "\n")
+        self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE))
+        self.write("infra/main.tf", "# aws_kms_key comes later\n  // aws_kms_key\n")
         self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE))
         for value in ("infra/main.tf", "Documents/runbook.md#Back"):
             self.assertIn("infra evidence is a file under infra/", self.one(self.partly(hands="[hosting]", evidence=f"infra: {value}"), MOBILE))
@@ -258,10 +284,13 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertIn("AC-3: is met with no evidence", self.one(self.ac3(evidence=""), MOBILE))
 
     def test_met_by_the_application_on_a_document_alone_is_reported(self):
+        self.assertIn("is met by the application without a test or code", self.one(self.ac3(evidence="record: 2026-12-22, a demo"), MOBILE))
         self.assertIn("is met by the application without a test or code", self.one(self.ac3(evidence="doc: Documents/runbook.md#Back up"), MOBILE))
 
     def test_a_document_is_not_given_as_code(self):
         self.assertIn("a document is not code", self.one(self.ac3(evidence="code: Documents/runbook.md"), MOBILE))
+        self.write("infra/steps.md", "# Steps\n")
+        self.assertIn("a document is not infra", self.one(self.ac3(hands="[hosting]", evidence="infra: infra/steps.md#Steps"), MOBILE))
 
     def test_met_by_the_hosting_needs_a_resource_or_a_record(self):
         self.assertIn("is met by the hosting without", self.one(self.ac3(hands="[hosting]", evidence="code: X/Gate.cs"), MOBILE))
@@ -313,6 +342,10 @@ class CheckCjisEvidenceTests(unittest.TestCase):
             self.assertIn(f"{token} is not `<item> PR <n>`", self.one(self.partly(closed_by=f"[{token}]"), MOBILE))
         self.assertIn("O99 is not a line", self.one(self.partly(closed_by="[O99]"), MOBILE))
 
+    def test_two_specifications_of_one_item_are_reported(self):
+        self.write("Documents/specs/1.6-another.md", SPEC_16)
+        self.assertIn("1.6 PR 8: no single specification of 1.6", self.one(self.partly(), MOBILE))
+
     def test_a_pull_request_that_is_ticked_no_longer_closes_a_row(self):
         self.assertIn("1.6 PR 1 is ticked in Documents/specs/1.6-", self.one(self.partly(closed_by="[1.6 PR 1]"), MOBILE))
         self.assertIn("1.20 PR 3a is ticked in Documents/specs/3.3-", self.one(self.partly(closed_by="[1.20 PR 3a]"), MOBILE))
@@ -355,8 +388,10 @@ class CheckCjisEvidenceTests(unittest.TestCase):
 
     def test_what_another_yaml_reader_would_read_differently_is_reported(self):
         for value in ("a: b", "a #b", "5.20", "yes", "'a'", "[a", "2026-12-22", '"a', "- a", "a ",
-                      ".inf", "-.INF", ".nan", "<<", "=", "a\t#b", "a:\tb"):
+                      ".inf", "-.INF", ".nan", "<<", "=", "a\t#b", "a:\tb",
+                      "2026-12-22 10:00", "2026-12-22T10:00:00Z", "on", "Off", "null", "~", "y", "N", '""', '" "'):
             self.assertIn("title: ", self.one(self.ac3(title=value), MOBILE).split("AC-3: ")[1], value)
+        self.assertIn("closed_by: an empty value", self.one(self.partly(closed_by='[""]'), MOBILE))
         for value in ("[application]]", "[[application]", "[{application}]", "[application,]", "application"):
             self.assertIn("hands: ", self.one(self.ac3(hands=value), MOBILE).split("AC-3: ")[1], value)
 
@@ -379,6 +414,25 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(cce.main(["--root", str(self.root)]), 1)
         self.assertEqual(out.getvalue(), f"{cce.DIGEST}: file not found\n")
+
+    def test_a_folded_block_is_whole_and_unbroken(self):
+        for block, problem in (
+            ("    stops_at: >-\n    closed_by: [O12]\n", "stops_at: an empty block"),
+            ("    stops_at: >-\n      one\n\n      # two\n    closed_by: [O12]\n", "no blank line inside"),
+            ("    stops_at: >-\n      one \n      two\n    closed_by: [O12]\n", "stops_at: a space at the end of the line"),
+        ):
+            self.assertIn(problem, "\n".join(self.check(self.ac3(status="not-met") + block, MOBILE)))
+
+    def test_the_file_opens_with_controls_and_evidence_is_a_list(self):
+        self.write(cce.MATRIX, "entries:\n" + AC3 + MOBILE)
+        self.assertIn(":1: expected `controls:`", cce.check(cce.Tree(self.root))[1][0])
+        self.assertIn("evidence: the pointers go on their own lines", self.check(AC3.replace("evidence:", "evidence: none"), MOBILE)[0])
+
+    def test_the_exit_code_says_whether_there_is_a_problem(self):
+        for entries, code in (([AC3, MOBILE], 0), ([AC3], 1)):
+            self.check(*entries)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cce.main(["--root", str(self.root)]), code)
 
     # ------------------------------------------------------------------------------------------------ the real files
 
