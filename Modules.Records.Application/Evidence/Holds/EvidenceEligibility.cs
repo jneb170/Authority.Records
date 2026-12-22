@@ -4,7 +4,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence.Items;
-using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -78,7 +77,7 @@ internal sealed class EvidenceEligibility
             {
                 var reason = same.Key.Reason;
                 var classes = same.Select(k => k.Class).ToList();
-                var before = NibrsDueReports.DayStartUtc(same.Key.TakenInBy.AddDays(1), _zone);
+                var before = AgencyTimeZone.DayStartUtc(same.Key.TakenInBy.AddDays(1), _zone);
                 return (Expression<Func<EvidenceItem, bool>>)(i => i.CustodyReason == reason && classes.Contains(i.RetentionClass) && i.SubmittedAtUtc < before);
             }).ToList());
             if (sameEnd.Key is not { } endedBy)
@@ -86,7 +85,7 @@ internal sealed class EvidenceEligibility
                 branches.Add(taken);
                 continue;
             }
-            var endedBefore = NibrsDueReports.DayStartUtc(endedBy.AddDays(1), _zone);
+            var endedBefore = AgencyTimeZone.DayStartUtc(endedBy.AddDays(1), _zone);
             branches.Add(SearchPredicates.Both(taken, i =>
                 ended.Any(e => e.PropertyItemId == i.PropertyItemId)
                 && !ended.Any(e => e.PropertyItemId == i.PropertyItemId && (e.AtUtc == null || e.AtUtc >= endedBefore))
