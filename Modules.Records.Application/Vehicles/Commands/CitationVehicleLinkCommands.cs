@@ -135,5 +135,6 @@ public sealed class CitationVehicleLinkHandlers :
             .AnyAsync(i => i.VehicleId == vehicleId, cancellationToken)
         || await _db.CitationVehicleLinks.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
-            .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken);
+            .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken)
+        || await VehicleRules.ContactsWith(_db, vehicleId).AnyAsync(cancellationToken);
 }

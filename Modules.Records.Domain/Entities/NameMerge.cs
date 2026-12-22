@@ -284,6 +284,13 @@ public static class NameMergeEntryKinds
     public const string WarrantSubject = "WarrantSubject";
 
     /// <summary>
+    /// A person on a field contact moved to the survivor (roadmap 1.17, D23); the entry's item is the contact's line and its
+    /// detail the contact's id. Left out of every count a user sees, as protection order parties are: the contact may be another
+    /// agency's, or restricted.
+    /// </summary>
+    public const string FieldContactPerson = "FieldContactPerson";
+
+    /// <summary>
     /// A person link on a vehicle moved to the survivor (roadmap 1.9, D5). Detail holds the vehicle's id. Left out of every
     /// count a user sees: the vehicle may be another agency's unidentified one, which the user cannot see.
     /// </summary>
@@ -297,14 +304,15 @@ public static class NameMergeEntryKinds
     public const string Attachment = "Attachment";
 
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
-    public static bool IsCounted(string kind) => kind is not (ProtectionOrderParty or WarrantSubject or VehiclePerson or Attachment);
+    public static bool IsCounted(string kind) =>
+        kind is not (ProtectionOrderParty or WarrantSubject or FieldContactPerson or VehiclePerson or Attachment);
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
         Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
-        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson, OrganizationContactReference, KeptContact, RemovedContact,
-        Attachment
+        EmployerReference, ProtectionOrderParty, WarrantSubject, FieldContactPerson, VehiclePerson, OrganizationContactReference, KeptContact,
+        RemovedContact, Attachment
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

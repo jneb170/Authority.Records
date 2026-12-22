@@ -156,9 +156,10 @@ internal static class VehicleRules
     /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
     /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
     /// agencies that relied on it, or from the shared property items that name it (D24). Plates, person links, status
-    /// entries and involvements (removed and unlinked ones too, which are history) count, and so do property items and
-    /// citation links (PR 7). A vehicle nothing identifies belongs to one report (D1), so the agency's own involvements and
-    /// citation links must all be on one report. The checks across agencies answer only yes or no.
+    /// entries and involvements (removed and unlinked ones too, which are history) count, and so do property items, citation
+    /// links (PR 7) and field contacts (roadmap 1.17). A vehicle nothing identifies belongs to one report (D1), so the
+    /// agency's own involvements, citation links and field contacts must all be on one report. The checks across agencies
+    /// answer only yes or no.
     /// </summary>
     public static async Task EnsureMayLoseIdentityAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
@@ -180,7 +181,8 @@ internal static class VehicleRules
                                  .AnyAsync(i => i.VehicleId == vehicle.Id && i.AgencyId != vehicle.AgencyId, cancellationToken)
                              || await db.CitationVehicleLinks.AsNoTracking()
                                  .IgnoreQueryFilters([QueryFilterNames.Agency])
-                                 .AnyAsync(l => l.VehicleId == vehicle.Id && l.AgencyId != vehicle.AgencyId, cancellationToken);
+                                 .AnyAsync(l => l.VehicleId == vehicle.Id && l.AgencyId != vehicle.AgencyId, cancellationToken)
+                             || await ContactsWith(db, vehicle.Id).AnyAsync(c => c.AgencyId != vehicle.AgencyId, cancellationToken);
         if (othersRecorded)
             throw new DomainException("vehicle.identity",
                 "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
@@ -193,7 +195,8 @@ internal static class VehicleRules
             .CountAsync(cancellationToken)
             + await db.CitationVehicleLinks.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
-                .CountAsync(l => l.VehicleId == vehicle.Id, cancellationToken);
+                .CountAsync(l => l.VehicleId == vehicle.Id, cancellationToken)
+            + await ContactsWith(db, vehicle.Id).CountAsync(cancellationToken);
         if (reports > 1)
             throw new DomainException("vehicle.identity",
                 "This vehicle is on more than one report, so its VIN, plate or owner-applied number cannot all be removed.");
@@ -210,14 +213,16 @@ internal static class VehicleRules
 
     /// <summary>
     /// D19: a vehicle any agency still relies on is not deleted: one on a report (linked), with a status entry not removed,
-    /// named by a property item not deleted (D24), or linked to a citation (PR 7). The checks look across agencies and
-    /// name none of them.
+    /// named by a property item not deleted (D24), linked to a citation (PR 7), or on a field contact (roadmap 1.17). The
+    /// checks look across agencies and name none of them; a field contact is called a report, so the refusal does not tell
+    /// someone who may not see field contacts, or this one, that there is one.
     /// </summary>
     public static async Task EnsureMayDeleteAsync(IApplicationDbContext db, Vehicle vehicle, CancellationToken cancellationToken)
     {
         if (await db.VehicleInvolvements.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
-                .AnyAsync(i => i.VehicleId == vehicle.Id, cancellationToken))
+                .AnyAsync(i => i.VehicleId == vehicle.Id, cancellationToken)
+            || await ContactsWith(db, vehicle.Id).AnyAsync(cancellationToken))
             throw new DomainException("vehicle.in-use", "This vehicle is on reports, so it cannot be deleted.");
         if (await db.PropertyItems.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
@@ -234,6 +239,26 @@ internal static class VehicleRules
             throw new DomainException("vehicle.in-use",
                 "This vehicle has a status history, so it cannot be deleted. A status entered in error is removed by a supervisor.");
     }
+
+    /// <summary>
+    /// Whether any agency's report, citation or field contact other than <paramref name="exceptContactId"/> names the vehicle:
+    /// one nothing identifies belongs to one of them only (D1).
+    /// </summary>
+    internal static async Task<bool> IsOnAReportAsync(IApplicationDbContext db, Guid vehicleId, Guid? exceptContactId, CancellationToken cancellationToken) =>
+        await db.VehicleInvolvements.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AnyAsync(i => i.VehicleId == vehicleId, cancellationToken)
+        || await db.CitationVehicleLinks.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AnyAsync(l => l.VehicleId == vehicleId, cancellationToken)
+        || await ContactsWith(db, vehicleId).AnyAsync(c => c.Id != exceptContactId, cancellationToken);
+
+    /// <summary>
+    /// Every agency's field contacts (roadmap 1.17) with the vehicle on them, whoever may see them and deleted ones included,
+    /// since one can be restored. Only for whether there is one: a contact holds a vehicle as a report does.
+    /// </summary>
+    internal static IQueryable<FieldContact> ContactsWith(IApplicationDbContext db, Guid vehicleId) =>
+        db.FieldContacts.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+            .Where(c => c.Vehicles.Any(v => v.VehicleId == vehicleId));
 
     /// <summary>
     /// The agency's required fields (D9): all of them on create; on update only those present before the save

@@ -141,6 +141,19 @@ public static class FieldContactReviewModes
     public const string Default = DetentionsAndNotableStops;
 
     public static readonly IReadOnlyList<string> Modes = [None, DetentionsAndNotableStops, DetentionsAndStops, AllContacts];
+
+    /// <summary>
+    /// Whether a submitted contact of <paramref name="kind"/> goes to the reviewers' queue under <paramref name="mode"/>. Under
+    /// <see cref="DetentionsAndNotableStops"/> no stop does yet: what makes one notable is in the stop's own answers, which
+    /// roadmap 1.17 PR 5 records and adds here.
+    /// </summary>
+    public static bool GoesToReview(string mode, FieldContactKind kind) => mode switch
+    {
+        AllContacts => true,
+        DetentionsAndStops => kind is FieldContactKind.Detention or FieldContactKind.MotorVehicleStop,
+        DetentionsAndNotableStops => kind is FieldContactKind.Detention,
+        _ => false,
+    };
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.FieldContactDisposalConfirmation"/> (D20).</summary>
