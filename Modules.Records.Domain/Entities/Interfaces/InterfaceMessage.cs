@@ -6,7 +6,8 @@ namespace Modules.Records.Domain.Entities.Interfaces;
 
 /// <summary>
 /// What became of a message (roadmap 1G.0, D9): a fixed list. <see cref="Waiting"/> is a message not yet processed, or
-/// between tries; every other value is final until a person has it processed again (PR 9).
+/// between tries; every other value is final, until a person has a held or failed one processed again
+/// (<see cref="InterfaceMessage.ProcessAgain"/>, PR 9).
 /// </summary>
 public enum InterfaceMessageOutcome
 {
@@ -223,6 +224,21 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>When it reached its outcome.</summary>
     public DateTime? ProcessedUtc { get; private set; }
 
+    /// <summary>
+    /// How many tries had been started when a person last had it processed again (PR 9); 0 when nobody has. They no longer
+    /// count toward the agency's tries, and the numbers of the tries go on from them.
+    /// </summary>
+    public int EarlierAttempts { get; private set; }
+
+    /// <summary>When a person last had it processed again (PR 9); null when nobody has.</summary>
+    public DateTime? ProcessAgainUtc { get; private set; }
+
+    /// <summary>Who last had it processed again.</summary>
+    public Guid? ProcessAgainByUserId { get; private set; }
+
+    /// <summary>The tries that count toward the agency's limit: those since it was last processed again.</summary>
+    public int CountedAttempts => Attempts - EarlierAttempts;
+
     /// <summary>Its tries, oldest first by number. Not loaded unless asked for; a try adds to it without loading it.</summary>
     public IReadOnlyCollection<InterfaceMessageAttempt> AttemptHistory => _attempts;
 
@@ -320,9 +336,9 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             AddAttempt(InterfaceAttemptResult.Abandoned, AbandonedReason, abandoned, endedUtc: null, mappingVersion: null);
             ProcessingStartedUtc = null;
         }
-        if (Attempts >= tries)
+        if (CountedAttempts >= tries)
         {
-            Fail(nowUtc, $"It was tried {Attempts} times without an outcome, the agency's limit. The reason of each try is in its history.");
+            Fail(nowUtc, $"It was tried {CountedAttempts} times without an outcome, the agency's limit. The reason of each try is in its history.");
             return false;
         }
         Attempts++;
@@ -415,12 +431,12 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         EnsureTrying();
         AddAttempt(InterfaceAttemptResult.Error, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion: null);
         ProcessingStartedUtc = null;
-        if (Attempts >= tries)
+        if (CountedAttempts >= tries)
         {
-            Fail(nowUtc, $"It was tried {Attempts} times, the agency's limit, and each try ended in an error on our side. The last: {CheckedReason(reason)}");
+            Fail(nowUtc, $"It was tried {CountedAttempts} times, the agency's limit, and each try ended in an error on our side. The last: {CheckedReason(reason)}");
             return;
         }
-        NextAttemptUtc = nowUtc + WaitAfter(Attempts);
+        NextAttemptUtc = nowUtc + WaitAfter(CountedAttempts);
     }
 
     /// <summary>The wait after <paramref name="failedTries"/> failed tries.</summary>
@@ -440,6 +456,38 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         EnsureTrying();
         AddAttempt(InterfaceAttemptResult.Error, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion: null);
         Fail(nowUtc, reason);
+    }
+
+    /// <summary>
+    /// Whether a person may have it processed again (D9, PR 9): it is held or failed, and what it carries is still kept.
+    /// Whether its connection takes messages now is the caller's to ask.
+    /// </summary>
+    public bool CanProcessAgain =>
+        Outcome is InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed && ContentDigest is not null && ContentClearedUtc is null;
+
+    /// <summary>
+    /// Puts a held or failed message back to waiting, because <paramref name="byUserId"/> says its cause is mended (D9): the
+    /// worker takes it at once, with the mapping and the crosswalk answers that are live then, and with the agency's full number
+    /// of tries. Its earlier tries stay in its history.
+    /// </summary>
+    public void ProcessAgain(Guid byUserId, DateTime nowUtc)
+    {
+        if (byUserId == Guid.Empty)
+            throw new ArgumentException("A person has a message processed again.", nameof(byUserId));
+        if (Outcome is not (InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed))
+            throw new DomainException("interface.message.not-held", "Only a message that is held or failed can be processed again.");
+        if (!CanProcessAgain)
+            throw new DomainException("interface.message.content-gone",
+                "What this message carried is no longer kept, so it cannot be processed again. Ask the other system to send it again.");
+        Outcome = InterfaceMessageOutcome.Waiting;
+        HeldCause = InterfaceHeldCause.None;
+        OutcomeReason = null;
+        Summary = null; // It says what the last try made of it.
+        ProcessedUtc = null;
+        NextAttemptUtc = null;
+        EarlierAttempts = Attempts;
+        ProcessAgainUtc = nowUtc;
+        ProcessAgainByUserId = byUserId;
     }
 
     /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>

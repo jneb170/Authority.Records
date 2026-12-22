@@ -13,6 +13,7 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
+import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
 import { NoAgencyBanner } from './NoAgencyBanner';
@@ -133,6 +134,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <InstallationNoticeBanner user={user} />
             {/* Not for a role whose agency took config.read from it: a refused read is logged, each time the tab is shown. */}
             {inAgency && hasPermission(user, Permissions.configRead) && <MaintenanceBanner />}
+            {inAgency && <InterfaceAlertBanner user={user} />}
             <SessionWarning inAgency={inAgency} />
           </>
         }

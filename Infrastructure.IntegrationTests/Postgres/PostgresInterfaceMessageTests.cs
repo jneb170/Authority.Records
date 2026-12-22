@@ -221,6 +221,104 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         Assert.False(await read.InterfaceMessageContents.AnyAsync(c => c.MessageId == id));
     }
 
+    /// <summary>The message monitor's grouping, dates and "process again" (PR 9), as PostgreSQL runs them.</summary>
+    [PostgresFact]
+    public async Task The_monitor_groups_counts_and_sends_back_on_postgres()
+    {
+        var connection = await ConnectionAsync(live: true);
+        foreach (var content in new[] { "One", "Two", "Three" })
+            await ReceiveAsync(connection, content, null);
+        await Worker().RunOnceAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromHours(7));
+        await ReceiveAsync(connection, "Four", null);
+        _time.Advance(TimeSpan.FromHours(3));
+
+        var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+        await using var db = Database.CreateAppContext();
+        async Task<IReadOnlyList<InterfaceMessageGroupDto>> GroupsAsync() =>
+            await new GetInterfaceMessageGroupsHandler(db, tenant, _time).Handle(new GetInterfaceMessageGroupsQuery(), CancellationToken.None);
+        var groups = await GroupsAsync();
+        Assert.Equal([(InterfaceMessageOutcome.Held, 3, 3, 0), (InterfaceMessageOutcome.Waiting, 1, 0, 1)],
+            groups.Select(g => (g.Outcome, g.Messages, g.CanProcessAgain, g.Late)));
+
+        var problem = Assert.Single((await new GetInterfaceAlertHandler(db, tenant, _time).Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
+        Assert.Equal((3, 0, 1, Now.AddHours(-10), Now.AddHours(-3)), (problem.Held, problem.Failed, problem.NotProcessed, problem.SinceUtc, problem.LatestUtc));
+
+        // Noon on the 21st in Chicago, and 7 PM: 01:00 UTC on the 22nd.
+        var day = new DateOnly(2026, 12, 21);
+        var traffic = await new GetInterfaceTrafficHandler(db, tenant, _time).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
+        Assert.Equal([(18, 3, 3, 0), (1, 1, 0, 1)], traffic.Rows.Select(r => (r.HourStartUtc!.Value.Hour, r.Received, r.Held, r.Waiting)));
+
+        var page = await new GetInterfaceMessagesPageHandler(db, tenant, _time)
+            .Handle(new GetInterfaceMessagesPageQuery(ReasonKey: groups[0].ReasonKey, Day: day), CancellationToken.None);
+        Assert.Equal((3, 3), (page.TotalCount, page.Items.Count));
+
+        await using var write = Database.CreateAppContext();
+        var again = await new ProcessInterfaceMessageGroupAgainHandler(write, new ActingAdmin(tenant), _time).Handle(
+            new ProcessInterfaceMessageGroupAgainCommand(connection.Id, InterfaceMessageOutcome.Held, groups[0].HeldCause, groups[0].ReasonKey!), CancellationToken.None);
+        Assert.Equal(new InterfaceProcessAgainDto(3, 0), again);
+        Assert.Equal(4, Assert.Single(await GroupsAsync()).Messages);
+        Assert.Equal(4, await Worker().RunOnceAsync(CancellationToken.None));
+    }
+
+    /// <summary>
+    /// What happens to a cause between reading it and saving it is a conflict, and then nothing of it went: the connection was
+    /// paused, or a colleague sent it back too.
+    /// </summary>
+    [PostgresFact]
+    public Task Sending_a_cause_back_conflicts_with_a_pause_on_postgres() => ConflictsAsync(paused: true);
+
+    [PostgresFact]
+    public Task Two_people_sending_a_cause_back_at_once_conflict_on_postgres() => ConflictsAsync(paused: false);
+
+    private async Task ConflictsAsync(bool paused)
+    {
+        var connection = await ConnectionAsync(live: true);
+        await ReceiveAsync(connection, "Not read", "CAD-1");
+        await using (var db = Database.CreateAppContext())
+        {
+            var held = await db.InterfaceMessages.SingleAsync();
+            held.Claim(Now, 10);
+            held.Hold(InterfaceHeldCause.Unreadable, "It cannot be read.", null, null, Now);
+            using var engine = InterfaceEngineWork.Begin();
+            await db.SaveChangesAsync();
+        }
+        var tenant = new ActingAdmin(new TestTenantProvider(Database.TenantId, Database.AgencyId));
+        await using var reading = Database.CreateAppContext();
+        var cause = Assert.Single(await new GetInterfaceMessageGroupsHandler(reading, tenant, _time).Handle(new GetInterfaceMessageGroupsQuery(), CancellationToken.None));
+        var command = new ProcessInterfaceMessageGroupAgainCommand(connection.Id, InterfaceMessageOutcome.Held, cause.HeldCause, cause.ReasonKey!);
+
+        // The handler asks the time once it has read everything, and saves after.
+        var meanwhile = new Meanwhile(_time, () =>
+        {
+            using var other = Database.CreateAppContext();
+            if (paused)
+            {
+                other.InterfaceConnections.Single(c => c.Id == connection.Id).Pause(Admin, Now);
+                other.SaveChanges();
+            }
+            else
+            {
+                new ProcessInterfaceMessageGroupAgainHandler(other, tenant, _time).Handle(command, CancellationToken.None).GetAwaiter().GetResult();
+            }
+        });
+        await using var write = Database.CreateAppContext();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            new ProcessInterfaceMessageGroupAgainHandler(write, tenant, meanwhile).Handle(command, CancellationToken.None));
+
+        await using var after = Database.CreateAppContext();
+        Assert.Equal(paused ? InterfaceMessageOutcome.Held : InterfaceMessageOutcome.Waiting, (await after.InterfaceMessages.SingleAsync()).Outcome);
+    }
+
+    private sealed class Meanwhile(TimeProvider clock, Action act) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            act();
+            return clock.GetUtcNow();
+        }
+    }
+
     private InboundMessageWorker Worker(int batchSize = 50) => new(
         _services!, new StartedLifetime(), Options.Create(new InboundMessageWorkerOptions { BatchSize = batchSize }), _time,
         NullLogger<InboundMessageWorker>.Instance);
@@ -254,6 +352,15 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
     {
         await using var db = Database.CreateAppContext();
         return await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(m => m.Id == id);
+    }
+
+    /// <summary>The database's agency, with a person signed in.</summary>
+    private sealed class ActingAdmin(TestTenantProvider tenant) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => tenant.GetJurisdictionId();
+        public Guid GetAgencyId() => tenant.GetAgencyId();
+        public Guid GetUserId() => Admin;
+        public void SetJurisdictionId(Guid jurisdictionId) => tenant.SetJurisdictionId(jurisdictionId);
     }
 
     private sealed class StartedLifetime : IHostApplicationLifetime

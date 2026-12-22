@@ -16,6 +16,7 @@ const navigate = vi.fn(({ search }: { search: (s: QueueSearch) => QueueSearch })
   return Promise.resolve();
 });
 let blocks: () => boolean = () => false;
+const followed = vi.fn();
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
   Link: ({
@@ -41,6 +42,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
         onClick?.(e);
         if (e.defaultPrevented) return;
         e.preventDefault();
+        followed(to);
         if (to === '/incoming' && search) setSearch(() => search);
       }}
     >
@@ -264,6 +266,23 @@ describe('the keys', () => {
     expect(await screen.findByText('The demo allows 10 reports.')).toBeInTheDocument();
     await user.keyboard('j');
     expect(await panel('ALARM, call 26-1003')).toBeInTheDocument();
+  });
+
+  it('keep the reviewer from the last answer’s links too while the next is on its way', async () => {
+    holds(aNewReport(), second());
+    accept.mockImplementation(answers('s1', accepted('s1')));
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    await panel('THEFT, call 26-1001');
+    await user.keyboard('a');
+    await panel('ALARM, call 26-1003');
+    accept.mockImplementation(() => new Promise(() => undefined));
+    await user.keyboard('a');
+    followed.mockClear();
+    for (const name of ['Open incident ID 90', 'Look at it again or undo it', 'Import a file'])
+      await user.click(screen.getByRole('link', { name }));
+    expect(followed).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'ALARM, call 26-1003' })).toBeInTheDocument();
   });
 
   it('do nothing once turned off', async () => {

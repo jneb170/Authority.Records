@@ -1273,6 +1273,15 @@ public static class ConfigurationKeys
     public const int MinInterfaceNoAnswerAlertMinutes = 1;
     public const int MaxInterfaceNoAnswerAlertMinutes = 60;
 
+    /// <summary>
+    /// Days a held or failed message stays in the in-app alert (1G.0 PR 9): 1 to 30, default 7. It stays in the monitor longer, as
+    /// long as what it carried is kept.
+    /// </summary>
+    public const string InterfaceAlertDays = "InterfaceAlertDays";
+    public const int DefaultInterfaceAlertDays = 7;
+    public const int MinInterfaceAlertDays = 1;
+    public const int MaxInterfaceAlertDays = 30;
+
     /// <summary>Minutes before the review queue's oldest item is flagged: 5 to 1,440, default 30.</summary>
     public const string InterfaceQueueFlagMinutes = "InterfaceQueueFlagMinutes";
     public const int DefaultInterfaceQueueFlagMinutes = 30;
