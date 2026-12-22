@@ -324,16 +324,21 @@ public sealed record SettingDefinition
     /// Whether a stored value is the default for the state: the same canonical value, or for a list the same codes in
     /// any order ("Admin,Supervisor" is the default "Supervisor,Admin").
     /// </summary>
-    public bool IsDefault(string stored, StateProfile state)
+    public bool IsDefault(string stored, StateProfile state) => SameValue(stored, Default(state));
+
+    /// <summary>
+    /// Whether two values mean the same: the same canonical form, or for a list the same codes in any order. A value is never
+    /// the same as none.
+    /// </summary>
+    public bool SameValue(string? a, string? b)
     {
-        var defaultValue = Default(state);
-        if (defaultValue is null)
+        if (a is null || b is null)
             return false;
-        var canonical = Canonical(stored);
+        var (first, second) = (Canonical(a), Canonical(b));
         if (Kind != SettingKind.ChoiceList)
-            return string.Equals(canonical, defaultValue, StringComparison.Ordinal);
+            return string.Equals(first, second, StringComparison.Ordinal);
         static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
-        return Codes(canonical).SetEquals(Codes(Canonical(defaultValue)));
+        return Codes(first).SetEquals(Codes(second));
     }
 
     /// <summary>The lowest value an agency in the state may set: the state's floor where there is one.</summary>

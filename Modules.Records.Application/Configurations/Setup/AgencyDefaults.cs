@@ -53,8 +53,9 @@ public sealed record AgencyDefaultsResult(
 /// setting counting as present (an administrator who reset it meant it), so running it again never overwrites a later
 /// change:
 /// <list type="bullet">
-/// <item>the required settings (state and time zone), and a chosen value that differs from its default; every other
-/// setting is left unset, so it follows its default;</item>
+/// <item>the required settings (state and time zone), and a chosen value that differs from what the agency would have
+/// without it (its region's value, its state's or the product's default: roadmap 3.11, D17); every other setting is left
+/// unset, so it follows that;</item>
 /// <item>the default items of each picklist that is not an official code table and has no items in the agency yet (the
 /// rule the picklists already follow when first read), so a list the agency has shaped is never added to;</item>
 /// <item>for a new agency, the starter evidence storage locations (roadmap 1.11, D10); an existing agency adds them with
@@ -118,14 +119,14 @@ public static class AgencyDefaults
         var chosenState = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(choices.State));
         var written = new List<string>();
         AgencyConfiguration? stateRow = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.AgencyState);
+        var start = (await AgencySettings.ReadForNewAsync(db, jurisdictionId, chosenState, cancellationToken)).LayersByState();
         foreach (var (key, value) in choices.Values())
         {
             if (present.Contains(key) || string.IsNullOrWhiteSpace(value))
                 continue;
             var definition = SettingsCatalog.Get(key);
             var canonical = definition.Canonical(value.Trim());
-            // A required setting is always stored; an optional one only when it is not the default.
-            if (!definition.Required && definition.IsDefault(canonical, chosenState))
+            if (!Stores(definition, canonical, start))
                 continue;
 
             var row = new AgencyConfiguration(jurisdictionId, agencyId, key, canonical);
@@ -169,6 +170,14 @@ public static class AgencyDefaults
         }
         return new AgencyDefaultsResult(agencyId, written, seeded, locations);
     }
+
+    /// <summary>
+    /// Whether setup stores a choice (roadmap 3.11, D17): a required setting always, an optional one only when a new agency
+    /// (<paramref name="start"/>) would not have that value anyway. So the product's default, chosen where the region has
+    /// another value, is stored, and the region's own value, chosen, is not.
+    /// </summary>
+    internal static bool Stores(SettingDefinition definition, string canonical, AgencyLayers start) =>
+        definition.Required || !definition.SameValue(canonical, start.Inherited(definition).Value);
 
     /// <summary>The picklists setup gives their default items: every one with defaults that is not an official code table.</summary>
     public static IEnumerable<string> SeededPicklists() =>

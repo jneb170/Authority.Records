@@ -1,15 +1,19 @@
+using System.Security.Claims;
 using Bunit;
 using MediatR;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Pages.Admin;
 using Modules.Records.UI.Services;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Admin;
 
@@ -198,6 +202,64 @@ public sealed class RegionValuePagesTests : IDisposable
         page.FindAll("button").Single(b => b.TextContent.Contains(text, StringComparison.Ordinal));
 
     private static string Squeeze(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    // ---- Setting an agency up ----
+
+    /// <summary>The classic setup form says what the new agency has from its region, and what the region leaves it to choose (D17).</summary>
+    [Fact]
+    public void The_setup_form_lists_what_the_region_gives_a_new_agency()
+    {
+        SignInWith(Permissions.AgencySetUp);
+        _context.Services.AddSingleton<IAgencyClock>(new ConfigurationsPrintSectionsTests.FakeClock());
+        _context.Services.AddSingleton<AuthenticationStateProvider>(new SignedOut());
+        _context.Services.AddSingleton<IAgencyManagementService>(new NoAgencies());
+        var setup = new Setup();
+        _context.Services.AddSingleton<IAgencySetupService>(setup);
+
+        var page = _context.Render<Agencies>();
+        page.Find("button:contains('Set up an agency')").Click();
+        Assert.Equal(
+            [
+                "Session limit: 10 (a limit: the agency may be stricter, never looser)",
+                "Close rule: Off (locked: the agency can't choose its own)",
+                "Idle lock: 20 (the agency may choose its own)",
+                "Name linking: On (one value for the whole region)",
+            ],
+            page.FindAll("li").Select(li => Squeeze(li.TextContent)));
+
+        setup.FromRegion = [];
+        page = _context.Render<Agencies>();
+        page.Find("button:contains('Set up an agency')").Click();
+        Assert.Empty(page.FindAll("li"));
+        Assert.DoesNotContain("from the region", page.Markup, StringComparison.Ordinal);
+    }
+
+    private sealed class Setup : IAgencySetupService
+    {
+        public IReadOnlyList<AgencySetupRegionValue> FromRegion { get; set; } =
+        [
+            new("Limit", "Session limit", "10", RegionLock.Limit, RegionOnly: false),
+            new("Fixed", "Close rule", "Off", RegionLock.Fixed, RegionOnly: false),
+            new("Open", "Idle lock", "20", RegionLock.None, RegionOnly: false),
+            new("Only", "Name linking", "On", RegionLock.None, RegionOnly: true),
+        ];
+
+        public Task<AgencySetupDefaults> GetDefaultsAsync() => Task.FromResult(new AgencySetupDefaults([], FromRegion, [], []));
+        public Task<AgencySetUpResult> SetUpAsync(SetUpAgencyCommand command) => throw new NotSupportedException();
+    }
+
+    private sealed class NoAgencies : IAgencyManagementService
+    {
+        public Task<List<Agency>> GetByJurisdictionAsync(Guid jurisdictionId) => Task.FromResult(new List<Agency>());
+        public Task<Agency?> GetByIdAsync(Guid id) => throw new NotSupportedException();
+        public Task<(bool Success, string? Error)> UpdateAsync(Guid id, string name, string code) => throw new NotSupportedException();
+        public Task<(bool Success, string? Error)> DeleteAsync(Guid id) => throw new NotSupportedException();
+    }
+
+    private sealed class SignedOut : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal()));
+    }
 
     private sealed class FakeSender : ISender
     {
