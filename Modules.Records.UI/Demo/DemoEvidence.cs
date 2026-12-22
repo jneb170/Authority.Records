@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Domain.Abstractions;
@@ -29,13 +30,16 @@ namespace Modules.Records.UI.Demo;
 /// witnessed and accepted into the currency safe. Each act is dated when it would have happened, before the seeding, so it is
 /// an honest late entry with its reason (D8); nothing writes a recorded time by hand. The seeder runs as the system (D19), as
 /// every seeding step does, so visibility narrows nothing it reads; permissions, the chain's rules and the save guard apply;</item>
+/// <item>one completed inventory of the main property room by the technician (PR 6, D19), with one discrepancy: the duffel bag is
+/// scanned on general shelving while the system has it in bulk storage. Counted once, when the three items are all the room holds
+/// and are where their chains left them;</item>
 /// <item>the demo agency's Supervisor role, which visitors hold, given every evidence permission the demo lets a visitor use
 /// (<see cref="SupervisorGains"/>: custody too, in the demo only, the owner's answer to the spec's question 4), written to the
 /// role's row as <see cref="DemoRelease"/> writes its own, since that row no longer follows new defaults. The separation rules
 /// still stop a visitor approving what they touched.</item>
 /// </list>
-/// Runs until every item's chain is recorded; after that, nothing it seeded is touched again (an administrator's change to the
-/// role stays), and an item someone else took in is never taken further. While a chain is unfinished, a start also gives the
+/// Runs until every item's chain is recorded and the room is counted; after that, nothing it seeded is touched again (an
+/// administrator's change to the role stays), and an item someone else took in is never taken further. While a chain is unfinished, a start also gives the
 /// Supervisor role its evidence permissions again, as
 /// <see cref="DemoRelease"/> does while its own seeding is unfinished. An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
 /// else has added to is left alone. The evidence module is on for visitors since its screens (PR 9, <see cref="DemoModules"/>), and
@@ -115,9 +119,13 @@ internal static class DemoEvidence
         try
         {
             var submitter = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(Submitter);
-            var plans = await PlansAsync(db, agencyId, submitter is null ? Guid.Empty : Guid.Parse(submitter.Id));
+            var submitterId = submitter is null ? Guid.Empty : Guid.Parse(submitter.Id);
+            var plans = await PlansAsync(db, agencyId, submitterId);
             if (plans.All(p => p.Next is null))
+            {
+                await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
                 return;
+            }
             await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
             if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
             {
@@ -147,10 +155,73 @@ internal static class DemoEvidence
                     logger.LogWarning(ex, "Demo dataset: could not add the seeded evidence for {Item}.", plan.Label);
                 }
             }
+            await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Demo dataset: could not add the seeded evidence.");
+        }
+    }
+
+    // ---- The count of the property room (PR 6) ----
+
+    /// <summary>The seeded items by their label: where each chain leaves its item, and where the count finds it.</summary>
+    private static readonly IReadOnlyDictionary<string, (string PlacedIn, string ScannedIn)> Counted =
+        new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+        {
+            ["the marijuana"] = ("MAIN-DRUG", "MAIN-DRUG"),
+            ["the duffel bag"] = ("MAIN-BULK", "MAIN-GEN"), // the one discrepancy: moved in the system, still on the shelf
+            ["the robbery cash"] = ("MAIN-CASH", "MAIN-CASH"),
+        };
+
+    /// <summary>
+    /// The technician's inventory of the main property room, once: opened, each item scanned and completed through the same commands
+    /// as anyone's, or taken up where a start that failed left it. Only while the seeded items are all the room holds and are where
+    /// their chains left them, so a visitor's own evidence is never reported missing by it.
+    /// </summary>
+    private static async Task CountSafelyAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, Guid submitterId, ILogger logger)
+    {
+        try
+        {
+            if (await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(Technician.Email) is not { } technician)
+                return;
+            var technicianId = Guid.Parse(technician.Id);
+            var begun = await db.EvidenceInventories.AsNoTracking()
+                .Where(c => c.AgencyId == agencyId && c.OpenedByUserId == technicianId)
+                .Select(c => new { c.Id, c.Status })
+                .ToListAsync();
+            if (begun.Any(c => c.Status != EvidenceInventoryStatus.Open) || !sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
+                return;
+
+            var locations = await db.EvidenceStorageLocations.AsNoTracking().Where(l => l.AgencyId == agencyId)
+                .ToDictionaryAsync(l => l.Code, l => new { l.Id, l.Path });
+            if (!locations.TryGetValue("MAIN", out var room))
+                return;
+            var placed = await db.EvidenceItems.AsNoTracking()
+                .Where(i => i.AgencyId == agencyId && i.LocationId != null
+                    && db.EvidenceStorageLocations.Any(l => l.Id == i.LocationId && l.Path.StartsWith(room.Path)))
+                .Select(i => new { i.Id, i.LocationId })
+                .ToDictionaryAsync(i => i.Id, i => i.LocationId!.Value);
+            var items = (await PlansAsync(db, agencyId, submitterId)).Where(p => p.Item is not null).ToList();
+            if (items.Count != Counted.Count || placed.Count != Counted.Count || !items.All(p =>
+                    locations.TryGetValue(Counted[p.Label].PlacedIn, out var at) && placed.TryGetValue(p.Item!.Id, out var isIn) && isIn == at.Id))
+                return;
+
+            var countId = begun.Count > 0 ? begun[0].Id : Guid.Empty;
+            await AsAsync(sp, Technician.Email, async scope =>
+            {
+                var sender = scope.GetRequiredService<ISender>();
+                if (countId == Guid.Empty)
+                    countId = (await sender.Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Inventory, room.Id))).Id;
+                foreach (var plan in items)
+                    await sender.Send(new RecordInventoryScansCommand(countId, locations[Counted[plan.Label].ScannedIn].Id, [plan.Item!.TagNumber]));
+                await sender.Send(new CompleteEvidenceInventoryCommand(countId));
+            });
+            logger.LogInformation("Demo dataset: counted the main property room, with one discrepancy.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not count the seeded evidence.");
         }
     }
 

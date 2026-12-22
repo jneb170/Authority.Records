@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Common.Behaviors;
 
@@ -119,8 +120,10 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
             + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceInventories, userId, cutoff, cancellationToken)
             + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
-            + await ResponsesLoadedSince(userId, cutoff, cancellationToken);
+            + await ResponsesLoadedSince(userId, cutoff, cancellationToken)
+            + await ScansRecordedSince(userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -151,8 +154,10 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceInventories, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.
         if (perCreator.Values.Sum() < sharedLimit)
@@ -201,6 +206,26 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
             perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
+    }
+
+    /// <summary>
+    /// The lines the user's scans added to evidence counts (roadmap 1.11, D19), a full batch of them as one create: they are never
+    /// deleted and need no item, so nothing else bounds them. Read through the tenant and agency filters, as the responses are.
+    /// </summary>
+    private async Task<int> ScansRecordedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        await _db.EvidenceInventoryLines
+            .CountAsync(l => l.RecordedByUserId == userId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null, cancellationToken)
+        / EvidenceInventory.MaxScans;
+
+    private async Task AddScansByRecorder(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.EvidenceInventoryLines
+            .Where(l => l.JurisdictionId == jurisdictionId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null)
+            .GroupBy(l => l.RecordedByUserId)
+            .Select(g => new { RecordedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.RecordedBy] = perCreator.GetValueOrDefault(row.RecordedBy) + row.Count / EvidenceInventory.MaxScans;
     }
 
     private static Task<int> CountSince<T>(

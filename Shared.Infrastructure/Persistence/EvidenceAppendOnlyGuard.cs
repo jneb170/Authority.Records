@@ -13,8 +13,9 @@ namespace Shared.Infrastructure.Persistence;
 /// the PostgreSQL triggers of PR 3a's second part catch it.
 /// </summary>
 /// <remarks>
-/// Later PRs add their insert-only types (holds and releases in PR 4, sign-offs, decisions and outcomes in PR 5a, inventory lines
-/// in PR 6) to <see cref="AppendOnlyTypes"/>, and their never-deleted types to <see cref="NeverDeletedTypes"/>.
+/// Later PRs add their insert-only types (holds and releases in PR 4, sign-offs, decisions and outcomes in PR 5a) to
+/// <see cref="AppendOnlyTypes"/>, and their never-deleted types to <see cref="NeverDeletedTypes"/> with what is fixed of each.
+/// A count (D19) is held the same way: its lines are insert-only and saved only with it, and once closed it never changes.
 /// </remarks>
 internal static class EvidenceAppendOnlyGuard
 {
@@ -22,12 +23,17 @@ internal static class EvidenceAppendOnlyGuard
     internal static readonly IReadOnlySet<Type> AppendOnlyTypes = new HashSet<Type>
     {
         typeof(EvidenceCustodyEvent),
+        typeof(EvidenceInventoryLine),
     };
 
-    /// <summary>Rows never deleted or soft deleted; their state columns change only with an event of their own.</summary>
+    /// <summary>
+    /// Rows never deleted or soft deleted: an item's state columns change only with an event of its own, a count's only while it is
+    /// open.
+    /// </summary>
     internal static readonly IReadOnlySet<Type> NeverDeletedTypes = new HashSet<Type>
     {
         typeof(EvidenceItem),
+        typeof(EvidenceInventory),
     };
 
     /// <summary>
@@ -50,6 +56,26 @@ internal static class EvidenceAppendOnlyGuard
         nameof(EvidenceItem.SubmittedAtUtc),
     ];
 
+    /// <summary>What a count is, fixed when it is opened (D19): its tenant, kind, location, people and what was expected.</summary>
+    internal static readonly IReadOnlyList<string> FixedInventoryProperties =
+    [
+        nameof(EvidenceInventory.JurisdictionId),
+        nameof(EvidenceInventory.AgencyId),
+        nameof(EvidenceInventory.RecordNumber),
+        nameof(EvidenceInventory.Kind),
+        nameof(EvidenceInventory.LocationId),
+        nameof(EvidenceInventory.LocationPath),
+        nameof(EvidenceInventory.SubtreePath),
+        nameof(EvidenceInventory.OpenedByUserId),
+        nameof(EvidenceInventory.OpenedByName),
+        nameof(EvidenceInventory.OpenedAtUtc),
+        nameof(EvidenceInventory.ConductorUserId),
+        nameof(EvidenceInventory.ConductorName),
+        nameof(EvidenceInventory.WitnessUserId),
+        nameof(EvidenceInventory.WitnessName),
+        nameof(EvidenceInventory.ExpectedCount),
+    ];
+
     /// <summary>
     /// The item's columns that change without a custody event: its notes (D4) and what the save itself stamps (versions, who
     /// changed it). Every other column of an item is its state, which moves only with an event (D25).
@@ -70,6 +96,7 @@ internal static class EvidenceAppendOnlyGuard
     public static IReadOnlyCollection<Guid> Apply(ChangeTracker tracker)
     {
         var added = CheckEventsMoveWithTheirItems(tracker);
+        CheckLinesMoveWithTheirCounts(tracker);
 
         foreach (var entry in tracker.Entries())
         {
@@ -78,7 +105,9 @@ internal static class EvidenceAppendOnlyGuard
 
             var type = entry.Metadata.ClrType;
             if (AppendOnlyTypes.Contains(type))
-                throw Refused($"An entry of the chain of custody ({type.Name}) is never changed or deleted; record a correction instead.");
+                throw Refused(type == typeof(EvidenceInventoryLine)
+                    ? "A line of an evidence count is never changed or deleted; scan the tag again."
+                    : $"An entry of the chain of custody ({type.Name}) is never changed or deleted; record a correction instead.");
 
             if (entry.Metadata.IsOwned() && entry.Metadata.FindOwnership()?.PrincipalEntityType.ClrType is { } owner
                 && NeverDeletedTypes.Contains(owner))
@@ -86,12 +115,14 @@ internal static class EvidenceAppendOnlyGuard
 
             if (!NeverDeletedTypes.Contains(type))
                 continue;
+            var isCount = type == typeof(EvidenceInventory);
+            var ends = isCount ? "it is completed or cancelled" : "its custody ends by a disposition";
             if (entry.State == EntityState.Deleted)
-                throw Refused($"An {type.Name} is never deleted; its custody ends by a disposition.");
+                throw Refused($"An {type.Name} is never deleted; {ends}.");
             if (entry.Property(nameof(AggregateRoot.IsDeleted)) is { IsModified: true, CurrentValue: true })
-                throw Refused($"An {type.Name} is never soft deleted; its custody ends by a disposition.");
-            if (FixedItemProperties.FirstOrDefault(p => entry.Property(p).IsModified && !Equals(entry.Property(p).OriginalValue, entry.Property(p).CurrentValue)) is { } changed)
-                throw Refused($"An {type.Name}'s {changed} is fixed when it is taken in.");
+                throw Refused($"An {type.Name} is never soft deleted; {ends}.");
+            if ((isCount ? FixedInventoryProperties : FixedItemProperties).FirstOrDefault(p => Changes(entry.Property(p))) is { } changed)
+                throw Refused($"An {type.Name}'s {changed} is fixed when it is {(isCount ? "opened" : "taken in")}.");
         }
         return added;
     }
@@ -133,6 +164,38 @@ internal static class EvidenceAppendOnlyGuard
             throw Refused("A custody event is saved only with its item, whose state it moves (D25).");
         return addedEvents.Select(e => e.Id).ToList();
     }
+
+    /// <summary>
+    /// D19: a count's lines are saved only with it, every line once, so a scan always moves the count's row version and conflicts with
+    /// a completion at the same moment; and a count already completed or cancelled when it was read takes no line and no change.
+    /// </summary>
+    private static void CheckLinesMoveWithTheirCounts(ChangeTracker tracker)
+    {
+        var added = tracker.Entries<EvidenceInventoryLine>()
+            .Where(e => e.State == EntityState.Added)
+            .GroupBy(e => e.Entity.EvidenceInventoryId)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Entity.Sequence).Order().ToList());
+
+        foreach (var entry in tracker.Entries<EvidenceInventory>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+                continue;
+            if (entry.State == EntityState.Modified
+                && (EvidenceInventoryStatus)entry.Property(nameof(EvidenceInventory.Status)).OriginalValue! != EvidenceInventoryStatus.Open)
+                throw Refused("A completed or cancelled evidence count never changes (D19).");
+            var before = entry.State == EntityState.Added ? 0 : (int)entry.Property(nameof(EvidenceInventory.LastSequence)).OriginalValue!;
+            var after = entry.Entity.LastSequence;
+            var recorded = added.Remove(entry.Entity.Id, out var sequences) ? sequences : [];
+            if (after < before || !recorded.SequenceEqual(Enumerable.Range(before + 1, after - before)))
+                throw Refused("An evidence count and its lines are saved together, every line once (D19).");
+        }
+
+        if (added.Count > 0)
+            throw Refused("A line of an evidence count is saved only with its count (D19).");
+    }
+
+    private static bool Changes(PropertyEntry property) =>
+        property.IsModified && !Equals(property.OriginalValue, property.CurrentValue);
 
     private static InvalidOperationException Refused(string message) => new(message);
 }

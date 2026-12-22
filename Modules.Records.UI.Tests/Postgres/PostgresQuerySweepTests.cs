@@ -861,6 +861,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
             Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
             output.WriteLine($"Evidence: {runs + 5} requests.");
+            await SweepCountsAsync(tech, locations["MAIN"], locations["MAIN-GEN"], tag);
         }
         finally
         {
@@ -868,6 +869,46 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             if (now.IsSwitchedOn != module.IsSwitchedOn)
                 await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
         }
+    }
+
+    /// <summary>
+    /// Counts (roadmap 1.11 PR 6): one of the property room opened, scanned and completed, read by each kind of outcome, and the
+    /// list of them with every sort both ways and each filter. The sweep's item is out at the laboratory, so its tag is unexpected.
+    /// </summary>
+    private async Task SweepCountsAsync(ApiClient tech, Guid room, Guid shelf, string tag)
+    {
+        var count = (await ReadOkAsync(await tech.PostAsync("/api/v1/evidence-inventories", new { kind = "Inventory", locationId = room }),
+            "POST /api/v1/evidence-inventories", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await tech.PostAsync($"/api/v1/evidence-inventories/{count}/scans", new { locationId = shelf, tags = new[] { tag, "SWEEP-STRAY" } }), "scans");
+        await GetOkAsync(tech, $"/api/v1/evidence-inventories/{count}?show=StillToFind");
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsync($"/api/v1/evidence-inventories/{count}/complete")).StatusCode);
+
+        var runs = 0;
+        foreach (var show in Enum.GetNames<Modules.Records.Application.Evidence.Inventories.EvidenceInventoryShow>())
+        {
+            var lines = PageItems((await GetOkAsync(tech, $"/api/v1/evidence-inventories/{count}?show={show}&pageSize={ListPaging.MaxPageSize}")).GetProperty("lines"));
+            Assert.Equal(show is "Discrepancies" or "All", lines.Any(l => l.GetProperty("tagNumber").GetString() == tag));
+            runs++;
+        }
+        foreach (var sort in ConstantsOf(typeof(Modules.Records.Application.Evidence.Inventories.EvidenceInventorySortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                Assert.Contains(PageItems(await GetOkAsync(tech, $"/api/v1/evidence-inventories?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}")),
+                    c => c.GetProperty("id").GetGuid() == count);
+                runs++;
+            }
+        }
+        foreach (var (filter, listed) in new[]
+                 {
+                     ("status=Completed", true), ("status=Open", false), ("kind=Inventory", true), ($"locationId={room}", true), ($"locationId={shelf}", false),
+                 })
+        {
+            Assert.Equal(listed, PageItems(await GetOkAsync(tech, $"/api/v1/evidence-inventories?{filter}&pageSize={ListPaging.MaxPageSize}"))
+                .Any(c => c.GetProperty("id").GetGuid() == count));
+            runs++;
+        }
+        output.WriteLine($"Evidence counts: {runs + 4} requests.");
     }
 
     /// <summary>

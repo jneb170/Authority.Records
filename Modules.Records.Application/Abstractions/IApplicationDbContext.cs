@@ -162,6 +162,12 @@ public interface IApplicationDbContext
 
     /// <summary>Evidence items' chains of custody (roadmap 1.11, D6): insert-only; the save refuses a change or a delete.</summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents { get; }
+
+    /// <summary>The agency's inventories and audits of its evidence (roadmap 1.11, D19): never deleted, and never changed once closed.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories { get; }
+
+    /// <summary>The lines of those counts (roadmap 1.11, D19): insert-only; the save refuses a change or a delete.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
