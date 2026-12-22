@@ -20,9 +20,10 @@ internal static class DemoModules
     /// merge. Warrants (roadmap 1.16) left the list with their React screens (PR 5), Reports (roadmap 1.21) with theirs
     /// (PR 6), Records release (roadmap 1.19) is on with its screens (PR 5) and its seeded requests, and Property and evidence
     /// (roadmap 1.11) with its React screens (its PR 9) and its seeded items. Interfaces (roadmap 1G.0) is on the list from
-    /// its PR 1 (the connections and their routes) until its screens (PR 6) merge.
+    /// its PR 1 (the connections and their routes) until its screens (PR 6) merge, and Field contacts (roadmap 1.17) from its
+    /// PR 2 until its screens (PR 8a) merge.
     /// </summary>
-    public static readonly IReadOnlyList<string> WithoutScreens = [ModuleCatalog.Interfaces];
+    public static readonly IReadOnlyList<string> WithoutScreens = [ModuleCatalog.Interfaces, ModuleCatalog.FieldContacts];
 
     /// <summary>The modules the demo agency has switched off: those configured, and those without screens.</summary>
     public static IReadOnlyList<string> Disabled(string? value) => [.. Parse(value).Union(WithoutScreens, StringComparer.Ordinal)];

@@ -69,7 +69,7 @@ public static class EditedRoleDefaultsGrant
     /// <summary>
     /// Gives each edited role what it lacks of <paramref name="grants"/> (a role, a permission, and a permission the role must
     /// hold for it), as described above, unless the agency took it off; shared with later steps of the same kind
-    /// (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>, <see cref="EditedRoleEvidenceGrant"/>).
+    /// (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>, <see cref="EditedRoleEvidenceGrant"/>, <see cref="EditedRoleFieldContactGrant"/>).
     /// </summary>
     /// <param name="onlyWithAgencyWide">
     /// The permission a role must hold counts only when held agency-wide: a role the agency narrowed to part of it is left

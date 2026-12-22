@@ -58,9 +58,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-380 | `AuditRead` (307), `AuditManage` (314), `All` (342), `Retired` (376) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-395 | `AuditRead` (321), `AuditManage` (328), `All` (356), `Retired` (391) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-226 | `AllowedFor` (153), `Grant` (181) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-384 | `RestrictedAccess` (275), `For` (317), `ScopeFor` (325), `LockedFor` (329) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-398 | `RestrictedAccess` (289), `For` (331), `ScopeFor` (339), `LockedFor` (343) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-149 | `ITargetsRecords` (19), `RecordTarget` (87), `CreatesRecordAttribute` (141), `ScopeCheckedInHandlerAttribute` (149) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
@@ -71,7 +71,7 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 403-510 | `For` (403) | The only map from permissions to flags. Digest. |
+| `Abstractions/RecordAccess.cs` | 416-526 | `For` (416) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 690-729 | `ReadToDecide` (690) | And `WhereVisibleTo`. Digest. |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
@@ -80,7 +80,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Persistence/AppDbContext.cs` | 650-793 | `SaveChangesAsync` (650), `Collect` (773), `ApplyAsync` (786) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1422-1466 | `ApplyGlobalFilters` (1422) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 1428-1472 | `ApplyGlobalFilters` (1428) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 135-259 | `Collect` (135), `ApplyAsync` (259) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

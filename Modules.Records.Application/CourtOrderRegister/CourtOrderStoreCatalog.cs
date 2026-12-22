@@ -218,6 +218,7 @@ public static class CourtOrderStoreCatalog
         new("LocationReadModels", CourtOrderStoreClass.Copy, "Locations"),
         new("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems"),
         new("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles"),
+        new("FieldContactReadModels", CourtOrderStoreClass.Copy, "FieldContacts"),
 
         // ---- Report facts (roadmap 1.21, D13 and D33): copies the fact builder writes from the records ----
         new("IncidentFacts", CourtOrderStoreClass.Copy, Incidents),
@@ -294,6 +295,15 @@ public static class CourtOrderStoreCatalog
         // kept by name in it (owner, 9 December 2026).
         new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
         new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
+        // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
+        // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
+        // a contact (D20) walks them too. The candidate search does not list contacts yet: 1.17 PR 3 adds them beside the
+        // warrants, before any request can write one.
+        new("FieldContacts", CourtOrderStoreClass.OtherRecord, null, "LocationDetail", "LegalBasis", "Narrative", "ReturnReason", "DeleteReason"),
+        new("FieldContactPersons", CourtOrderStoreClass.OtherRecord, "FieldContacts", "DescriptionAtTime"),
+        new("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features"),
+        new("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis"),
+        new("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts"),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
         // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),

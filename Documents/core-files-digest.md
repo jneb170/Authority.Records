@@ -9,7 +9,7 @@ member now: `grep -n 'MemberName' <file>`, then read about 60 lines from there (
 `limit`, or `sed -n 'A,Bp'`). If you change one of these files in a way that moves a member by more than
 a screen, update the ranges here in the same PR.
 
-## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,656 lines)
+## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,662 lines)
 
 The one EF Core context for records. **Transient**: every MediatR handler gets its own (do not make it scoped).
 A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (279 lines).
@@ -30,7 +30,7 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (2
 | 1205-1242 | `AssignSqliteRecordNumbers` | Record numbers on SQLite (tests); PostgreSQL uses identity columns. |
 | 1265-1326 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
 | 1329-1412 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
-| **1422-1473** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
+| **1428-1479** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
 | 1475-1654 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
 
 `AppDbContext.Visibility.cs`: `ApplyVisibilityFilters` (24; a case's restrictions through `CaseRestrictionsAllow`, its
@@ -53,23 +53,23 @@ the record types the user can read, deleted records only for those who may see t
 | 590-677 | `WhereNameAllows` (590), `HiddenNamesAsync` (600), `NameAllows` (620), `RecordSeen` (637), `RecordInScope` (643), `InlineRecordSeen` (649), `ReplaceParameter` (674) | Names hidden because of the records they appear on. |
 | 690-799 | `ReadToDecide` overloads (incident 690, arrest 696, citation 702, case 711, name 721, release copy 729, pseudonym 741, name involvement 751, location 760, arrest and citation name snapshots 764, 770, warrant 780, protection order 789), `WhereVisibleTo` for `ReleaseCopy` (795) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 679-688. |
 
-## `Modules.Records.Application/Abstractions/RecordAccess.cs` (635 lines)
+## `Modules.Records.Application/Abstractions/RecordAccess.cs` (652 lines)
 
 `public sealed class RecordAccess` (50): an immutable snapshot of what the signed-in user may see, built once per
 query from the user's permissions and scopes. Read the class comment (7-48) first.
 
 | Lines | Member | What it is |
 |---|---|---|
-| 50-110 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles, calls for service), the deleted-types flags and the restriction sources. |
-| 112-200 | `ScopeFor` (117), `Effective` (120), `ReadScopeOf` (138), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
-| 197-275 | restricted-access qualification, `UnqualifiedOn` (220), `UnqualifiedOnCase` (239), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. |
-| 310-319 | `WithRestrictionSources` | The context supplies the tables the check reads. |
-| 321-390 | `AgencyId`, `UserId`, `CanRead*`, `QualifiesForUnownedJuvenile` (362) and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); a call about a child, which no unit owns, needs `restricted.juvenile` at any scope; the deleted flags need the type's delete permission as well (D30). |
-| **403-510** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
-| 512-573 | `AllOf` (517), `CanReadOwner` (529), `CanSeeDeletedOwner` (547), owner-type lists, `DeletedRecordTypes` (574) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
-| 588-635 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
+| 50-114 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles, calls for service, field contacts), the deleted-types flags and the restriction sources. |
+| 116-204 | `ScopeFor` (121), `Effective` (124), `ReadScopeOf` (142), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
+| 200-278 | restricted-access qualification, `UnqualifiedOn` (223), `UnqualifiedOnCase` (242), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. |
+| 313-323 | `WithRestrictionSources` | The context supplies the tables the check reads. |
+| 325-402 | `AgencyId`, `UserId`, `CanRead*`, `QualifiesForUnownedJuvenile` (366) and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); a call about a child, which no unit owns, needs `restricted.juvenile` at any scope; the deleted flags need the type's delete permission as well (D30). |
+| **416-526** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
+| 528-603 | `AllOf` (533), `CanReadOwner` (545), `CanSeeDeletedOwner` (563), owner-type lists, `DeletedRecordTypes` (590) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
+| 605-652 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
-## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,284 lines)
+## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,282 lines)
 
 `internal static class`. Keeps record restrictions (Juvenile flag and the rest) and access grants current inside the
 save that changes them, in that save's transaction: if it fails the save fails, so no record is committed visible
@@ -80,13 +80,13 @@ it). It reads past every query filter (it decides, it never shows).
 |---|---|---|
 | 29-119 | class comment, `Touched` (32) | What a save touched: incidents, arrests, citations, names, narratives, and which parts a user took. |
 | **135-249** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report, arrestee, offender, link, a name's birth date, merge or relink). |
-| **259-299** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 518, `AddLinkedAsync` 557), recompute the flags (`StampAsync` 641), audit each flag change (`AuditRow` 979), write grants (`GrantWriter` 1006). |
+| **259-299** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 518, `AddLinkedAsync` 557), recompute the flags (`StampAsync` 639), audit each flag change (`AuditRow` 977), write grants (`GrantWriter` 1004). |
 | 308-412 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
 | 415-511 | `EverythingAsync` (415), `SyncAccessListGrantsAsync` (448), `BackfillContributorsAsync` (479) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
-| 588-685 | `RulesAsync` (588), `AroundUtc`, `OccurrenceDates`, `StampAsync` (641) | The agency's juvenile age and restricting roles; flag recompute. |
-| 692-803 | `RecordFacts`, `FactsCache` (698), `EndOrphanedListsAsync` (733), `LockRecordsAsync` (789) | Per-record facts the rules read; ending access lists a record no longer needs. |
-| 808-977 | `JuvenileIncidentsAsync` (808), `JuvenileArrestsAsync` (882), `JuvenileCitationsAsync` (921), `BirthsAsync` (952), `NibrsAgeHigh` (963), `NarrativeOwnersAsync` (966) | The Juvenile rule per record type. |
-| 1006-1283 | `GrantWriter` (1006): `EnsureAsync` 1024, `SeenBeforeAsync` 1042, `AddAuthorsAsync` 1111, `SyncCaseGrantsAsync` 1149, `SyncOfficerGrantsAsync` 1231 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
+| 588-683 | `RulesAsync` (588), `AroundUtc`, `OccurrenceDates`, `StampAsync` (639) | The agency's juvenile age and restricting roles; flag recompute. |
+| 690-801 | `RecordFacts`, `FactsCache` (696), `EndOrphanedListsAsync` (731), `LockRecordsAsync` (787) | Per-record facts the rules read; ending access lists a record no longer needs. |
+| 806-975 | `JuvenileIncidentsAsync` (806), `JuvenileArrestsAsync` (880), `JuvenileCitationsAsync` (919), `BirthsAsync` (950), `NibrsAgeHigh` (961), `NarrativeOwnersAsync` (964) | The Juvenile rule per record type. |
+| 1004-1281 | `GrantWriter` (1004): `EnsureAsync` 1022, `SeenBeforeAsync` 1040, `AddAuthorsAsync` 1109, `SyncCaseGrantsAsync` 1147, `SyncOfficerGrantsAsync` 1229 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
 
 ## Also read before changing one of these
 

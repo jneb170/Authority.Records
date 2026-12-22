@@ -220,7 +220,7 @@ internal static class CallDays
 {
     /// <summary>The agency's own time zone, as the inbound worker reads a call's times in it.</summary>
     public static async Task<TimeZoneInfo> ZoneAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
-        AgencyTimeZone.FromConfigValue((await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).StoredValue(ConfigurationKeys.TimeZoneId));
+        AgencyTimeZone.FromConfigValue((await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.TimeZoneId));
 
     /// <summary>When <paramref name="day"/> begins in <paramref name="zone"/>.</summary>
     public static DateTime StartUtc(DateOnly day, TimeZoneInfo zone) =>

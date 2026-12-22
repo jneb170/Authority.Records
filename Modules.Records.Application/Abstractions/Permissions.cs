@@ -143,6 +143,20 @@ public static class Permissions
     /// <summary>Delete and restore a warrant entered in error before anything was recorded on it (D25). Supervisory.</summary>
     public const string WarrantDelete = "warrant.delete";
 
+    // Field contacts (roadmap 1.17, D16): observations, consensual encounters, detentions and motor vehicle stops, kept apart
+    // from incident reports. Reading records in general is not enough to see one.
+    public const string FieldContactRead = "fieldcontact.read";
+    /// <summary>Record contacts and change one's own (D10); another officer's needs <see cref="FieldContactReview"/>.</summary>
+    public const string FieldContactWrite = "fieldcontact.write";
+    /// <summary>
+    /// The review queue, changes to others' drafts and to reviewed contacts, late links and the reporting officer (D8, D10, D11).
+    /// </summary>
+    public const string FieldContactReview = "fieldcontact.review";
+    /// <summary>Delete and restore a contact entered in error, and see deleted ones (D10). Supervisory.</summary>
+    public const string FieldContactDelete = "fieldcontact.delete";
+    /// <summary>Holds, the retention queue and disposal (D19, D20): a records duty.</summary>
+    public const string FieldContactManage = "fieldcontact.manage";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the home
     // page built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -351,6 +365,7 @@ public static class Permissions
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
+        FieldContactRead, FieldContactWrite, FieldContactReview, FieldContactDelete, FieldContactManage,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsRoute, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,

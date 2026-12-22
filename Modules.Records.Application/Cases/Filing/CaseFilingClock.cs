@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -72,19 +73,20 @@ internal static class CaseFilingClock
             .ToLookup(a => a.IncidentId);
 
         // Arrest times are UTC instants (#134 step 4). Agency zones are read only for rows not yet backfilled.
-        var agencyIds = arrests.SelectMany(g => g).Any(a => a.ArrestedAtUtc is null)
-            ? cases.Select(c => c.AgencyId).Distinct().ToList()
-            : [];
-        var zones = (await db.AgencyConfigurations.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.Agency])
-                .Where(c => agencyIds.Contains(c.AgencyId) && c.Key == ConfigurationKeys.TimeZoneId)
-                .Select(c => new { c.AgencyId, c.Value })
-                .ToListAsync(cancellationToken))
-            .GroupBy(c => c.AgencyId)
-            .ToDictionary(g => g.Key, g => AgencyTimeZone.FromConfigValue(g.First().Value));
-        TimeZoneInfo ZoneOf(Guid agencyId) => zones.TryGetValue(agencyId, out var z) ? z : AgencyTimeZone.FromConfigValue(null);
+        var zones = arrests.SelectMany(g => g).Any(a => a.ArrestedAtUtc is null)
+            ? await ZonesAsync(db, cases.Select(c => c.AgencyId).ToHashSet(), cancellationToken)
+            : null;
 
-        return cases.ToDictionary(c => c.Id, c => Compute(filings[c.Id].ToList(), arrests[c.IncidentId].ToList(), ZoneOf(c.AgencyId)));
+        return cases.ToDictionary(
+            c => c.Id,
+            c => Compute(filings[c.Id].ToList(), arrests[c.IncidentId].ToList(), zones is null ? TimeZoneInfo.Utc : zones[c.AgencyId]));
+    }
+
+    private static async Task<IReadOnlyDictionary<Guid, TimeZoneInfo>> ZonesAsync(
+        IApplicationDbContext db, IReadOnlySet<Guid> agencyIds, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAgenciesAsync(db, agencyIds, [ConfigurationKeys.TimeZoneId], anyJurisdiction: false, cancellationToken);
+        return agencyIds.ToDictionary(a => a, a => AgencyTimeZone.FromConfigValue(settings.For(a).Effective(ConfigurationKeys.TimeZoneId)));
     }
 
     /// <summary>The live arrests behind <paramref name="links"/>, of any agency in the jurisdiction (an arrest by another agency still needs filing).</summary>

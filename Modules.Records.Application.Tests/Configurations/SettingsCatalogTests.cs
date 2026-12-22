@@ -1,5 +1,6 @@
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Vehicles;
@@ -155,6 +156,9 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.BlotterTimePrecision)]
     [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
     [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords)]
+    [InlineData(ConfigurationKeys.FieldContactReview)]
+    [InlineData(ConfigurationKeys.FieldContactDisposalConfirmation)]
+    [InlineData(ConfigurationKeys.FieldContactSearchPurpose)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -184,6 +188,9 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
             ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
             ConfigurationKeys.PublicStatisticsRestrictedRecords => ReportSettingValues.RestrictedRecordChoices,
+            ConfigurationKeys.FieldContactReview => FieldContactReviewModes.Modes,
+            ConfigurationKeys.FieldContactDisposalConfirmation => FieldContactDisposalConfirmations.All,
+            ConfigurationKeys.FieldContactSearchPurpose => FieldContactSearchPurposes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -478,6 +485,60 @@ public sealed class SettingsCatalogTests
         Assert.Equal(expected, await ReadAsync(db, agencyId, key));
     }
 
+    /// <summary>
+    /// The readers that acted on the agency's own row until roadmap 3.11 PR 3, and now on the value in use, answer as they
+    /// did: the warrants', protection orders' and court orders' adult age and time zone, the orders' warning window, the
+    /// hot spots' floor, which a stored value above the range raises to the largest and never lowers to the default, and the
+    /// day an interface's agreement is judged on: at half past midnight in Dallas it is still the day before further west.
+    /// </summary>
+    [Theory]
+    [InlineData("TX", null, null, 17, "America/Chicago")]
+    [InlineData("TX", "16", "Mountain Standard Time", 17, "America/Denver")]
+    [InlineData("TX", " 19 ", "Mars/Olympus", 19, "America/Chicago")]
+    [InlineData("NV", null, " America/Los_Angeles ", 18, "America/Los_Angeles")]
+    [InlineData("NV", "17", "", 17, "America/Chicago")]
+    [InlineData("NV", "x", null, 18, "America/Chicago")]
+    public async Task The_readers_that_took_the_stored_row_answer_as_they_did(
+        string agencyState, string? storedAge, string? storedZone, int adultAge, string zone)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        void Store(string key, string? value)
+        {
+            if (value is not null)
+                db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, value));
+        }
+        Store(ConfigurationKeys.AgencyState, agencyState);
+        Store(ConfigurationKeys.AdultCriminalAge, storedAge);
+        Store(ConfigurationKeys.TimeZoneId, storedZone);
+        Store(ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91");
+        Store(ConfigurationKeys.HotSpotCellMeters, " 500 ");
+        Store(ConfigurationKeys.HotSpotWindowDays, "6");
+        Store(ConfigurationKeys.HotSpotMinimumCount, "5000");
+        await db.SaveChangesAsync();
+        var ct = CancellationToken.None;
+
+        var warrants = await Modules.Records.Application.Warrants.WarrantAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (warrants.State.Code, warrants.AdultCriminalAge, AgencyTimeZone.IanaId(warrants.TimeZone)));
+        var orders = await Modules.Records.Application.ProtectionOrders.ProtectionOrderAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (orders.State.Code, orders.AdultCriminalAge, AgencyTimeZone.IanaId(orders.TimeZone)));
+        Assert.Equal(ConfigurationKeys.DefaultProtectionOrderExpiringSoonDays, orders.ExpiringSoonDays);
+        var courtOrders = await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge), (courtOrders.State.Code, courtOrders.AdultCriminalAge));
+        Assert.Equal(
+            (500, ConfigurationKeys.DefaultHotSpotWindowDays, ConfigurationKeys.MaxHotSpotMinimumCount),
+            Modules.Records.Application.Reports.Queries.HotSpotSettings.Read(await AgencySettings.ReadAsync(db, agencyId, ct)));
+        Assert.Equal(
+            new DateOnly(2026, 1, zone == "America/Chicago" ? 15 : 14),
+            Modules.Records.Application.Interfaces.Connections.InterfaceConnectionRules.AgencyToday(
+                await AgencySettings.ReadAsync(db, agencyId, ct), new HalfPastMidnightInDallas()));
+    }
+
+    private sealed class HalfPastMidnightInDallas : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 1, 15, 6, 30, 0, TimeSpan.Zero);
+    }
+
     private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
@@ -684,7 +745,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PasswordMinimumLength:
                 // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
                 // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
-                // (AgencySessionLimitsTests, PasswordRulesTests).
+                // (AgencySessionLimitsTests, PasswordRulesTests, AgencySettingsAcrossAgenciesTests).
                 return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
@@ -731,6 +792,21 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
         { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
+        // Field contacts (roadmap 1.17): every reader goes through the domain's FieldContactSettings.
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, null }, { ConfigurationKeys.FieldContactBasisRequiredKinds, " consensual " },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "None" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "Observation,Interview" },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "2" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, null }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "None" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "companion" }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "Passenger,Witness" },
+        { ConfigurationKeys.FieldContactReview, null }, { ConfigurationKeys.FieldContactReview, " All " }, { ConfigurationKeys.FieldContactReview, "Stops" },
+        { ConfigurationKeys.FieldContactRetentionMonths, null }, { ConfigurationKeys.FieldContactRetentionMonths, " 24 " },
+        { ConfigurationKeys.FieldContactRetentionMonths, "11" }, { ConfigurationKeys.FieldContactRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, null }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "6" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "5" }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, null }, { ConfigurationKeys.FieldContactDisposalConfirmation, " SameUserMayConfirm " },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, "Nobody" },
+        { ConfigurationKeys.FieldContactSearchPurpose, null }, { ConfigurationKeys.FieldContactSearchPurpose, "Required" },
+        { ConfigurationKeys.FieldContactSearchPurpose, "required" },
         // The NIBRS submission's settings (roadmap 1.15), read by its preparation through NibrsSettings. A start month after
         // the current month is refused when set, so never stored: the reader need not know the clock.
         { ConfigurationKeys.NibrsSubmissionStartMonth, null }, { ConfigurationKeys.NibrsSubmissionStartMonth, " 2026-01 " },
@@ -795,6 +871,17 @@ public sealed class SettingsCatalogTests
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
                 Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactBasisRequiredKinds:
+                Assert.Equal(string.Join(",", FieldContactSettings.BasisRequiredKinds.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRestrictionRoles:
+                Assert.Equal(string.Join(",", FieldContactSettings.JuvenileRestrictionRoles.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactReview: Assert.Equal(FieldContactSettings.Review(stored), resolved); break;
+            case ConfigurationKeys.FieldContactRetentionMonths:
+                Assert.Equal(FieldContactSettings.RetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRetentionMonths:
+                Assert.Equal(FieldContactSettings.JuvenileRetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactDisposalConfirmation: Assert.Equal(FieldContactSettings.DisposalConfirmation(stored), resolved); break;
+            case ConfigurationKeys.FieldContactSearchPurpose: Assert.Equal(FieldContactSettings.SearchPurpose(stored), resolved); break;
             case ConfigurationKeys.NibrsSubmissionStartMonth:
                 Assert.Equal(NibrsSettings.TryParseStartMonth(stored, out var first) ? NibrsSettings.StartMonth(first) : null, resolved); break;
             case ConfigurationKeys.NibrsHoldReportsWithErrors:

@@ -239,17 +239,12 @@ public sealed class AuditRetention(
         return (removed, false);
     }
 
-    /// <summary>The agency's audit settings as stored now, read past the tenant filters (this runs in no tenant), deleted rows left out.</summary>
+    /// <summary>The agency's audit settings as stored now, whatever its jurisdiction (this runs in no tenant); a reset one is at its default.</summary>
     private async Task<AuditSettings> SettingsAsync(Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keysWanted = [.. AuditSettings.Keys];
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && !c.IsDeleted && keysWanted.Contains(c.Key))
-            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return AuditSettings.From(AgencySettings.From(rows));
+        return AuditSettings.From(await AgencySettings.ReadAsync(db, agencyId, anyJurisdiction: true, cancellationToken));
     }
 
     /// <summary>

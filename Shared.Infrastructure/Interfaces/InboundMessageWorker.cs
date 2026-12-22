@@ -389,7 +389,7 @@ public sealed class InboundMessageWorker(
         var lists = type.Fields.Where(f => f.CodeList is not null).Select(f => f.CodeList!.Key).Distinct().ToList();
         var entries = await CrosswalkEntries(db, connection, lists).AsNoTracking().ToListAsync(cancellationToken);
         var zone = AgencyTimeZone.FromConfigValue(
-            (await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken)).StoredValue(ConfigurationKeys.TimeZoneId));
+            (await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken)).Effective(ConfigurationKeys.TimeZoneId));
         var filled = await InterfaceAgencyCodes.FillAsync(type, lines.Select(l => l.To), db, users, connection.AgencyId, cancellationToken);
         var book = new InterfaceCrosswalkBook(entries);
         var items = reading.Items.Select(item => InterfaceMappingRunner.Run(filled, lines, item, book, zone)).ToList();

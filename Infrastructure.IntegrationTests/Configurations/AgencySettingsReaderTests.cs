@@ -61,7 +61,7 @@ public sealed class AgencySettingsReaderTests : IDisposable
 
         foreach (var settings in await ReadBothWaysAsync(Region, agency, anyJurisdiction))
         {
-            Assert.Equal([ConfigurationKeys.CaseStalledAfterDays], settings.Stored.Select(s => s.Key));
+            Assert.Equal([ConfigurationKeys.CaseStalledAfterDays], settings.StoredRows.Select(s => s.Key));
             Assert.Equal(9, settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays));
             Assert.Equal(ConfigurationKeys.DefaultExportMaxRows, settings.EffectiveInt(ConfigurationKeys.ExportMaxRows));
         }
@@ -78,14 +78,14 @@ public sealed class AgencySettingsReaderTests : IDisposable
         // To its own region the agency is unknown: nothing stored, so every setting is at its default.
         foreach (var settings in await ReadBothWaysAsync(Region, agency, anyJurisdiction: false))
         {
-            Assert.Empty(settings.Stored);
+            Assert.Empty(settings.StoredRows);
             Assert.Equal(ConfigurationKeys.DefaultAgencyState, settings.State.Code);
             Assert.Equal(ConfigurationKeys.DefaultCaseStalledAfterDays, settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays));
         }
 
         foreach (var settings in await ReadBothWaysAsync(Region, agency, anyJurisdiction: true))
         {
-            Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.CaseStalledAfterDays], settings.Stored.Select(s => s.Key).Order());
+            Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.CaseStalledAfterDays], settings.StoredRows.Select(s => s.Key).Order());
             Assert.Equal("NV", settings.State.Code);
             Assert.Equal(9, settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays));
             Assert.Equal(ConfigurationKeys.DefaultExportMaxRows, settings.EffectiveInt(ConfigurationKeys.ExportMaxRows));

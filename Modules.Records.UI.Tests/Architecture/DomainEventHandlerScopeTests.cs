@@ -4,6 +4,7 @@ using Modules.Records.Application.Cases.DomainEventHandlers;
 using Modules.Records.Application.Citations.DomainEventHandlers;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.FieldContacts.DomainEventHandlers;
 using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Application.Locations.DomainEventHandlers;
@@ -73,6 +74,8 @@ public sealed class DomainEventHandlerScopeTests
             "NameMatchKeyReadModelSync: the name (no agency filter) and the jurisdiction's identifier types, read by jurisdiction.",
         [typeof(InvolvementProjectionHandler)] =
             "InvolvementReadModelSync: the involvement past the soft-delete and agency filters.",
+        [typeof(FieldContactProjectionHandler)] =
+            "FieldContactReadModelSync: the contact past the soft-delete and agency filters; its row by id.",
         [typeof(PropertyItemProjectionHandler)] =
             "PropertyItemReadModelSync: the item and its row with every filter off, by id.",
         [typeof(VehicleProjectionHandler)] =

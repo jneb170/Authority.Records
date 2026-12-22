@@ -103,7 +103,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             .Select(g => new AgencySettingAreaDto(g.Key, g.Select(d => Describe(d, settings, context, names)).ToList()))
             .ToList();
 
-        var unrecognised = settings.Stored
+        var unrecognised = settings.StoredRows
             .Where(s => SettingsCatalog.Find(s.Key) is null)
             .OrderBy(s => s.Key, StringComparer.Ordinal)
             .Select(s => new UnrecognisedSettingDto(s.Key, s.Value))
@@ -125,7 +125,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
     {
         var mayName = _currentUser is not null
             && (_currentUser.HasPermission(Permissions.AdminConfig) || _currentUser.HasPermission(Permissions.AuditRead));
-        if (!mayName || _users is null || !settings.Stored.Any(s => s.ChangedBy is { } by && by != Guid.Empty))
+        if (!mayName || _users is null || !settings.StoredRows.Any(s => s.ChangedBy is { } by && by != Guid.Empty))
             return new Dictionary<Guid, string>();
         var users = await _users.GetAgencyUsersAsync(agencyId, cancellationToken);
         return users.Where(u => u.HasName).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DisplayName);
