@@ -181,6 +181,7 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
       )}
       {hasSample && (
         <ReadProblem
+          key={`${mapping.version.id} ${mapping.version.revision} ${mapping.sample?.id}`}
           query={preview}
           action="Could not read the codes in the sample"
           focusAfter={() => document.getElementById(titleIdOf(crosswalks.data?.[0]?.listKey))}

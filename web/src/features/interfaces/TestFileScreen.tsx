@@ -14,7 +14,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { connectionQuery, interfaceKeys, type Connection } from './api';
 import { ConnectionNotFound } from './ConnectionScreen';
 import { BatchResult, FileUpload } from './FileImport';
-import { dayFileMaxBytes, fileBatchQuery } from './fileImport';
+import { dayFileMaxBytes, fileBatchQuery, useIsOpen } from './fileImport';
 import { UnderConnection } from './InterfaceParts';
 import { takesFiles } from './labels';
 import styles from './interfaces.module.css';
@@ -32,6 +32,7 @@ function TestFile({ connection, batchId }: { connection: Connection; batchId: st
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [uploaded, setUploaded] = useState<string>();
+  const isOpen = useIsOpen();
   const canUpload = hasPermission(user, Permissions.interfaceConfigure);
   const inTest = connection.status === 'Test';
   useEffect(() => {
@@ -81,6 +82,7 @@ function TestFile({ connection, batchId }: { connection: Connection; batchId: st
               description={`CSV with a header row, JSON or XML, up to ${formatSize(dayFileMaxBytes)}.`}
               submitLabel="Test the file"
               onUploaded={(id) => {
+                if (!isOpen.current) return;
                 setUploaded(id);
                 void navigate({
                   to: '/admin/interfaces/connections/$connectionId/test-file',

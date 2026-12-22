@@ -9,7 +9,7 @@ import { isProblem, ProblemCodes } from '../../api/problems';
 import { formatSize } from '../../components/attachmentForm';
 import { Button } from '../../components/Button';
 import { FileField } from '../../components/fields';
-import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { focusIfLost, focusWhenPresent } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -41,6 +41,7 @@ export function FileUpload({
   description: string;
   submitLabel: string;
   isDisabled?: boolean;
+  /** Called once the file is taken, also when this form has gone from the page meanwhile (`useIsOpen`). */
   onUploaded: (batchId: string) => void;
 }) {
   const [file, setFile] = useState<File>();
@@ -48,18 +49,11 @@ export function FileUpload({
   const upload = useMutation({
     mutationFn: ({ to, chosen }: { to: string; chosen: File }) =>
       uploadFile(kind, to, chosen, sampleContentType(chosen) ?? ''),
+    onSuccess: ({ batchId }) => {
+      setFile(undefined);
+      onUploaded(batchId);
+    },
   });
-  const send = (to: string, chosen: File) =>
-    upload.mutate(
-      { to, chosen },
-      // Given with the call, so it does not run once the person has left: the work goes on, and they stay where they went.
-      {
-        onSuccess: ({ batchId }) => {
-          setFile(undefined);
-          onUploaded(batchId);
-        },
-      },
-    );
   return (
     <>
       <FileField
@@ -81,7 +75,7 @@ export function FileUpload({
           variant="primary"
           isDisabled={isDisabled || !connectionId || !file || fileProblem !== undefined}
           isPending={upload.isPending}
-          onPress={() => file && connectionId && send(connectionId, file)}
+          onPress={() => file && connectionId && upload.mutate({ to: connectionId, chosen: file })}
         >
           {submitLabel}
         </Button>
@@ -114,6 +108,7 @@ export function BatchResult({
   } = useQuery(fileBatchQuery(kind, batchId));
   const { data: settings } = useAgencySettings();
   const section = useRef<HTMLElement>(null);
+  const problem = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isNew) focusWhenPresent(() => section.current);
   }, [isNew, batchId]);
@@ -130,13 +125,22 @@ export function BatchResult({
         <p>What an upload brought in stays. Upload the file again if you are not sure of it.</p>
       </StatusMessage>
     );
+  const again = async () => {
+    await refetch();
+    // The button goes when there is nothing left to check, and is another one after a first read that failed twice.
+    focusIfLost(() => section.current ?? problem.current);
+  };
   const checkAgain = (
-    <Button isPending={isFetching} onPress={() => void refetch()}>
+    <Button isPending={isFetching} onPress={() => void again()}>
       Check again
     </Button>
   );
   if (error && !batch)
-    return <ProblemMessage error={error} action="Could not load what became of the file" actions={checkAgain} />;
+    return (
+      <div ref={problem} tabIndex={-1}>
+        <ProblemMessage error={error} action="Could not load what became of the file" actions={checkAgain} />
+      </div>
+    );
 
   const lines = batch ? outcomeLines(batch.counts) : [];
   const waiting = batch?.counts.find((c) => c.outcome === 'Waiting')?.messages ?? 0;

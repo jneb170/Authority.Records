@@ -2,7 +2,7 @@
 // the connection chosen as it is, what each outcome is called, and that following it stops.
 import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -52,7 +52,7 @@ vi.mock('../../api/client', async (original) => ({
 }));
 
 const { ImportCallsScreen } = await import('./ImportCallsScreen');
-const { batchPolls, dayFileProblem, fileBatchQuery, outcomeLines } = await import('./fileImport');
+const { batchPolls, dayFileProblem, fileBatchQuery, fileConnectionsQuery, outcomeLines } = await import('./fileImport');
 
 function Host({ start }: { start: string | undefined }) {
   const [batch, set] = useState(start);
@@ -170,6 +170,37 @@ it('stops at a read that failed, keeps the last counts, and goes on when asked',
   readFails = false;
   batches = [aBatch()];
   await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText('Every call in the file has been worked through.')).toBeInTheDocument();
+  // The button is gone.
+  await waitFor(() => expect(screen.getByRole('region', { name: 'What became of the file' })).toHaveFocus());
+});
+
+it('can look again after a first read that failed, and keeps the focus', async () => {
+  readFails = true;
+  mount('b1');
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Check again' }));
+  // On the button, or on the message it came back in.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled());
+  await waitFor(() => expect(document.activeElement).toHaveTextContent(/Check again$/));
+  expect(document.activeElement).not.toBe(document.body);
+  readFails = false;
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.getByRole('region', { name: 'What became of the file' })).toHaveFocus());
+});
+
+it('shows the result to who stayed, also when the connection was paused while the file was sent', async () => {
+  let arrive: () => void = () => undefined;
+  uploadWaits = new Promise((resolve) => (arrive = resolve));
+  const client = newClient();
+  mount(undefined, client);
+  await screen.findByText('Day file');
+  await choose(aFile());
+  await userEvent.click(screen.getByRole('button', { name: 'Import the file' }));
+  connections = [];
+  await act(() => client.refetchQueries({ queryKey: fileConnectionsQuery.queryKey }));
+  expect(await screen.findByText('No connection takes a file yet')).toBeInTheDocument();
+  arrive();
   expect(await screen.findByText('Every call in the file has been worked through.')).toBeInTheDocument();
 });
 

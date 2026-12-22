@@ -255,8 +255,10 @@ function Editor({
     enabled: canOpen && isDraft && sample !== null,
   });
   const theirs = sample && isDraft && canOpen ? opened.data?.fields : undefined;
-  // The first time only: tried again after a failure, the fields and what was typed in them stay.
-  const isOpening = canOpen && isDraft && sample !== null && opened.isPending && opened.errorUpdateCount === 0;
+  const isRead = canOpen && isDraft && sample !== null && opened.isPending && opened.fetchStatus !== 'idle';
+  // Tried again after a failure, the fields and what was typed in them stay, but wait: each box becomes a list of theirs.
+  const isOpening = isRead && opened.errorUpdateCount === 0;
+  const isReopening = isRead && !isOpening;
   const suggested = (canEdit && sample && opened.data?.suggestions ? opened.data.suggestions : []).filter(
     (s) => !lines.has(s.line.to),
   );
@@ -362,6 +364,7 @@ function Editor({
         </StatusMessage>
       ) : (
         <ReadProblem
+          key={sample?.id}
           query={opened}
           action="Could not open the sample"
           focusAfter={() => document.getElementById('fields-title')}
@@ -401,7 +404,7 @@ function Editor({
             lines={lines}
             theirs={theirs}
             canEdit={canEdit}
-            isBusy={busy !== undefined}
+            isBusy={busy !== undefined || isReopening}
             isChecked={isChecked}
             onChange={setLine}
             onHow={setHow}

@@ -1,7 +1,7 @@
 // Incoming review (roadmap 1G.0 PR 8; the approved "Review queue" design): what other systems suggest for the agency's
 // reports, the longest waiting first, and the one that is open beside it. Nothing is opened by itself, because opening one
 // is an audited view of a call. The view, the kind, the page and the open one are in the URL.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { AlertTriangle, ArrowLeft, Clock } from 'lucide-react';
@@ -78,8 +78,13 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
   const pick = useRef<{ page: number; which: 'first' | 'last' }>(undefined);
   /** The reviewer turns to another page, kind or view themselves: a jump they called off opens nothing there. */
   const turnTo = (change: Partial<QueueSearch>) => {
+    if (panel.current?.isAnswering()) return;
     pick.current = undefined;
     void go({ ...change, item: undefined });
+  };
+  /** The router's link follows no prevented click: leaving now would lose what the server says to the open one's answer. */
+  const stayWhileAnswering = (event: MouseEvent) => {
+    if (panel.current?.isAnswering()) event.preventDefault();
   };
   useEffect(() => {
     const wanted = pick.current;
@@ -158,7 +163,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
 
   const withheld = counts?.withheld ?? list.data?.withheld ?? 0;
   const queueLink = (
-    <Link to="/incoming" search={{ ...search, item: undefined }} className={styles.back}>
+    <Link to="/incoming" search={{ ...search, item: undefined }} className={styles.back} onClick={stayWhileAnswering}>
       <ArrowLeft aria-hidden="true" />
       Back to the queue
     </Link>
@@ -238,11 +243,8 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
                       className={styles.item}
                       aria-current={s.id === openId ? 'true' : undefined}
                       onClick={(event) => {
-                        // The router's link follows no prevented click: the open one's answer is still on its way.
-                        if (panel.current?.isAnswering()) {
-                          event.preventDefault();
-                          return;
-                        }
+                        stayWhileAnswering(event);
+                        if (event.defaultPrevented) return;
                         setAnswer(undefined);
                         setAtEnd(undefined);
                       }}

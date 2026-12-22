@@ -555,7 +555,7 @@ function Answered({
       item.kind === 'NewReport'
         ? 'Dispatch took it back, or a report already covers it.'
         : item.status === 'Withdrawn'
-          ? 'Dispatch took it back, or the report already says so.'
+          ? 'Dispatch took it back, the report already says so, or the report was voided.'
           : 'The report it would change was deleted or voided.',
     );
   return (

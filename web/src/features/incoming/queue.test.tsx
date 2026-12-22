@@ -2,7 +2,7 @@
 // the queue goes on to, and that nothing is opened, answered or left without being asked for.
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -376,6 +376,8 @@ describe('a new report', () => {
     await waitFor(() => expect(linkCall).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: /Accept and next/ })).toBeDisabled();
     await user.click(screen.getByRole('link', { name: /26-1003/ }));
+    await user.click(screen.getByRole('tab', { name: /Accepted/ }));
+    await user.click(screen.getByRole('link', { name: 'Back to the queue' }));
     expect(opened).not.toHaveBeenCalledWith('s3');
     refuse(new ApiProblem(422, { code: 'x', detail: 'That report was voided.' }));
     expect(await screen.findByText('That report was voided.')).toBeInTheDocument();
@@ -485,6 +487,10 @@ describe('a change to a report', () => {
     holds(aChange({}, { canAnswer: false }));
     mount({ view: 'Settled', item: 's2' });
     expect(await screen.findByText('The report it would change was deleted or voided.')).toBeInTheDocument();
+    cleanup();
+    holds(aChange({}, { canAnswer: false, status: 'Withdrawn' }));
+    mount({ view: 'Settled', item: 's2' });
+    expect(await screen.findByText(/^Dispatch took it back, the report already says so, or/)).toBeInTheDocument();
   });
 
   it('cannot be accepted by who may not read the report', async () => {

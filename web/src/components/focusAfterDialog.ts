@@ -23,6 +23,19 @@ export function focusAfterDialog(target: () => HTMLElement | null | undefined) {
   requestAnimationFrame(() => requestAnimationFrame(() => focusWhenPresent(target)));
 }
 
+/**
+ * Moves the focus to `target` if the focused control goes (what it asked for has replaced it), and leaves it where the
+ * person has it otherwise. Watches for about a second.
+ */
+export function focusIfLost(target: () => HTMLElement | null | undefined, frames = 60) {
+  const look = (left: number) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === null || document.activeElement === document.body) focusWhenPresent(target);
+      else if (left > 1) look(left - 1);
+    });
+  look(frames);
+}
+
 /** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
 export function firstEditableField(formId: string): HTMLElement | null {
   return (

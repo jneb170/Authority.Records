@@ -1,6 +1,7 @@
 // A day's file of calls, uploaded by a person (roadmap 1G.0 PRs 5a and 8): the requests, and what became of its items in
 // words. A live connection's file is imported under interface.review; a connection in test takes a file under
 // interface.configure, whose items add nothing. Both are followed the same way, by counts only.
+import { useEffect, useRef } from 'react';
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
@@ -50,6 +51,21 @@ export const fileBatchQuery = (kind: FileKind, id: string) =>
         ? batchPollMs
         : false,
   });
+
+/**
+ * Whether the page is still open, for what comes back after a long upload: who left meanwhile is not brought back, and who
+ * stayed gets the result, also if the form went from the page (its connection was paused).
+ */
+export function useIsOpen() {
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+  return isOpen;
+}
 
 /** The file goes as it is, with its own type: the server takes no form for it. */
 export function uploadFile(kind: FileKind, connectionId: string, file: Blob, contentType: string) {

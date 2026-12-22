@@ -41,6 +41,9 @@ const keepsLayoutRules = async (page: Page, state: string, of = /./s) => {
   if (before) await page.setViewportSize(before);
 };
 
+/** What the incident's Dispatch part adds to a page. */
+const ofDispatch = /Call |what was accepted/;
+
 const upload = async (page: Page, press: string, lines: string[]) => {
   await page.locator('input[type=file]').setInputFiles({
     name: 'day.csv',
@@ -131,7 +134,7 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   await page.getByRole('button', { name: /Create report/ }).click();
   const dispatch = page.getByRole('region', { name: 'Dispatch' });
   await expect(dispatch.getByRole('link', { name: `Call ${third}` })).toBeVisible();
-  await keepsLayoutRules(page, 'dispatch on a report', /Call |what was accepted/);
+  await keepsLayoutRules(page, 'dispatch on a report', ofDispatch);
 
   // Dispatch corrects when it received the first call: compared with the report, accepted, and undone.
   await page.goto('/app/calls/import');
@@ -147,6 +150,8 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   await page.getByRole('link', { name: 'Open incident', exact: false }).click();
   await expect(dispatch.getByText('changed when it was reported.', { exact: false })).toBeVisible();
   await expect(dispatch.getByText(`Started from a message of ${name}.`)).toBeVisible();
+  await expect(dispatch.getByRole('link', { name: 'See what was accepted, or undo it' }).first()).toBeVisible();
+  await keepsLayoutRules(page, 'what was accepted on a report', ofDispatch);
   await dispatch.getByRole('link', { name: 'See what was accepted, or undo it' }).last().click();
   await page.getByRole('button', { name: 'Undo the accept…' }).click();
   await page.getByRole('alertdialog', { name: 'Undo the accept?' }).getByRole('button', { name: 'Undo it' }).click();

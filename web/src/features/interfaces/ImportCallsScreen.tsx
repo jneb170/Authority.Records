@@ -13,7 +13,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { BatchResult, FileUpload } from './FileImport';
-import { fileBatchQuery, fileConnectionsQuery, type FileBatch } from './fileImport';
+import { fileBatchQuery, fileConnectionsQuery, useIsOpen, type FileBatch } from './fileImport';
 import styles from './interfaces.module.css';
 
 export function ImportCallsScreen({ batchId }: { batchId: string | undefined }) {
@@ -21,6 +21,7 @@ export function ImportCallsScreen({ batchId }: { batchId: string | undefined }) 
   const navigate = useNavigate();
   const canSeeCalls = hasPermission(user, Permissions.callRead);
   const [uploaded, setUploaded] = useState<string>();
+  const isOpen = useIsOpen();
   useEffect(() => {
     document.title = 'Import calls — Authority Records';
   }, []);
@@ -46,6 +47,7 @@ export function ImportCallsScreen({ batchId }: { batchId: string | undefined }) 
       ) : (
         <Upload
           onUploaded={(id) => {
+            if (!isOpen.current) return;
             setUploaded(id);
             void navigate({ to: '/calls/import', search: { batch: id } });
           }}
@@ -108,7 +110,8 @@ function NextSteps({ batch }: { batch: FileBatch }) {
 function Upload({ onUploaded }: { onUploaded: (batchId: string) => void }) {
   const { data: connections, error } = useQuery(fileConnectionsQuery);
   const [chosenId, setChosenId] = useState<string>();
-  if (error) return <ProblemMessage error={error} action="Could not load the connections that take a file" />;
+  if (error && !connections)
+    return <ProblemMessage error={error} action="Could not load the connections that take a file" />;
   if (!connections) return <p role="status">Loading the connections…</p>;
   if (connections.length === 0)
     return (
