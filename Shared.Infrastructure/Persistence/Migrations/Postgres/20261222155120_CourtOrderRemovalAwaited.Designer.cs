@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222153039_CourtOrderRemovalAwaited")]
+    [Migration("20261222155120_CourtOrderRemovalAwaited")]
     partial class CourtOrderRemovalAwaited
     {
         /// <inheritdoc />
@@ -695,10 +695,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("EndedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("HasStopData")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsLocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsNotableStop")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")
@@ -729,6 +735,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<DateTime?>("ReviewedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StopReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<DateTime?>("SubmittedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -3442,6 +3452,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("FromMotorVehicleStop")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -4667,6 +4680,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool?>("FromMotorVehicleStop")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -14911,11 +14927,95 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Navigation("Snapshot");
                         });
 
+                    b.OwnsOne("Modules.Records.Domain.FieldContacts.FieldContactStopData", "StopData", b1 =>
+                        {
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ArrestBasis")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<string>("ContrabandDescription")
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)");
+
+                            b1.Property<bool?>("ContrabandFound")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("ContrabandKind")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<bool?>("ContrabandLedToArrest")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool?>("ForceUsed")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("Gender")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<string>("InjuryTo")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<Guid?>("OffenseChargeId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("OffenseText")
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)");
+
+                            b1.Property<string>("PlaceKind")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<string>("RaceOrEthnicity")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<bool?>("RaceOrEthnicityKnownBefore")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("RaceOrEthnicitySource")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<string>("Reason")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<string>("Result")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<bool?>("SearchConsented")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("SearchReason")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<bool?>("Searched")
+                                .HasColumnType("boolean");
+
+                            b1.HasKey("FieldContactId");
+
+                            b1.ToTable("FieldContactStopData", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FieldContactId");
+                        });
+
                     b.Navigation("Actions");
 
                     b.Navigation("Links");
 
                     b.Navigation("Persons");
+
+                    b.Navigation("StopData");
 
                     b.Navigation("Vehicles");
                 });
