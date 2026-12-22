@@ -1579,8 +1579,14 @@ public sealed record UpdatePicklistItemRequest(string Label, int SortOrder)
 public sealed record SetPicklistSettingRequest([property: JsonRequired] bool IsRequired);
 
 /// <summary>
-/// Clearing a file of protected names (roadmap 1.8, D13): the file's <c>pseudonymsRecordedUpToUtc</c> as the holder saw it.
-/// Left out, the clearing is a 400 <c>validation</c>; older than the latest pseudonym in force, a 422
-/// <c>attachment.clear.changed</c>.
+/// Clearing a file of protected names (roadmap 1.8, D13): the file's <c>pseudonymsRecordedUpToUtc</c> and <c>version</c> as the
+/// holder saw them. Either left out, the clearing is a 400 <c>validation</c>.
 /// </summary>
-public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecordedUpToUtc);
+/// <param name="PseudonymsRecordedUpToUtc">Older than the latest pseudonym in force, a 422 <c>attachment.clear.changed</c>.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the attachment was read with. A clearing of a newer version is a 409
+/// <c>concurrency</c>.</param>
+public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecordedUpToUtc, long? ExpectedVersion = null)
+{
+    public Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames.ClearAttachmentOfProtectedNamesCommand
+        ToCommand(Guid id) => new(id, PseudonymsRecordedUpToUtc?.UtcDateTime ?? default, ExpectedVersion ?? 0);
+}
