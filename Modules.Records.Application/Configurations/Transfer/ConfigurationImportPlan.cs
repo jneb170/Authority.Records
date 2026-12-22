@@ -126,7 +126,7 @@ internal static partial class ConfigurationImportPlan
                 rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key)));
 
             // Stored but absent from the file: the file means the default.
-            foreach (var stored in target.Stored.OrderBy(s => s.Key, StringComparer.Ordinal))
+            foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
             {
                 if (incoming.ContainsKey(stored.Key))
                     continue;
@@ -237,7 +237,7 @@ internal static partial class ConfigurationImportPlan
         ExportedSetting? convertedFrom = null)
     {
         var definition = SettingsCatalog.Find(setting.Key);
-        var current = target.Stored.FirstOrDefault(s => s.Key == setting.Key)?.Value;
+        var current = target.StoredRows.FirstOrDefault(s => s.Key == setting.Key)?.Value;
         // A converted row says what the file holds, as its value is not the file's.
         var from = convertedFrom is null
             ? null

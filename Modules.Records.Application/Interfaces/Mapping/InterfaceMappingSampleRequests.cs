@@ -256,7 +256,7 @@ public sealed class PreviewInterfaceMappingHandler(
             throw new DomainException("interface.sample.unreadable", "The sample cannot be read: " + reading.UnreadableReason);
 
         var book = await InterfaceCrosswalkLoader.LoadAsync(db, connection, type, cancellationToken);
-        var zone = AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId));
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var lines = mapping.Lines;
         var items = reading.Items.Select(i => InterfaceMappingRunner.Run(type, lines, i, book, zone)).ToList();
         var verdict = InterfaceMappingRunner.Decide(type, items);

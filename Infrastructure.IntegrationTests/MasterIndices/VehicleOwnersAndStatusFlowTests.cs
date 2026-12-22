@@ -52,10 +52,10 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         return item.Id;
     }
 
-    private async Task SetAsync(Guid agencyId, string key, string value)
+    private async Task SetAsync(Guid agencyId, string key, string value, Guid? jurisdictionId = null)
     {
         await using var db = CreateDb();
-        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdictionId ?? JurisdictionId, agencyId, key, value));
         await db.SaveChangesAsync();
     }
 
@@ -222,7 +222,6 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
     [Fact]
     public async Task TheNotice_TellsOtherAgenciesTheStatusAndAgencyOnly_WhileTheLatestEntryIsListed()
     {
-        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen);
         ActAs(UserA, AgencyA);
         var vehicle = await VehicleAsync();
         var plate = new VehiclePlateInput("ABC1234", null, true, null, false, null, null, null, null, null);
@@ -230,7 +229,12 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         await Send(new RecordVehiclePlateCommand(vehicle, plate));
         await RecordStatusAsync(vehicle, AgencyA, VehicleStatusValues.Stolen, daysAgo: 2, remarks: "Taken from the driveway");
 
+        // Off by default, and a choice stored in another jurisdiction does not switch it on here.
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen, jurisdictionId: Guid.NewGuid());
         ActAs(UserB, AgencyB);
+        Assert.Empty((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices);
+
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen);
         var notice = Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices);
         Assert.Equal(VehicleStatusValues.Stolen, notice.Status);
         Assert.Equal("Another agency", notice.AgencyName);
