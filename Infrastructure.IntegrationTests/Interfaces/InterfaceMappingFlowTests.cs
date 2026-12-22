@@ -382,6 +382,10 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
         Assert.Equal(new InterfaceUnmatchedValue(KindList, "P7"), Assert.Single(preview.Items[1].Unmatched));
         Assert.DoesNotContain("Quillfeather", preview.Reason + preview.Summary, StringComparison.Ordinal);
 
+        // Over the whole sample, each value once with how many items carry it.
+        Assert.Equal((1, 0, 1), (preview.ItemsWithProblems, preview.ItemsSkipped, preview.UnmatchedCodeCount));
+        Assert.Equal(new InterfacePreviewUnmatchedDto(KindList, "P7", 1), Assert.Single(preview.UnmatchedCodes));
+
         // A preview changes nothing: the unmatched value is listed only when a message carries it.
         Assert.Null(await EntryAsync(connection.Id, "P7"));
         Assert.Equal("interface.sample.none", (await Assert.ThrowsAsync<DomainException>(async () =>
@@ -391,6 +395,49 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
             await db.SaveChangesAsync();
             await Send(new PreviewInterfaceMappingQuery(connection.Id, draft.Version.Id));
         })).Code);
+    }
+
+    [Fact]
+    public async Task A_preview_counts_past_the_items_it_shows_and_lists_each_value_with_no_answer_once()
+    {
+        var connection = await TestFileAsync();
+        await AnswerAsync(connection.Id, "TEST", InterfaceCrosswalkDisposition.SkipMessage);
+        // 26 items of P7 in either case, then one of P9 and a test call to skip, all past the 25 items shown.
+        await UploadAsync(connection.Id, Csv(
+            [.. Enumerable.Range(1, 26).Select(n => ($"A-{n}", n % 2 == 0 ? "p7" : "P7")), ("B-1", "P9"), ("B-2", "TEST")]));
+        var draft = await DraftAsync(connection.Id, Complete);
+
+        var preview = await Send(new PreviewInterfaceMappingQuery(connection.Id, draft.Version.Id));
+
+        Assert.Equal((28, 25, 27, 1, 2), (preview.ItemCount, preview.Items.Count, preview.ItemsWithProblems, preview.ItemsSkipped, preview.UnmatchedCodeCount));
+        Assert.Equal([new InterfacePreviewUnmatchedDto(KindList, "P7", 26), new InterfacePreviewUnmatchedDto(KindList, "P9", 1)], preview.UnmatchedCodes);
+
+        // Once P7 is answered, the one item left with a problem is shown, though 26 come before it.
+        await AnswerAsync(connection.Id, "P7", InterfaceCrosswalkDisposition.MapTo, "urgent");
+        var after = await Send(new PreviewInterfaceMappingQuery(connection.Id, draft.Version.Id));
+        Assert.Equal([.. Enumerable.Range(1, 24), 27], after.Items.Select(i => i.Number));
+    }
+
+    [Fact]
+    public async Task A_version_names_our_fields_with_the_changes_that_make_each_and_the_sample_by_size_only()
+    {
+        var connection = await TestFileAsync();
+        var draft = await DraftAsync(connection.Id);
+
+        Assert.Null(draft.Sample);
+        Assert.Equal(Type.Fields.Select(f => (f.Key, f.Name, f.Kind, f.Required)), draft.Fields.Select(f => (f.Key, f.Name, f.Kind, f.Required)));
+        var fields = draft.Fields.ToDictionary(f => f.Key);
+        Assert.Equal([InterfaceMappingChangeKind.DateTime], fields["occurred"].Changes);
+        Assert.Equal([InterfaceMappingChangeKind.Copy, InterfaceMappingChangeKind.CaseAndSpacing, InterfaceMappingChangeKind.Constant, InterfaceMappingChangeKind.Crosswalk],
+            fields["kind"].Changes);
+        Assert.Equal((KindList, 3), (fields["kind"].CodeListKey, fields["kind"].Codes.Count));
+        Assert.DoesNotContain(InterfaceMappingChangeKind.Units, fields["title"].Changes);
+
+        // Without interface.content the sample is still there to see, by size and count.
+        await UploadAsync(connection.Id, Csv((Name, "P1")));
+        ActWith(new HashSet<string> { Permissions.InterfaceRead });
+        var sample = (await Send(new GetInterfaceMappingQuery(connection.Id, draft.Version.Id))).Sample;
+        Assert.Equal((1, "Avery Admin"), (sample!.ItemCount, sample.UploadedBy));
     }
 
     [Fact]
