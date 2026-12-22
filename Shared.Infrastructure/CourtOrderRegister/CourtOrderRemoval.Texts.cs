@@ -69,13 +69,14 @@ internal sealed partial class CourtOrderRemoval
             var table = _tables[text.Table];
             var reviewed = decided.GetValueOrDefault(CourtOrderTextReview.IdOf(order.OrderId, text.Table, text.Row, text.Column)) is { } review
                            && review.Answers(order.ScopeVersion, text.Digest)
-                           && await TakeDecisionAsync(text, review, above[(text.Table, text.Row)], cancellationToken);
+                           && await TakeDecisionAsync(text, review, above[(text.Table, text.Row)].Stay, cancellationToken);
             _texts.Add(new CourtOrderText(
                 text.Line, text.Table, text.Row, text.Column, text.Text, text.Digest,
                 table.MaxLengths.TryGetValue(text.Column, out var length) ? length : null,
-                CanRedact: !table.IsAppendOnly,
+                CanRedact: !table.Fixed.Contains(text.Column),
                 CanDeleteRequest: text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
-                above[(text.Table, text.Row)].Where(r => Belonging.Contains(r.Table)).ToList(),
+                above[(text.Table, text.Row)].Stay.Where(r => Belonging.Contains(r.Table)).ToList(),
+                above[(text.Table, text.Row)].Go.Where(r => Belonging.Contains(r.Table)).ToList(),
                 reviewed));
         }
     }
@@ -91,7 +92,7 @@ internal sealed partial class CourtOrderRemoval
         var left = text.Digest;
         if (review.Decision == CourtOrderTexts.Redact)
         {
-            if (_tables[text.Table].IsAppendOnly || CourtOrderTexts.Read(review.Spans) is not { Count: > 0 } spans
+            if (_tables[text.Table].Fixed.Contains(text.Column) || CourtOrderTexts.Read(review.Spans) is not { Count: > 0 } spans
                 || CourtOrderTexts.Apply(text.Text, spans) is not { } redacted)
                 return false;
             CourtOrderTexts.EnsureStorable(text.Text, redacted, _tables[text.Table].MaxLengths.TryGetValue(text.Column, out var length) ? length : null);
@@ -173,8 +174,11 @@ internal sealed partial class CourtOrderRemoval
                 Refuse(line, "A text of a record that stays cannot be opened, so nobody can read whether it speaks of the person.");
         }, cancellationToken);
 
-    /// <summary>For each row: itself, and every row that stays which it belongs to, up to the records a reader opens as one.</summary>
-    private async Task<Dictionary<(string Table, Guid Id), IReadOnlyCollection<(string Table, Guid Id)>>> AboveAsync(
+    /// <summary>What a row belongs to, itself included: the rows that stay, and those the order takes.</summary>
+    private sealed record Owners(IReadOnlyCollection<(string Table, Guid Id)> Stay, IReadOnlyCollection<(string Table, Guid Id)> Go);
+
+    /// <summary>For each row, what it belongs to, up to the records a reader opens as one.</summary>
+    private async Task<Dictionary<(string Table, Guid Id), Owners>> AboveAsync(
         IEnumerable<(string Table, Guid Id)> rows, CancellationToken cancellationToken)
     {
         var asked = rows.Distinct().ToList();
@@ -191,7 +195,7 @@ internal sealed partial class CourtOrderRemoval
                     ? (await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking().Where(l => ids.Contains(l.NarrativeId))
                         .Select(l => new { l.NarrativeId, l.Id }).ToListAsync(cancellationToken)).Select(l => (Id: l.NarrativeId, Of: "NarrativeLinks", OfId: l.Id)).ToList()
                     : await _walk.OwnersAsync(group.Key, ids, cancellationToken);
-                foreach (var (id, of, ofId) in links.Where(l => !_taken.Has(l.Of, l.OfId)))
+                foreach (var (id, of, ofId) in links)
                 {
                     owners[(group.Key, id)].Add((of, ofId));
                     if (owners.TryAdd((of, ofId), []))
@@ -201,17 +205,22 @@ internal sealed partial class CourtOrderRemoval
             next = found;
         }
 
-        var above = new Dictionary<(string, Guid), IReadOnlyCollection<(string, Guid)>>();
-        foreach (var row in asked)
+        HashSet<(string Table, Guid Id)> Reach((string Table, Guid Id) row, Func<(string Table, Guid Id), bool> through)
         {
             var reached = new HashSet<(string Table, Guid Id)> { row };
             var queue = new Queue<(string Table, Guid Id)>([row]);
             while (queue.TryDequeue(out var at))
-                foreach (var owner in owners[at].Where(reached.Add))
+                foreach (var owner in owners[at].Where(o => through(o) && reached.Add(o)))
                     queue.Enqueue(owner);
-            above[row] = reached;
+            return reached;
         }
-        return above;
+        return asked.ToDictionary(row => row, row =>
+        {
+            var stay = Reach(row, o => !_taken.Has(o.Table, o.Id));
+            var all = Reach(row, _ => true);
+            all.ExceptWith(stay);
+            return new Owners(stay, all);
+        });
     }
 
     /// <summary>
@@ -239,7 +248,7 @@ internal sealed partial class CourtOrderRemoval
             _requestsDecided.Add(new CourtOrderText(
                 review.LineId, table.Name, review.RowId, nameof(ReleaseRequest.Description), description, CourtOrderTexts.Digest(description),
                 table.MaxLengths.TryGetValue(nameof(ReleaseRequest.Description), out var length) ? length : null,
-                CanRedact: true, CanDeleteRequest: true, [(table.Name, review.RowId)], Reviewed: true));
+                CanRedact: true, CanDeleteRequest: true, [(table.Name, review.RowId)], AlsoOn: [], Reviewed: true));
         }
         await _walk.FollowAsync(_taken, requests, null, Follows, cancellationToken);
     }
@@ -288,7 +297,7 @@ internal sealed partial class CourtOrderRemoval
                     known.Add(at);
                     TextsRedactedAgain++;
                     await RedactAsync(new HeldText(line.Id, at.Table, at.Row, at.Column, was, digest), after,
-                        (await AboveAsync([(at.Table, at.Row)], cancellationToken))[(at.Table, at.Row)], cancellationToken);
+                        (await AboveAsync([(at.Table, at.Row)], cancellationToken))[(at.Table, at.Row)].Stay, cancellationToken);
                 }
             }
         TextsToRead += texts.Where(t => !known.Contains((t.Table, t.Row, t.Column))).DistinctBy(t => (t.Table, t.Row)).Count();

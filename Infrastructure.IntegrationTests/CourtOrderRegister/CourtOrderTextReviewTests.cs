@@ -455,13 +455,12 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
             (CourtOrders.ArrestRecord, restricted.ArrestId), (CourtOrders.ArrestRecord, protecting.ArrestId), (CourtOrders.ArrestRecord, plain.ArrestId));
         await using (var db = CreateDb())
             await db.AuditLogReadModels.ExecuteDeleteAsync();
-
-        // Only the reports' own rows fail: the order's would refuse the review by itself.
-        foreach (var name in new[] { IRestrictedRecordAccessLog.Opened, nameof(GetIncidentByIdQuery) })
-        {
-            _writer.Fails = e => e.EventType == name;
-            await Assert.ThrowsAsync<AuditUnavailableException>(() => TextsAsync(orderId));
-        }
+        // Only the reports' own rows fail: the order's would refuse the review by itself. An open that was logged a moment ago is not logged again.
+        _writer.Fails = e => e.EventType == nameof(GetIncidentByIdQuery);
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => TextsAsync(orderId));
+        ActAs(UserB, AgencyA);
+        _writer.Fails = e => e.EventType == IRestrictedRecordAccessLog.Opened;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => TextsAsync(orderId));
         _writer.Fails = _ => false;
         await using (var db = CreateDb())
             await db.AuditLogReadModels.ExecuteDeleteAsync();
@@ -473,7 +472,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using var after = CreateDb();
         var rows = await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
         var opened = Assert.Single(rows, x => x.EventType == IRestrictedRecordAccessLog.Opened);
-        Assert.Equal((restricted.IncidentId, nameof(GetIncidentByIdQuery), (Guid?)UserA),
+        Assert.Equal((restricted.IncidentId, nameof(GetIncidentByIdQuery), (Guid?)UserB),
             (Assert.Single(Named(opened))!.Value, opened.RequestName!, opened.UserId));
         var seen = Assert.Single(rows, x => x.EventType == nameof(GetIncidentByIdQuery));
         Assert.Equal(2, seen.Subjects.Count);
@@ -524,6 +523,8 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var review = await TextsAsync(orderId);
         Assert.Empty(review.Texts);
         Assert.True(review.HiddenUnread >= 1);
+        // Which line it waits at is told where they can open the line's record, and otherwise no more than the review says.
+        await WaitsForAsync(orderId, because == "the arrest is restricted" ? $"At records you cannot open: {review.HiddenUnread}." : $"Line 1: {review.HiddenUnread}.");
         // It answers as one that is not there.
         var refused = await Assert.ThrowsAsync<DomainException>(() => ConfirmTextAsync(orderId, text));
         Assert.Equal("That text is not one this order waits for.", refused.Message);
@@ -549,27 +550,37 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var r = await WithoutTextArrestAsync();
         var property = await PlantAsync("PropertyItems", ("RecordNumber", 9001L), ("Status", RecordStatus.Open));
         var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
-            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-26-1"), ("Notes", Coat));
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-26-1"), ("Notes", Coat), ("IntakeCopy_Description", "Quillfeather's coat"),
+            ("HolderPartyPersonName", "Marlowe Quillfeather"));
         await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", Coat));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         // Whoever has no evidence permission is not shown either.
         ActWith(Clerk.Where(p => p != Permissions.EvidenceRead).ToHashSet());
         var hidden = await TextsAsync(orderId);
-        Assert.Equal((0, 2), (hidden.Texts.Count, hidden.HiddenUnread));
+        Assert.Equal((0, 4), (hidden.Texts.Count, hidden.HiddenUnread));
         ActWith(Clerk);
 
         var texts = (await TextsAsync(orderId)).Texts;
-        Assert.Equal([("EvidenceCustodyEvents", "Reason", false), ("EvidenceItems", "Notes", true)], texts.Select(t => (t.Store, t.Field, t.CanRedact)));
-        var refused = await Assert.ThrowsAsync<DomainException>(() => RedactAsync(orderId, texts[0], "Quillfeather"));
-        Assert.Contains("chain of custody", refused.Message, StringComparison.Ordinal);
-        await ConfirmTextAsync(orderId, texts[0]);
-        await RedactAsync(orderId, texts[1], "Quillfeather");
+        // What the item was at intake is in the digest of its first custody event, and who holds it moves only with an event. Its notes are free.
+        Assert.Equal(
+            [("EvidenceCustodyEvents", "Reason", false), ("EvidenceItems", "HolderPartyPersonName", false), ("EvidenceItems", "IntakeCopy_Description", false),
+                ("EvidenceItems", "Notes", true)],
+            texts.Select(t => (t.Store, t.Field, t.CanRedact)));
+        foreach (var text in texts.Where(t => !t.CanRedact))
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => RedactAsync(orderId, text, "Quillfeather"));
+            Assert.Contains("chain of custody", refused.Message, StringComparison.Ordinal);
+            await ConfirmTextAsync(orderId, text);
+        }
+        await RedactAsync(orderId, texts[^1], "Quillfeather");
         await CarryOutAsync(orderId);
 
         await using var db = CreateDb();
         Assert.Equal("In the lining of [redacted]'s coat.", await db.EvidenceItems.Select(i => i.Notes).SingleAsync());
         Assert.Equal(Coat, await db.EvidenceCustodyEvents.Select(e => e.Reason).SingleAsync());
+        Assert.Equal(("Quillfeather's coat", "Marlowe Quillfeather"),
+            await db.EvidenceItems.Select(i => ValueTuple.Create(i.IntakeCopy.Description, i.HolderPartyPersonName)).SingleAsync());
     }
 
     /// <summary>Dispatch's own words are kept under a key of their own: they are opened to be read, and what is left is kept as it was.</summary>
@@ -751,5 +762,40 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using var after = CreateDb();
         Assert.Equal(("Shared", "[redacted] ran."), await after.Narratives.Select(n => ValueTuple.Create(n.Title, n.Content)).SingleAsync());
         Assert.Equal("[redacted] ran.", await after.NarrativeReadModels.Select(n => n.Content).SingleAsync());
+    }
+
+    /// <summary>1.27: a narrative is shown under the pseudonyms of every report it is on, and the one the order removes is among them until it is gone.</summary>
+    [Fact]
+    public async Task A_shared_narrative_is_kept_from_whoever_may_not_know_the_removed_reports_victim()
+    {
+        var r = await WithoutTextArrestAsync();
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1990, 4, 2));
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, r.IncidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Shared", "Alma Pseudovictim told us that Quillfeather ran."));
+        Guid narrative;
+        await using (var db = CreateDb())
+            narrative = await db.Narratives.Select(n => n.Id).SingleAsync();
+        var other = await CreateIncidentAsync();
+        await WithoutTextAsync(other);
+        await PlantAsync("NarrativeLinks", ("NarrativeId", narrative), ("OwnerType", NarrativeOwnerTypes.Incident), ("OwnerId", other));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+
+        ActWith(Clerk.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
+        var hidden = await TextsAsync(orderId);
+        Assert.Equal((0, 2), (hidden.Texts.Count, hidden.HiddenUnread));
+
+        ActWith(Clerk);
+        var texts = (await TextsAsync(orderId)).Texts;
+        Assert.Equal(["Content", "Title"], texts.Select(t => t.Field));
+        // It is said to be on the report that stays; who saw the victim's name is on the trail of the report that has the victim.
+        Assert.All(texts, t => Assert.Equal([new CourtOrderTextRecordDto("Incidents", other)], t.Records));
+        await using var after = CreateDb();
+        var seen = Assert.Single(await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking()
+            .Where(a => a.EventType == nameof(GetIncidentByIdQuery)).ToListAsync());
+        Assert.Contains((Guid?)r.IncidentId, Named(seen));
     }
 }

@@ -23,14 +23,15 @@ internal static class CourtOrderJournalForm
         && content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true
         && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
         && content.Files.All(IsFile)
-        && (content.Texts is null || content.Texts.All(text => IsText(tables, text)));
+        && (content.Texts is null || content.Texts.All(text => IsText(tables, text))
+            && content.Texts.DistinctBy(text => (text.Table, text.Column, Guid.Parse(text.Id))).Count() == content.Texts.Count);
 
     /// <summary>A free text of the catalog, in a row with an id, with spans and a digest that can be read.</summary>
     private static bool IsText(CourtOrderTables tables, CourtOrderJournalText? text) =>
         text is { Table: not null, Column: not null, Spans: not null, Digest.Length: 64 }
         && Guid.TryParse(text.Id, out _)
-        && tables.Find(text.Table) is { HasOwnId: true, IsAppendOnly: var fixedRows } table
-        && (!fixedRows || text.Spans.Length == 0)
+        && tables.Find(text.Table) is { HasOwnId: true } table
+        && (!table.Fixed.Contains(text.Column) || text.Spans.Length == 0)
         && CourtOrderStoreCatalog.Find(text.Table) is { } store
         && store.FreeText.SelectMany(table.Columns).Contains(text.Column)
         && CourtOrderTexts.Read(text.Spans) is not null;

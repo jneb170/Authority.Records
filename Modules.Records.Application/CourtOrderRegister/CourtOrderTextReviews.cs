@@ -136,7 +136,7 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
     /// </summary>
     private async Task RecordShownAsync(CourtOrderTextsRead read, CancellationToken cancellationToken)
     {
-        foreach (var of in read.Texts.Where(t => t.Readable).SelectMany(t => t.Text.Records.Select(r => (Record: r, t.Text.Text))).GroupBy(x => x.Record, x => x.Text))
+        foreach (var of in read.Texts.Where(t => t.Readable).SelectMany(t => t.Text.Everywhere.Select(r => (Record: r, t.Text.Text))).GroupBy(x => x.Record, x => x.Text))
         {
             if (!OpenedAs.TryGetValue(of.Key.Table, out var opened))
                 continue; // no restriction and no victim's pseudonym is kept on one of these
@@ -365,14 +365,14 @@ public sealed class CourtOrderTextReading(
     };
 
     /// <summary>
-    /// For each text, whether the caller could read it where it stands: every record it belongs to is theirs to open, with what that
+    /// For each text, whether the caller could read it where it stands: every record it belongs to, one the order removes too, is theirs to open, with what that
     /// kind of text asks besides, and none is an incident with a victim whose name is kept from them (1.27): prose can say who they are
     /// without the name. One that belongs to no record with a rule of its own is only for somebody no restriction keeps from anything.
     /// </summary>
     private async Task<(IReadOnlyList<bool> Readable, IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens)> ReadableAsync(
         RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
-        var records = texts.SelectMany(t => t.Records).Distinct().ToList();
+        var records = texts.SelectMany(t => t.Everywhere).Distinct().ToList();
         var open = new HashSet<(string Table, Guid Id)>();
         var incidents = new Dictionary<(string Table, Guid Id), IReadOnlyList<Guid?>>();
         foreach (var group in records.GroupBy(r => r.Table))
@@ -385,9 +385,9 @@ public sealed class CourtOrderTextReading(
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         var readable = texts.Select(t =>
-            (t.Records.Count > 0 ? t.Records.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
+            (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
-            && pseudonyms.For(t.Records.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
+            && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
         return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));
     }

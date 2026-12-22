@@ -75,7 +75,7 @@ public sealed class CarryOutCourtOrderHandler(
             .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
         var plan = await removal.PlanAsync(await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken), cancellationToken);
         Refuse(lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles));
-        RefuseUnread(lines, plan.Texts ?? []);
+        RefuseUnread(lines, readable, plan.Texts ?? []);
 
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
@@ -92,12 +92,14 @@ public sealed class CarryOutCourtOrderHandler(
 
     /// <summary>
     /// The order waits while one text is unread, or has changed since it was read (D23). How many there are is said to anybody who carries
-    /// orders out, as the count of matches nobody could open is (D8); the review itself shows a text only to who may read its record.
+    /// orders out, as the count of matches nobody could open is (D8), and at which line only where they can open its record: the rest is one number,
+    /// as in the review.
     /// </summary>
-    private static void RefuseUnread(List<CourtOrderScopeLine> lines, IReadOnlyList<CourtOrderText> texts)
+    private static void RefuseUnread(List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IReadOnlyList<CourtOrderText> texts)
     {
-        var unread = texts.Where(t => !t.Reviewed).GroupBy(t => lines.FindIndex(l => l.Id == t.LineId) + 1).OrderBy(g => g.Key)
-            .Select(g => $"Line {g.Key}: {g.Count()}.").ToList();
+        var unread = texts.Where(t => !t.Reviewed)
+            .GroupBy(t => readable.Contains(t.LineId) ? lines.FindIndex(l => l.Id == t.LineId) + 1 : int.MaxValue).OrderBy(g => g.Key)
+            .Select(g => g.Key == int.MaxValue ? $"At records you cannot open: {g.Count()}." : $"Line {g.Key}: {g.Count()}.").ToList();
         if (unread.Count > 0)
             throw new DomainException(CourtOrderTexts.UnreviewedCode,
                 "The order was not carried out, and nothing was deleted. Records that stay have texts that may speak of the person, and nobody has "
