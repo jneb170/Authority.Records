@@ -150,11 +150,12 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      An administrator can deactivate an account. Nothing disables one that has been inactive for 90 days, and nothing
-      tells the administrator.
+      An administrator can deactivate an account, and an outside system's key that was not used for 90 days stops by
+      itself. Nothing disables a person's account that has been inactive for 90 days, and nothing tells the administrator.
     closed_by: [1.5 PR 8, O15]
     evidence:
       - test: InactiveUserSignInTests.DeactivatingUser_InvalidatesExistingCookie
+      - test: InterfaceKeyFlowTests.The_system_disables_a_key_not_used_for_ninety_days_once_and_says_so_in_the_history
 
   - id: "AC-2(4)"
     title: Account changes are audited automatically
@@ -162,13 +163,15 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      Every change to an account of the application writes an audit row. Accounts of the hosting (the host, its
-      database, the cloud console, the repository) are outside that trail.
+      Every change to an account of the application writes an audit row, and so does each key of an outside system made,
+      replaced, revoked or disabled. Accounts of the hosting (the host, its database, the cloud console, the repository)
+      are outside that trail.
     closed_by: [1.6I PR 5, 1.6 PR 7]
     evidence:
       - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
       - test: AccountAuditTests.A_deactivation_that_rotates_the_stamp_reads_as_a_deactivation
       - test: AccountAuditTests.A_deleted_account_names_the_roles_it_held
+      - test: InterfaceKeyFlowTests.A_key_is_in_the_answer_that_made_it_and_only_its_hash_is_kept
 
   - id: "AC-2(5)"
     title: Users log out when their work period ends
@@ -401,6 +404,8 @@ controls:
     closed_by: [1.6I PR 6, 1.6 PR 8a, 1.6 PR 8b]
     evidence:
       - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
+      - test: InterfaceKeyCallLogTests.An_accepted_key_is_one_row_for_each_address_and_hour
+      - test: InterfaceKeyCallLogTests.A_refused_call_that_named_an_agencys_key_is_in_that_agencys_trail
       - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
 
   - id: "AC-17(4)"
@@ -1275,11 +1280,15 @@ controls:
     title: Devices are identified and authenticated before they connect
     cloud: both
     hands: [application, hosting, agency]
-    status: not-met
+    status: partly
     stops_at: >-
-      Any device with a browser can reach the sign-in page. Nothing in the application or in front of it identifies
-      the device, and the agency's own network controls are not relied on.
+      Another system calls with its own connection's key, which an agency may hold to its network. A person's device is
+      not identified: any with a browser can reach the sign-in page, nothing in the application or in front of it
+      identifies the device, and the agency's own network controls are not relied on.
     closed_by: [unplanned, O15]
+    evidence:
+      - test: SystemsApiTests.Every_refused_call_gets_the_same_answer
+      - test: InterfaceKeyAuthenticatorTests.A_key_held_to_a_network_works_from_there_only
 
   - id: "IA-4 a to c"
     title: Identifiers are authorized, chosen and given to the right party
@@ -1287,10 +1296,12 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      Only a holder of the user administration permission creates an account, and a user name belongs to one account.
-      Approving who gets one is the agency's procedure.
+      Only a holder of the user administration permission creates an account, and a user name belongs to one account. An
+      outside system's key has an identifier of its own, made only by a holder of the key permission. Approving who gets
+      either is the agency's procedure.
     closed_by: [O15]
     evidence:
+      - test: SystemsApiTests.Managing_keys_takes_its_own_permission_in_the_connections_agency_and_a_valid_request
       - test: UserAdministrationApiTests.Signed_out_is_401_and_a_role_without_admin_users_is_403_on_every_route
       - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
 
@@ -1299,7 +1310,9 @@ controls:
     cloud: both
     hands: [application]
     status: not-met
-    stops_at: A deleted user's name is free at once.
+    stops_at: >-
+      A deleted user's name is free at once. (An outside system's key identifier is random and its row is kept, so it is
+      never given again.)
     closed_by: [1.5 PR 8]
 
   - id: "IA-4(4)"
@@ -1360,22 +1373,28 @@ controls:
     status: partly
     stops_at: >-
       A new or reset account gets a generated temporary password, shown once and changed at first use. (For a
-      jurisdiction's administrator the Super user types it, and it is changed at first use too.) Authenticator
-      keys and recovery codes are stored in clear in the accounts database, and checking who the person is before a
-      reset is the agency's procedure.
+      jurisdiction's administrator the Super user types it, and it is changed at first use too.) An outside system's key
+      is shown once, kept as a hash, and revoked at once. Authenticator keys and recovery codes of people are stored in
+      clear in the accounts database, and checking who the person is before a reset is the agency's procedure.
     closed_by: [1.5 PR 5, classic B13, O15]
     evidence:
       - test: UserAdministrationApiTests.A_new_account_gets_a_temporary_password_shown_once_never_in_a_later_read_the_list_or_the_audit_trail
       - test: UserAdministrationApiTests.No_route_takes_a_password_an_administrator_chose
       - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
+      - test: InterfaceKeyFlowTests.A_key_is_in_the_answer_that_made_it_and_only_its_hash_is_kept
+      - test: InterfaceKeyFlowTests.Revoking_stops_a_key_and_leaves_room_for_the_next
 
   - id: "IA-5 f"
     title: Authenticators are changed yearly or on evidence of compromise
     cloud: both
     hands: [application]
-    status: not-met
-    stops_at: Nothing makes a password expire, and a password found on the banned list later is not looked for.
+    status: partly
+    stops_at: >-
+      An outside system's key ends after at most 365 days, whatever the agency sets. Nothing makes a password expire, and
+      a password found on the banned list later is not looked for.
     closed_by: [1.5 PR 6b]
+    evidence:
+      - test: InterfaceKeyTests.No_key_lives_past_a_year_and_a_shorter_life_is_the_agencys_choice
     verify: >-
       The quoted first clause names no authenticator type, so whether every password must change yearly has to be
       confirmed in the policy PDF (the digest's note under IA-5).

@@ -403,7 +403,7 @@ and A3b; `Permissions.Retired` keeps a retired name out of stored and imported r
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
 does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
 are a person's own theme, density and shortcuts (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
-that somebody is signed in.
+that somebody is signed in; and what an outside system sends with its connection's key (`PingInterfaceQuery`): `[InterfaceCallerRequest]`, which no person may send.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
 every records query, their own theme, density and shortcuts aside. The record pages hide what the server would refuse, asking the same permission:
