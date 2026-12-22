@@ -9,6 +9,8 @@ export interface ConfirmDialogProps {
   title: string;
   confirmLabel: string;
   cancelLabel?: string;
+  /** `primary` for a step that is weighty but not destructive (turning a connection on); `danger` unless given. */
+  confirmVariant?: 'primary' | 'danger';
   onConfirm: () => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   title,
   confirmLabel,
   cancelLabel = 'Cancel',
+  confirmVariant = 'danger',
   onConfirm,
   onCancel,
   children,
@@ -42,7 +45,7 @@ export function ConfirmDialog({
             <Button autoFocus onPress={onCancel}>
               {cancelLabel}
             </Button>
-            <Button variant="danger" onPress={onConfirm}>
+            <Button variant={confirmVariant} onPress={onConfirm}>
               {confirmLabel}
             </Button>
           </div>
