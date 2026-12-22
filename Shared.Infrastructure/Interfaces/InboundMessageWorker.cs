@@ -351,7 +351,7 @@ public sealed class InboundMessageWorker(
         var lists = type.Fields.Where(f => f.CodeList is not null).Select(f => f.CodeList!.Key).Distinct().ToList();
         var entries = await CrosswalkEntries(db, connection, lists).AsNoTracking().ToListAsync(cancellationToken);
         var zone = AgencyTimeZone.FromConfigValue(
-            (await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken)).StoredValue(ConfigurationKeys.TimeZoneId));
+            (await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken)).Effective(ConfigurationKeys.TimeZoneId));
         var lines = mapping.Lines;
         var book = new InterfaceCrosswalkBook(entries);
         var items = reading.Items.Select(item => InterfaceMappingRunner.Run(type, lines, item, book, zone)).ToList();
