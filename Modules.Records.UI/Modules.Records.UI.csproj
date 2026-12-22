@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Modules.Records.UI.Tests" />
+    <!-- The day of the build, no finer, so a day's builds stay incremental: security.txt expires a year after it (SecurityTxtEndpoints). -->
+    <AssemblyMetadata Include="BuildDateUtc" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))" />
   </ItemGroup>
 
   <ItemGroup>

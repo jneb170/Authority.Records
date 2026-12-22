@@ -108,6 +108,12 @@ public static class RecordsApi
                     schema.Type = Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
                     schema.Format = "date";
                 }
+                // An instant (InstantJsonConverter): an RFC 3339 date-time, which always has its zone.
+                if (context.JsonPropertyInfo?.CustomConverter is InstantJsonConverter)
+                {
+                    schema.Type = Microsoft.OpenApi.JsonSchemaType.String;
+                    schema.Format = "date-time";
+                }
                 // A time on the clock (WallClockDateTimeJsonConverter, and the DTO fields that answer one): no offset,
                 // so not an RFC 3339 date-time, which a client would read in its own zone.
                 if (context.JsonPropertyInfo is { } property
@@ -288,6 +294,7 @@ public static class RecordsApi
         api.MapOrganizationApi();
         api.MapRestrictionApi();
         api.MapAgencyApi();
+        api.MapInstallationApi();
         api.MapConfigurationApi();
         api.MapAgencySetupApi();
         api.MapRegionApi();
