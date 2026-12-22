@@ -1480,6 +1480,35 @@ public sealed class EvidenceItemTests
         h.Refused("evidence.disposed", i => i.Found(ShelfB, h.By(Custodian)));
     }
 
+    /// <summary>What a count that was open meanwhile says of an item it did not find.</summary>
+    [Fact]
+    public void An_item_written_off_during_a_count_is_missing_from_it_and_one_destroyed_or_found_elsewhere_is_not()
+    {
+        bool MovedMeanwhile(Harness h, int opened) => EvidenceInventory.MovedMeanwhile(
+            new EvidenceCountedItem(h.Item.Id, h.Item.TagNumber, h.Item.LastSequence, h.Item.Status, h.Item.State.Location, null),
+            h.Chain.Where(e => e.Sequence > opened), ShelfA.Id);
+
+        var lost = new Harness().Accepted();
+        var opened = lost.Item.LastSequence;
+        Assert.Equal(ShelfA.Id, lost.Item.LocationId);
+        lost.Do(i => i.CheckOut(Lab, "LAB", Due, null, lost.By(Custodian)));
+        var extended = lost.Do(i => i.ExtendCheckout(Due.AddDays(3), lost.By(Custodian)));
+        lost.Do(i => i.CheckIn(ShelfB, true, lost.By(Custodian)));
+        var report = lost.Do(i => i.ReportMissing(lost.By(Custodian, "Not on the shelf.")));
+        lost.Do(i => i.ConfirmMissing(report, lost.By(Approver)));
+        lost.Do(i => CarryOut(lost, i, EvidenceDispositionKind.WriteOff));
+        Assert.False(MovedMeanwhile(lost, opened));
+        lost.Do(i => i.Correct(lost.Chain, extended.Id, null, null, lost.By(Custodian, "It was never extended.")));
+        Assert.False(MovedMeanwhile(lost, opened));
+        lost.Do(i => i.Found(ShelfB, lost.By(Custodian)));
+        Assert.True(MovedMeanwhile(lost, opened));
+
+        var destroyed = new Harness().Accepted();
+        opened = destroyed.Item.LastSequence;
+        destroyed.Do(i => CarryOut(destroyed, i, EvidenceDispositionKind.Destroy));
+        Assert.True(MovedMeanwhile(destroyed, opened));
+    }
+
     /// <summary>One custodian would end its custody again with no request, past any hold it is under since.</summary>
     [Fact]
     public void The_find_of_an_item_written_off_is_not_set_aside_but_where_it_was_put_is_corrected()
