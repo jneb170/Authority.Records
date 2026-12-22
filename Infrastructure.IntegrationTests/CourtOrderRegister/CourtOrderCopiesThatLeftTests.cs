@@ -11,6 +11,8 @@ using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -286,14 +288,26 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         var byHand = Assert.Single((await CopiesAsync(orderId)).Copies);
         Assert.Equal((CourtOrders.StateReportCopy, "DPS-5512", Today), (byHand.Kind, byHand.Reference, byHand.On));
 
-        // Sent the day after it was entered by hand: both left.
+        // Sent as well: both left.
         await PrepareStateReportAsync(r.ArrestId, (Guid.NewGuid(), 99), incident: r.IncidentId);
         await SendStateReportAsync();
         Assert.Equal(2, (await CopiesAsync(orderId)).Copies.Count(c => c.Kind == CourtOrders.StateReportCopy));
 
-        // Accepted from that submission: the submission is the copy.
+        // Keyed into the state's own system after that submission, as a correction is: still a copy of its own.
         await using (var db = CreateDb())
             await db.NibrsReportStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(x => x.AcceptedOn, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1))));
+        Assert.Contains((await CopiesAsync(orderId)).Copies, c => c.Reference == "DPS-5512");
+
+        // Accepted from that submission: the submission is the copy.
+        await using (var db = CreateDb())
+        {
+            var accepted = await db.NibrsReportStates.IgnoreQueryFilters().Select(s => s.AcceptedAtUtc).SingleAsync();
+            var submission = await db.NibrsSubmissions.SingleAsync();
+            var item = submission.Items.Single(i => i.SourceId == r.IncidentId).Id;
+            submission.RecordOutcome(item, NibrsSubmissionOutcome.Accepted, null, accepted);
+            submission.MarkReportStateUpdated(item, accepted);
+            await db.SaveChangesAsync();
+        }
         Assert.DoesNotContain((await CopiesAsync(orderId)).Copies, c => c.Reference == "DPS-5512");
     }
 
@@ -302,7 +316,7 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     {
         var r = await ArrestAsync();
         var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
-        await Send(new LinkNameInvolvementCommand(
+        var involvement = await Send(new LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness"),
             DateTime.UtcNow.Date.AddDays(-30)));
         await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId, key => !key.StartsWith("arrest.", StringComparison.Ordinal)));
@@ -310,6 +324,14 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
 
         var copy = Assert.Single((await CopiesAsync(orderId)).Copies);
         Assert.Equal((CourtOrders.ReleasedCopy, 2), (copy.Kind, copy.LineIds.Count));
+
+        // The report has since given them another role, which ends the row the copy was made from, then taken them off.
+        var moved = await Send(new UpdateInvolvementCommand(
+            MasterIndexTypes.Name, involvement, await RoleAsync(PicklistTypes.NameInvolvementRole, "ReportingParty"), null));
+        Assert.NotEqual(involvement, moved);
+        Assert.Equal(2, Assert.Single((await CopiesAsync(orderId)).Copies).LineIds.Count);
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, moved));
+        Assert.Equal(2, Assert.Single((await CopiesAsync(orderId)).Copies).LineIds.Count);
     }
 
     [Fact]

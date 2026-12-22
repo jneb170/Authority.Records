@@ -211,7 +211,7 @@ internal sealed class RecordRemainderBuilder(
             ]);
     }
 
-    /// <summary>What the case report leaves of its filings, tasks and activity log: each filing whole, and how each task and struck entry ended.</summary>
+    /// <summary>What the case report leaves out: each filing whole, the earlier solvability assessments, and how each task and struck entry ended.</summary>
     private async Task CaseAsync(Guid caseId, CancellationToken cancellationToken)
     {
         var detail = await sender.Send(new GetCaseByIdQuery(caseId) { AsRecorded = true }, cancellationToken);
@@ -221,7 +221,10 @@ internal sealed class RecordRemainderBuilder(
             _notIncluded.Add("The case's filings and tasks" + NotAvailable);
             return;
         }
+        if (filings.Filings.Any(f => f.NamesHiddenArrest))
+            _notIncluded.Add(currentUser.HasPermission(Permissions.ArrestRead) ? "The arrest of a filing" + NotAvailable : "The arrest of a filing (no permission)");
         var pseudonyms = await p.PseudonymsAsync([detail.Summary.IncidentId], cancellationToken);
+        var dps = p.State.HasDpsOffenseCodeList;
         foreach (var f in filings.Filings.OrderBy(f => f.Number))
             Add(
             [
@@ -242,6 +245,10 @@ internal sealed class RecordRemainderBuilder(
                     Text($"{d.Number}: {By(d.DisclosedAtUtc, d.CertifiedByName)}, {d.ItemCount} items")))),
             ]);
 
+        // The report shows the assessment that stands.
+        if (detail.Solvability is { Earlier.Count: > 0 } solvability)
+            _blocks.Add(new ReportTable(["Earlier solvability assessment", "Score", "Factors"], solvability.Earlier.Select(a => (IReadOnlyList<string?>)[
+                By(a.AssessedOnUtc, a.AssessedByName), Text($"{a.Score}"), string.Join("; ", a.Factors.Select(SolvabilityFactors.Label))]).ToList()));
         if (detail.Tasks.Count > 0)
             _blocks.Add(new ReportTable(["Task", "Assigned", "Completed", "Cancelled"], detail.Tasks.Select(t => (IReadOnlyList<string?>)[
                 t.TypeLabel, By(t.AssignedOnUtc, t.AssignedByName), By(t.CompletedOnUtc, t.CompletedByName),
@@ -254,9 +261,9 @@ internal sealed class RecordRemainderBuilder(
 
         string? By(DateTime? utc, string? name) => utc is { } at ? ReportParts.Joined(", ", p.Time(at), name) : null;
 
-        static string? Charges(IReadOnlyList<CaseFilingChargeDto> charges) => charges.Count == 0 ? null
+        string? Charges(IReadOnlyList<CaseFilingChargeDto> charges) => charges.Count == 0 ? null
             : string.Join("; ", charges.OrderBy(c => c.Sequence).Select(c =>
-                Text($"{ReportParts.Joined(", ", c.OffenseName, c.Statute, c.Level, c.DpsOffenseCode)} (counts: {c.Counts})")));
+                Text($"{ReportParts.Joined(", ", c.OffenseName, c.Statute, c.Level, dps ? c.DpsOffenseCode : null)} (counts: {c.Counts})")));
     }
 
     /// <summary>The name record's contact details, the descriptors its print leaves out, and its profile.</summary>

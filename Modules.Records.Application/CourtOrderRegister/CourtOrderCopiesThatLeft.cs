@@ -140,6 +140,7 @@ internal static class CourtOrderCopies
         + "screenshots and photocopies are not known to the system.",
         "A print or file of another record that mentions the person, but is not on this order, is not listed. Nor is a copy of a "
         + "report that an arrest or citation on this order was taken off before the list was read.",
+        "A return package printed for a court, under this order or another, is not listed.",
     ];
 
     /// <summary>The copies of the records on <paramref name="lines"/>, the latest first.</summary>
@@ -444,7 +445,9 @@ internal static class CourtOrderCopies
         var names = events.SelectMany(e => e.PersonNames).Distinct().ToList();
         var people = reports.Count == 0 || names.Count == 0
             ? []
-            : await db.NameInvolvements.AsNoTracking()
+            // One taken off the report since, or whose role changed (which ends one row and starts another), is in the copies
+            // issued before that.
+            : await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
                 .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && reports.Contains(x.OwnerId) && names.Contains(x.NameId))
                 .Select(x => new { x.Id, x.OwnerId, x.NameId }).ToListAsync(cancellationToken);
         about.AddRange(people.SelectMany(x => events.Where(e => e.Incidents.Contains(x.OwnerId) && e.PersonNames.Contains(x.NameId))
@@ -520,7 +523,7 @@ internal static class CourtOrderCopies
                 (s, i) => new
                 {
                     s.Id, s.ReportingYear, s.ReportingMonth, s.Sequence, s.SentOn, s.SentAtUtc, s.SentByUserId, s.FileDownloadedAtUtc,
-                    s.StateReference, i.SourceId, i.ContributingRecords,
+                    s.StateReference, i.SourceId, i.ContributingRecords, i.ReportStateUpdatedAtUtc,
                 })
             .ToListAsync(cancellationToken);
         foreach (var i in items)
@@ -542,11 +545,10 @@ internal static class CourtOrderCopies
                         && (ids.Contains(s.SourceId) || (s.SourceKind == NibrsReportSourceKind.Incident && reports.Contains(s.SourceId))))
             .Select(s => new { s.Id, s.SourceId, s.AcceptedOn, s.AcceptedAtUtc, s.AcceptedByUserId, s.AcceptedReference })
             .ToListAsync(cancellationToken);
-        // One accepted from a submission is that submission's, listed above when it holds the record; one accepted before any was
-        // sent was entered by hand.
-        var sent = items.Where(i => i.SentOn is not null && i.SourceId is not null)
-            .GroupBy(i => i.SourceId!.Value).ToDictionary(g => g.Key, g => g.Min(i => i.SentOn!.Value));
-        foreach (var s in accepted.Where(s => !sent.TryGetValue(s.SourceId, out var first) || first > s.AcceptedOn))
+        // One accepted from a submission is that submission's, listed above when it holds the record: the acceptance is recorded
+        // on the submission's item at the same instant. Any other is a report, or a correction, keyed into the state's own system.
+        var fromSubmission = items.Select(i => (i.SourceId, i.ReportStateUpdatedAtUtc)).ToHashSet();
+        foreach (var s in accepted.Where(s => !fromSubmission.Contains((s.SourceId, s.AcceptedAtUtc))))
             found.Add(CourtOrders.StateReportCopy, s.Id, 0,
                 reach.LinesOf(s.SourceId).Concat(events.Where(e => e.Incidents.Contains(s.SourceId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                 StateProgram, s.AcceptedAtUtc, null, s.AcceptedReference, s.AcceptedByUserId, s.AcceptedOn,

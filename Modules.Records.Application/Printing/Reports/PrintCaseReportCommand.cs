@@ -207,6 +207,7 @@ internal sealed class CaseReportBuilder(
 
         var incidentFilesLeftOut = false;
         var attachedFiles = 0;
+        var incidentFiles = 0;
         var filesWithheld = false;
         if (sections.Contains(PrintSections.Attachments))
         {
@@ -215,6 +216,7 @@ internal sealed class CaseReportBuilder(
             // the incident gets the case's own files only, and the print names the incident's as left out.
             var agencyId = tenant.GetAgencyId();
             var files = (await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Case, s.Id, cancellationToken)).ToList();
+            var ownFiles = files.Count;
             if (await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken))
                 files.AddRange(await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken));
             else
@@ -224,6 +226,7 @@ internal sealed class CaseReportBuilder(
             }
             built.Add(AttachmentPrintSection.Build(files, p, pseudonyms, caseFilesOnly: incidentFilesLeftOut));
             attachedFiles = files.Count;
+            incidentFiles = files.Count - ownFiles;
             filesWithheld = files.Any(f => f.Withheld);
         }
 
@@ -234,7 +237,7 @@ internal sealed class CaseReportBuilder(
             .Select(c => c == PrintSections.Attachments && incidentFilesLeftOut ? PrintSections.Attachments + ":case" : c)
             .ToList();
         return new RecordReportBody(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber, "Case report", $"Case on incident {number}",
-            null, built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld);
+            null, built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, IncidentFiles: incidentFiles);
     }
 
     private static string? Join(string? a, string? b) =>

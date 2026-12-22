@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
@@ -27,6 +28,7 @@ using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -107,6 +109,21 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         return vehicle;
     }
 
+    /// <summary>Fills the arrest's own copy of the person arrested, every field of it.</summary>
+    private async Task CopyPersonAsync(Record r)
+    {
+        DateTime arrestedAt;
+        await using (var db = CreateDb())
+            arrestedAt = await db.Arrests.Where(a => a.Id == r.ArrestId).Select(a => a.ArrestedAt).SingleAsync();
+        await Send(Versioned(new SaveArrestPageCommand(r.ArrestId, r.NameId, arrestedAt, await ItemAsync(PicklistTypes.ArrestType, "Arresttypelabel"), "AR-26-CO1",
+            AtTimeOfName: new NameSnapshotInput(NameTypes.Person, "Quillfeather", "Marlowe", "Ansel", await ItemAsync(PicklistTypes.Sex, "Sexlabel"),
+                await ItemAsync(PicklistTypes.Race, "Racelabel"), new DateTime(1990, 4, 12), "DL5550001", await ItemAsync(PicklistTypes.State, "Statelabel"),
+                71, 188, await ItemAsync(PicklistTypes.HairColor, "Hairlabel"), await ItemAsync(PicklistTypes.EyeColor, "Eyelabel"),
+                await ItemAsync(PicklistTypes.Suffix, "Suffixlabel"), "Birthplace", "FBI5550002", "LOC5550003", "512-555-0101", "11", "512-555-0102", "12",
+                "512-555-0103", "13", "123-45-6789", IsCitizen: true, null, new NameSnapshotAddressDto(null, null, "1 First Ln"),
+                new NameSnapshotAddressDto(null, null, "2 Second Ln"), await ItemAsync(PicklistTypes.Ethnicity, "Ethnicitylabel")))));
+    }
+
     [Fact]
     public async Task An_incident_is_printed_with_its_vehicles_and_all_it_says_of_its_people_and_property()
     {
@@ -148,16 +165,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
     {
         var r = await ArrestAsync();
         await VehicleAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
-        DateTime arrestedAt;
-        await using (var db = CreateDb())
-            arrestedAt = await db.Arrests.Where(a => a.Id == r.ArrestId).Select(a => a.ArrestedAt).SingleAsync();
-        await Send(Versioned(new SaveArrestPageCommand(r.ArrestId, r.NameId, arrestedAt, await ItemAsync(PicklistTypes.ArrestType, "Arresttypelabel"), "AR-26-CO1",
-            AtTimeOfName: new NameSnapshotInput(NameTypes.Person, "Quillfeather", "Marlowe", "Ansel", await ItemAsync(PicklistTypes.Sex, "Sexlabel"),
-                await ItemAsync(PicklistTypes.Race, "Racelabel"), new DateTime(1990, 4, 12), "DL5550001", await ItemAsync(PicklistTypes.State, "Statelabel"),
-                71, 188, await ItemAsync(PicklistTypes.HairColor, "Hairlabel"), await ItemAsync(PicklistTypes.EyeColor, "Eyelabel"),
-                await ItemAsync(PicklistTypes.Suffix, "Suffixlabel"), "Birthplace", "FBI5550002", "LOC5550003", "512-555-0101", "11", "512-555-0102", "12",
-                "512-555-0103", "13", "123-45-6789", IsCitizen: true, null, new NameSnapshotAddressDto(null, null, "1 First Ln"),
-                new NameSnapshotAddressDto(null, null, "2 Second Ln"), await ItemAsync(PicklistTypes.Ethnicity, "Ethnicitylabel")))));
+        await CopyPersonAsync(r);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         var rest = Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Arrest AR-26-CO1");
@@ -201,13 +209,87 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var r = await ArrestAsync();
         await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
             NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
-        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
+        await AddFileAsync(AttachmentOwnerTypes.Case, caseId);
+        await Send(new AssessCaseSolvabilityCommand(caseId, [SolvabilityFactors.WitnessExists]));
+        await Send(new AssessCaseSolvabilityCommand(caseId, [SolvabilityFactors.SuspectNamed]));
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
 
-        var rest = Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Case ");
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+        var rest = Rest(report, "Case ");
 
-        Holds(rest, "Filing 1", "CR-26-0413", "AR-26-CO1", "BURGLARY OF BUILDING", "30.02(c)(1)", "(counts: 1)", "Disclosures", "1 items");
-        Assert.Equal(39, typeof(CaseFilingDto).GetProperties().Length);
+        Holds(rest, "Filing 1", "CR-26-0413", "AR-26-CO1", "BURGLARY OF BUILDING", "30.02(c)(1)", "(counts: 1)", "Disclosures", "1 items", SolvabilityFactors.Label(SolvabilityFactors.WitnessExists));
+        Assert.Contains("(1 of them the incident's)", Text([report.Sections[0]]));
+        Assert.Equal((39, 14, 21, 15), (typeof(CaseFilingDto).GetProperties().Length, typeof(CaseDetailDto).GetProperties().Length,
+            typeof(CaseTaskDto).GetProperties().Length, typeof(CaseActivityDto).GetProperties().Length));
+    }
+
+    [Fact]
+    public async Task A_case_alone_whose_filing_names_an_arrest_the_clerk_cannot_see_is_refused()
+    {
+        var r = await ArrestAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.CaseRecord, caseId));
+        await Send(new RestrictRecordCommand(CourtOrders.ArrestRecord, r.ArrestId, nameof(RecordRestrictions.Internal), "Internal inquiry."));
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedInternal])));
+        Assert.Equal("court-order.scope.unreadable",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)))).Code);
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        Assert.Contains("AR-26-CO1", Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Case "));
+    }
+
+    [Fact]
+    public async Task An_issued_citation_that_lacks_a_legal_element_is_said_to_and_every_field_of_one_is_known()
+    {
+        var r = await ArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
+        await using (var db = CreateDb())
+            await db.CitationReadModels.Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citationId));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        Assert.Contains("Issued without something the law requires of a citation", Text([report.Sections[0]]));
+        Assert.Equal((32, 6, 9, 2, 17), (typeof(CitationDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
+            typeof(CitationVehicleDto).GetProperties().Length, typeof(CitationTexasDetailsDto).GetProperties().Length,
+            typeof(CitationOffenseDetailsDto).GetProperties().Length));
+    }
+
+    [Fact]
+    public async Task A_protected_victim_who_was_arrested_and_cited_is_identified_nowhere_in_the_package()
+    {
+        var r = await ArrestAsync();
+        await CopyPersonAsync(r);
+        var home = await CreateLocationAsync("Home Ln");
+        var housemate = await CreateNameAsync("Housemate", "Hal", new DateTime(1975, 4, 12));
+        foreach (var (id, last, first, born) in new[] { (r.NameId, "Quillfeather", "Marlowe", 1990), (housemate, "Housemate", "Hal", 1975) })
+            await Send(Versioned(new UpdateNameDetailsCommand(id, NameTypes.Person, last, first, null, null, null, new DateTime(born, 4, 12), null, null,
+                null, null, null, null, null, null, null, null, null, false, null, PrimaryLocationId: home, PrimaryPhone: "512-555-0177")));
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        var victim = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, housemate, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await Send(new RecordVictimPseudonymCommand(victim, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        // The housemate is on the paper, without the address and the phone they share with the victim.
+        Holds(Rest(report, "Incident "), "Housemate", PseudonymSubstitution.WithheldCell);
+        var records = Text(report.Sections.Skip(1));
+        Assert.Contains("A.B.", records);
+        Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990"],
+            t => Assert.DoesNotContain(t, records));
     }
 
     [Fact]

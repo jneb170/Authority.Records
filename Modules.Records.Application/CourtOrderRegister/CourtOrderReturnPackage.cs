@@ -88,8 +88,9 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     /// <summary>What no package holds, said on the cover of every one, so that it is not taken for all the agency kept.</summary>
     internal const string NeverPrinted =
         "This package holds each record as its report prints it, with what else the record itself holds after the report. It does not "
-        + "hold the history of changes and reviews, the other records a name is on, the custody of evidence, recordings kept in other "
-        + "systems, arrests and citations on an incident, narratives and files that were deleted before the order, or what was entered "
+        + "hold the history of changes and reviews, the other records a name is on, the people recorded for an "
+        + "organization, the custody of evidence, recordings kept in other systems, a filing's packets as they were sent to the prosecutor, "
+        + "arrests and citations on an incident, narratives and files that were deleted before the order, or what was entered "
         + "for, and reported to, the state's crime reporting beyond what the reports print.";
 
     /// <summary>
@@ -428,6 +429,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         "DRAFT" => "Draft, never completed",
         "VOID" => "Voided: opened in error",
         "NOT APPROVED" => "Not approved by a supervisor",
+        CitationReportBuilder.NeedsCorrection => "Issued without something the law requires of a citation",
         _ => watermark,
     };
 
@@ -437,7 +439,9 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             return "Not listed on this report";
         var parts = new List<string>();
         if (body.AttachedFiles > 0)
-            parts.Add(Text($"{body.AttachedFiles} {(body.AttachedFiles == 1 ? "file" : "files")}"));
+            // A case report lists its incident's files too, which the incident's row counts: said, so that nobody adds them up twice.
+            parts.Add(Text($"{body.AttachedFiles} {(body.AttachedFiles == 1 ? "file" : "files")}")
+                + (body.IncidentFiles == 0 ? "" : Text($" ({body.IncidentFiles} of them the incident's)")));
         if (body.PhotosNotPrinted > 0)
             parts.Add(Text($"{body.PhotosNotPrinted} {(body.PhotosNotPrinted == 1 ? "photo" : "photos")}"));
         return parts.Count == 0 ? "None" : string.Join(", ", parts);
