@@ -750,7 +750,8 @@ internal static class AgencyScopeExtensions
     // birth), but never outside the jurisdiction or, for agency-owned records, the caller's active agency. Its values
     // decide and are never shown: never select them into a DTO, a page, a CSV or a PDF, and take the ids from rows the
     // caller already got. Without an active agency nothing agency-owned is read, so the check must fail closed
-    // (withhold) when it cannot decide. Prefer it to a bare IgnoreQueryFilters, so every such read is greppable.
+    // (withhold) when it cannot decide. Prefer it to a bare IgnoreQueryFilters, so every such read is greppable. EF Core
+    // switches a filter off for the WHOLE query: joined into another, it says WhereVisibleTo and !IsDeleted for the rest itself.
 
     /// <summary>The active agency's incidents, deleted ones included, read only to decide a protective check.</summary>
     public static IQueryable<Incident> ReadToDecide(this IQueryable<Incident> query, RecordAccess access)
@@ -784,6 +785,16 @@ internal static class AgencyScopeExtensions
         => access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The active agency's court orders, whatever the caller's permission on the register, read only to decide whether one holds
+    /// evidence (roadmap 1.11, D11). Who may learn that an order exists is <c>court-order.read</c>'s to say (D24, 3.3 D21).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: "no order" would release what one holds.</exception>
+    public static IQueryable<CourtOrder> ReadToDecide(this IQueryable<CourtOrder> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Holds cannot be read without an active agency.")
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// The jurisdiction's names (a shared index, D29), deleted ones and those hidden from the caller as only a juvenile

@@ -103,7 +103,7 @@ public sealed class ChangeRowIdentifierTests
     [
         // The agency's label on a package of evidence, not a licence plate.
         "EvidenceItemTakenInDomainEvent.TagNumber", "EvidenceCustodyEventRecordedDomainEvent.TagNumber",
-        "EvidenceItemNotesUpdatedDomainEvent.TagNumber",
+        "EvidenceItemNotesUpdatedDomainEvent.TagNumber", "EvidenceHoldPlacedDomainEvent.TagNumber", "EvidenceHoldLiftedDomainEvent.TagNumber",
         // The history of a place: who lives there is on the name.
         "LocationCreatedDomainEvent.StreetAddress", "LocationDetailsUpdatedDomainEvent.StreetNumber",
         "LocationDetailsUpdatedDomainEvent.StreetAddress", "LocationDetailsUpdatedDomainEvent.Address",

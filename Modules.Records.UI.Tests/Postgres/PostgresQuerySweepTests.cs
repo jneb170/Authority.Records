@@ -847,7 +847,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             foreach (var (filter, listed) in new[]
                      {
                          ("status=CheckedOut", true), ("status=InStorage", false), ($"locationId={locations["MAIN"]}", false),
-                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false),
+                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false), ("onHold=true", true),
                          ($"ownerType=Incident&ownerId={incident}", true),
                      })
             {
@@ -870,7 +870,23 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 (await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence/{named[0]}/withdraw", new { reason = "Swept." })).StatusCode);
             Assert.Equal(named[1], Assert.Single((await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence")).EnumerateArray()).GetProperty("id").GetGuid());
             Assert.Equal(2, (await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence?includeWithdrawn=true")).GetArrayLength());
-            output.WriteLine($"Evidence: {runs + 11} requests.");
+            // What holds it (PR 4a): its report is open; and a hold placed on the item, and one on the report, each lifted.
+            using (var commander = await SignedInAsync(DemoEmail))
+            {
+                foreach (var (holds, body) in new (string, object)[]
+                         {
+                             ($"/api/v1/evidence/{id}/holds", new { reason = "Prosecutor", note = "Swept." }),
+                             ("/api/v1/evidence-holds", new { ownerType = "Incident", ownerId = incident, reason = "LegalHold" }),
+                         })
+                {
+                    var hold = (await ReadOkAsync(await commander.PostAsync(holds, body), $"POST {holds}", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+                    Assert.Equal(2, (await GetOkAsync(commander, $"/api/v1/evidence/{id}/holds")).GetProperty("holds").GetArrayLength());
+                    Assert.Equal(HttpStatusCode.NoContent, (await commander.PostAsync($"/api/v1/evidence-holds/{hold}/lift", new { reason = "Swept." })).StatusCode);
+                }
+                Assert.Equal(3, (await GetOkAsync(commander, $"/api/v1/evidence/{id}/holds?includeLifted=true")).GetProperty("holds").GetArrayLength());
+                Assert.False((await GetOkAsync(commander, $"/api/v1/evidence-holds?ownerType=Incident&ownerId={incident}&includeLifted=true")).GetProperty("prosecutionPending").GetBoolean());
+            }
+            output.WriteLine($"Evidence: {runs + 19} requests.");
             await SweepCountsAsync(tech, locations["MAIN"], locations["MAIN-GEN"], tag);
         }
         finally

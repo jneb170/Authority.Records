@@ -1,8 +1,10 @@
 using Modules.Records.Application.Incidents;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
@@ -12,12 +14,15 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
 
-    public UnlinkCitationFromIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public UnlinkCitationFromIncidentHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, EvidenceLinkHolds? linkHolds = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
     }
 
     public async Task Handle(UnlinkCitationFromIncidentCommand request, CancellationToken cancellationToken)
@@ -43,7 +48,8 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
 
         citation.EnsureCanChangeNibrs(_modificationContext);
         // Not from a voided or archived incident (the conductor's ruling, IncidentLinkRules).
-        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [request.IncidentId], cancellationToken);
+        await IncidentLinkRules.EndLinksAsync(
+            _dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentCitationLinks.Remove(link);

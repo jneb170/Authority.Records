@@ -717,6 +717,7 @@ public sealed record EvidenceListParameters(
     string? RetentionClass = null,
     bool? HeldByMe = null,
     bool? Overdue = null,
+    bool? OnHold = null,
     string? OwnerType = null,
     Guid? OwnerId = null,
     string? Sort = null,
@@ -726,7 +727,7 @@ public sealed record EvidenceListParameters(
 {
     public Modules.Records.Application.Evidence.Items.GetEvidenceItemsPageQuery ToQuery() => new(
         Status, LocationId, CustodyReason, string.IsNullOrWhiteSpace(RetentionClass) ? null : RetentionClass.Trim(), HeldByMe ?? false,
-        Overdue ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
+        Overdue ?? false, OnHold ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
         string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Items.EvidenceListSortFields.Intake : Sort.Trim(),
         Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
 }
@@ -846,6 +847,29 @@ public sealed record RecordInventoryScansRequest(Guid LocationId, IReadOnlyList<
 
 /// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/cancel</c>: why.</summary>
 public sealed record CancelEvidenceInventoryRequest(string? Reason);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence/{id}/holds</c> (roadmap 1.11, D11): why the item is held, the court and its order's number for a
+/// court's order to keep it, and a note.
+/// </summary>
+public sealed record PlaceEvidenceHoldRequest(
+    Modules.Records.Domain.Evidence.EvidenceHoldReason? Reason, string? Court = null, string? OrderNumber = null, string? Note = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-holds</c>: the report every item of which is held, and the hold as on one item.</summary>
+public sealed record PlaceReportEvidenceHoldRequest(
+    string? OwnerType, Guid OwnerId, Modules.Records.Domain.Evidence.EvidenceHoldReason? Reason, string? Court = null,
+    string? OrderNumber = null, string? Note = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-holds/{id}/lift</c>: why, and the releasing order's court and number for one a court ordered.</summary>
+public sealed record LiftEvidenceHoldRequest(string? Reason, string? Court = null, string? OrderNumber = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-hold-releases</c>: the report, whether its voiding (<c>VoidedReport</c>, with the reason) or its
+/// prosecution (<c>ProsecutionConcluded</c>, with the court or prosecutor's office, the reference and the day) stops holding its evidence.
+/// </summary>
+public sealed record ReleaseEvidenceHoldRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind? Kind, string? OwnerType, Guid OwnerId, string? Reason = null,
+    string? Court = null, string? Reference = null, DateOnly? ProsecutionConcludedOn = null);
 
 /// <summary>
 /// Body of <c>POST /api/v1/incidents/{id}/digital-evidence</c> (roadmap 1.11, D22): the system that holds the recording and what it

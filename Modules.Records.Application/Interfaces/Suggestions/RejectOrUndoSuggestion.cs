@@ -141,6 +141,8 @@ internal static class DraftAdditions
                || await db.VictimPseudonyms.ReadToDecide(access).AnyAsync(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.OwnerId == incidentId, cancellationToken)
                || await db.EvidenceItems.AnyAsync(e => e.OwnerType == InvolvementOwnerTypes.Incident && e.OwnerId == incidentId, cancellationToken)
                || await db.DigitalEvidenceReferences.AnyAsync(d => d.IncidentId == incidentId, cancellationToken)
+               || await db.EvidenceHolds.AnyAsync(h => h.OwnerId == incidentId, cancellationToken)
+               || await db.EvidenceHoldReleases.AnyAsync(r => r.OwnerId == incidentId, cancellationToken)
                || await db.FieldContacts.ReadToDecide(access).AnyAsync(c => c.Links.Any(l => l.RecordId == incidentId), cancellationToken)
                || await db.ReleaseCopies.ReadToDecide(access).AnyAsync(c => c.RecordId == incidentId, cancellationToken)
                || await db.ReleaseRequests.AnyAsync(r => r.RecordLinks.Any(l => l.RecordId == incidentId), cancellationToken)
