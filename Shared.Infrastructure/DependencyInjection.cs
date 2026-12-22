@@ -181,10 +181,17 @@ public static class DependencyInjection
         services.AddTransient<Modules.Records.Application.Abstractions.IRecordRestrictionMaintenance, Persistence.RecordRestrictionMaintenance>();
 
         // -------------------------------------------------------
-        // Outbox Message Cleanup Service
+        // Outbox Message Cleanup (Background Service)
         // -------------------------------------------------------
-        services.Configure<OutboxCleanupOptions>(configuration.GetSection("OutboxCleanup"));
+        services.AddOptions<OutboxCleanupOptions>()
+            .Bind(configuration.GetSection("OutboxCleanup"))
+            .Validate(o => o.RetentionPeriod >= TimeSpan.FromDays(1) && o.RetentionPeriod <= TimeSpan.FromDays(365),
+                "OutboxCleanup:RetentionPeriod must be a time span from 1.00:00:00 to 365.00:00:00, such as 7.00:00:00 for 7 days.")
+            .Validate(o => o.ExecutionInterval >= TimeSpan.FromMinutes(1) && o.ExecutionInterval <= TimeSpan.FromDays(1),
+                "OutboxCleanup:ExecutionInterval must be a time span from 00:01:00 to 1.00:00:00, such as 06:00:00 for 6 hours.")
+            .ValidateOnStart();
         services.AddScoped<OutboxCleanupProcessor>();
+        services.AddHostedService<OutboxCleanupService>();
         services.AddScoped<DeadLetterQueueWriter>();
 
         // -------------------------------------------------------

@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Common;
@@ -71,7 +73,42 @@ public sealed class InfrastructureOnlyRegistrationTests
         Assert.NotNull(provider.GetRequiredService<AuditEpochService>());
     }
 
-    private static ServiceProvider BuildInfrastructureOnly(out ServiceCollection services)
+    /// <summary>The outbox cleanup deletes, and repeats: a period or an interval that would run it wrong stops the start.</summary>
+    [Theory]
+    [InlineData("RetentionPeriod", "7:00:00")] // seven hours, not days
+    [InlineData("RetentionPeriod", "-7.00:00:00")]
+    [InlineData("RetentionPeriod", "3650000.00:00:00")]
+    [InlineData("ExecutionInterval", "00:00:00")]
+    [InlineData("ExecutionInterval", "-00:00:00.001")]
+    [InlineData("ExecutionInterval", "60.00:00:00")]
+    public void An_outbox_cleanup_setting_out_of_its_range_is_refused(string setting, string value)
+    {
+        using var provider = BuildInfrastructureOnly(out _, new() { [$"OutboxCleanup:{setting}"] = value });
+
+        var refused = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Assert.Contains($"OutboxCleanup:{setting}", refused.Message);
+    }
+
+    [Fact]
+    public void The_outbox_cleanup_keeps_delivered_messages_for_a_week_unless_the_host_says_otherwise()
+    {
+        using var unset = BuildInfrastructureOnly(out _);
+        using var set = BuildInfrastructureOnly(out _, new()
+        {
+            ["OutboxCleanup:RetentionPeriod"] = "14.00:00:00",
+            ["OutboxCleanup:ExecutionInterval"] = "01:00:00",
+        });
+
+        unset.GetRequiredService<IStartupValidator>().Validate();
+        set.GetRequiredService<IStartupValidator>().Validate();
+
+        var byDefault = unset.GetRequiredService<IOptions<OutboxCleanupOptions>>().Value;
+        Assert.Equal((TimeSpan.FromDays(7), TimeSpan.FromHours(6)), (byDefault.RetentionPeriod, byDefault.ExecutionInterval));
+        var chosen = set.GetRequiredService<IOptions<OutboxCleanupOptions>>().Value;
+        Assert.Equal((TimeSpan.FromDays(14), TimeSpan.FromHours(1)), (chosen.RetentionPeriod, chosen.ExecutionInterval));
+    }
+
+    private static ServiceProvider BuildInfrastructureOnly(out ServiceCollection services, Dictionary<string, string?>? settings = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -80,6 +117,7 @@ public sealed class InfrastructureOnlyRegistrationTests
                 [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAppConnectionStringName}"] = "Data Source=:memory:",
                 [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAuthConnectionStringName}"] = "Data Source=:memory:",
             })
+            .AddInMemoryCollection(settings ?? [])
             .Build();
 
         services = new ServiceCollection();
