@@ -32,12 +32,12 @@ internal static class SuggestionScope
     /// </summary>
     public static IQueryable<InterfaceSuggestion> WhereOpen(this IQueryable<InterfaceSuggestion> query, RecordAccess access, IApplicationDbContext db)
     {
-        var reports = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted);
+        var reports = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted).Select(i => new { i.Id, Voided = i.Status == RecordStatus.Voided });
         return query.Where(s =>
             (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted)
             && (s.Kind == InterfaceSuggestionKind.NewReport
                 ? !db.CallIncidentLinks.Any(l => l.CallId == s.CallId && reports.Any(i => i.Id == l.IncidentId))
-                : reports.Any(i => i.Id == s.RecordId && i.Status != RecordStatus.Voided)));
+                : reports.Any(i => i.Id == s.RecordId && !i.Voided)));
     }
 
     /// <summary>The suggestion as the user sees it, tracked, or "Suggestion not found.".</summary>
