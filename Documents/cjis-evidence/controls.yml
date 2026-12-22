@@ -603,9 +603,10 @@ controls:
     status: partly
     stops_at: >-
       In the rows of searches and of changes, a person's identifiers are stored as keyed tokens, or as the word
-      "provided". In text a user types, such as a reason or a description, only a number shaped like a Social Security
-      or phone number is masked, so a license number typed there stays. A location's own change rows keep its street
-      address. Rows of changes written before this was deployed (built 22 December 2026) keep what they held.
+      "provided". In a reason, a description or other free text, only a number shaped like a Social Security or phone
+      number is masked, so a license number typed there stays, and a number typed into a field meant for something else,
+      such as a person's name, is not looked for. A location's own change rows keep its street address. Rows of changes
+      written before this was deployed (built 22 December 2026) keep what they held.
     closed_by: [unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail

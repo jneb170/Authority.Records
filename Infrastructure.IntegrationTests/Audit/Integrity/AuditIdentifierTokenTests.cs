@@ -400,7 +400,7 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
             null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
         name.UpdateDetails(
             "Person", "Carter", "Marcus", null, null, null, new DateTime(1985, 4, 2), "TX-7731 0042", null, null, null, null, null,
-            null, "Lubbock", "661773AB4", null, null, false, null,
+            null, "Lubbock", "661773AB4", "J-88213", null, false, null,
             new Modules.Records.Domain.Common.Implementations.UserModificationContext(AuditIntegrityHarness.User), primaryPhone: "(806) 555-0142");
         await using (var scope = _h.Services.CreateAsyncScope())
         {
@@ -419,11 +419,12 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
                  {
                      (AuditIdentifier.DriversLicenseNumber, "tx77310042", "DriversLicenseNumber"),
                      (AuditIdentifier.FbiNumber, "661773ab4", "FbiNumber"),
+                     (AuditIdentifier.MiscellaneousNumber, "j88213", "LocalNumber"),
                      (AuditIdentifier.DateOfBirth, "1985-04-02", "DateOfBirth"),
                      (AuditIdentifier.Phone, "1 806 555 0142", "PrimaryPhone"),
                  })
             Assert.Equal((await lookup.TokensForAsync(kind, typed, CancellationToken.None))[0], Field(row, property));
-        IdentifierLeakAssert.NotInJson(row.Payload, "7731", "0042", "661773AB4", "1985", "806", "0142", "Lubbock");
+        IdentifierLeakAssert.NotInJson(row.Payload, "7731", "0042", "661773AB4", "88213", "806", "0142", "Lubbock");
 
         await _h.SealAllAsync();
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
