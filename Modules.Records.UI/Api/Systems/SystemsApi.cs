@@ -99,6 +99,12 @@ public static class SystemsApi
         return services;
     }
 
+    /// <summary>A system's call turned away at its key's limit is in the audit trail as any other refusal is; nothing for a person's.</summary>
+    public static Task RecordLimitedAsync(HttpContext http) =>
+        ApiRoutes.IsSystemsRequest(http) && http.Features.Get<InterfaceCall>() is { } call
+            ? http.RequestServices.GetRequiredService<InterfaceKeyCallLog>().LimitedAsync(call, http.Connection.RemoteIpAddress)
+            : Task.CompletedTask;
+
     public static IEndpointRouteBuilder MapSystemsApi(this IEndpointRouteBuilder endpoints)
     {
         // The scheme is named, so nothing but a key answers for the group, the cookie's principal included.

@@ -28,6 +28,9 @@ public sealed class InterfaceKeyAuthenticationHandler(
 
     private const string Bearer = "Bearer ";
 
+    /// <summary>What a header that is no bearer key counts as: present, and never a key's shape.</summary>
+    private const string NoBearer = "-";
+
     private InterfaceKeyRefusal? _refusal;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -73,8 +76,9 @@ public sealed class InterfaceKeyAuthenticationHandler(
         var header = Request.Headers[HeaderNames.Authorization];
         if (header.Count == 0)
             return null;
-        // Two headers, or another scheme's credentials, are no key: read as something that is not one.
-        var value = header.Count == 1 ? header[0] ?? "" : "";
-        return value.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase) ? value[Bearer.Length..].Trim() : value.Length == 0 ? "-" : value;
+        // Two headers, another scheme's credentials, or a key with no scheme before it: no key, whatever it says.
+        return header.Count == 1 && header[0] is { } value && value.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase)
+            ? value[Bearer.Length..].Trim()
+            : NoBearer;
     }
 }

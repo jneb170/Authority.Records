@@ -120,7 +120,7 @@ public sealed partial class InterfaceConnection
         InterfaceKeyStop.Revoked => "revoked: it stopped at once",
         InterfaceKeyStop.Unused => $"disabled: it was not used for {InterfaceKey.UnusedDays} days",
         _ when worksForHours <= 0 => "replaced: it stopped at once",
-        _ => $"replaced: it works for {worksForHours} more {(worksForHours == 1 ? "hour" : "hours")}",
+        _ => $"replaced: it can be used for {worksForHours} more {(worksForHours == 1 ? "hour" : "hours")}",
     };
 
     private void EnsureMine(InterfaceKey key)

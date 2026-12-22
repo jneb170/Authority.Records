@@ -40,7 +40,7 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         Assert.All(Audit.Door, r =>
         {
             Assert.Equal((AuthenticationActions.KeyAccepted, AuditOutcomes.Succeeded, AuditSources.Interface), (r.ActionType, r.Outcome, r.Source));
-            Assert.Equal((JurisdictionId, AgencyA, null, null), (r.JurisdictionId, r.AgencyId, r.UserId, r.SessionId));
+            Assert.Equal((JurisdictionId, AgencyA, null, "00000000000000aa"), (r.JurisdictionId, r.AgencyId, r.UserId, r.SessionId));
             Assert.Contains("00000000000000aa", r.Message, StringComparison.Ordinal);
         });
     }

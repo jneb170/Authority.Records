@@ -120,7 +120,7 @@ public sealed class InterfaceKeyTests
         Assert.Equal(InterfaceKeyState.WorkingUntilReplaced, first.StateAt(Now.AddHours(24).AddTicks(-1), connection.Status));
         Assert.Equal(InterfaceKeyState.Replaced, first.StateAt(Now.AddHours(24), connection.Status));
         Assert.Equal(InterfaceKeyState.Working, second.StateAt(Now, connection.Status));
-        Assert.Equal(["Test key 0000000000000001 replaced: it works for 24 more hours.", "Test key 0000000000000002 made in place of 0000000000000001, for at most 365 days."],
+        Assert.Equal(["Test key 0000000000000001 replaced: it can be used for 24 more hours.", "Test key 0000000000000002 made in place of 0000000000000001, for at most 365 days."],
             connection.Changes.OrderByDescending(c => c.ConnectionVersion).Take(2).Select(c => c.Summary));
         // Only the current one can be replaced.
         Assert.Equal("interface.key.stopped", Code(() => Replace(connection, [first, second], first)));
@@ -147,6 +147,21 @@ public sealed class InterfaceKeyTests
         Assert.Equal(InterfaceKeyState.Replaced, held.StateAt(Now.AddHours(24), connection.Status));
         Assert.Equal(InterfaceKeyState.Replaced, lost.StateAt(Now.AddHours(1), connection.Status));
         Assert.Equal(InterfaceKeyState.Working, next.StateAt(Now.AddHours(1), connection.Status));
+    }
+
+    [Fact]
+    public void A_live_key_replaced_before_its_connection_is_live_says_so_and_can_still_be_revoked()
+    {
+        var connection = Connection();
+        var first = Make(connection, InterfaceKeyMode.Live);
+        var second = Replace(connection, [first], first);
+
+        Assert.Equal((InterfaceKeyState.ReplacedWaiting, InterfaceKeyState.WaitingForConnection),
+            (first.StateAt(Now, connection.Status), second.StateAt(Now, connection.Status)));
+        Assert.Equal((false, true), (first.IsCurrentAt(Now, connection.Status), first.CanBeStoppedAt(Now, connection.Status)));
+        Assert.False(InterfaceKey.Works(InterfaceKeyState.ReplacedWaiting));
+        Assert.Equal(InterfaceKeyState.WorkingUntilReplaced, first.StateAt(Now, InterfaceConnectionStatus.Live));
+        Assert.Equal(InterfaceKeyState.Replaced, first.StateAt(Now.AddHours(24), connection.Status));
     }
 
     [Fact]
@@ -229,6 +244,8 @@ public sealed class InterfaceKeyTests
 
     [Theory]
     [InlineData("the county's office")]
+    [InlineData("")]
+    [InlineData("  ")]
     [InlineData("203.0.113.9/24")] // Bits past the prefix: it is not the range meant.
     [InlineData("2001:db8::1/32")]
     [InlineData("2001:db8::5/12")] // Meant as /128: what is left of it is a far wider range.
@@ -248,7 +265,7 @@ public sealed class InterfaceKeyTests
     public void Networks_are_kept_once_each_and_at_most_twenty()
     {
         Assert.Null(InterfaceKeyNetworks.Checked(null));
-        Assert.Null(InterfaceKeyNetworks.Checked(["", "  "]));
+        Assert.Null(InterfaceKeyNetworks.Checked([]));
         Assert.Equal("203.0.113.7/32", InterfaceKeyNetworks.Checked(["203.0.113.7", "203.0.113.7/32"]));
         Assert.Equal("interface.key.networks", Code(() => InterfaceKeyNetworks.Checked([.. Enumerable.Range(1, 21).Select(i => $"203.0.113.{i}")])));
         // The longest twenty fit the column.

@@ -15,7 +15,7 @@ public sealed class HttpInterfaceCaller(IHttpContextAccessor accessor) : IInterf
 /// <summary>
 /// The tenant of a request on the systems routes (roadmap 1G.0, D25): the jurisdiction and agency of the key's connection and
 /// nothing else, never a claim, a header or anything the call said. There is no user to give. Before the key has been
-/// accepted there is no agency either, and a query then finds nothing (<see cref="WorksForOneAgency"/>).
+/// accepted there is no agency either, and a query then fails (<see cref="WorksForOneAgency"/>).
 /// </summary>
 public sealed class SystemsTenantProvider(IInterfaceCaller caller) : ITenantProvider
 {

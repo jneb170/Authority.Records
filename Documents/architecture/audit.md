@@ -11,7 +11,7 @@ Rows are written in two places, both through `AuditLogEntryFactory`:
 - **`AppDbContext.SaveChangesAsync`** builds one row per domain event, in the same save and transaction as the `OutboxMessage` for that event. The row names the user executing the save (or the event's own actor), never the aggregate's `CreatedBy`/`ModifiedBy`, which are stamped later in the same save. A MediatR `INotificationHandler<IDomainEvent>` could not do this job, because MediatR dispatches by the event's concrete type (see the comment beside the audit registrations in `DependencyInjection.cs`).
 - **`LockCleanupService`** writes a system row for each lock it releases on expiry (`CreateSystemLockExpired`), since that sweep raises no domain events.
 
-Every change row added in a save, whoever built it, is stamped there with the current request's `CorrelationId`, `Source`, `ClientAddress` and `SessionId` (`AuditScope.Current`); background saves stay `Source = System`. An outside system's call with its key is `Source = Interface` (roadmap 1G.0 PR 3).
+Every change row added in a save, whoever built it, is stamped there with the current request's `CorrelationId`, `Source`, `ClientAddress` and `SessionId` (`AuditScope.Current`); background saves stay `Source = System`. An outside system's call with its key is `Source = Interface` (roadmap 1G.0 PR 3), with its key's identifier as the `SessionId`.
 
 ### Access audit (roadmap 1.4)
 

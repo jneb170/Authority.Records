@@ -16,7 +16,7 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (3
 
 | Lines | Member | What it is |
 |---|---|---|
-| 31-61 | fields, `CurrentTenantId`, `IsAgencyScoped`, `CurrentAgencyId` | Tenant and agency the context works for. `IsAgencyScoped` is false for background work (seeding, lock cleanup, the outbox processor): jurisdiction-wide. True for an outside system's call even before its key is accepted (`ITenantProvider.WorksForOneAgency`, 1G.0 PR 3): it finds nothing until then. |
+| 31-61 | fields, `CurrentTenantId`, `IsAgencyScoped`, `CurrentAgencyId` | Tenant and agency the context works for. `IsAgencyScoped` is false for background work (seeding, lock cleanup, the outbox processor): jurisdiction-wide. True for an outside system's call even before its key is accepted (`ITenantProvider.WorksForOneAgency`, 1G.0 PR 3): nothing can be read until then. |
 | 242-274 | `Detach`, `CopyValues`, `DetachAllTracked`, `SetCommandTimeout`, `AddedRowIsInDatabaseAsync`, `TouchConcurrencyToken` | Small helpers the application layer reaches through `IApplicationDbContext`. |
 | 276-318 | constructors, `_recordAccess`, `_custodyKeys` | The public constructor takes options, tenant provider, domain event dispatcher, and optional logger, user lookup, record access context, organization, maintenance options, identifier tokenizer and custody key ring (1.11, D21: without it the context saves no custody event). |
 | 321-352 | `StampOwningUnits` | Gives a new unit-owned row its owning unit. |

@@ -106,6 +106,7 @@ public static class InterfaceKindLabels
         InterfaceKeyState.Working => "Works",
         InterfaceKeyState.WorkingUntilReplaced => "Replaced, still works for now",
         InterfaceKeyState.WaitingForConnection => "Waits for the connection",
+        InterfaceKeyState.ReplacedWaiting => "Replaced, waits for the connection",
         InterfaceKeyState.Revoked => "Revoked",
         InterfaceKeyState.Replaced => "Replaced",
         InterfaceKeyState.Expired => "Expired",

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.UI.Api.Systems;
@@ -75,10 +76,12 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         var rows = (await host.AuthenticationRowsAsync()).Where(r => r.AgencyId == agency && r.Source == AuditSources.Interface).ToList();
         Assert.Equal([(AuthenticationActions.KeyAccepted, KeyIdentifier(made)), (AuthenticationActions.KeyAccepted, KeyIdentifier(second)), (AuthenticationActions.KeyRefused, KeyIdentifier(made))],
             rows.Select(r => (r.ActionType, JsonDocument.Parse(r.Payload).RootElement.GetProperty("KeyIdentifier").GetString()!)));
-        Assert.All(rows, r => Assert.Equal((null, null, from), (r.UserId, r.SessionId, r.ClientAddress)));
+        // The key's identifier stands where a person's session does, so a search by it finds all that the key did.
+        Assert.All(rows, r => Assert.Equal((null, KeyIdentifier(r), from), (r.UserId, r.SessionId, r.ClientAddress)));
         Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains(Secret(made)[25..], StringComparison.Ordinal));
     }
 
+    private static string KeyIdentifier(AuditLogReadModel row) => JsonDocument.Parse(row.Payload).RootElement.GetProperty("KeyIdentifier").GetString()!;
     private static string KeyIdentifier(JsonElement made) => made.GetProperty("key").GetProperty("identifier").GetString()!;
 
     [Fact]
@@ -151,7 +154,38 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync(Ping, null, from, change: r => r.Headers.Add("Cookie", $"key={key}"))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync(Ping, null, from,
             change: r => r.Headers.TryAddWithoutValidation("Authorization", [$"Bearer {key}", $"Bearer {key}"]))).StatusCode);
+        foreach (var other in new[] { key, $"Basic {key}", $"Bearer{key}", "Bearer" })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync(Ping, null, host.NextAddress(),
+                change: r => r.Headers.TryAddWithoutValidation("Authorization", other))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.CallAsync(Ping, null, from, change: r => r.Headers.TryAddWithoutValidation("Authorization", $"bearer {key}"))).StatusCode);
+    }
+
+    /// <summary>The host's own name aside: a key that crossed the network readable is refused, and its agency is told.</summary>
+    [Fact]
+    public async Task A_key_is_taken_over_https_only()
+    {
+        var (admin, agency, connection) = await host.WithConnectionAsync();
+        using var __ = admin;
+        var key = Secret(await MakeAsync(admin, connection));
+
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"https://records.example{Ping}", key, host.NextAddress())).StatusCode);
+        var from = host.NextAddress();
+        Assert.Equal("key-invalid", await CodeAsync(await host.CallAsync($"http://records.example{Ping}", key, from), HttpStatusCode.Unauthorized));
+        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.AgencyId == agency && r.ClientAddress == from);
+        Assert.EndsWith("was refused: it did not come over HTTPS.", row.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Replacing_a_key_with_a_blank_network_does_not_let_it_call_from_anywhere()
+    {
+        var (admin, _, connection) = await host.WithConnectionAsync();
+        using var __ = admin;
+        var made = await MakeAsync(admin, connection, "Test", "198.51.100.0/24");
+        var replace = $"{Keys(connection)}/{KeyId(made)}/replace";
+
+        Assert.Equal("interface.key.networks", await CodeAsync(await admin.PostAsync(replace, new { networks = new[] { " " } }), HttpStatusCode.UnprocessableEntity));
+        var kept = await JsonAsync(await admin.PostAsync(replace, new { }));
+        Assert.Equal(["198.51.100.0/24"], kept.GetProperty("key").GetProperty("networks").EnumerateArray().Select(n => n.GetString()));
     }
 
     [Fact]
@@ -235,20 +269,28 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
     [Fact]
     public async Task A_keys_calls_are_limited_and_another_keys_are_not()
     {
-        var (admin, _, connection) = await host.WithConnectionAsync();
+        var (admin, agency, connection) = await host.WithConnectionAsync();
         using var __ = admin;
-        var key = Secret(await MakeAsync(admin, connection));
+        var made = await MakeAsync(admin, connection);
+        var key = Secret(made);
         var other = Secret(await MakeAsync(admin, await SystemsApiHost.ConnectionAsync(admin)));
+        var from = host.NextAddress();
 
         // Two windows at most can begin during the calls, so more than two windows' worth is always limited.
         var answers = new List<HttpResponseMessage>();
         for (var i = 0; i < 2 * SystemsApiHost.RequestsPerMinute + 1; i++)
-            answers.Add(await host.CallAsync(Ping, key, host.NextAddress()));
+            answers.Add(await host.CallAsync(Ping, key, from));
 
         var limited = answers.First(a => a.StatusCode != HttpStatusCode.OK);
         Assert.Equal("rate-limited", await CodeAsync(limited, HttpStatusCode.TooManyRequests));
         Assert.NotNull(limited.Headers.RetryAfter);
         Assert.Equal(HttpStatusCode.OK, (await host.CallAsync(Ping, other, host.NextAddress())).StatusCode);
+
+        // The agency can see that its system was turned away; those calls do not use up the address's refusals.
+        var row = (await host.AuthenticationRowsAsync()).First(r => r.AgencyId == agency && r.ActionType == AuthenticationActions.KeyRefused);
+        Assert.Equal((KeyIdentifier(made), from, $"An outside system's call with key {KeyIdentifier(made)} was refused: the key made more calls in a minute than one key may."),
+            (row.SessionId, row.ClientAddress, row.Message));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync(Ping, "not a key", from)).StatusCode);
     }
 
     [Fact]
@@ -305,7 +347,8 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         accessor.HttpContext = http;
         try
         {
-            Assert.Empty(await ConnectionsSeenAsync());
+            // Neither everything, as work with no user reads, nor an empty list that a handler could take for the truth.
+            await Assert.ThrowsAsync<InvalidOperationException>(ConnectionsSeenAsync);
             http.Features.Set(new InterfaceCall(ApiTestHost.JurisdictionId, agency, connection, Guid.NewGuid(), "00000000000000aa", InterfaceKeyMode.Test, DateTime.UtcNow));
             Assert.Equal([connection], await ConnectionsSeenAsync());
 
@@ -331,15 +374,7 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         {
             using var scope = host.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            // The jurisdiction's filter asks for the key's as the agency's does, so nothing is found without one either.
-            try
-            {
-                return await db.InterfaceConnections.Select(c => c.Id).ToListAsync();
-            }
-            catch (InvalidOperationException)
-            {
-                return [];
-            }
+            return await db.InterfaceConnections.Select(c => c.Id).ToListAsync();
         }
     }
 }

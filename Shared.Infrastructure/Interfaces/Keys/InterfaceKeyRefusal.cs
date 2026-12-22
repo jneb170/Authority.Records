@@ -41,6 +41,9 @@ public enum InterfaceKeyRefusalReason
     ModuleOff,
 
     AgencyInactive,
+
+    /// <summary>The key works, and has made more calls this minute than one key may.</summary>
+    TooManyCalls,
 }
 
 /// <summary>The key a refused call named, where it named one we know: whose audit trail the refusal goes in.</summary>
@@ -48,6 +51,9 @@ public sealed record InterfaceKeyNamed(Guid JurisdictionId, Guid AgencyId, Guid 
 {
     internal static InterfaceKeyNamed Of(InterfaceKey key) =>
         new(key.JurisdictionId, key.AgencyId, key.ConnectionId, key.Id, key.Identifier);
+
+    internal static InterfaceKeyNamed Of(InterfaceCall call) =>
+        new(call.JurisdictionId, call.AgencyId, call.ConnectionId, call.KeyId, call.KeyIdentifier);
 }
 
 /// <summary>A refused call: why, and the key it named when it is one of ours.</summary>
@@ -73,6 +79,7 @@ public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, Inter
         InterfaceKeyRefusalReason.LiveTrafficOff => "this server allows no real traffic with outside systems",
         InterfaceKeyRefusalReason.ModuleOff => "the agency has switched interfaces off",
         InterfaceKeyRefusalReason.AgencyInactive => "the agency is not active",
+        InterfaceKeyRefusalReason.TooManyCalls => "the key made more calls in a minute than one key may",
         _ => reason.ToString(),
     };
 
@@ -83,7 +90,7 @@ public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, Inter
         InterfaceKeyState.Expired => InterfaceKeyRefusalReason.Expired,
         InterfaceKeyState.Unused => InterfaceKeyRefusalReason.Unused,
         InterfaceKeyState.TestingIsOver => InterfaceKeyRefusalReason.TestingIsOver,
-        InterfaceKeyState.WaitingForConnection => InterfaceKeyRefusalReason.WaitingForConnection,
+        InterfaceKeyState.WaitingForConnection or InterfaceKeyState.ReplacedWaiting => InterfaceKeyRefusalReason.WaitingForConnection,
         InterfaceKeyState.ConnectionRetired => InterfaceKeyRefusalReason.ConnectionRetired,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "The key works."),
     };

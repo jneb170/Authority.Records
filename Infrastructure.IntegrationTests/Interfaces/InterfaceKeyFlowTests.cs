@@ -175,7 +175,7 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
             db.InterfaceKeys.Add(held.MakeKey([], InterfaceKeyMode.Test, key.Identifier, key.SecretHash, key.LastFour, null, 365, UserA, Now));
         }
         await mine.SaveChangesAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() => theirs.SaveChangesAsync());
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => theirs.SaveChangesAsync());
 
         Assert.Single((await KeysAsync(connection)).Keys);
     }

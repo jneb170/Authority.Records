@@ -42,6 +42,9 @@ public enum InterfaceKeyState
     /// <summary>Made ahead of time: its connection is not in test yet (a test key), or not live yet (a live one).</summary>
     WaitingForConnection,
 
+    /// <summary>Replaced while it waited: it works for what is left of its grace period if its connection gets there in time.</summary>
+    ReplacedWaiting,
+
     Revoked,
     Replaced,
     Expired,
@@ -162,7 +165,7 @@ public sealed class InterfaceKey : IMultiTenant, IAgencyOwned
         if (Mode == InterfaceKeyMode.Test && live)
             return InterfaceKeyState.TestingIsOver;
         if (Mode == InterfaceKeyMode.Live ? !live : connection != InterfaceConnectionStatus.Test)
-            return InterfaceKeyState.WaitingForConnection;
+            return StopReason == InterfaceKeyStop.Replaced ? InterfaceKeyState.ReplacedWaiting : InterfaceKeyState.WaitingForConnection;
         return StopReason == InterfaceKeyStop.Replaced ? InterfaceKeyState.WorkingUntilReplaced : InterfaceKeyState.Working;
     }
 
@@ -187,7 +190,8 @@ public sealed class InterfaceKey : IMultiTenant, IAgencyOwned
     /// </summary>
     public bool CanBeStoppedAt(DateTime nowUtc, InterfaceConnectionStatus connection) =>
         StateAt(nowUtc, connection)
-            is InterfaceKeyState.Working or InterfaceKeyState.WorkingUntilReplaced or InterfaceKeyState.WaitingForConnection;
+            is InterfaceKeyState.Working or InterfaceKeyState.WorkingUntilReplaced
+                or InterfaceKeyState.WaitingForConnection or InterfaceKeyState.ReplacedWaiting;
 
     /// <summary>Not used for <see cref="UnusedDays"/> days, counted from when it was made while it never was.</summary>
     public bool IsUnusedAt(DateTime nowUtc) => (LastUsedUtc ?? MadeUtc).AddDays(UnusedDays) <= nowUtc;
@@ -212,16 +216,18 @@ public static class InterfaceKeyNetworks
     public const int StoredMaxLength = 1000;
 
     /// <summary>
-    /// The ranges as one line to keep, or null for none given. Refuses text that is no range, a range with bits set past its
+    /// The ranges as one line to keep, or null for none given. Refuses text that is no range (a blank among them: dropping it could
+    /// leave a key held to nothing where its maker meant a network), a range with bits set past its
     /// prefix (it is probably not the range meant), one that is every address (it would say the key is held to a network when
     /// it is not) and more than <see cref="Max"/>.
     /// </summary>
     public static string? Checked(IReadOnlyCollection<string>? ranges)
     {
-        var given = (ranges ?? []).Select(r => r?.Trim() ?? string.Empty).Where(r => r.Length > 0).ToList();
-        if (given.Count == 0)
+        if (ranges is not { Count: > 0 })
             return null;
-        var networks = given.Select(Parse).Distinct().Select(n => n.ToString()).ToList();
+        if (ranges.Any(string.IsNullOrWhiteSpace))
+            throw new DomainException("interface.key.networks", "A network range is blank. Fill it in, or take it out.");
+        var networks = ranges.Select(r => Parse(r.Trim())).Distinct().Select(n => n.ToString()).ToList();
         if (networks.Count > Max)
             throw new DomainException("interface.key.networks", $"A key may name at most {Max} network ranges.");
         return string.Join(' ', networks);

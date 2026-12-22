@@ -34,7 +34,7 @@ Screens (PR 9): `/app/admin/interfaces/messages` (causes, list, `?item=` opens t
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Modules.Records.Domain/Entities/Interfaces/InterfaceKinds.cs` | 7-147 | `InterfaceDirection`, `InterfaceTransport`, `InterfaceSystemKind`, `InterfaceDestinationKind` (63, D18), `InterfaceKindLabels` (102) | The engine's enumerations and their plain-word labels. A new kind of destination needs a row in PR 12a's release table. |
+| `Modules.Records.Domain/Entities/Interfaces/InterfaceKinds.cs` | 7-148 | `InterfaceDirection`, `InterfaceTransport`, `InterfaceSystemKind`, `InterfaceDestinationKind` (63, D18), `InterfaceKindLabels` (102) | The engine's enumerations and their plain-word labels. A new kind of destination needs a row in PR 12a's release table. |
 | `Modules.Records.Domain/Entities/Interfaces/InterfaceConnection.cs` | 10-115 | `InterfaceConnectionStatus`, `InterfaceAgreement` (43, `Missing` 62), `InterfaceActivation` (93) | Status (D2); the agreement and what it lacks (D3); what an activation is decided on (D3, D5, D35). |
 | same | 116-390 | `InterfaceConnection`, `Create` (163), `Rename` (189), `RecordAgreement` (208), `StartTesting` (241), `Activate` (257), `Pause` (281), `Retire` (290), `SoftDelete` (refuses), `Checked` (316: the agreement's dates bounded by the agency's today) | The aggregate. Every change raises an event and adds an `InterfaceConnectionChange` (405) carrying the version it made: the history's order. |
 | `Modules.Records.Domain/DomainEvents/InterfaceConnectionDomainEvents.cs` | all | `InterfaceConnectionCreated`, `Changed`, `StatusChanged` | No handler; each is an audit change row. `ConnectionName` is scrubbed as typed text. |
@@ -180,7 +180,8 @@ Screens (PR 9): `/app/admin/interfaces/messages` (causes, list, `?item=` opens t
 - A read of `InterfaceMessages` for a person goes through `InterfaceMessageReading.Current` and says a call's id only from `ToItemsAsync`: a message can name a call its reader may not see. Its reason and summary name our fields and counts, never a value.
 - `InterfaceMessage.CountedAttempts`, not `AttemptCount`, is what is compared with the agency's number of tries: `ProcessAgain` starts the count over and keeps the history.
 - A key does one thing. A request marked `[InterfaceCallerRequest]` is every vendor's to send: `CommandAuthorizationCoverageTests` holds the closed list, and the request must name no connection, agency or key (they are the caller's).
+- A handler of a key's request filters by `IInterfaceCaller.Call.ConnectionId` itself: the agency's filter lets it read the agency's other connections.
 - A systems request is an API request to `ApiRoutes.IsApiRequest`: a new place that asks it is listed in `SystemsRequestCoverageTests` with what a system gets there.
-- Before a key is accepted, a systems scope's `AppDbContext` finds nothing in any agency (`ITenantProvider.WorksForOneAgency`); the authenticator reads the key in a system scope of its own.
+- Before a key is accepted, a read through a systems scope's `AppDbContext` throws (`SystemsTenantProvider`, `ITenantProvider.WorksForOneAgency`); the authenticator reads the key in a system scope of its own.
 - A test of the systems routes uses `SystemsApiHost` (`Modules.Records.UI.Tests/Api/Systems`): the client's address is a header there, and its limits are low.
 - A code or field added to `DemoDispatchCalls` needs its answer in `DemoInterfaces` and a row in `scripts/demo-assets/northline-cad-sample.json` (`DemoDispatchCallsTests` says which); a demo already seeded keeps the matching it has, so its calls with a new code are held.

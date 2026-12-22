@@ -83,6 +83,10 @@ public sealed class InterfaceKeyCallLog(
         return retryAfter;
     }
 
+    /// <summary>Records a call turned away because its key, a good one, is past its own limit for the minute.</summary>
+    public Task LimitedAsync(InterfaceCall call, IPAddress? address) =>
+        RefusedAsync(new InterfaceKeyRefusal(InterfaceKeyRefusalReason.TooManyCalls, InterfaceKeyNamed.Of(call)), address);
+
     /// <summary>Writes the counts of the minutes that are over, or of every one as the host stops.</summary>
     public Task WriteCountsAsync(bool all = false) => WriteRefusedAsync(_refused.Take(all));
 
@@ -114,6 +118,7 @@ public sealed class InterfaceKeyCallLog(
         AgencyId = call.AgencyId,
         Source = AuditSources.Interface,
         ClientAddress = address,
+        SessionId = call.KeyIdentifier,
         Message = $"An outside system called with key {call.KeyIdentifier}. Its other calls from "
             + $"{(from.Contains('/', StringComparison.Ordinal) ? $"the network {from}" : "this address")} in the next hour are not listed.",
         Payload = JsonSerializer.Serialize(new { call.ConnectionId, call.KeyId, call.KeyIdentifier, Mode = call.Mode.ToString() }),
@@ -135,6 +140,7 @@ public sealed class InterfaceKeyCallLog(
             AgencyId = row.Key?.AgencyId,
             Source = AuditSources.Interface,
             ClientAddress = address,
+            SessionId = row.Key?.Identifier,
             Message = row.First
                 ? $"An outside system's call{with} was refused: {why}."
                 : $"{row.Calls} more {(row.Calls == 1 ? "call" : "calls")}{with} refused from {(row.Address is null ? "many addresses" : "this address")} within a minute: {why}.",
