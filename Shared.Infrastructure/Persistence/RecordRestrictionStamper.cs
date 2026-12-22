@@ -232,6 +232,10 @@ internal static class RecordRestrictionStamper
                 case ArrestNameSnapshot snapshot:
                     touched.Arrests.Add(snapshot.ArrestId);
                     break;
+                // A charge's offense date is conduct the juvenile rule reads (post-MVP item 5), so a line changed by itself counts.
+                case ArrestChargeLink line:
+                    touched.Add(RestrictableRecordTypes.Arrest, line.ArrestId, hasUser);
+                    break;
                 case CitationNameSnapshot snapshot:
                     touched.Citations.Add(snapshot.CitationId);
                     break;
@@ -997,13 +1001,19 @@ internal static class RecordRestrictionStamper
         var births = await BirthsAsync(db, arrests.Select(a => a.NameId), cancellationToken);
         var occurredOf = occurred.Where(o => o.OccurredOn is not null)
             .ToLookup(o => o.ArrestId, o => OccurrenceDates(o.OccurredOn!.Value, o.OccurredOnOffsetMinutes));
+        // And the date of each offense the arrest is for, which no linked incident may say (post-MVP item 5).
+        var offenses = (await db.Set<ArrestChargeLink>().IgnoreQueryFilters().AsNoTracking()
+                .Where(l => ids.Contains(l.ArrestId) && !l.IsDeleted && l.OffenseDate != null)
+                .Select(l => new { l.ArrestId, l.OffenseDate })
+                .ToListAsync(cancellationToken))
+            .ToLookup(l => l.ArrestId, l => (DateTime?)l.OffenseDate!.Value.ToDateTime(TimeOnly.MinValue));
         var copiesOf = copies.ToLookup(c => c.ArrestId, c => c.DateOfBirth);
 
         var result = new Dictionary<Guid, RecordFacts>();
         foreach (var arrest in arrests)
         {
             var rule = rules[arrest.AgencyId];
-            DateTime?[] conduct = [arrest.ArrestedAt, .. occurredOf[arrest.Id].SelectMany(dates => dates)];
+            DateTime?[] conduct = [arrest.ArrestedAt, .. occurredOf[arrest.Id].SelectMany(dates => dates), .. offenses[arrest.Id]];
             DateTime?[] born = [arrest.NameId is { } n ? births.GetValueOrDefault(n) : null, .. copiesOf[arrest.Id]];
             var juvenile = JuvenileRule.IsJuvenile(born, null, conduct, rule.JuvenileAge);
             result[arrest.Id] = new RecordFacts(arrest.JurisdictionId, arrest.AgencyId, arrest.RecordNumber, juvenile, arrest.IsDeleted,

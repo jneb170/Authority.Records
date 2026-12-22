@@ -24,6 +24,9 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
   const approve = hasPermission(user, Permissions.evidenceApproveDisposition);
   const recordedBy = (eventId: string | null) => chain?.events.find((e) => e.id === eventId)?.recordedByUserId;
   const missingReported = Boolean(item.pendingMissingEventId);
+  // Recorded as destroyed, and waiting for its witness: nothing else is done with it until they confirm it, or a correction
+  // sets it aside.
+  const awaitsDestructionWitness = item.status === 'InStorage' && Boolean(item.disposedKind);
   const kinds: BatchKind[] = [];
 
   switch (item.status) {
@@ -47,7 +50,7 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
       break;
     }
     case 'InStorage':
-      if (custody && !missingReported) kinds.push('Moved', 'CheckedOut');
+      if (custody && !missingReported && !awaitsDestructionWitness) kinds.push('Moved', 'CheckedOut');
       break;
     case 'CheckedOut':
       if (!missingReported) {
@@ -71,7 +74,12 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
     default:
       break;
   }
-  if (custody && !missingReported && ['InStorage', 'InTransit', 'CheckedOut'].includes(item.status))
+  if (
+    custody &&
+    !missingReported &&
+    !awaitsDestructionWitness &&
+    ['InStorage', 'InTransit', 'CheckedOut'].includes(item.status)
+  )
     kinds.push('ReportedMissing');
   // Someone other than the person who reported it confirms it missing, and never the person who has it or to whom it is
   // on its way.
@@ -84,7 +92,10 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
     item.pendingReceiverUserId !== me
   )
     kinds.push('MissingConfirmed');
-  if (custody && (item.status === 'Missing' || (missingReported && item.status !== 'InTransit'))) kinds.push('Found');
+  // An item written off may turn up after all; no other disposed item comes back.
+  const writtenOff = item.status === 'Disposed' && item.disposedKind === 'WrittenOff';
+  if (custody && (item.status === 'Missing' || writtenOff || (missingReported && item.status !== 'InTransit')))
+    kinds.push('Found');
 
   const waitingOnMe = (eventId: string | null, userId: string | null) =>
     eventId && userId === me ? eventId : undefined;

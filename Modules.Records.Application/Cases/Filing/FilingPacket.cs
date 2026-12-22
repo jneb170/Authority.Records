@@ -115,10 +115,20 @@ public sealed record FilingPacketPerson(
     }
 }
 
-public sealed record FilingPacketArrest(string ArrestNumber, string ArrestedAt, string? Location, string? ArrestingOfficer);
+/// <param name="ArrestingOfficer">The arrest's arresting officer of record; null when it names none.</param>
+/// <param name="Numbers">The arrest's booking and state numbers that are recorded, each with its state's name for it, "Tracking number
+/// (TRN)" (post-MVP item 5). Null in a packet stored before they existed.</param>
+public sealed record FilingPacketArrest(
+    string ArrestNumber, string ArrestedAt, string? Location, string? ArrestingOfficer, IReadOnlyList<FilingPacketNumber>? Numbers = null);
+
+public sealed record FilingPacketNumber(string Label, string Value);
 
 /// <param name="Stage">"As filed" or "As accepted".</param>
-public sealed record FilingPacketCharge(int Sequence, string Stage, string Offense, string? Statute, string? Level, string? DpsOffenseCode, int Counts);
+/// <param name="ArrestLines">What the filing's arrest says of the charge, a line for each it stands on (post-MVP item 5); null when it says
+/// nothing more, and in a packet stored before this existed.</param>
+public sealed record FilingPacketCharge(
+    int Sequence, string Stage, string Offense, string? Statute, string? Level, string? DpsOffenseCode, int Counts,
+    IReadOnlyList<string>? ArrestLines = null);
 
 /// <param name="OccurredOn">When it occurred, or the start when an end was entered; null when not recorded.</param>
 /// <param name="OccurredTo">When it ended, where an end was entered (post-MVP item 2).</param>

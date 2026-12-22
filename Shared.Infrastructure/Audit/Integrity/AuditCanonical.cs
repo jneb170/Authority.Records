@@ -38,6 +38,9 @@ internal static class AuditCanonical
     /// <summary>An evidence custody event's canonical form, format version 1 (roadmap 1.11, D21; <c>CustodyDigest</c>).</summary>
     public const string CustodyEventLabel = "authority-records/evidence/custody-event/v1";
 
+    /// <summary>The same, format version 2: with the review day and the method of destruction.</summary>
+    public const string CustodyEventLabelV2 = "authority-records/evidence/custody-event/v2";
+
     /// <summary>The content fields: what 1.20 may later replace by a tombstone backed by a row in the records chain.</summary>
     public static byte[] Content(AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects)
     {

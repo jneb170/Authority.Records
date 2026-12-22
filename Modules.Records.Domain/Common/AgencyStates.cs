@@ -340,6 +340,12 @@ public sealed record StateProfile(string Code)
     public string? WarrantStateSystem => IsTexas ? "TCIC" : null;
 
     /// <summary>
+    /// What this state calls and how it forms the numbers that follow an arrest to court (post-MVP item 5): the TRN and TRS
+    /// of Texas DPS, or plain tracking numbers where no state's format is on file.
+    /// </summary>
+    public ArrestTrackingRules ArrestTracking => IsTexas ? ArrestTrackingRules.Texas : ArrestTrackingRules.General;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

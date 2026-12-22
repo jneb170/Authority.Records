@@ -7,6 +7,7 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Officers;
@@ -70,10 +71,10 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
     private Task SaveAsync(
         Arrest arrest, IReadOnlyList<OfficerChoice>? officers, DateTime? arrestedAt = null, Guid? nameId = null,
         IReadOnlyCollection<Guid>? linkIncidents = null, NameSnapshotInput? atTimeOfName = null,
-        IReadOnlyCollection<Guid>? unlinkIncidents = null) =>
+        IReadOnlyCollection<Guid>? unlinkIncidents = null, IReadOnlyList<ArrestChargeInput>? charges = null) =>
         Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId ?? arrest.NameId!.Value, arrestedAt ?? arrest.ArrestedAt,
             arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, IncidentIdsToAdd: linkIncidents, IncidentIdsToRemove: unlinkIncidents,
-            AtTimeOfName: atTimeOfName, Officers: officers)));
+            AtTimeOfName: atTimeOfName, Officers: officers, Charges: charges)));
 
     private async Task<List<(Guid UserId, RecordAccessReason Reason)>> GrantsAsync(Guid arrestId)
     {
@@ -147,8 +148,17 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
         var juvenile = await CreateNameAsync("YOUNG", "JUVENILE", YearsAgo(15));
         var report = await CreateIncidentAsync();
         var youngerCopy = new NameSnapshotInput(NameTypes.Person, "YOUNG", "ADULT", DateOfBirth: YearsAgo(15));
+        Guid charge;
+        await using (var db = CreateDb())
+        {
+            var burglary = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            db.Charges.Add(burglary);
+            await db.SaveChangesAsync();
+            charge = burglary.Id;
+        }
 
-        // Moving the date, choosing another arrestee, linking a report or changing the copy's date of birth, and naming
+        // Moving the date, choosing another arrestee, linking a report, changing the copy's date of birth or dating a charge, and naming
         // another arresting officer in one save: refused alike for an officer who lacks the juvenile category and a
         // supervisor who holds it. Nothing saved.
         foreach (var officer in new[] { Patrol, Sergeant })
@@ -159,6 +169,7 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
                          () => SaveAsync(arrest, [Arresting(officer)], nameId: juvenile),
                          () => SaveAsync(arrest, [Arresting(officer)], linkIncidents: [report]),
                          () => SaveAsync(arrest, [Arresting(officer)], atTimeOfName: youngerCopy),
+                         () => SaveAsync(arrest, [Arresting(officer)], charges: [new(charge, OffenseDate: DateOnly.FromDateTime(fiveYearsAgo))]),
                      })
             {
                 var refused = await Assert.ThrowsAsync<DomainException>(save);

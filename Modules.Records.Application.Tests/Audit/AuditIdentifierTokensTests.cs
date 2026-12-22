@@ -68,6 +68,17 @@ public sealed class AuditIdentifierTokensTests
     public void An_identifier_is_normalized_by_its_kind(AuditIdentifier identifier, string value, string normalized) =>
         Assert.Equal(normalized, AuditIdentifierTokens.Normalize(identifier, value));
 
+    [Theory]
+    [InlineData(AuditIdentifier.StateIdNumber, "05123456", "05123456 5123456 TX5123456 TX05123456")]
+    [InlineData(AuditIdentifier.StateIdNumber, "5123456", "5123456 05123456 TX5123456 TX05123456")]
+    [InlineData(AuditIdentifier.StateIdNumber, "tx-05123456", "tx-05123456 5123456 05123456 TX5123456")]
+    [InlineData(AuditIdentifier.StateIdNumber, "OK123456789", "OK123456789 123456789")]
+    [InlineData(AuditIdentifier.StateIdNumber, "A12B7", "A12B7")] // no plain number: as typed
+    [InlineData(AuditIdentifier.StateIdNumber, "00000000", "00000000")]
+    [InlineData(AuditIdentifier.FbiNumber, "0123456", "0123456")]
+    public void A_lookup_tries_every_way_a_SID_may_have_been_typed(AuditIdentifier identifier, string value, string tried) =>
+        Assert.Equal(tried.Split(' '), AuditIdentifierTokens.Spellings(identifier, value));
+
     [Fact]
     public void Every_kind_has_a_fixed_code_of_its_own()
     {

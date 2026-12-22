@@ -6,31 +6,39 @@ using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Domain.Entities.Evidence;
 
-/// <summary>Where a disposition request stands. Stored by name; PR 5a's second part adds the one carried out.</summary>
+/// <summary>Where a disposition request stands. Stored by name.</summary>
 public enum EvidenceDispositionStatus
 {
     /// <summary>Waiting for sign-offs or a decision on at least one item.</summary>
     Requested = 0,
 
-    /// <summary>Every item still on it is approved.</summary>
+    /// <summary>Every item still on it is approved. Others may have been carried out already.</summary>
     Approved = 1,
 
     /// <summary>Every item decided was denied, so nothing is left on it.</summary>
     Denied = 2,
+
+    /// <summary>Cancelled before any item was carried out.</summary>
     Cancelled = 3,
+
+    /// <summary>
+    /// Nothing is left on it, and at least one item was carried out. The rest may have been taken off, denied or cancelled: each item says.
+    /// </summary>
+    Completed = 4,
 }
 
 /// <summary>
 /// A request to end the custody of evidence in one way, or to keep it (roadmap 1.11, D14 to D16): asked for, signed off, then approved or
-/// denied for each item by someone who had no part in it. It never moves an item itself: carrying an approval out is a custody act of its
-/// own, checked again then (PR 5a's second part). Never deleted.
+/// denied for each item by someone who had no part in it, and carried out. It never moves an item itself: carrying an approval out is a custody
+/// act of the item (<see cref="EvidenceItem.CarryOut"/>), checked again then (<see cref="CarryOut"/>). Never deleted.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>What an approval covers.</b> The kind never changes. The rest of what is asked for is a row of its own for each version
 /// (<see cref="EvidenceDispositionTermsVersion"/>), and a sign-off and a decision name the version they are about. A change makes a new
 /// version, so whatever was signed or approved before it no longer stands, and the request waits again. An act names the version its
-/// caller read, and is refused when another has come since: nobody approves terms they have not seen.
+/// caller read, and is refused when another has come since: nobody approves terms they have not seen. Once an item has been carried out the
+/// terms are fixed: they say what was done.
 /// </para>
 /// <para>
 /// <b>What happens to the item sets them aside too</b> (<see cref="SetAside"/>): a hold that begins, though it ends again, another class or
@@ -58,11 +66,15 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     public const string SignedOffCode = "evidence.disposition.signed-off";
     public const string NoteCode = "evidence.disposition.note";
     public const string TermsCode = "evidence.disposition.terms";
+    public const string TermsFixedCode = "evidence.disposition.terms-fixed";
+    public const string NotApprovedCode = "evidence.disposition.not-approved";
+    public const string BeforeApprovalCode = "evidence.disposition.before-approval";
 
     private readonly List<EvidenceDispositionTermsVersion> _termsVersions = [];
     private readonly List<EvidenceDispositionItem> _items = [];
     private readonly List<EvidenceDispositionSignOff> _signOffs = [];
     private readonly List<EvidenceDispositionDecision> _decisions = [];
+    private readonly List<EvidenceDispositionOutcome> _outcomes = [];
 
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -89,11 +101,14 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     public IReadOnlyCollection<EvidenceDispositionItem> Items => _items.AsReadOnly();
     public IReadOnlyCollection<EvidenceDispositionSignOff> SignOffs => _signOffs.AsReadOnly();
     public IReadOnlyCollection<EvidenceDispositionDecision> Decisions => _decisions.AsReadOnly();
+    public IReadOnlyCollection<EvidenceDispositionOutcome> Outcomes => _outcomes.AsReadOnly();
 
     /// <summary>What is asked for now.</summary>
     public EvidenceDispositionTerms Terms => _termsVersions.Single(t => t.Version == TermsVersion).Terms;
 
-    public bool IsClosed => Status is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled;
+    public bool IsClosed => Status is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled or EvidenceDispositionStatus.Completed;
+
+    private bool AnyCarriedOut => _items.Any(i => i.State == EvidenceDispositionItemState.CarriedOut);
 
     /// <summary>The items still on the request, in the order they were put on it.</summary>
     public IReadOnlyList<Guid> OpenItemIds => _items.Where(i => i.State == EvidenceDispositionItemState.Open).Select(i => i.EvidenceItemId).ToList();
@@ -137,7 +152,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// <returns>Whether anything changed.</returns>
     public bool ChangeTerms(int readVersion, EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today)
     {
-        RequireOpen(readVersion);
+        RequireChangeable(readVersion);
         RequirePerson(by);
         if (terms.Trimmed() == Terms)
             return false;
@@ -150,7 +165,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// <summary>Puts more items on the request: refused once anyone signed off or decided any of it, set aside since or not (D14).</summary>
     public void AddItems(int readVersion, IReadOnlyCollection<Guid> itemIds, EvidencePerson by, DateTime nowUtc)
     {
-        RequireOpen(readVersion);
+        RequireChangeable(readVersion);
         RequirePerson(by);
         if (_signOffs.Count > 0 || _decisions.Count > 0)
             throw new DomainException(ItemsFixedCode, "Items cannot be added once anyone has signed off or decided. Make another request for them.");
@@ -158,13 +173,15 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         Record(EvidenceDispositionChanges.ItemsAdded, itemIds.ToList());
     }
 
-    /// <summary>Takes items off the request, at any step. The last one is not taken off: the request is cancelled instead.</summary>
+    /// <summary>
+    /// Takes items off the request, at any step. The last one is not taken off a request nothing of which was carried out: it is cancelled instead.
+    /// </summary>
     public void RemoveItems(IReadOnlyCollection<Guid> itemIds, EvidencePerson by, DateTime nowUtc)
     {
         RequireOpen();
         RequirePerson(by);
         var items = Named(itemIds);
-        if (items.Count == OpenItemIds.Count)
+        if (items.Count == OpenItemIds.Count && !AnyCarriedOut)
             throw new DomainException(ItemCode, "Nothing would be left on the request. Cancel it instead.");
         foreach (var item in items)
             item.End(EvidenceDispositionItemState.Removed, by, nowUtc);
@@ -239,14 +256,19 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
             problems.Add(EvidenceSeparation.Refusal(rule));
         if (IsApproved(itemId, people))
             problems.Add(new EvidenceDispositionProblem(DecidedCode, "The item is already approved on these terms."));
-        if (!approve)
-            return problems;
-        problems.AddRange(verdict.Problems);
-        var missing = MissingSignOffs(itemId, verdict);
-        if (missing.Count > 0)
-            problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SignOffRequired,
-                $"The item still needs {string.Join(" and ", missing.Select(k => k == EvidenceSignOffKind.CaseOfficer ? "the case officer's sign-off" : "the prosecutor's sign-off"))}."));
+        if (approve)
+            problems.AddRange(RuleProblems(itemId, verdict));
         return problems;
+    }
+
+    /// <summary>What the rules have against the item's going now, and the sign-offs they still ask for.</summary>
+    private IEnumerable<EvidenceDispositionProblem> RuleProblems(Guid itemId, EvidenceDispositionVerdict verdict)
+    {
+        var missing = MissingSignOffs(itemId, verdict);
+        return missing.Count == 0
+            ? verdict.Problems
+            : verdict.Problems.Append(new EvidenceDispositionProblem(EvidenceDispositionCodes.SignOffRequired,
+                $"The item still needs {string.Join(" and ", missing.Select(k => k == EvidenceSignOffKind.CaseOfficer ? "the case officer's sign-off" : "the prosecutor's sign-off"))}."));
     }
 
     /// <summary>
@@ -274,7 +296,81 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         Record(approve ? EvidenceDispositionChanges.Approved : EvidenceDispositionChanges.Denied, items.Keys.ToList());
     }
 
-    /// <summary>Cancels the request, with the reason. What was signed and decided on it stays on file.</summary>
+    /// <summary>
+    /// Why an item may not be carried out now, everything that stands in the way at once, or nothing (D14, D15): the rules as they are now, a
+    /// sign-off they ask for, no approval that counts, or one given only after the act. Whoever approved the item, or recorded the prosecutor's
+    /// sign-off on it, one set aside included, neither carries it out nor witnesses it. Whoever asked for it may do both.
+    /// </summary>
+    /// <param name="carriedOutBy">Who does it; at a witness's confirmation, who recorded it.</param>
+    /// <param name="witness">The second person at a destruction, or null.</param>
+    /// <param name="atUtc">When it was done.</param>
+    public IReadOnlyList<EvidenceDispositionProblem> CarryOutProblems(Guid itemId, Guid carriedOutBy, Guid? witness, DateTime atUtc,
+        EvidenceDispositionVerdict verdict, EvidenceItemPeople people)
+    {
+        var problems = new List<EvidenceDispositionProblem>();
+        if (LetItGo(itemId, carriedOutBy))
+            problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SeparationOfDuties,
+                "Whoever approved the item or recorded the prosecutor's sign-off on it does not carry it out."));
+        if (witness is { } second && LetItGo(itemId, second))
+            problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SeparationOfDuties,
+                "Whoever approved the item or recorded the prosecutor's sign-off on it is not the witness."));
+        problems.AddRange(RuleProblems(itemId, verdict));
+        if (!IsApproved(itemId, people))
+            problems.Add(new EvidenceDispositionProblem(NotApprovedCode, "The item has no approval that counts now. It must be approved again."));
+        // The event's time is kept to the millisecond, an approval's is not.
+        else if (atUtc.AddMilliseconds(1) <= StandingDecision(itemId)!.DecidedAtUtc)
+            problems.Add(new EvidenceDispositionProblem(BeforeApprovalCode, "It cannot have been done before it was approved."));
+        return problems;
+    }
+
+    /// <summary>They approved the item here or recorded a prosecutor's sign-off on it, whether or not that still counts.</summary>
+    private bool LetItGo(Guid itemId, Guid userId) =>
+        _decisions.Any(d => d.EvidenceItemId == itemId && d.Approved && d.DecidedByUserId == userId)
+        || _signOffs.Any(s => s.EvidenceItemId == itemId && s.Kind == EvidenceSignOffKind.Prosecutor && s.RecordedByUserId == userId);
+
+    /// <summary>
+    /// Takes the events that carry items out (D14), each with its outcome, and ends the items' places here. A destruction whose witness has not
+    /// confirmed it leaves the item on the request, for this to be called again with their confirmation. Refused, for the first item it is wrong
+    /// for, when <see cref="CarryOutProblems"/> has anything to say.
+    /// </summary>
+    /// <param name="readVersion">The version of the terms the caller read; null at a witness's confirmation, who confirms what was done.</param>
+    public void CarryOut(int? readVersion, IReadOnlyCollection<EvidenceCarriedOut> acts, DateTime nowUtc)
+    {
+        RequireOpen(readVersion);
+        if (acts.Count == 0)
+            throw new DomainException(ItemCode, "Name each item once.");
+        var awaited = new List<Guid>();
+        var done = new List<Guid>();
+        foreach (var (act, witnessConfirmed, verdict, people) in acts)
+        {
+            if (act.DispositionRequestId != Id || act.Kind != EvidenceDisposals.KindOf(Kind))
+                throw new ArgumentException("The event does not carry this request out.", nameof(acts));
+            if (witnessConfirmed is not null && (witnessConfirmed.Kind != EvidenceCustodyKind.WitnessConfirmed
+                    || witnessConfirmed.RefersToEventId != act.Id || witnessConfirmed.RecordedByUserId != act.WitnessUserId))
+                throw new ArgumentException("The confirmation is not the witness's of that event.", nameof(acts));
+            var item = Named([act.EvidenceItemId]).Single();
+            if (CarryOutProblems(item.EvidenceItemId, act.RecordedByUserId, act.WitnessUserId, act.OccurredAtUtc, verdict, people) is [var problem, ..])
+                throw new DomainException(problem.Code, problem.Message);
+            if (act.WitnessUserId is not null && witnessConfirmed is null)
+            {
+                awaited.Add(item.EvidenceItemId);
+                continue;
+            }
+            _outcomes.Add(EvidenceDispositionOutcome.Create(this, act, witnessConfirmed, nowUtc));
+            item.End(EvidenceDispositionItemState.CarriedOut, act.RecordedBy, nowUtc);
+            done.Add(item.EvidenceItemId);
+        }
+        Settle();
+        if (awaited.Count > 0)
+            Record(EvidenceDispositionChanges.WitnessAwaited, awaited);
+        if (done.Count > 0)
+            Record(EvidenceDispositionChanges.CarriedOut, done);
+    }
+
+    /// <summary>
+    /// Cancels the request, with the reason. What was signed and decided on it stays on file, and so does what was carried out: a request in part
+    /// carried out is then completed, and says who cancelled the rest.
+    /// </summary>
     public void Cancel(string? reason, EvidencePerson by, DateTime nowUtc)
     {
         RequireOpen();
@@ -285,7 +381,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         CancelledAtUtc = nowUtc;
         CancelledByUserId = by.UserId;
         CancelledByName = by.Name;
-        Status = EvidenceDispositionStatus.Cancelled;
+        Status = AnyCarriedOut ? EvidenceDispositionStatus.Completed : EvidenceDispositionStatus.Cancelled;
         foreach (var item in open)
             item.End(EvidenceDispositionItemState.Cancelled, by, nowUtc);
         Record(EvidenceDispositionChanges.Cancelled, open.Select(i => i.EvidenceItemId).ToList());
@@ -389,11 +485,14 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         return items.Count == itemIds.Count ? items : throw new DomainException(ItemCode, "An item named is not on this request any more.");
     }
 
-    /// <summary>The status the items left give: denied when none is, approved when each is, and else as it waits.</summary>
+    /// <summary>
+    /// The status the items left give: when there is none, completed if any was carried out and else denied; approved when each is, and else as
+    /// it waits.
+    /// </summary>
     private void Settle()
     {
         var open = OpenItemIds;
-        Status = open.Count == 0 ? EvidenceDispositionStatus.Denied
+        Status = open.Count == 0 ? AnyCarriedOut ? EvidenceDispositionStatus.Completed : EvidenceDispositionStatus.Denied
             : open.All(id => StandingDecision(id) is not null) ? EvidenceDispositionStatus.Approved
             : EvidenceDispositionStatus.Requested;
     }
@@ -408,6 +507,14 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
             throw new DomainException(ClosedCode, "The request is closed. Make a new one.");
         if (readVersion is { } read && read != TermsVersion)
             throw new DomainException(EvidenceDispositionCodes.TermsChanged, "What is asked for changed since you read it. Read the request again.");
+    }
+
+    /// <summary>Refuses a change of what is asked for as <see cref="RequireOpen"/> does, and once any of it was carried out.</summary>
+    public void RequireChangeable(int readVersion)
+    {
+        RequireOpen(readVersion);
+        if (AnyCarriedOut)
+            throw new DomainException(TermsFixedCode, "Part of the request was carried out, so what it asks for is fixed. Make another request for the rest.");
     }
 
     private static void RequirePerson(EvidencePerson by)

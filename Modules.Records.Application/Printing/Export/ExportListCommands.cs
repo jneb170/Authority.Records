@@ -1,3 +1,4 @@
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.ReadModels;
 using System.Globalization;
 using FluentValidation;
@@ -135,10 +136,10 @@ internal static class ExportShapes
               c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
-        // arrest date and the primary incident's occurred date, against every date of birth known for the person.
+        // arrest date, the primary incident's occurred date and the charges' offense dates, against every date of birth known.
         (a, ctx) => ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-            [a.ArrestedAt.Date, facts.OccurredOnOfArrest(a.Id, ctx.Zone)]),
+            [a.ArrestedAt.Date, facts.ConductOfArrest(a.Id, ctx.Zone)]),
         async (rows, ct) =>
         {
             await facts.LoadAsync(rows.Select(a => a.NameId), [], ct, rows.Select(a => a.Id));
@@ -211,8 +212,8 @@ internal static class ExportShapes
 
 /// <summary>
 /// What the juvenile test needs beyond the list row, read in one query each for the whole file: the linked master
-/// name's date of birth (the row's snapshot of the person may have none, or a different one), and the primary
-/// incident's occurred date (the conduct can predate the arrest).
+/// name's date of birth (the row's snapshot of the person may have none, or a different one), and when the conduct an
+/// arrest is for happened, which can predate the arrest: the primary incident's occurred date and its charges' offense dates.
 /// </summary>
 /// <remarks>
 /// A protective check must not get weaker because the caller can see less (the rule book's protective-check rule):
@@ -229,11 +230,12 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
     private Dictionary<Guid, DateTime?> _births = [];
     private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
     private Dictionary<Guid, Guid?> _arrestIncidents = [];
+    private IReadOnlyDictionary<Guid, DateTime> _arrestOffenses = new Dictionary<Guid, DateTime>();
 
     /// <summary>
     /// Loads the dates for <paramref name="nameIds"/> and <paramref name="incidentIds"/>, and for each of
-    /// <paramref name="arrestIds"/> its primary incident's, found from the arrest itself: an arrest's page and list
-    /// leave the primary incident out for a reader who cannot read incidents.
+    /// <paramref name="arrestIds"/> its charges' and its primary incident's, found from the arrest itself: an arrest's page
+    /// and list leave the primary incident out for a reader who cannot read incidents.
     /// </summary>
     public async Task LoadAsync(
         IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
@@ -242,11 +244,14 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var access = db.Access;
         var arrests = (arrestIds ?? []).Distinct().ToList();
         if (arrests.Count > 0)
+        {
             _arrestIncidents = await db.Arrests.AsNoTracking()
                 .ReadToDecide(access)
                 .Where(a => arrests.Contains(a.Id))
                 .Select(a => new { a.Id, a.PrimaryIncidentId })
                 .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
+            _arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, _arrestIncidents.Keys, cancellationToken);
+        }
 
         var names = nameIds.OfType<Guid>().Distinct().ToList();
         if (names.Count > 0)
@@ -267,9 +272,15 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 
     public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
 
-    /// <summary>The occurred date of the arrest's primary incident, as <see cref="OccurredOn"/> gives it.</summary>
-    public DateTime? OccurredOnOfArrest(Guid arrestId, TimeZoneInfo agencyZone) =>
-        _arrestIncidents.TryGetValue(arrestId, out var incidentId) ? OccurredOn(incidentId, agencyZone) : null;
+    /// <summary>
+    /// When what the arrest is for happened, as far as it is known: its primary incident's occurred date (as
+    /// <see cref="OccurredOn"/> gives it) or the earliest offense date of its charges, whichever is earlier.
+    /// </summary>
+    public DateTime? ConductOfArrest(Guid arrestId, TimeZoneInfo agencyZone)
+    {
+        var occurred = _arrestIncidents.TryGetValue(arrestId, out var incidentId) ? OccurredOn(incidentId, agencyZone) : null;
+        return _arrestOffenses.TryGetValue(arrestId, out var offense) && !(occurred < offense) ? offense : occurred;
+    }
 
     /// <summary>The incident's occurred date in its own zone (else the agency's), as its page shows it.</summary>
     public DateTime? OccurredOn(Guid? incidentId, TimeZoneInfo agencyZone) =>
