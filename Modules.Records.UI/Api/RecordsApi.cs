@@ -88,6 +88,7 @@ public static class RecordsApi
             WarrantApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
             InterfaceApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            CallApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
             EvidenceApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
@@ -297,6 +298,7 @@ public static class RecordsApi
         api.MapAuditApi();
         api.MapSearchApi();
         api.MapInterfaceApi();
+        api.MapCallApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

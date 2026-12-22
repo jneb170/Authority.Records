@@ -940,6 +940,13 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     public Task<int> PrepareNibrsSubmissionsAsync() =>
         ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Nibrs.NibrsSubmissionWorker>(Services).RunOnceAsync(CancellationToken.None);
 
+    /// <summary>
+    /// Processes every interface message waiting, as the inbound worker's pass does (roadmap 1G.0, D8): the host runs no
+    /// background service, so an uploaded file's items stay Waiting until this runs. Returns how many reached an outcome.
+    /// </summary>
+    public Task<int> ProcessInterfaceMessagesAsync() =>
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.InboundMessageWorker>(Services).RunOnceAsync(CancellationToken.None);
+
     /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
     public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)
     {

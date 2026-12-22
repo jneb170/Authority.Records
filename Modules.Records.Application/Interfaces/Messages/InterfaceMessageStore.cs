@@ -18,14 +18,17 @@ public sealed record InterfaceHandedInBy(Guid? KeyId, Guid? UserId)
 /// </summary>
 public sealed record InterfaceReceipt(Guid MessageId, bool AlreadyHad);
 
+/// <summary>What storing a file's items answered (PR 5a): the batch they share, and how many messages it is.</summary>
+public sealed record InterfaceBatchReceipt(Guid BatchId, int Messages);
+
 /// <summary>
 /// The message store's front door (roadmap 1G.0, D8 step 2): receive, store, answer, stop. The content is stored raw and
 /// encrypted (D32) beside its connection, its message type, who handed it in, when, and its keyed digest; nothing is read or
 /// decided until the inbound worker takes it. The agency is always the connection's, never anything in the message.
 /// </summary>
 /// <remarks>
-/// No route reaches it in PR 2: PR 5a's file upload and PR 11's systems route call it from their own requests, which carry
-/// their permissions and their audit row (D33). The caller has found the connection through the agency's own filters.
+/// The file upload (PR 5a, <see cref="ReceiveBatchAsync"/>) and PR 11's systems route call it from their own requests, which
+/// carry their permissions and their audit row (D33). The caller has found the connection through the agency's own filters.
 /// </remarks>
 public static class InterfaceMessageStore
 {
@@ -53,40 +56,17 @@ public static class InterfaceMessageStore
         DateTime receivedUtc,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(connection);
-        ArgumentNullException.ThrowIfNull(messageType);
-        ArgumentNullException.ThrowIfNull(handedInBy);
-
-        if (connection.Status is not (InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live))
-            throw new DomainException("interface.message.not-receiving",
-                $"The connection is {Describe(connection.Status)}: it receives messages only while in test or live.");
-        if (registry.Find(connection.ConnectorKey) is not IInterfaceReceiver receiver
-            || !receiver.Descriptor.MessageTypes.Contains(messageType)
-            || messageType.Direction != InterfaceDirection.Inbound)
-            throw new DomainException("interface.message.type",
-                $"This connection does not receive the message type {messageType.Key} version {messageType.Version}.");
-        if (content.IsEmpty)
-            throw new DomainException("interface.message.content", "The message is empty.");
-        if (content.Length > InterfaceMessage.MaxContentBytes)
-            throw new DomainException("interface.message.content",
-                $"The message is larger than {InterfaceMessage.MaxContentBytes / (1024 * 1024)} MB, the most one message may carry.");
+        EnsureReceives(registry, connection, messageType, handedInBy);
+        EnsureWithinLimit(content);
 
         var testMode = connection.Status == InterfaceConnectionStatus.Test;
         var sourceId = InterfaceMessage.CheckedSourceMessageId(sourceMessageId);
         if (sourceId is not null && await FindBySourceAsync(db, connection, testMode, sourceId, cancellationToken) is { } first)
             return new InterfaceReceipt(first, AlreadyHad: true);
 
-        var digest = await protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
-        var message = InterfaceMessage.Receive(
-            connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version, testMode,
-            receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId);
-        var stored = InterfaceMessageContent.For(
-            message,
-            await protector.ProtectAsync(content, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken),
-            receivedUtc);
-
-        db.InterfaceMessages.Add(message);
-        db.InterfaceMessageContents.Add(stored);
+        var (message, stored) = await MakeAsync(
+            db, protector, connection, messageType, content, await DigestAsync(protector, connection, content, cancellationToken), sourceId,
+            handedInBy, receivedUtc, batch: null, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -101,6 +81,123 @@ public static class InterfaceMessageStore
             throw;
         }
         return new InterfaceReceipt(message.Id, AlreadyHad: false);
+    }
+
+    /// <summary>
+    /// Stores each of <paramref name="contents"/>, the items of one file in its order, as a message of its own under one batch
+    /// (PR 5a, "a file of many calls is one message per call under one batch"), all in one save: the whole file is stored, or
+    /// nothing of it. They share one time received, and their place in the file orders them. An item has no identifier of the
+    /// source's own message: one sent before, unchanged, is told by its content (D8) when it is processed. The same file sent
+    /// again is told here, by all its items in their order, and its messages say when it first came.
+    /// </summary>
+    /// <exception cref="DomainException">As <see cref="ReceiveAsync"/>; and when the file held no item.</exception>
+    public static async Task<InterfaceBatchReceipt> ReceiveBatchAsync(
+        IApplicationDbContext db,
+        IFieldProtector protector,
+        IInterfaceConnectorRegistry registry,
+        InterfaceConnection connection,
+        InterfaceMessageType messageType,
+        IReadOnlyList<ReadOnlyMemory<byte>> contents,
+        InterfaceHandedInBy handedInBy,
+        DateTime receivedUtc,
+        CancellationToken cancellationToken)
+    {
+        EnsureReceives(registry, connection, messageType, handedInBy);
+        if (contents.Count == 0)
+            throw new DomainException("interface.message.content", "The file holds nothing to store.");
+        foreach (var content in contents)
+            EnsureWithinLimit(content);
+
+        var digests = new List<string>(contents.Count);
+        foreach (var content in contents)
+            digests.Add(await DigestAsync(protector, connection, content, cancellationToken));
+        var firstReceivedUtc = await FileFirstReceivedAsync(db, connection, digests, cancellationToken);
+
+        var batchId = Guid.NewGuid();
+        for (var i = 0; i < contents.Count; i++)
+            await MakeAsync(db, protector, connection, messageType, contents[i], digests[i], sourceId: null, handedInBy, receivedUtc,
+                new InterfaceBatchPlace(batchId, i + 1, firstReceivedUtc), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return new InterfaceBatchReceipt(batchId, contents.Count);
+    }
+
+    /// <summary>
+    /// When the file of these items, in this order, was first uploaded to the connection in the same mode, or null when it was
+    /// not. A dispatch export often gives no update number or time, so without this an old file uploaded again by mistake would
+    /// be the newest word on every call in it, and undo what later files said (a call's type, and so who may see it, included).
+    /// </summary>
+    private static async Task<DateTime?> FileFirstReceivedAsync(
+        IApplicationDbContext db, InterfaceConnection connection, List<string> digests, CancellationToken cancellationToken)
+    {
+        var testMode = connection.Status == InterfaceConnectionStatus.Test;
+        var (first, last, count) = (digests[0].ToLowerInvariant(), digests[^1].ToLowerInvariant(), digests.Count);
+        var messages = db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(m => m.ConnectionId == connection.Id && m.JurisdictionId == connection.JurisdictionId && m.AgencyId == connection.AgencyId
+                        && m.TestMode == testMode && m.BatchId != null);
+        // As long, and alike at both ends: few enough to compare whole, even where every export begins with the same call.
+        var alike = await messages
+            .Where(m => m.ContentDigest == first && m.BatchPosition == 1
+                        && messages.Any(l => l.BatchId == m.BatchId && l.BatchPosition == count && l.ContentDigest == last)
+                        && !messages.Any(l => l.BatchId == m.BatchId && l.BatchPosition > count))
+            .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
+            .Select(m => new { m.BatchId, m.ReceivedUtc, m.FileFirstReceivedUtc })
+            .ToListAsync(cancellationToken);
+        foreach (var file in alike)
+        {
+            var theirs = await messages.Where(m => m.BatchId == file.BatchId).OrderBy(m => m.BatchPosition)
+                .Select(m => m.ContentDigest).ToListAsync(cancellationToken);
+            if (theirs.SequenceEqual(digests, StringComparer.OrdinalIgnoreCase))
+                return file.FileFirstReceivedUtc ?? file.ReceivedUtc;
+        }
+        return null;
+    }
+
+    private static Task<string> DigestAsync(
+        IFieldProtector protector, InterfaceConnection connection, ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+        protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
+
+    private static void EnsureReceives(
+        IInterfaceConnectorRegistry registry, InterfaceConnection connection, InterfaceMessageType messageType, InterfaceHandedInBy handedInBy)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(messageType);
+        ArgumentNullException.ThrowIfNull(handedInBy);
+
+        if (connection.Status is not (InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live))
+            throw new DomainException("interface.message.not-receiving",
+                $"The connection is {Describe(connection.Status)}: it receives messages only while in test or live.");
+        if (registry.Find(connection.ConnectorKey) is not IInterfaceReceiver receiver
+            || !receiver.Descriptor.MessageTypes.Contains(messageType)
+            || messageType.Direction != InterfaceDirection.Inbound)
+            throw new DomainException("interface.message.type",
+                $"This connection does not receive the message type {messageType.Key} version {messageType.Version}.");
+    }
+
+    private static void EnsureWithinLimit(ReadOnlyMemory<byte> content)
+    {
+        if (content.IsEmpty)
+            throw new DomainException("interface.message.content", "The message is empty.");
+        if (content.Length > InterfaceMessage.MaxContentBytes)
+            throw new DomainException("interface.message.content",
+                $"The message is larger than {InterfaceMessage.MaxContentBytes / (1024 * 1024)} MB, the most one message may carry.");
+    }
+
+    /// <summary>The message and its encrypted content, added to <paramref name="db"/> and not saved.</summary>
+    private static async Task<(InterfaceMessage Message, InterfaceMessageContent Stored)> MakeAsync(
+        IApplicationDbContext db, IFieldProtector protector, InterfaceConnection connection, InterfaceMessageType messageType,
+        ReadOnlyMemory<byte> content, string digest, string? sourceId, InterfaceHandedInBy handedInBy, DateTime receivedUtc,
+        InterfaceBatchPlace? batch, CancellationToken cancellationToken)
+    {
+        var message = InterfaceMessage.Receive(
+            connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version,
+            connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch);
+        var stored = InterfaceMessageContent.For(
+            message,
+            await protector.ProtectAsync(content, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken),
+            receivedUtc);
+        db.InterfaceMessages.Add(message);
+        db.InterfaceMessageContents.Add(stored);
+        return (message, stored);
     }
 
     /// <summary>

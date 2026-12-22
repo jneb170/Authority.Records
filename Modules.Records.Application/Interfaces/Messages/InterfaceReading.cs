@@ -18,6 +18,37 @@ public interface IInterfaceReceiver : IInterfaceConnector
     Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// A receiver whose files a signed-in person uploads (roadmap 1G.0 PR 5a): it splits a file into its items, each stored as a
+/// message of its own, and reads one stored item back in <see cref="IInterfaceReceiver.ReadAsync"/>.
+/// </summary>
+public interface IInterfaceFileImporter : IInterfaceReceiver
+{
+    /// <summary>What an uploaded file may be: its size, its items and their fields. Checked before anything of it is stored.</summary>
+    Mapping.InterfaceFileLimits FileLimits { get; }
+
+    /// <summary>Reads a whole uploaded file into its items, or says why it cannot, as <see cref="IInterfaceReceiver.ReadAsync"/> does.</summary>
+    InterfaceReading ReadFile(ReadOnlyMemory<byte> file);
+}
+
+/// <summary>
+/// One item of a file as the message stores it (PR 5a): its fields by the source's own names, as one flat JSON object with the
+/// names in order. The order of a file's columns is not part of what it says, so the same call exported with its columns moved
+/// is still the same content (D8's digest).
+/// </summary>
+public static class InterfaceFileItem
+{
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new()
+    {
+        // Text as it is, not \u escapes: it is stored encrypted, never put in a page.
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public static byte[] ToContent(InterfaceReadItem item) =>
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new SortedDictionary<string, string?>(item.Fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal), StringComparer.Ordinal), Json);
+}
+
 /// <summary>A received message handed to its connector to read. <see cref="Content"/> is never logged, and neither is this.</summary>
 public sealed record InterfaceReceived(Guid MessageId, InterfaceMessageType MessageType, ReadOnlyMemory<byte> Content)
 {
