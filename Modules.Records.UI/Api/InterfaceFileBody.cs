@@ -17,7 +17,12 @@ internal static class InterfaceFileBody
     /// <summary>The file, or the refusal to answer with.</summary>
     /// <param name="noun">What the file is, in a refusal ("sample", "file").</param>
     /// <param name="tooLarge">The refusal of one over <paramref name="max"/> bytes.</param>
-    public static async Task<(byte[]? Content, IResult? Refused)> ReadAsync(HttpRequest http, int max, string noun, string tooLarge, CancellationToken ct)
+    /// <param name="allowed">
+    /// How long the body has to arrive (<see cref="AttachmentUploadOptions.UploadTimeout"/>), then 408: a client sending slowly,
+    /// by chance or to hold the host's upload places, gives its place back.
+    /// </param>
+    public static async Task<(byte[]? Content, IResult? Refused)> ReadAsync(
+        HttpRequest http, int max, string noun, string tooLarge, TimeSpan allowed, CancellationToken ct)
     {
         IResult TooLarge() => ApiProblems.FileRefused(StatusCodes.Status413PayloadTooLarge, ApiProblems.TooLargeCode, "Too large", tooLarge);
 
@@ -31,12 +36,14 @@ internal static class InterfaceFileBody
             return (null, ApiProblems.FileRefused(StatusCodes.Status415UnsupportedMediaType, ApiProblems.UnsupportedMediaTypeCode,
                 "Unsupported media type", $"Send the {noun} as CSV, JSON or XML text (text/csv, application/json, application/xml)."));
 
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(allowed);
         try
         {
             using var buffer = new MemoryStream();
             var chunk = new byte[64 * 1024];
             int read;
-            while ((read = await http.Body.ReadAsync(chunk, ct)) > 0)
+            while ((read = await http.Body.ReadAsync(chunk, deadline.Token)) > 0)
             {
                 if (buffer.Length + read > max)
                     return (null, TooLarge());
@@ -47,6 +54,10 @@ internal static class InterfaceFileBody
         catch (BadHttpRequestException refused) when (refused.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
             return (null, TooLarge());
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return (null, ApiProblems.UploadTimedOut(allowed));
         }
     }
 }

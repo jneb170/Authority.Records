@@ -255,6 +255,23 @@ public sealed class CallImportTests : CallHarness
     }
 
     [Fact]
+    public async Task A_small_file_whose_calls_would_come_to_many_times_its_size_is_refused_whole()
+    {
+        var connection = await DispatchAsync();
+        // About a megabyte: 200 columns with long names, and rows of nothing but commas, each stored with every name again.
+        var header = string.Join(',', Enumerable.Range(0, 200).Select(i => $"{i:000}" + new string('x', 197)));
+        var row = new string(',', 199) + "\n";
+        var file = Encoding.UTF8.GetBytes(header + "\n" + string.Concat(Enumerable.Repeat(row, 1_000)));
+        Assert.True(file.Length < 1024 * 1024);
+
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportInterfaceFileCommand(connection.Id, file)));
+
+        Assert.Equal("interface.file.size", refusal.Code);
+        await using var db = CreateDb();
+        Assert.Equal(0, await db.InterfaceMessages.IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
     public async Task Breaks_in_dispatchs_numbering_name_only_the_missing_numbers()
     {
         var connection = await DispatchAsync();
@@ -264,7 +281,7 @@ public sealed class CallImportTests : CallHarness
         var found = await Send(new GetCallNumberingBreaksQuery(connection.Id, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 20)));
 
         // The runaway call is held, so its number is not missing, whoever asks.
-        Assert.Equal((4, false), (found.CallsHeld, found.More));
+        Assert.False(found.More);
         Assert.Equal([new CallNumberingBreakDto("26-0009", "26-0011", 3)], found.Breaks);
     }
 

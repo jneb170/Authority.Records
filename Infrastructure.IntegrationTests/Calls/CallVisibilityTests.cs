@@ -9,6 +9,7 @@ using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Infrastructure.IntegrationTests.Calls;
@@ -146,6 +147,34 @@ public sealed class CallVisibilityTests : CallHarness
         AsAdmin();
         await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "THEFT", CallForServiceMessage.AboutChildType);
         Assert.Empty(await SeenAsync(Officer));
+    }
+
+    [Fact]
+    public async Task A_call_about_a_child_opens_to_who_was_given_a_part_in_its_report_not_to_who_added_to_it()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("P-1"));
+        var report = await StartAsync(Officer, (await StoredCallAsync("P-1")).Id);
+        AsAdmin();
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "THEFT", CallForServiceMessage.AboutChildType);
+
+        // The report's author keeps its call; someone who only reads the report does not see it.
+        Assert.Equal(["P-1"], await SeenAsync(Officer));
+        Assert.Empty(await SeenAsync(Investigator));
+
+        // Saving the report or adding to it is something its reader does for themselves, so it opens no call.
+        await GrantAsync(report, Investigator, RecordAccessReason.Contributor);
+        Assert.Empty(await SeenAsync(Investigator));
+        await GrantAsync(report, Investigator, RecordAccessReason.Investigator);
+        Assert.Equal(["P-1"], await SeenAsync(Investigator));
+    }
+
+    private async Task GrantAsync(Guid incidentId, Guid user, RecordAccessReason reason)
+    {
+        await using var db = CreateDb();
+        db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(
+            JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incidentId, user, reason, new DateTime(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
     }
 
     [Fact]

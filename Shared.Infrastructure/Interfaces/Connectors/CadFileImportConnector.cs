@@ -22,7 +22,7 @@ public sealed class CadFileImportConnector(IInterfaceFileReader files) : IInterf
 
     /// <summary>
     /// A day's calls and more: 8 MiB, 5,000 calls, 200 fields a call, a value as long as the longest remarks kept, 16 deep. The
-    /// whole file is read in memory, so its size is the bound on what one upload costs.
+    /// whole file is read in memory; what its calls come to once split is bounded by the upload itself.
     /// </summary>
     public static readonly InterfaceFileLimits Limits =
         InterfaceFileLimits.Default with { MaxBytes = InterfaceMessage.MaxContentBytes, MaxValueLength = CallRemarks.RemarksMaxLength };

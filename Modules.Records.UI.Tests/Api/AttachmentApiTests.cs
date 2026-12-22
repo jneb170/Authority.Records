@@ -827,6 +827,10 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         return new HeldContent(bytes, bytes.Length - 200, form.Headers.ContentType!, release);
     }
 
+    /// <summary>A text body that stops halfway until <paramref name="release"/> completes.</summary>
+    internal static HttpContent Held(string body, string contentType, Task release) =>
+        new HeldContent(Encoding.UTF8.GetBytes(body), body.Length / 2, new MediaTypeHeaderValue(contentType), release);
+
     private sealed class HeldContent : HttpContent
     {
         private readonly byte[] _body;
@@ -991,6 +995,29 @@ public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Ho
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Single(rows, r => r.Category == AuditCategories.Change && r.ActionType == "Added");
         Assert.DoesNotContain(rows, r => r.RequestName == "AddAttachmentCommand");
+    }
+
+    /// <summary>1G.0 PR 5a: a file or a sample for an interface connection has the same time, and holds the same places.</summary>
+    [Theory]
+    [InlineData("POST", "files")]
+    [InlineData("POST", "test-files")]
+    [InlineData("PUT", "samples/call-for-service/1")]
+    public async Task An_interface_file_still_arriving_when_its_time_runs_out_is_refused(string method, string route)
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        var never = new TaskCompletionSource();
+        try
+        {
+            var sending = admin.SendAsync(new HttpMethod(method), $"/api/v1/interfaces/connections/{Guid.NewGuid()}/{route}",
+                AttachmentApiTests.Held("no,received\n26-0001,2026-01-05T14:05\n", "text/csv", never.Task));
+            Assert.Same(sending, await Task.WhenAny(sending, Task.Delay(TimeSpan.FromSeconds(60))));
+            var problem = await Problem.ReadAsync(await sending, HttpStatusCode.RequestTimeout);
+            Assert.Equal(ApiProblems.UploadTimeoutCode, Problem.Code(problem));
+        }
+        finally
+        {
+            never.TrySetResult();
+        }
     }
 
     public sealed class Host : ApiTestHost

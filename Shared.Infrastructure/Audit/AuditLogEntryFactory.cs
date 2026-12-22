@@ -1069,7 +1069,7 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
                     ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
                     : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
-            // A report started from a call for service (roadmap 1G.0, D12), on the report's trail. The call is an id in the payload.
+            // A report started from a call for service (roadmap 1G.0, D12). The payload names the report and the call, by id.
             case CallLinkedToIncidentDomainEvent:
                 return new AuditLogMetadata("Information", "Incident", "CallLinked", "Report started from a call for service.");
         }

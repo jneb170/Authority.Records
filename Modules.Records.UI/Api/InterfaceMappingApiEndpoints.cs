@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -84,12 +86,14 @@ public static class InterfaceMappingApiEndpoints
         connection.MapPut("/samples/{messageTypeKey}/{messageTypeVersion:int}", UploadSampleAsync)
             .Accepts<byte[]>("text/csv", "text/plain", "application/json", "application/xml", "text/xml")
             .Produces<InterfaceMappingSampleSummaryDto>()
+            .ProducesProblem(StatusCodes.Status408RequestTimeout)
             .ProducesValidationProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesValidationProblem(StatusCodes.Status415UnsupportedMediaType)
             .WithMetadata(new RequestSizeLimitAttribute(InterfaceFileLimits.Sample.MaxBytes + 1))
             .WithSummary("Store a sample file to map against")
             .WithDescription("Needs interface.configure. The body is the file as it is: CSV with a header row, JSON (an array of objects "
-                + "or one object) or XML, UTF-8, at most 1 MB, not compressed (413 too-large, 415 unsupported-media-type). It must be one "
+                + "or one object) or XML, UTF-8, at most 1 MB, not compressed (413 too-large, 415 unsupported-media-type), arriving within the "
+                + "server's time for an upload (408 upload-timeout). It must be one "
                 + "the connection's connector can read (interface.sample.unreadable: a DTD, nesting past the limit, a value over its "
                 + "length, and the like). It replaces the message type's sample before it, is stored encrypted, and is deleted when a "
                 + "mapping of its type goes live or after 30 days. The answer gives its size and item count only.");
@@ -144,11 +148,12 @@ public static class InterfaceMappingApiEndpoints
 
     /// <summary>The sample's body, read within the sample's limit (<see cref="InterfaceFileBody"/>), then stored.</summary>
     private static async Task<IResult> UploadSampleAsync(
-        Guid id, string messageTypeKey, int messageTypeVersion, HttpRequest http, ISender sender, CancellationToken ct)
+        Guid id, string messageTypeKey, int messageTypeVersion, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender,
+        CancellationToken ct)
     {
         var max = InterfaceFileLimits.Sample.MaxBytes;
         var (content, refused) = await InterfaceFileBody.ReadAsync(
-            http, max, "sample", $"A sample is at most {max / 1024 / 1024} MB: a few items are enough to map.", ct);
+            http, max, "sample", $"A sample is at most {max / 1024 / 1024} MB: a few items are enough to map.", uploads.Value.UploadTimeout, ct);
         return refused ?? Results.Ok(await sender.Send(new UploadInterfaceMappingSampleCommand(id, messageTypeKey, messageTypeVersion, content!), ct));
     }
 

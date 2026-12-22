@@ -77,7 +77,7 @@ namespace Modules.Records.UI.Api;
 /// import whose agency changed after its preview (<c>configuration-changed</c>), or a request whose
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>
-/// <item><term>408</term><description>An attachment upload whose body was still arriving when the host's
+/// <item><term>408</term><description>An upload (an attachment, or a file or sample for an interface connection, 1G.0) whose body was still arriving when the host's
 /// <c>Attachments:UploadTimeoutSeconds</c> ran out (<c>upload-timeout</c>, roadmap 1.8, A6), refused with no audit
 /// row.</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
@@ -210,7 +210,7 @@ public static class ApiProblems
     /// <summary>An attachment upload refused because the user already has two being read, or the host its limit (roadmap 1.8, A6).</summary>
     public const string UploadBusyCode = "upload-busy";
 
-    /// <summary>An attachment upload whose body did not arrive within the host's <c>Attachments:UploadTimeoutSeconds</c> (roadmap 1.8, A6): 408.</summary>
+    /// <summary>An upload whose body did not arrive within the host's <c>Attachments:UploadTimeoutSeconds</c> (roadmap 1.8, A6): 408.</summary>
     public const string UploadTimeoutCode = "upload-timeout";
 
     /// <summary>An attachment whose bytes are not a kind the agency takes (roadmap 1.8, D9): 415.</summary>
@@ -254,7 +254,7 @@ public static class ApiProblems
     public static IResult UploadBusy() => Problem(StatusCodes.Status429TooManyRequests, UploadBusyCode, "Too many uploads at once",
         "Too many files are being uploaded at once. Wait for one to finish, then send this one again.");
 
-    /// <summary>An attachment upload whose body was still arriving when the host's time for it ran out (roadmap 1.8, A6).</summary>
+    /// <summary>An upload whose body was still arriving when the host's time for it ran out (roadmap 1.8, A6).</summary>
     public static IResult UploadTimedOut(TimeSpan allowed) => Problem(StatusCodes.Status408RequestTimeout, UploadTimeoutCode,
         "Upload took too long",
         $"The file did not arrive within {Allowed(allowed)}. Send it again over a faster connection, or send a smaller file.");

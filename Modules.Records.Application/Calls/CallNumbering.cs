@@ -13,16 +13,17 @@ namespace Modules.Records.Application.Calls;
 public sealed record CallNumberingBreakDto(string FirstMissing, string LastMissing, long Missing);
 
 /// <summary>The breaks found over the days asked about, at most <see cref="CallNumbering.MaxBreaks"/>; <paramref name="More"/> when there are others.</summary>
-public sealed record CallNumberingBreaksDto(int CallsHeld, IReadOnlyList<CallNumberingBreakDto> Breaks, bool More);
+public sealed record CallNumberingBreaksDto(IReadOnlyList<CallNumberingBreakDto> Breaks, bool More);
 
 /// <summary>
 /// The breaks in the numbering of the calls a connection sent for some days of the agency's calendar (roadmap 1G.0,
-/// "Reconciliation": a call that never arrived). It answers only the numbers missing, never a call's: a call its reader may not
-/// see is counted as held, so its number is not reported missing. A message held for a person, one skipped, and a dispatch
-/// center that numbers several agencies in one series each leave a break that is not a call lost.
+/// "Reconciliation": a call that never arrived). It answers only the numbers missing, never a call's nor how many are held. A
+/// call its reader may not see is not reported missing, because it is not: someone who compares the list with the breaks can
+/// work out that such a number exists, and nothing else of it. So each check is recorded. A message held for a person, one
+/// skipped, and a dispatch center that numbers several agencies in one series each leave a break that is not a call lost.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceReview)]
-[Audited(AuditKind.Reference)]
+[Audited(AuditKind.Admin)]
 public sealed record GetCallNumberingBreaksQuery(Guid ConnectionId, DateOnly From, DateOnly To) : IRequest<CallNumberingBreaksDto>;
 
 public sealed class GetCallNumberingBreaksValidator : AbstractValidator<GetCallNumberingBreaksQuery>
@@ -54,7 +55,7 @@ public sealed class GetCallNumberingBreaksHandler(IApplicationDbContext db, ITen
             .Select(c => c.CallNumber)
             .ToListAsync(cancellationToken);
         var breaks = CallNumbering.Breaks(numbers);
-        return new CallNumberingBreaksDto(numbers.Count, breaks.Take(CallNumbering.MaxBreaks).ToList(), breaks.Count > CallNumbering.MaxBreaks);
+        return new CallNumberingBreaksDto(breaks.Take(CallNumbering.MaxBreaks).ToList(), breaks.Count > CallNumbering.MaxBreaks);
     }
 }
 

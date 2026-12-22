@@ -125,12 +125,14 @@ public sealed class CallApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(("26-0003", 1), (breaks.GetProperty("breaks").EnumerateArray().Single().GetProperty("firstMissing").GetString(),
             breaks.GetProperty("breaks")[0].GetProperty("missing").GetInt32()));
 
-        // The upload is recorded by name; the call's opening and the report's start name the call; nothing of the file is there.
+        // The upload is recorded by name; the call's opening names the call, and the report's start the report; nothing of the file is there.
         Assert.Contains(await host.AuditRowsForAsync(importer.UserId), r => r.RequestName == "ImportInterfaceFileCommand");
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Contains(rows, r => r.RequestName == "GetCallQuery" && r.RecordType == "CallForService");
-        Assert.Contains(rows, r => r.RequestName == "CreateIncidentCommand");
-        foreach (var secret in new[] { "Quillfeather", "Zanzibarred", "Vellichor", "vellichor" })
+        var reportId = report.GetProperty("id").GetGuid();
+        Assert.Contains(rows, r => r.ActionType == "CallLinked" && r.Payload.Contains(reportId.ToString(), StringComparison.OrdinalIgnoreCase));
+        // What the officer typed to search is kept, as for any search; what dispatch sent is not.
+        foreach (var secret in new[] { "Quillfeather", "Zanzibarred", "Vellichor" })
             Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
     }
 

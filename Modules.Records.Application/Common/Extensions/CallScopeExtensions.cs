@@ -21,8 +21,10 @@ internal static class CallScopeExtensions
     /// keep the call from who could not read it, and its deletion alone hides the call from nobody, since the call is
     /// dispatch's;</item>
     /// <item>a call whose type, as received or as closed, is not one the agency's crosswalk answers "general"
-    /// (<see cref="WhereTypeIsGeneral"/>) only when they qualify for juvenile records, or took part in a report the call is
-    /// linked to: stricter than the spec's words, which mark an unlinked call only.</item>
+    /// (<see cref="WhereTypeIsGeneral"/>) only when they qualify for juvenile records, or were given a part in a report the call
+    /// is linked to (wrote it, answer for it, investigate it, hold a task on it, or are on its access list): stricter than the
+    /// spec's words, which mark an unlinked call only. A part someone gives themselves by saving the report or adding to it
+    /// (<see cref="RecordAccessReason.Contributor"/>) opens no call.</item>
     /// </list>
     /// </summary>
     /// <param name="db">The context <paramref name="query"/> comes from, whose links and crosswalks decide.</param>
@@ -55,7 +57,8 @@ internal static class CallScopeExtensions
         return query.Where(c =>
             (general.Any(e => e.ConnectionOrProjectId == c.ConnectionId && e.MatchKey == c.TypeReceivedKey)
              && (c.TypeClosedKey == null || general.Any(e => e.ConnectionOrProjectId == c.ConnectionId && e.MatchKey == c.TypeClosedKey)))
-            || links.Any(l => l.CallId == c.Id && grants.Any(g => g.RecordId == l.IncidentId && g.UserId == userId)));
+            || links.Any(l => l.CallId == c.Id && grants.Any(g =>
+                g.RecordId == l.IncidentId && g.UserId == userId && g.Reason != RecordAccessReason.Contributor)));
     }
 
     /// <summary>

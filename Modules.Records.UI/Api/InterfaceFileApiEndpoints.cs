@@ -1,5 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces.Files;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -17,8 +19,10 @@ public static class InterfaceFileApiEndpoints
     private const int MaxBytes = InterfaceMessage.MaxContentBytes;
 
     private const string FileRules = "The body is the file as it is: CSV with a header row, JSON (an array of objects or one object) or "
-        + "XML, UTF-8, at most 8 MB, not compressed (413 too-large, 415 unsupported-media-type). The whole file is read and checked "
-        + "before anything of it is stored: one that cannot be read is refused whole (interface.file.unreadable), with no item kept. "
+        + "XML, UTF-8, at most 8 MB, not compressed (413 too-large, 415 unsupported-media-type), arriving within the server's time "
+        + "for an upload (408 upload-timeout). The whole file is read and checked "
+        + "before anything of it is stored: one that cannot be read is refused whole (interface.file.unreadable), with no item kept, and so is one whose items come to more than 32 MB once each is stored with its fields' names "
+        + "(interface.file.size). "
         + "202 with the batch: the items are processed one by one, and GET /interfaces/batches/{batchId} says how far that has come. ";
 
     public static void MapInterfaceFileApi(this RouteGroupBuilder interfaces, RouteGroupBuilder connections)
@@ -36,14 +40,14 @@ public static class InterfaceFileApiEndpoints
                 + "Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still "
                 + "Waiting. finished is true once none is waiting. Counts only: nothing an item holds.");
 
-        Upload(connections.MapPost("/{id:guid}/files", (Guid id, HttpRequest http, ISender sender, CancellationToken ct) =>
-                ReceiveAsync(http, content => new ImportInterfaceFileCommand(id, content), sender, ct)))
+        Upload(connections.MapPost("/{id:guid}/files", (Guid id, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct) =>
+                ReceiveAsync(http, content => new ImportInterfaceFileCommand(id, content), uploads, sender, ct)))
             .WithSummary("Import a file to a live connection")
             .WithDescription("Needs interface.review. " + FileRules + "The same file sent again adds nothing. Refused for a connection that "
                 + "is not live (interface.file.status) or whose connector takes no file (interface.file.connector), and for a demo visitor.");
 
-        Upload(connections.MapPost("/{id:guid}/test-files", (Guid id, HttpRequest http, ISender sender, CancellationToken ct) =>
-                ReceiveAsync(http, content => new TestInterfaceFileCommand(id, content), sender, ct)))
+        Upload(connections.MapPost("/{id:guid}/test-files", (Guid id, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct) =>
+                ReceiveAsync(http, content => new TestInterfaceFileCommand(id, content), uploads, sender, ct)))
             .WithSummary("Upload a file to a connection in test")
             .WithDescription("Needs interface.configure. " + FileRules + "Each item is mapped and ends as Tested, Held or Skipped, and adds "
                 + "nothing; test messages are deleted after 7 days. Refused for a connection that is not in test (interface.file.status).");
@@ -62,15 +66,16 @@ public static class InterfaceFileApiEndpoints
         .Produces<InterfaceFileReceiptDto>(StatusCodes.Status202Accepted)
         .ProducesValidationProblem(StatusCodes.Status413PayloadTooLarge)
         .ProducesValidationProblem(StatusCodes.Status415UnsupportedMediaType)
+        .ProducesProblem(StatusCodes.Status408RequestTimeout)
         .ProducesProblem(StatusCodes.Status429TooManyRequests)
         .WithMetadata(new RequestSizeLimitAttribute(MaxBytes + 1))
         .RequireRateLimiting(AttachmentApiEndpoints.UploadConcurrencyPolicy);
 
     private static async Task<IResult> ReceiveAsync(
-        HttpRequest http, Func<byte[], IRequest<InterfaceFileReceiptDto>> request, ISender sender, CancellationToken ct)
+        HttpRequest http, Func<byte[], IRequest<InterfaceFileReceiptDto>> request, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct)
     {
         var (content, refused) = await InterfaceFileBody.ReadAsync(
-            http, MaxBytes, "file", $"A file is at most {MaxBytes / 1024 / 1024} MB: send a shorter period.", ct);
+            http, MaxBytes, "file", $"A file is at most {MaxBytes / 1024 / 1024} MB: send a shorter period.", uploads.Value.UploadTimeout, ct);
         if (refused is not null)
             return refused;
         var receipt = await sender.Send(request(content!), ct);

@@ -132,7 +132,7 @@ public sealed class PostgresCallForServiceTests : IDisposable
         Assert.Empty(await ListedAsync(RecordAccess.For(Database.AgencyId, Officer, p => p == Permissions.IncidentRead)));
         await using (var db = Database.CreateAppContext())
         {
-            db.RecordAccessGrants.Add(new RecordAccessGrant(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, restricted, Officer,
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, restricted, Officer,
                 RecordAccessReason.Contributor, Now));
             await db.SaveChangesAsync();
         }

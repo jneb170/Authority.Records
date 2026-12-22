@@ -88,6 +88,13 @@ internal static class InterfaceFileRules
     public const string Empty = "The file is empty.";
 
     /// <summary>
+    /// The most a file's items may come to once split. Each item is stored with its fields' names (<see cref="InterfaceFileItem"/>),
+    /// which a CSV holds once, so a small file of many wide and nearly empty rows would otherwise be hundreds of times its size in
+    /// memory and in the store. Four times the largest file: a real day's calls, 5,000 of them with 200 fields each, are within it.
+    /// </summary>
+    public const long MaxSplitBytes = 4L * InterfaceMessage.MaxContentBytes;
+
+    /// <summary>
     /// Checks and splits the file and stores its items as one batch on the agency's connection, which must be in
     /// <paramref name="status"/>. The connection is found through the agency's own filters before the file is looked at or
     /// anything is stored: another agency's is not found.
@@ -121,9 +128,26 @@ internal static class InterfaceFileRules
 
         var type = importer.Descriptor.MessageTypes.Single(t => t.Direction == InterfaceDirection.Inbound);
         var receipt = await InterfaceMessageStore.ReceiveBatchAsync(
-            db, protector, registry, connection, type, reading.Items.Select(i => new ReadOnlyMemory<byte>(InterfaceFileItem.ToContent(i))).ToList(),
+            db, protector, registry, connection, type, Split(reading.Items),
             InterfaceHandedInBy.Person(tenant.GetUserId()), clock.GetUtcNow().UtcDateTime, cancellationToken);
         return new InterfaceFileReceiptDto(receipt.BatchId, receipt.Messages);
+    }
+
+    /// <summary>Each item as its message stores it, counted as it is made: a file over the limit is refused before the rest is.</summary>
+    private static List<ReadOnlyMemory<byte>> Split(IReadOnlyList<InterfaceReadItem> items)
+    {
+        var contents = new List<ReadOnlyMemory<byte>>(items.Count);
+        var total = 0L;
+        foreach (var item in items)
+        {
+            var content = InterfaceFileItem.ToContent(item);
+            total += content.Length;
+            if (total > MaxSplitBytes)
+                throw new DomainException("interface.file.size",
+                    "The file holds too much once each item is stored with the names of its fields: send a shorter period, or fewer fields.");
+            contents.Add(content);
+        }
+        return contents;
     }
 }
 
