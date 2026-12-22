@@ -75,7 +75,11 @@ internal static class DemoInterfaces
                 return;
             }
 
-            var officers = await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>());
+            // Those an answer may name: the accounts outlive a reset, so an administrator may have deactivated one for good.
+            var active = (await sp.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(agencyId, CancellationToken.None))
+                .Where(u => u.IsActive).Select(u => u.UserId).ToHashSet();
+            var officers = (await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>()))
+                .Where(o => active.Contains(o.Value)).ToDictionary(o => o.Key, o => o.Value, StringComparer.Ordinal);
             await EnsureAsync(sp.GetRequiredService<ISender>(), db, agencyId, TrialName, officers, turnOn: false);
             await EnsureAsync(sp.GetRequiredService<ISender>(), db, agencyId, LiveName, officers, turnOn: true);
             logger.LogInformation("Demo dataset: set up the simulated dispatch connections.");
@@ -122,7 +126,10 @@ internal static class DemoInterfaces
         await sender.Send(new PutInterfaceMappingLiveCommand(id, draft, revision));
     }
 
-    /// <summary>Answers every code the simulator sends but <see cref="Sent.NotMatched"/>, which waits for the administrator.</summary>
+    /// <summary>
+    /// Answers every code the simulator sends but <see cref="Sent.NotMatched"/>, which waits for the administrator. The badge of
+    /// an officer not in <paramref name="officers"/> is answered "not recorded", so their calls come without one and are not held.
+    /// </summary>
     private static async Task MatchCodesAsync(ISender sender, Guid id, IReadOnlyDictionary<string, Guid> officers)
     {
         var answers = Sent.Opening.Concat(Sent.ForReport).Select(c => c.Nature).Distinct()
@@ -131,16 +138,17 @@ internal static class DemoInterfaces
             .Append(new Answer(CallForServiceMessage.DispositionListKey, Sent.ReportNeeded, CallForServiceMessage.ReportNeeded))
             .Append(new Answer(CallForServiceMessage.DispositionListKey, Sent.NoReport, CallForServiceMessage.NoReport))
             .Append(new Answer(CallForServiceMessage.DispositionListKey, Sent.GoneOnArrival, CallForServiceMessage.NoReport))
-            .Concat(DemoOfficers.All.Where(o => officers.ContainsKey(o.Key))
-                .Select(o => new Answer(CallForServiceMessage.OfficerListKey, o.Badge, InterfaceAgencyCodes.CodeOf(officers[o.Key]))));
+            .Concat(DemoOfficers.All.Select(o => new Answer(CallForServiceMessage.OfficerListKey, o.Badge,
+                officers.TryGetValue(o.Key, out var account) ? InterfaceAgencyCodes.CodeOf(account) : null)));
         var answered = (await sender.Send(new GetInterfaceCrosswalksQuery(id)))
             .SelectMany(list => list.Entries.Select(e => (list.ListKey, e.TheirValue))).ToHashSet();
         foreach (var answer in answers.Where(a => !answered.Contains((a.ListKey, a.Theirs))))
             await sender.Send(new SetInterfaceCrosswalkEntryCommand(
-                id, answer.ListKey, answer.Theirs, InterfaceCrosswalkDisposition.MapTo, answer.Ours, ExpectedRevision: null));
+                id, answer.ListKey, answer.Theirs,
+                answer.Ours is null ? InterfaceCrosswalkDisposition.NotRecorded : InterfaceCrosswalkDisposition.MapTo, answer.Ours, ExpectedRevision: null));
     }
 
-    private sealed record Answer(string ListKey, string Theirs, string Ours);
+    private sealed record Answer(string ListKey, string Theirs, string? Ours);
 
     private static InterfaceMappingLineDto Copy(string to, string from) => new(to, InterfaceMappingChangeKind.Copy, [from]);
 

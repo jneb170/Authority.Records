@@ -142,20 +142,28 @@ async function checkVisitorFlow() {
     // The dispatch interface (roadmap 1G.0 PR 10): a call in the list means the seeded connection, the simulator and the
     // inbound worker all work. They start with the host, so a fresh database has its first calls some seconds later. The
     // calls are checked and not the queue's suggestions, which visitors answer and an administrator may pause: neither is
-    // a reason to roll a deploy back.
+    // a reason to roll a deploy back. Nor is the module switched off (Demo__DisabledModules, or the modules screen).
     await step('dispatch calls and review queue', async () => {
+      const res = await t.page.request.get(`${BASE}/api/v1/auth/me`);
+      if (!res.ok()) throw new Error(`the visitor's session answered HTTP ${res.status()}`);
+      const me = await res.json();
+      if ((me.switchedOffModules || []).some((m) => m.key === 'interfaces')) {
+        console.log('note: the interfaces module is switched off, so dispatch is not checked');
+        return;
+      }
+      // A reset or a check on demand runs from master against the version deployed, which may be older than the simulator,
+      // with or without the calls screen: a visitor has interface.read only since the seed that came with the simulator.
+      // A deploy names the revision it checks, and that one has both.
+      if (!expectedRevision && !(me.permissions || []).includes('interface.read')) {
+        console.log('note: the version running has no simulated dispatch system, so dispatch is not checked');
+        return;
+      }
       const first = t.page.locator('[role="row"][data-href^="/app/calls/"]').first();
       let shown = false;
       for (let i = 0; i < 12 && !shown; i++) {
         await t.page.goto(`${BASE}/app/calls`, { waitUntil: 'load' });
         await settleReact(t.page);
         shown = await first.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
-        // A reset or a check on demand runs from master against the version deployed, which may be older than the screen.
-        // A deploy names the revision it checks, and that one has it.
-        if (!shown && !expectedRevision && (await t.page.getByRole('heading', { level: 1, name: 'Page not found' }).count())) {
-          console.log('note: the version running has no calls screen, so dispatch is not checked');
-          return;
-        }
       }
       if (!shown) throw new Error(`no call from the simulated dispatch system showed${await reactProblem(t.page)}`);
       await t.page.goto(`${BASE}/app/incoming`, { waitUntil: 'load' });

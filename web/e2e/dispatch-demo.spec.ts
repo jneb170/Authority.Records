@@ -113,7 +113,7 @@ test('lets a visitor correct a call that waits and accept it as a report', async
   await waiting.first().click();
   const title = page.getByRole('heading', { level: 2, name: /, call N\d+$/ });
   await expect(title).toBeVisible();
-  const call = (await title.innerText()).match(/N\d+$/)![0];
+  const call = (await title.innerText()).replace(/^.*, call /, '');
 
   await page.getByRole('radiogroup', { name: 'Call number' }).getByText('Another number').click();
   await page.getByRole('textbox', { name: 'Call number to save' }).fill(`${call}-A`);

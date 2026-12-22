@@ -21,7 +21,7 @@ namespace Modules.Records.UI.Demo;
 /// <see cref="KeptWaiting"/> do: visitors share one agency, and the demo's reset runs only when somebody starts it.</item>
 /// <item>A connection in test is sent <see cref="DemoDispatchCalls.Trial"/> while it holds no test message, so again after the
 /// week test messages are kept.</item>
-/// <item>One in set-up, paused or retired is sent nothing.</item>
+/// <item>One in set-up, paused or retired is sent nothing, and so is every one of an agency whose interfaces module is off.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -98,6 +98,8 @@ public sealed class NorthlineCadSimulator(
     {
         await using var scope = scopes.CreateAsyncScope();
         var sp = scope.ServiceProvider;
+        if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
+            return 0; // Switched off, no connection moves anything (ModuleCatalog).
         sp.GetRequiredService<ITenantProvider>().SetJurisdictionId(connection.JurisdictionId);
         var db = sp.GetRequiredService<AppDbContext>();
         var test = connection.Status == InterfaceConnectionStatus.Test;

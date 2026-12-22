@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Common;
@@ -106,22 +107,33 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         _time.Now += TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1);
         Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
 
-        // Paused or retired, a connection is sent nothing, and a start turns nothing on again.
+        // With the module off nothing is sent, however little waits.
         await AnswerAllAsync(live);
+        await SwitchModuleAsync(admin, on: false);
+        Assert.Equal(0, await SimulateAsync());
+        await SwitchModuleAsync(admin, on: true);
+
+        // Paused or retired, a connection is sent nothing, and a start turns nothing on again.
         await host.SendAsAsync(admin, new PauseInterfaceConnectionCommand(live, await VersionAsync(admin, live)));
         Assert.Equal(0, await SimulateAsync());
         await StartAgainAsync();
         Assert.Equal(InterfaceConnectionStatus.Paused, (await host.SendAsAsync(admin, new GetInterfaceConnectionQuery(live))).Status);
 
         // A database seeded before: no connection, and a Supervisor row without the permission. Its start while a configuration
-        // keeps the module off gives the permission, and waits with the rest; the next sets it up.
+        // keeps the module off gives the permission, and waits with the rest; the next sets it up, although an administrator has
+        // deactivated an officer the calls name (the accounts outlive a reset): that badge is answered "not recorded".
         await ForgetAsync(agencyId);
         await StartWithModuleOffAsync();
         Assert.Contains(Permissions.InterfaceRead, await SupervisorPermissionsAsync(agencyId));
         Assert.Empty(await InScopeAsync(db => db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ToListAsync()));
         Assert.Contains(host.Logs.Warnings, w => w.Contains("interfaces module is switched off", StringComparison.Ordinal));
+        await DeactivateAsync(DemoOfficers.Ramirez);
         await StartAgainAsync();
         await AssertSetUpAsync(admin, agencyId);
+        var badges = (await host.SendAsAsync(admin, new GetInterfaceCrosswalksQuery(await ConnectionAsync(agencyId, DemoInterfaces.LiveName))))
+            .Single(l => l.ListKey == CallForServiceMessage.OfficerListKey).Entries.ToDictionary(e => e.TheirValue, e => e.Disposition);
+        Assert.Equal((InterfaceCrosswalkDisposition.NotRecorded, InterfaceCrosswalkDisposition.MapTo),
+            (badges[DemoOfficers.Ramirez.Badge], badges[DemoOfficers.Chen.Badge]));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not set up the simulated dispatch", StringComparison.Ordinal));
     }
 
@@ -186,14 +198,26 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
     private Task StartAgainAsync() =>
         DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoInterfacesTests)));
 
+    private async Task DeactivateAsync(DemoOfficers.Officer officer)
+    {
+        using var scope = host.Services.CreateScope();
+        Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.IgnoreQueryFilters()
+            .Where(u => u.Email == officer.Email).ExecuteUpdateAsync(u => u.SetProperty(x => x.IsActive, false)));
+    }
+
+    private async Task SwitchModuleAsync(TestAccount admin, bool on)
+    {
+        var module = (await host.SendAsAsync(admin, new Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules.GetAgencyModulesQuery()))
+            .Single(m => m.Key == ModuleCatalog.Interfaces);
+        await host.SendAsAsync(admin,
+            new Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule.SetAgencyModuleCommand(ModuleCatalog.Interfaces, on, module.Version));
+    }
+
     private async Task StartWithModuleOffAsync()
     {
         var (jurisdictionId, agencyId) = await DemoAgencyAsync();
         var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId);
-        var module = (await host.SendAsAsync(admin, new Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules.GetAgencyModulesQuery()))
-            .Single(m => m.Key == ModuleCatalog.Interfaces);
-        await host.SendAsAsync(admin,
-            new Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule.SetAgencyModuleCommand(ModuleCatalog.Interfaces, false, module.Version));
+        await SwitchModuleAsync(admin, on: false);
         var configuration = host.Services.GetRequiredService<IConfiguration>();
         configuration[DemoModules.ConfigKey] = ModuleCatalog.Interfaces;
         try
