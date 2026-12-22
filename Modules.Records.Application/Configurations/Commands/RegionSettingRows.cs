@@ -18,12 +18,15 @@ public sealed class RegionSettingRows
 
     private readonly IApplicationDbContext _db;
     private readonly Guid _jurisdictionId;
+    private readonly IReadOnlyCollection<string> _keys;
     private readonly Dictionary<string, JurisdictionSetting> _rows;
 
-    private RegionSettingRows(IApplicationDbContext db, Guid jurisdictionId, Dictionary<string, JurisdictionSetting> rows)
+    private RegionSettingRows(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<string> keys, Dictionary<string, JurisdictionSetting> rows)
     {
         _db = db;
         _jurisdictionId = jurisdictionId;
+        _keys = keys;
         _rows = rows;
     }
 
@@ -42,7 +45,7 @@ public sealed class RegionSettingRows
             .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
             .Where(s => s.JurisdictionId == jurisdictionId && keys.Contains(s.Key))
             .ToListAsync(cancellationToken);
-        return new RegionSettingRows(db, jurisdictionId, rows.ToDictionary(r => r.Key, StringComparer.Ordinal));
+        return new RegionSettingRows(db, jurisdictionId, keys, rows.ToDictionary(r => r.Key, StringComparer.Ordinal));
     }
 
     /// <summary>The region's stored value, or null when it has none.</summary>
@@ -64,9 +67,9 @@ public sealed class RegionSettingRows
     }
 
     /// <summary>
-    /// Saves everything the command changed. Two administrators of the region, who can be in different agencies, may save at
-    /// the same moment: the second then meets the first's new row or its new version. Nothing of the second is kept, and the
-    /// person is told why in words, not in the database's.
+    /// Saves everything the command changed. Two administrators of the region, who can be in different agencies, may save the
+    /// same value at the same moment: the second then meets the first's new row or its new version. Nothing of the second is
+    /// kept, and the person is told why in words, not in the database's. Any other failure stays what it is.
     /// </summary>
     public async Task SaveAsync(CancellationToken cancellationToken)
     {
@@ -74,10 +77,25 @@ public sealed class RegionSettingRows
         {
             await _db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ex.Entries.Any(e => e.Entity is JurisdictionSetting or JurisdictionConfiguration))
+        catch (DbUpdateConcurrencyException ex)
         {
-            throw new InvalidOperationException(ChangedMeanwhile, ex);
+            throw new DbUpdateConcurrencyException(ChangedMeanwhile, ex);
         }
+        catch (DbUpdateException ex)
+        {
+            if (!await AddedMeanwhileAsync(cancellationToken))
+                throw;
+            throw new DbUpdateConcurrencyException(ChangedMeanwhile, ex);
+        }
+    }
+
+    /// <summary>Whether the region now has a row of one of these settings that was not there when they were read.</summary>
+    private async Task<bool> AddedMeanwhileAsync(CancellationToken cancellationToken)
+    {
+        var ours = _rows.Values.Select(r => r.Id).ToList();
+        return await _db.JurisdictionSettings.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
+            .AnyAsync(s => s.JurisdictionId == _jurisdictionId && _keys.Contains(s.Key) && !ours.Contains(s.Id), cancellationToken);
     }
 
     /// <summary>Whether the value is the product's own default, written the same way.</summary>

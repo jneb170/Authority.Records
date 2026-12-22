@@ -264,11 +264,27 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
             rowsTwo.Set(ConfigurationKeys.HotkeySave, second, UserB);
 
             await rowsOne.SaveAsync(CancellationToken.None);
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rowsTwo.SaveAsync(CancellationToken.None));
+            var refused = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => rowsTwo.SaveAsync(CancellationToken.None));
 
             Assert.StartsWith("Someone else changed these settings", refused.Message, StringComparison.Ordinal);
             Assert.Equal([(ConfigurationKeys.HotkeySave, first)], await LiveRowsAsync());
         }
+    }
+
+    /// <summary>A save that fails for another reason (here, a table that takes no row) is not called someone else's change.</summary>
+    [Fact]
+    public async Task A_save_that_fails_for_another_reason_keeps_its_own_error()
+    {
+        ActAs(UserA, AgencyA);
+        await using var db = CreateDb();
+        await db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER TakesNoRow BEFORE INSERT ON JurisdictionSettings BEGIN SELECT RAISE(ABORT, 'no room'); END");
+        var rows = await RegionSettingRows.LoadAsync(db, JurisdictionId, [ConfigurationKeys.HotkeySave], CancellationToken.None);
+        rows.Set(ConfigurationKeys.HotkeySave, "Alt+G", UserA);
+
+        var failed = await Assert.ThrowsAsync<DbUpdateException>(() => rows.SaveAsync(CancellationToken.None));
+
+        Assert.Contains("no room", failed.InnerException!.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
