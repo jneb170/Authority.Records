@@ -37,6 +37,7 @@ internal sealed class CourtOrderRows
 /// <summary>
 /// Columns written on a row that stays: a pointer at a removed record emptied, or what the row held of it taken out.
 /// </summary>
-/// <param name="Columns">What is emptied, for the journal. A version or a queue mark that moves with it is not.</param>
+/// <param name="Columns">What is emptied, for the journal. A version or a queue mark that moves with it is not; an edit of nothing else has none.</param>
+/// <param name="IsRedaction">A text with a part taken out, which the journal keeps in a list of its own (<see cref="CourtOrderJournalText"/>).</param>
 internal sealed record CourtOrderEdit(
-    string Table, Guid Id, Guid Line, IReadOnlyList<string> Columns, IReadOnlyDictionary<string, object?> Set);
+    string Table, Guid Id, Guid Line, IReadOnlyList<string> Columns, IReadOnlyDictionary<string, object?> Set, bool IsRedaction = false);

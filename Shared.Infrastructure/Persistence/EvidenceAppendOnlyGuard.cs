@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -127,6 +128,18 @@ internal static class EvidenceAppendOnlyGuard
         nameof(AggregateRoot.ModifiedAt),
         nameof(AggregateRoot.ModifiedBy),
     };
+
+    /// <summary>
+    /// Whether a value that stands alone may not be written over: it is on a row that is never changed, was fixed at intake, or moves only
+    /// with an event. What writes past the save (a court order's removal, roadmap 1.20) asks this before it changes a text.
+    /// </summary>
+    internal static bool IsFixed(IReadOnlyEntityType type, string property)
+    {
+        if (type.IsOwned() && type.FindOwnership()?.PrincipalEntityType is { } owner)
+            return AppendOnlyTypes.Contains(owner.ClrType) || NeverDeletedTypes.Contains(owner.ClrType);
+        return AppendOnlyTypes.Contains(type.ClrType)
+            || NeverDeletedTypes.Contains(type.ClrType) && !(type.ClrType == typeof(EvidenceItem) && ChangedWithoutAnEvent.Contains(property));
+    }
 
     /// <summary>
     /// Refuses the save when it would change the chain of custody other than by adding to it, and returns the custody events it
