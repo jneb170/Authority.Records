@@ -82,6 +82,10 @@ describe('mergeChoices', () => {
       linkedCounts(side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null })),
     ).toBe('');
     expect(ownCounts(side())).toBe('1 photo, 4 detail rows');
+    // The agency's files (roadmap 1.8, D35): said when there are some; none is left unsaid, since the count leaves out
+    // files the reviewer may not be told of.
+    expect(ownCounts(side({ attachments: 1 }))).toBe('1 photo, 4 detail rows, 1 file of your agency’s');
+    expect(ownCounts(side({ attachments: 2 }))).toBe('1 photo, 4 detail rows, 2 files of your agency’s');
   });
 
   it('says what the merge did, and the report links left on the retired record', () => {
