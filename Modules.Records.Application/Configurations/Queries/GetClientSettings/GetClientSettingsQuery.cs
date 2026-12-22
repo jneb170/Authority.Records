@@ -62,6 +62,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// (the state profile, roadmap 1.11, D2).</param>
 /// <param name="OrganizationRequiredFields">What a new organization must carry when the screen asks the server to check it
 /// (<c>OrganizationRequiredFields</c> codes: Type, Premises, Phone; none when the agency requires none; roadmap 1.13, D18).</param>
+/// <param name="ArrestNumberAsked">Whether an arrest is shown as lacking the state's tracking number (the agency has days to report an
+/// arrest, <c>ArrestReportDays</c>: post-MVP item 5), so the arrests list offers that filter only then.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -83,7 +85,8 @@ public sealed record ClientSettingsDto(
     bool EvidenceTagsPrePrinted,
     IReadOnlyList<string> EvidenceSeizureBases,
     bool EvidenceRecordsPawnshop,
-    IReadOnlyList<string> OrganizationRequiredFields);
+    IReadOnlyList<string> OrganizationRequiredFields,
+    bool ArrestNumberAsked);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -130,6 +133,7 @@ public sealed class GetClientSettingsHandler(
             EvidenceTagsPrePrinted: EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource)) == EvidenceTagSources.PrePrinted,
             EvidenceSeizureBases: [.. settings.State.EvidenceSeizureBases.Select(b => b.ToString())],
             EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag,
-            OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)));
+            OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
+            ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null);
     }
 }

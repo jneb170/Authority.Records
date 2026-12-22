@@ -83,4 +83,10 @@ public sealed record ArrestDto(
 
     /// <summary>"Stop data not recorded": it came from a motor vehicle stop, the agency records stop data, and no submitted stop holds any for it.</summary>
     public bool StopDataMissing { get; init; }
+
+    /// <summary>
+    /// "Tracking number missing": a charge on it is one the agency reports to the state, and it has no state tracking number yet
+    /// (post-MVP item 5; when it is due is in its tracking numbers).
+    /// </summary>
+    public bool TrackingMissing { get; init; }
 }

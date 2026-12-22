@@ -117,6 +117,7 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceCallDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceKeyLifetimeDays] = (Stricter.Lower, null),
+                [ConfigurationKeys.ArrestReportDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantFirstValidationDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantValidationMonths] = (Stricter.Lower, null),
             }.OrderBy(p => p.Key, StringComparer.Ordinal),
@@ -273,9 +274,12 @@ public sealed class SettingLayerRulesTests
             foreach (var regions in values)
             foreach (var own in values.Append(null))
             {
-                var without = int.Parse(d.InUse(own, context).Value!);
                 var locked = int.Parse(d.InUse(own, new RegionSetting(d.Key, regions, true), context).Value!);
                 var free = int.Parse(d.InUse(own, new RegionSetting(d.Key, regions, false), context).Value!);
+                // No value at all (a deadline this state does not have) is the loosest there is: any region's value is stricter.
+                if (d.InUse(own, context).Value is not { } alone)
+                    continue;
+                var without = int.Parse(alone);
                 Assert.True(d.IsAtLeastAsStrict(locked, without), $"{d.Key} in {state.Code}: agency \"{own}\", region \"{regions}\" locked: {without} became {locked}");
                 Assert.True(d.IsAtLeastAsStrict(free, without), $"{d.Key} in {state.Code}: agency \"{own}\", region \"{regions}\": {without} became {free}");
                 compared++;

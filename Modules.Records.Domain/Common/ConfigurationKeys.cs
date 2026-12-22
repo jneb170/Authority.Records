@@ -1246,6 +1246,17 @@ public static class ConfigurationKeys
     public const int MinInterfaceCallDays = 365;
     public const int MaxInterfaceCallDays = 3650;
 
+    /// <summary>
+    /// Days after an arrest in which its report is due at the state's criminal history file, for an arrest that carries a charge
+    /// the arresting agency reports (post-MVP item 5): the arrests list and the arrest's page say which still lack a state tracking
+    /// number, and by when it is due. Not set, neither says anything. The default is the state's own
+    /// (<see cref="StateProfile.ArrestReportDays"/>: 7 in Texas, none on file elsewhere), and where the state has one the agency may
+    /// only shorten it.
+    /// </summary>
+    public const string ArrestReportDays = "ArrestReportDays";
+    public const int MinArrestReportDays = 1;
+    public const int MaxArrestReportDays = 60;
+
     /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
     public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
     public const int DefaultInterfaceKeyGraceHours = 24;

@@ -1,3 +1,5 @@
+using Modules.Records.Application.Arrests.Tracking;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.FieldContacts;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -78,6 +80,8 @@ internal static class ArrestDtoMapper
 
         // A list is of the active agency's arrests.
         var stops = await StopRecords.AnswersAsync(dbContext, dbContext.Access.AgencyId, InvolvementOwnerTypes.Arrest, arrestIds, cancellationToken);
+        var lacking = await ArrestsLackingNumber.AmongAsync(
+            dbContext, await AgencySettings.ReadAsync(dbContext, dbContext.Access.AgencyId, cancellationToken), arrestIds, cancellationToken);
 
         return arrests
             .Select(a =>
@@ -100,6 +104,7 @@ internal static class ArrestDtoMapper
                         IsFinalized = finalized.Contains(a.Id),
                         FromMotorVehicleStop = stops.GetValueOrDefault(a.Id)?.FromMotorVehicleStop,
                         StopDataMissing = stops.GetValueOrDefault(a.Id)?.DataMissing == true,
+                        TrackingMissing = lacking.Contains(a.Id),
                     };
                 // Nor that there is one: the saves keep the arrest's primary incident for such a reader. The same for a
                 // primary incident this reader may not see, restricted (D17) or deleted (D30): its id would say that there

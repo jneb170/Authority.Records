@@ -309,6 +309,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
         { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
+        // Days to report an arrest (post-MVP item 5), read through AgencySettings: more than the state's seven is read as seven.
+        { ConfigurationKeys.ArrestReportDays, null }, { ConfigurationKeys.ArrestReportDays, " 05 " }, { ConfigurationKeys.ArrestReportDays, "8" },
+        { ConfigurationKeys.ArrestReportDays, "0" }, { ConfigurationKeys.ArrestReportDays, "61" }, { ConfigurationKeys.ArrestReportDays, "soon" },
         // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
         { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
         { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
@@ -647,6 +650,7 @@ public sealed class SettingsCatalogTests
             // The prints read it through AgencySettings (ReportPrinter.PseudonymNoteAsync), as new code does.
             case ConfigurationKeys.MaintenanceNoticeMessage:
             case ConfigurationKeys.MaintenanceNoticeAtUtc: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            case ConfigurationKeys.ArrestReportDays:
             case ConfigurationKeys.PseudonymPrintNotice: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PrintMarking:
             {
