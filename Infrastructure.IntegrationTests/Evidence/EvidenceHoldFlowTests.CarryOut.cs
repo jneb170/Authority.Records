@@ -472,6 +472,20 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal([EvidenceDispositionItemState.CarriedOut, EvidenceDispositionItemState.Open], (await ReadAsync(request)).Items.OrderBy(i => i.State == EvidenceDispositionItemState.Open).Select(i => i.State));
     }
 
+    [Fact]
+    public async Task A_destruction_that_waits_out_of_the_callers_sight_stops_their_cancelling_and_is_not_told()
+    {
+        var drop = await RoomAsync();
+        var (open, secret) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var request = await ApprovedAsync(open, secret);
+        await DestroyAsync(request, secret);
+        await RestrictAsync(secret.Incident);
+        AsApprover();
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new CancelEvidenceDispositionCommand(request, "Not now."))));
+        AsCustodian();
+        Assert.Equal(AwaitsWitness, await CodeAsync(() => Send(new CancelEvidenceDispositionCommand(request, "Not now."))));
+    }
+
     // ---- An order of the register ----
 
     [Fact]

@@ -68,9 +68,12 @@ internal sealed class EvidenceDispositionAccess
     /// An item whose destruction waits for its witness neither leaves the request nor has its terms changed: the chain already says that it was
     /// destroyed on them. The witness confirms it, or a correction sets it aside, first.
     /// </summary>
+    /// <remarks>That one they do not see waits is told no further than that it stops them (D24).</remarks>
     /// <param name="itemIds">The items the act is on, or null for all of them.</param>
     public void RequireNoneAwaitWitness(IEnumerable<Guid>? itemIds = null)
     {
+        if (itemIds is null && AwaitingWitness.Count > 0 && !AwaitingWitness.Any(id => Seen.ContainsKey(id) || OwnCases.ContainsKey(id)))
+            throw new DomainException(UnseenCode, UnseenMessage);
         if (itemIds is null ? AwaitingWitness.Count > 0 : itemIds.Any(AwaitingWitness.Contains))
             throw new DomainException(AwaitsWitnessCode,
                 "A destruction on this request waits for its witness. It must be confirmed, or set aside by a correction, first.");

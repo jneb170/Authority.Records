@@ -782,7 +782,8 @@ public static class EvidenceChainReplay
     /// person confirmed (a confirmation or a refusal, an answered reclassification request, a confirmed recount, reseal or missing
     /// report): those are reversed by a new act of the same kind. The submission and the acceptance are corrected only in their
     /// from and to (an acceptance's values change only by a recount), never set aside. A disposition carried out is neither: two people
-    /// decided it. A destruction whose witness has not confirmed it is set aside, as a recount is: it has taken no effect.
+    /// decided it. A destruction whose witness has not confirmed it is set aside, as a recount is: it has taken no effect. Nor is the find of
+    /// an item written off: one person would end its custody again, past whatever holds it now.
     /// </summary>
     private static void CheckCorrection(EvidenceCustodyEvent correction, IReadOnlyList<EvidenceCustodyEvent> events,
         IReadOnlyDictionary<Guid, EvidenceCustodyEvent> earlierCorrections)
@@ -805,6 +806,11 @@ public static class EvidenceChainReplay
                 throw new DomainException("evidence.correct.correction", "A correction is not corrected; record another act.");
             case var kind when EvidenceDisposals.CarriesOut(kind) && (answered || target.WitnessUserId is null):
                 throw new DomainException("evidence.correct.disposal", "A disposition that was carried out is never set aside.");
+            // Nothing but the find follows a write-off, so the act before it says what it reversed.
+            case EvidenceCustodyKind.Found when correction.From is null && correction.To is null
+                && events.LastOrDefault(e => e.Sequence < target.Sequence && e.Kind != EvidenceCustodyKind.Corrected)?.Kind == EvidenceCustodyKind.WrittenOff:
+                throw new DomainException("evidence.correct.disposal",
+                    "The item was found after it was written off. If it is missing after all, report it missing and ask for its write-off again.");
             case EvidenceCustodyKind.WitnessConfirmed or EvidenceCustodyKind.MissingConfirmed
                 or EvidenceCustodyKind.ReclassifyConfirmed or EvidenceCustodyKind.ReclassifyRefused:
                 throw new DomainException("evidence.correct.confirmed",

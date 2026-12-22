@@ -1480,6 +1480,25 @@ public sealed class EvidenceItemTests
         h.Refused("evidence.disposed", i => i.Found(ShelfB, h.By(Custodian)));
     }
 
+    /// <summary>One custodian would end its custody again with no request, past any hold it is under since.</summary>
+    [Fact]
+    public void The_find_of_an_item_written_off_is_not_set_aside_but_where_it_was_put_is_corrected()
+    {
+        var h = new Harness().Missing();
+        h.Do(i => CarryOut(h, i, EvidenceDispositionKind.WriteOff));
+        var found = h.Do(i => i.Found(ShelfB, h.By(Custodian)));
+        h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, found.Id, null, null, h.By(Custodian, "Not the item after all.")));
+        h.Do(i => i.Correct(h.Chain, found.Id, null, EvidenceEndpoint.At(ShelfA), h.By(Custodian, "On the other shelf.")));
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)ShelfA.Id), (h.Item.Status, h.Item.LocationId));
+
+        // Missing again and found, with no write-off in between: that find is a slip like any other.
+        var report = h.Do(i => i.ReportMissing(h.By(Custodian, "Not on the shelf.")));
+        h.Do(i => i.ConfirmMissing(report, h.By(Approver)));
+        var again = h.Do(i => i.Found(ShelfB, h.By(Custodian)));
+        h.Do(i => i.Correct(h.Chain, again.Id, null, null, h.By(Custodian, "Another item.")));
+        Assert.Equal(EvidenceStatus.Missing, h.Item.Status);
+    }
+
     [Fact]
     public void A_disposition_is_carried_out_only_on_a_request()
     {
