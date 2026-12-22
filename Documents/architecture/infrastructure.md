@@ -75,7 +75,7 @@ Permanently failed outbox messages are moved to `DeadLetterMessages` for inspect
 
 #### `OutboxCleanupProcessor` / `OutboxCleanupService`
 
-Background service that periodically deletes processed outbox messages older than a configurable retention period (`OutboxCleanupOptions`). `AddInfrastructure` registers the processor and the options only: nothing starts the service, so no host deletes them yet (1.6 specification, "Gaps that no item plans").
+Background service that deletes processed outbox messages older than a configurable retention period, and dead letters queued again longer ago than it (`OutboxCleanupOptions`: 7 days, a pass at the start and every 6 hours), in batches that each commit. A message that was not delivered, and a dead letter not queued again, is never deleted by age.
 
 ### Domain Event Dispatching (`DomainEvents/`)
 
@@ -107,7 +107,7 @@ Background service that periodically deletes processed outbox messages older tha
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
 | `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
 | `IDomainEventDispatcher` | Scoped | `MediatRDomainEventDispatcher` |
-| `OutboxProcessor` | Hosted Service | Background loop |
+| `OutboxProcessor`, `OutboxCleanupService` | Hosted Service | Background loops |
 | `ILifecyclePolicy<T>` | Scoped | One per aggregate type, wraps `IClosePolicy<T>` |
 | `IClosePolicy<T>` | Scoped | `CompositeClosePolicy` wrapping aggregate-specific policies |
 | `IModificationContext` | Scoped | `UserModificationContext` (userId from `ITenantProvider`) |

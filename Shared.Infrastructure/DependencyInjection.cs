@@ -174,10 +174,11 @@ public static class DependencyInjection
         services.AddTransient<Modules.Records.Application.Abstractions.IRecordRestrictionMaintenance, Persistence.RecordRestrictionMaintenance>();
 
         // -------------------------------------------------------
-        // Outbox Message Cleanup Service
+        // Outbox Message Cleanup (Background Service)
         // -------------------------------------------------------
         services.Configure<OutboxCleanupOptions>(configuration.GetSection("OutboxCleanup"));
         services.AddScoped<OutboxCleanupProcessor>();
+        services.AddHostedService<OutboxCleanupService>();
         services.AddScoped<DeadLetterQueueWriter>();
 
         // -------------------------------------------------------
