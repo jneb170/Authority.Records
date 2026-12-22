@@ -264,6 +264,8 @@ const DEFAULT_PAGES = [
     { route: '/app/vehicles' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW], as: 'vehicle' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'vehicle editing' },
+    // Roadmap 1.8 PR 6b: an index record's files, added without Modify.
+    { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'vehicle attachment upload dialog' },
     { route: '/app/vehicles/new' },
     { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Vehicle 1:")', as: 'incident vehicles' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a vehicle")'], waitFor: '[role="dialog"]', as: 'incident vehicles link' },
