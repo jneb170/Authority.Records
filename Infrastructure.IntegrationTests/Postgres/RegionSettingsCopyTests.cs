@@ -182,8 +182,7 @@ public sealed class RegionSettingsCopyTests
 
         await using (var db = h.RawRecords())
         {
-            foreach (var column in OldColumns)
-                await db.Database.ExecuteSqlRawAsync($"ALTER TABLE \"JurisdictionConfigurations\" DROP COLUMN \"{column}\"");
+            await DropOldColumnsAsync(db);
             await PostgresDatabaseStartup.RequireTheModelsTablesAsync(db, records.Name);
             Assert.Equal("maps-key-of-the-region", (await db.JurisdictionConfigurations.AsNoTracking().SingleAsync()).GoogleMapsApiKey);
         }
@@ -197,7 +196,53 @@ public sealed class RegionSettingsCopyTests
             (await RowsAsync(h)).Select(r => (r.Key, r.Value)).Order());
     }
 
+    /// <summary>
+    /// A database PR 4b-2 built from the start, as a new installation or the demo's nightly reset has: no columns, and no mark
+    /// of a step that version no longer has. This version, put back on it, starts.
+    /// </summary>
+    [PostgresFact]
+    public async Task This_version_starts_on_a_database_that_never_had_the_columns()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await MigratedAsync(records, accounts);
+        await using (var db = h.RawRecords())
+            await DropOldColumnsAsync(db);
+        await SetMapsKeyAsync(h, Chosen, "maps-key-of-the-region");
+        Assert.False(await DoneAsync(h));
+
+        await RunStepAsync(h);
+
+        Assert.True(await DoneAsync(h));
+        Assert.Empty(await RowsAsync(h));
+    }
+
+    /// <summary>One column missing is no version's database: the start fails instead of leaving the region's other values behind.</summary>
+    [PostgresFact]
+    public async Task One_missing_column_stops_the_start()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await MigratedAsync(records, accounts);
+        await SaveAsync(h, new OldRow(Chosen, HotkeySave: "Alt+G"));
+        await using (var db = h.RawRecords())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"JurisdictionConfigurations\" DROP COLUMN \"HotkeyNew\"");
+
+        var logger = new RecordingLogger();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RegionSettingsCopy.RunAsync(h.Services, logger));
+
+        Assert.Equal(PostgresErrorCodes.UndefinedColumn, error.SqlState);
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical);
+        Assert.False(await DoneAsync(h));
+    }
+
     // ---- Support ----
+
+    private static async Task DropOldColumnsAsync(AppDbContext db)
+    {
+        foreach (var column in OldColumns)
+            await db.Database.ExecuteSqlRawAsync($"ALTER TABLE \"JurisdictionConfigurations\" DROP COLUMN \"{column}\"");
+    }
 
     /// <summary>The migration before PR 4b-1's.</summary>
     private const string BeforeRelease = "MotorVehicleStopData";

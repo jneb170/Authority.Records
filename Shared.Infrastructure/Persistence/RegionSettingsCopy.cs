@@ -13,7 +13,8 @@ namespace Shared.Infrastructure.Persistence;
 /// reads, is not moved.
 /// <para>
 /// The columns are no longer in the model (PR 4b-1), so they are read by SQL, for an installation that comes here from a
-/// version before PR 4a. PR 4b-2, which drops them, takes this step away.
+/// version before PR 4a. PR 4b-2, which drops them, takes this step away. A database that version built has neither the
+/// columns nor this step's mark, and this version still has to start on it if it is put back, so there it copies nothing.
 /// </para>
 /// <para>
 /// A row is written only for a value that differs from the product's default (D36), so a region that chose nothing has no
@@ -51,7 +52,7 @@ public static class RegionSettingsCopy
     internal static async Task CopyAsync(AppDbContext db, ILogger logger, CancellationToken cancellationToken)
     {
         // The tests' SQLite is built from the model, which never gives it the columns.
-        if (!db.Database.IsNpgsql())
+        if (!db.Database.IsNpgsql() || !await db.Database.SqlQueryRaw<bool>(HasOldColumns).SingleAsync(cancellationToken))
             return;
 
         foreach (var config in await db.Database.SqlQueryRaw<OldColumns>(ReadOldColumns).ToListAsync(cancellationToken))
@@ -73,6 +74,16 @@ public static class RegionSettingsCopy
             }
         }
     }
+
+    /// <summary>Whether any of the columns is there. PR 4b-2 drops them together; one alone missing must fail, not be passed over.</summary>
+    private const string HasOldColumns =
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_attribute
+            WHERE attrelid = '"JurisdictionConfigurations"'::regclass AND NOT attisdropped
+              AND attname IN ('HotkeyNew', 'HotkeyModify', 'HotkeySave', 'HotkeyRelease',
+                              'AutoLinkNamesOnDefinitiveIdentifier', 'MustCloseAllArrests', 'MustCloseAllCitations')) AS "Value"
+        """;
 
     private const string ReadOldColumns =
         """
