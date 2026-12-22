@@ -1,0 +1,291 @@
+using System.Security.Cryptography;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Mapping;
+
+// A mapping's sample and its preview (roadmap 1G.0 PR 4, D32; "Mapping and crosswalks"). A sample is a real export of the
+// other system, so content: it is stored encrypted, cleared when a mapping of its type goes live or after 30 days, and
+// opening it (its fields' example values, "suggest matches", the preview) takes interface.content as well as
+// interface.configure. Every request here is administration, always recorded; the file itself is never in the audit row.
+
+/// <summary>A stored sample, by size and count: nothing of what it holds.</summary>
+public sealed record InterfaceMappingSampleSummaryDto(
+    Guid Id, string MessageTypeKey, int MessageTypeVersion, int SizeBytes, int ItemCount, string UploadedBy, DateTime UploadedUtc, DateTime ExpiresUtc);
+
+/// <summary>One of their fields in a sample, with up to three different values from it, each cut to 100 characters.</summary>
+public sealed record InterfaceSampleFieldDto(string Name, IReadOnlyList<string> Examples);
+
+/// <summary>A line "suggest matches" offers (D37): nothing is saved until the editor puts it in a draft.</summary>
+public sealed record InterfaceMappingSuggestionDto(InterfaceMappingLineDto Line, string Why);
+
+/// <summary>A sample opened: its fields with examples, and the lines "suggest matches" offers for the message type.</summary>
+public sealed record InterfaceMappingSampleDto(
+    InterfaceMappingSampleSummaryDto Sample, IReadOnlyList<InterfaceSampleFieldDto> Fields, IReadOnlyList<InterfaceMappingSuggestionDto> Suggestions);
+
+/// <summary>One of our fields in a previewed item.</summary>
+public sealed record InterfacePreviewValueDto(string Field, string Name, string? Value, InterfaceValueState State);
+
+/// <summary>One previewed item: our fields as the mapping made them, what holds it, and whether a crosswalk answer skips it.</summary>
+public sealed record InterfacePreviewItemDto(
+    int Number,
+    IReadOnlyList<InterfacePreviewValueDto> Values,
+    IReadOnlyList<InterfaceMappingProblem> Problems,
+    IReadOnlyList<InterfaceUnmatchedValue> Unmatched,
+    bool Skipped);
+
+/// <summary>
+/// A mapping version run on the sample (PR 4's sample preview; the rules' dry run is PR 12a's): what the inbound worker would
+/// do with a message holding these items, and the first <see cref="InterfaceMappingSampleRules.PreviewItems"/> items.
+/// <paramref name="Outcome"/> is <c>Held</c>, <c>Skipped</c> or <c>Mapped</c>.
+/// </summary>
+public sealed record InterfaceMappingPreviewDto(
+    Guid MappingId, int Number, string Outcome, InterfaceHeldCause? HeldCause, string Reason, string Summary, int ItemCount,
+    IReadOnlyList<InterfacePreviewItemDto> Items);
+
+/// <summary>
+/// Stores a sample file for one message type the connection's mapped connector receives, replacing the one before. It must
+/// be one the connector can read. Returns what was stored, by size and count.
+/// </summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record UploadInterfaceMappingSampleCommand(
+    Guid ConnectionId,
+    string MessageTypeKey,
+    int MessageTypeVersion,
+    [property: AuditRedact(AuditMask.Omit)] byte[] Content) : IRequest<InterfaceMappingSampleSummaryDto>, IExemptFromDemoWriteSizeLimit
+{
+    /// <summary>The file by size only: never its content.</summary>
+    public override string ToString() => $"Sample for {MessageTypeKey} v{MessageTypeVersion} ({Content?.Length ?? 0} bytes)";
+}
+
+/// <summary>Opens the sample of one message type: its fields with examples, and "suggest matches". Null when none is stored. Needs interface.content too.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record GetInterfaceMappingSampleQuery(Guid ConnectionId, string MessageTypeKey, int MessageTypeVersion) : IRequest<InterfaceMappingSampleDto?>;
+
+/// <summary>Runs one version of the connection's mapping on the sample of its message type. Needs interface.content too.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record PreviewInterfaceMappingQuery(Guid ConnectionId, Guid MappingId) : IRequest<InterfaceMappingPreviewDto>;
+
+public sealed class UploadInterfaceMappingSampleValidator : AbstractValidator<UploadInterfaceMappingSampleCommand>
+{
+    public UploadInterfaceMappingSampleValidator()
+    {
+        RuleFor(x => x.ConnectionId).NotEmpty();
+        RuleFor(x => x.MessageTypeKey).NotEmpty().MaximumLength(InterfaceMessage.MessageTypeKeyMaxLength);
+        RuleFor(x => x.MessageTypeVersion).GreaterThan(0);
+        RuleFor(x => x.Content).NotNull()
+            .Must(c => c is { Length: > 0 }).WithMessage("The sample file is empty.")
+            .Must(c => c is null || c.Length <= InterfaceFileLimits.Sample.MaxBytes)
+            .WithMessage($"A sample is at most {InterfaceFileLimits.Sample.MaxBytes / 1024 / 1024} MB: a few items are enough to map.");
+    }
+}
+
+public sealed class GetInterfaceMappingSampleValidator : AbstractValidator<GetInterfaceMappingSampleQuery>
+{
+    public GetInterfaceMappingSampleValidator()
+    {
+        RuleFor(x => x.ConnectionId).NotEmpty();
+        RuleFor(x => x.MessageTypeKey).NotEmpty().MaximumLength(InterfaceMessage.MessageTypeKeyMaxLength);
+        RuleFor(x => x.MessageTypeVersion).GreaterThan(0);
+    }
+}
+
+/// <summary>What the sample handlers share.</summary>
+internal static class InterfaceMappingSampleRules
+{
+    /// <summary>How many items a preview shows.</summary>
+    public const int PreviewItems = 25;
+
+    /// <summary>How many different values of one field a sample shows, and how long each may be.</summary>
+    public const int Examples = 3, ExampleLength = 100;
+
+    /// <summary>
+    /// Opening a sample is opening content (D32): interface.content as well as interface.configure. <paramref name="doing"/>
+    /// names the act in the refusal ("Opening a sample", "Answering a crosswalk").
+    /// </summary>
+    public static void RequireContent(ICurrentUserContext currentUser, string doing = "Opening a sample")
+    {
+        if (!currentUser.HasPermission(Permissions.InterfaceContent))
+            throw new UnauthorizedAccessException(
+                $"{doing} shows what another system sent, so it takes the permission to open what a message carries (interface.content).");
+    }
+
+    /// <summary>The connection's mapped receiver; a connector that is mapped and does not receive is refused.</summary>
+    public static IInterfaceReceiver Receiver(IInterfaceConnector connector) =>
+        connector as IInterfaceReceiver
+        ?? throw new DomainException("interface.mapping.not-mapped", "This connection's connector does not read messages.");
+
+    /// <summary>The sample, opened and read by its connector, or null when none is stored. The opened bytes are cleared after.</summary>
+    public static async Task<(InterfaceMappingSample Sample, InterfaceReading Reading)?> ReadAsync(
+        IApplicationDbContext db, IFieldProtector protector, IInterfaceReceiver receiver, InterfaceConnection connection,
+        InterfaceMessageType type, CancellationToken cancellationToken)
+    {
+        var sample = await db.InterfaceMappingSamples.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId
+                                      && s.MessageTypeKey == type.Key && s.MessageTypeVersion == type.Version, cancellationToken);
+        if (sample is null)
+            return null;
+        var content = await protector.RevealAsync(sample.Protected, InterfaceMappingSample.ProtectionContext(sample.Id), cancellationToken);
+        try
+        {
+            var reading = await receiver.ReadAsync(new InterfaceReceived(sample.Id, type, content),
+                new InterfaceReadContext(connection.Id, connection.AgencyId, TestMode: true, Sample: true), cancellationToken);
+            return (sample, reading);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(content);
+        }
+    }
+
+    public static async Task<InterfaceMappingSampleSummaryDto> SummaryAsync(InterfaceMappingSample s, IUserLookupService users, CancellationToken cancellationToken) =>
+        new(s.Id, s.MessageTypeKey, s.MessageTypeVersion, s.SizeBytes, s.ItemCount,
+            await users.GetDisplayNameAsync(s.UploadedByUserId, cancellationToken) ?? "A former user", s.UploadedUtc, s.ExpiresUtc);
+}
+
+public sealed class UploadInterfaceMappingSampleHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector,
+    IUserLookupService users, TimeProvider clock)
+    : IRequestHandler<UploadInterfaceMappingSampleCommand, InterfaceMappingSampleSummaryDto>
+{
+    public async Task<InterfaceMappingSampleSummaryDto> Handle(UploadInterfaceMappingSampleCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceMappingRules.ConnectionForChangeAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var (connector, type) = InterfaceMappingRules.RequireMappedType(
+            registry, connection, settings.State, request.MessageTypeKey.Trim(), request.MessageTypeVersion);
+        var receiver = InterfaceMappingSampleRules.Receiver(connector);
+
+        // Read as the worker will read a message, so a sample the connector cannot read is refused now, not when mapped.
+        var id = Guid.NewGuid();
+        var reading = await receiver.ReadAsync(new InterfaceReceived(id, type, request.Content),
+            new InterfaceReadContext(connection.Id, agencyId, TestMode: true, Sample: true), cancellationToken);
+        if (!reading.Readable)
+            throw new DomainException("interface.sample.unreadable", "The sample cannot be read: " + reading.UnreadableReason);
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var sample = InterfaceMappingSample.Create(id, tenant.GetJurisdictionId(), agencyId, connection.Id, type.Key, type.Version,
+            await protector.ProtectAsync(request.Content, InterfaceMappingSample.ProtectionContext(id), cancellationToken),
+            request.Content.Length, reading.Items.Count, tenant.GetUserId(), now);
+        var before = await db.InterfaceMappingSamples
+            .Where(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId && s.MessageTypeKey == type.Key && s.MessageTypeVersion == type.Version)
+            .ToListAsync(cancellationToken);
+        db.InterfaceMappingSamples.RemoveRange(before);
+        db.InterfaceMappingSamples.Add(sample);
+        await db.SaveChangesAsync(cancellationToken);
+        return await InterfaceMappingSampleRules.SummaryAsync(sample, users, cancellationToken);
+    }
+}
+
+public sealed class GetInterfaceMappingSampleHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
+    IFieldProtector protector, IUserLookupService users)
+    : IRequestHandler<GetInterfaceMappingSampleQuery, InterfaceMappingSampleDto?>
+{
+    public async Task<InterfaceMappingSampleDto?> Handle(GetInterfaceMappingSampleQuery request, CancellationToken cancellationToken)
+    {
+        InterfaceMappingSampleRules.RequireContent(currentUser);
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var (connector, type) = InterfaceMappingRules.RequireMappedType(
+            registry, connection, settings.State, request.MessageTypeKey.Trim(), request.MessageTypeVersion);
+        var read = await InterfaceMappingSampleRules.ReadAsync(
+            db, protector, InterfaceMappingSampleRules.Receiver(connector), connection, type, cancellationToken);
+        if (read is null)
+            return null;
+        var (sample, reading) = read.Value;
+
+        // One pass over the items: each of their field names, in the order first met, with its first distinct examples.
+        var examples = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var (name, value) in reading.Items.SelectMany(i => i.Fields))
+        {
+            if (!examples.TryGetValue(name, out var these))
+            {
+                examples[name] = these = [];
+                order.Add(name);
+            }
+            if (these.Count < InterfaceMappingSampleRules.Examples && value?.Trim() is { Length: > 0 } trimmed
+                && InterfaceMappingRunner.Shortened(trimmed, InterfaceMappingSampleRules.ExampleLength) is var example
+                && !these.Contains(example, StringComparer.Ordinal))
+                these.Add(example);
+        }
+        var fields = order.Select(name => new InterfaceSampleFieldDto(name, examples[name])).ToList();
+        var suggestions = InterfaceMappingSuggestions.For(type, reading.Items)
+            .Select(s => new InterfaceMappingSuggestionDto(InterfaceMappingLineDto.Of(new InterfaceMappingLine(s.To, s.Change)), s.Why))
+            .ToList();
+        return new InterfaceMappingSampleDto(await InterfaceMappingSampleRules.SummaryAsync(sample, users, cancellationToken), fields, suggestions);
+    }
+}
+
+public sealed class PreviewInterfaceMappingHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
+    IFieldProtector protector)
+    : IRequestHandler<PreviewInterfaceMappingQuery, InterfaceMappingPreviewDto>
+{
+    public async Task<InterfaceMappingPreviewDto> Handle(PreviewInterfaceMappingQuery request, CancellationToken cancellationToken)
+    {
+        InterfaceMappingSampleRules.RequireContent(currentUser);
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var mapping = await InterfaceMappingRules.FindAsync(db, agencyId, request.ConnectionId, request.MappingId, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var (connector, type) = InterfaceMappingRules.RequireMappedType(
+            registry, connection, settings.State, mapping.MessageTypeKey, mapping.MessageTypeVersion);
+        var read = await InterfaceMappingSampleRules.ReadAsync(
+                       db, protector, InterfaceMappingSampleRules.Receiver(connector), connection, type, cancellationToken)
+                   ?? throw new DomainException("interface.sample.none", "Upload a sample of this message type first.");
+        var reading = read.Reading;
+        if (!reading.Readable)
+            throw new DomainException("interface.sample.unreadable", "The sample cannot be read: " + reading.UnreadableReason);
+
+        var book = await InterfaceCrosswalkLoader.LoadAsync(db, connection, type, cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        var lines = mapping.Lines;
+        var items = reading.Items.Select(i => InterfaceMappingRunner.Run(type, lines, i, book, zone)).ToList();
+        var verdict = InterfaceMappingRunner.Decide(type, items);
+        return new InterfaceMappingPreviewDto(
+            mapping.Id, mapping.Number,
+            verdict.HeldCause is not null ? "Held" : verdict.Skipped ? "Skipped" : "Mapped",
+            verdict.HeldCause, verdict.Reason, verdict.Summary, items.Count,
+            items.Take(InterfaceMappingSampleRules.PreviewItems).Select((item, index) => new InterfacePreviewItemDto(
+                index + 1,
+                type.Fields.Select(f => new InterfacePreviewValueDto(f.Key, f.Name, item.Values[f.Key].Value, item.Values[f.Key].State)).ToList(),
+                item.Problems,
+                item.Unmatched,
+                item.Skipped)).ToList());
+    }
+}
+
+/// <summary>Loads a connection's crosswalk answers for the code lists a message type uses.</summary>
+public static class InterfaceCrosswalkLoader
+{
+    public static async Task<InterfaceCrosswalkBook> LoadAsync(
+        IApplicationDbContext db, InterfaceConnection connection, InterfaceMessageType type, CancellationToken cancellationToken)
+    {
+        var lists = type.Fields.Where(f => f.CodeList is not null).Select(f => f.CodeList!.Key).Distinct().ToList();
+        if (lists.Count == 0)
+            return InterfaceCrosswalkBook.None;
+        var entries = await db.InterfaceCrosswalkEntries.AsNoTracking()
+            .Where(e => e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection && e.ConnectionOrProjectId == connection.Id
+                        && e.AgencyId == connection.AgencyId && lists.Contains(e.ListKey))
+            .ToListAsync(cancellationToken);
+        return new InterfaceCrosswalkBook(entries);
+    }
+}

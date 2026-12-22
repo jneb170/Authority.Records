@@ -275,10 +275,12 @@ internal static class InterfaceConnectionRules
         registry.Find(key) is { } connector && OfferedIn(connector, state) ? connector : null;
 
     /// <summary>
-    /// The set-up steps the connector needs that are not done, in plain words (D2). PR 1 has none: the connection's name
-    /// is required when it is made. PR 4 adds a live mapping for a connector that is mapped.
+    /// The set-up steps the connector needs that are not done, in plain words (D2): the name is required when it is made, and
+    /// a mapped connector needs a mapping live for each message type it receives (PR 4).
     /// </summary>
-    public static IReadOnlyList<string> OutstandingSteps(IInterfaceConnector connector, InterfaceConnection connection) => [];
+    public static Task<IReadOnlyList<string>> OutstandingStepsAsync(
+        IApplicationDbContext db, IInterfaceConnector connector, InterfaceConnection connection, CancellationToken cancellationToken) =>
+        Mapping.InterfaceMappingRules.OutstandingStepsAsync(db, connector, connection, cancellationToken);
 
     /// <summary>
     /// Whether the agreement's review date has passed, on the agency's date (CJIS CA-3 c): the same test
@@ -397,7 +399,7 @@ public sealed class GetInterfaceConnectionHandler(
                 a.VendorCloud, a.SecurityAddendumSigned, a.NoOtherUseOfData),
             connector is { Descriptor.NeedsAgreement: true } ? a.Missing(connector.Descriptor.DestinationKind) : [],
             InterfaceConnectionRules.ReviewIsDue(connection, today),
-            connector is null ? [] : InterfaceConnectionRules.OutstandingSteps(connector, connection),
+            connector is null ? [] : await InterfaceConnectionRules.OutstandingStepsAsync(db, connector, connection, cancellationToken),
             InterfaceConnectionRules.BeforeLive(connection, connector, liveTraffic, today),
             InterfaceConnectionRules.SecondPersonRequired(settings),
             connection.Version);
@@ -489,7 +491,9 @@ public sealed class StartTestingInterfaceConnectionHandler(
         var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State);
-        connection.StartTesting(InterfaceConnectionRules.OutstandingSteps(connector, connection), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        connection.StartTesting(
+            await InterfaceConnectionRules.OutstandingStepsAsync(db, connector, connection, cancellationToken), tenant.GetUserId(),
+            clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
         return connection.Version;
     }

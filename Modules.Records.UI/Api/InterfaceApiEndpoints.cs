@@ -109,6 +109,9 @@ public static class InterfaceApiEndpoints
             .WithSummary("Retire a connection for good")
             .WithDescription("Needs interface.activate. It keeps its history; nothing about it changes again, and it is never deleted.");
 
+        // A connection's mappings, crosswalks and sample (PR 4).
+        connections.MapInterfaceMappingApi();
+
         return interfaces;
     }
 
@@ -120,6 +123,7 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceDirection>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSystemKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceTransport>());
+        InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }
 
     private static async Task<InterfaceConnectionDto> ChangeAsync(Guid id, IRequest<long> change, ISender sender, CancellationToken ct)

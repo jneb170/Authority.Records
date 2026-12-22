@@ -27,7 +27,8 @@ public sealed record InterfaceReceived(Guid MessageId, InterfaceMessageType Mess
 
 /// <summary>What the engine tells a receiver about the connection the message came on.</summary>
 /// <param name="TestMode">Received while the connection was in test (D4): it ends as a test result.</param>
-public sealed record InterfaceReadContext(Guid ConnectionId, Guid AgencyId, bool TestMode);
+/// <param name="Sample">A mapping's sample, not a message: a connector that reads files reads it within the sample's limits.</param>
+public sealed record InterfaceReadContext(Guid ConnectionId, Guid AgencyId, bool TestMode, bool Sample = false);
 
 /// <summary>One thing a message carries (one call of a file of calls): its fields by the connector's own names. Never logged.</summary>
 public sealed class InterfaceReadItem(IReadOnlyDictionary<string, string?> fields)
