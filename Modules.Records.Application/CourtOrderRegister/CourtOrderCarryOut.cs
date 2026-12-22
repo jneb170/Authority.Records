@@ -57,7 +57,7 @@ public sealed class CarryOutCourtOrderHandler(
         // Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's
         // to decide, not this command's.
         if (await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken) > 0)
-            throw new DomainException("court-order.candidates",
+            throw new DomainException("court-order.candidates-undecided",
                 "The search finds a record nobody has decided on yet. Open the scope again, decide it, and have the scope confirmed.");
         await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
 

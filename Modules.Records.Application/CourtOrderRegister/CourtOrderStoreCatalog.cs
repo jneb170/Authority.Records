@@ -341,7 +341,7 @@ public static class CourtOrderStoreCatalog
 
         // ---- What was sent ----
         Row("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings").GoesWith("FilingId").GoesWith("CaseId", Cases),
-        Row("CaseFilingExports", CourtOrderStoreClass.Sent, "CaseFilings").GoesWith("FilingId").GoesWith("CaseId", Cases),
+        Row("CaseFilingExports", CourtOrderStoreClass.Sent, "CaseFilings").GoesWith("FilingId").GoesWith("CaseId", Cases).GoesWith("IncidentId", Incidents),
         Row("ReleaseCopies", CourtOrderStoreClass.Sent).GoesWith("RecordId", Reports).GoesWith("RequestId", "ReleaseRequests"),
         Row("ReleaseCopyDecisions", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),
         Row("ReleaseCopyConfirmations", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),

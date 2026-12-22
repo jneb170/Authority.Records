@@ -174,7 +174,16 @@ public sealed class CourtOrderStoreCatalogTests
     public void Every_column_that_points_at_a_record_says_what_happens_when_the_record_goes()
     {
         // A pointer nobody declared is a row left behind that names an expunged record, or a delete the database refuses.
-        var explained = new HashSet<string>(StringComparer.Ordinal);
+        var explained = new HashSet<string>(StringComparer.Ordinal)
+        {
+            // A read model goes with its own record and is written again from it when that stays: the record's pointer decides.
+            "ArrestReadModels.NameId", "ArrestReadModels.PrimaryIncidentId", "CitationReadModels.DefendantNameId", "NameReadModels.MergedIntoNameId",
+            "InvolvementReadModels.IndexEntryId", "ArrestFacts.PersonNameId", "ArrestChargeFacts.PersonNameId", "CitationFacts.PersonNameId",
+            "ViolationFacts.PersonNameId",
+            // Which records an order names is the order's, until it is reduced (D28); it is never another order's to change.
+            "CourtOrderScopeLines.RecordId", "CourtOrderScopeLines.PersonNameId", "CourtOrderSetAsides.RecordId",
+            "VehicleInvolvements.PlateId", // a plate goes only with its vehicle, which is never in a scope
+        };
         string[] endings = ["ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "MugshotId", "NarrativeId", "FilingId"];
         var tables = TablesOfTheModel();
         var silent = (
@@ -184,7 +193,7 @@ public sealed class CourtOrderStoreCatalogTests
             from property in type.GetProperties()
             where CourtOrderStoreCatalog.PointerColumns.Contains(property.Name) && !property.Name.EndsWith("Type", StringComparison.Ordinal)
                   || endings.Any(e => property.Name.EndsWith(e, StringComparison.Ordinal))
-                  || property.GetContainingForeignKeys().Any(k => k.PrincipalEntityType.GetTableName() is { } principal
+                  || property.GetContainingForeignKeys().Any(k => k.PrincipalEntityType.GetTableName() is { } principal && principal != store.Table
                                                                  && CourtOrderStoreCatalog.Find(principal) is { } of && Deletes(of))
             let name = $"{store.Table}.{property.Name}"
             where store.Keys.All(k => k.Column != property.Name && k.Column != property.GetColumnName()) && !explained.Contains(name)

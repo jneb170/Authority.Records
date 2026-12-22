@@ -833,8 +833,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         if (notedChanges is not null)
             await CompleteNotedChangesAsync(notedChanges);
 
-        // A successful command that recorded its change needs no second, access row (D5).
-        if (changeRowsAdded)
+        // A successful command that recorded its change needs no second, access row (D5). Inside the caller's transaction
+        // nothing is committed yet: the caller marks it once it is (carrying out a court order, roadmap 1.20 PR 4b), so that
+        // the row of a request whose transaction was rolled back does not say that its change was saved.
+        if (changeRowsAdded && Database.CurrentTransaction is null)
             AuditScope.Current?.MarkChangeRowsWritten();
 
         // Clear events only after successful save
@@ -876,8 +878,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)
     /// once the save has succeeded, so a save that failed changes none of them. The caller's token no longer stops it, as
-    /// for the dispatch below. Outside a transaction of the caller's (no command opens one), a failure is logged and the
-    /// committed change still returns: the rows are a convenience, and the user's next change puts them right.
+    /// for the dispatch below. Outside a transaction of the caller's (only carrying out a court order opens one), a failure
+    /// is logged and the committed change still returns: the rows are a convenience, and the user's next change puts them
+    /// right.
     /// </summary>
     private async Task CompleteNotedChangesAsync(UserRecordChangeRecorder.Noted noted)
     {

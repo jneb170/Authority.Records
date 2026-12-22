@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -568,6 +569,7 @@ internal sealed partial class CourtOrderRemoval(
         await WriteIntentsAsync(cancellationToken);
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);
+        AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
         await afterCommit.TryRunAsync(order.Id, CancellationToken.None);
     }
 
