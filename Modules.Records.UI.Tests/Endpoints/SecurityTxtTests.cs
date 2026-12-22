@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Tests.Api;
 
@@ -21,11 +20,14 @@ public sealed class SecurityTxtTests
     private const string Policy = "Security:PolicyUrl";
 
     /// <summary>The endpoint in an app that, like the host, asks for a signed-in user wherever an endpoint does not opt out.</summary>
-    private static async Task<WebApplication> StartAsync(params (string Key, string Value)[] settings)
+    private static Task<WebApplication> StartAsync(params (string Key, string Value)[] settings) => StartAsync(null, settings);
+
+    private static async Task<WebApplication> StartAsync(ILoggerProvider? log, params (string Key, string Value)[] settings)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+        if (log is not null) builder.Logging.AddProvider(log);
         foreach (var (key, value) in settings)
             builder.Configuration[key] = value;
         builder.Services.AddAuthentication();
@@ -86,19 +88,63 @@ public sealed class SecurityTxtTests
     }
 
     [Theory]
-    [InlineData(Contact, "security")]
-    [InlineData(Contact, "http://example.org/report")]
-    [InlineData(Contact, "javascript:alert(1)@x")]
-    [InlineData(Contact, "security@example.org\nPolicy: https://evil.example")]
-    [InlineData(Contact, "security@example.org, other@example.org")]
-    [InlineData(Policy, "SECURITY.md")]
-    [InlineData(Policy, "http://example.org/SECURITY.md")]
-    [InlineData(Policy, "https://user:secret@example.org/")]
-    public async Task A_value_that_is_not_an_address_stops_the_start_naming_the_setting(string key, string value)
+    [InlineData("the-duty-desk")]
+    [InlineData("https://example.org/report page")]
+    [InlineData("http://example.org/report")]
+    [InlineData("javascript:alert(1)@x")]
+    [InlineData("security@example.org\nPolicy: https://evil.example")]
+    [InlineData("security@example.org, other@example.org")]
+    public async Task A_contact_that_is_not_an_address_is_not_published_and_the_log_names_the_setting(string contact)
     {
-        var refused = await Assert.ThrowsAsync<OptionsValidationException>(async () => await StartAsync((key, value)));
-        Assert.Contains(key, refused.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(value, refused.Message, StringComparison.Ordinal);
+        var log = new Lines();
+        await using var app = await StartAsync(log, (Contact, contact), (Policy, "https://example.org/SECURITY.md"));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await app.GetTestClient().GetAsync(SecurityTxtEndpoints.Path)).StatusCode);
+        AssertNames(log, Contact, contact);
+    }
+
+    [Theory]
+    [InlineData("SECURITY.md")]
+    [InlineData("http://example.org/SECURITY.md")]
+    [InlineData("https://user:secret@example.org/")]
+    [InlineData("https://example.org/\nContact: mailto:evil@example.org")]
+    public async Task A_policy_that_is_not_an_https_address_is_left_out_and_the_contact_still_published(string policy)
+    {
+        var log = new Lines();
+        await using var app = await StartAsync(log, (Contact, "security@example.org"), (Policy, policy));
+
+        Assert.Equal($"Contact: mailto:security@example.org\n{Expires}", await app.GetTestClient().GetStringAsync(SecurityTxtEndpoints.Path));
+        AssertNames(log, Policy, policy);
+    }
+
+    [Fact]
+    public async Task Nothing_is_logged_for_settings_that_are_right_or_not_there()
+    {
+        var log = new Lines();
+        await using (await StartAsync(log)) { }
+        await using (await StartAsync(log, (Contact, "security@example.org"), (Policy, "https://example.org/SECURITY.md"))) { }
+        Assert.Empty(log.Errors);
+    }
+
+    private static void AssertNames(Lines log, string setting, string value)
+    {
+        var line = Assert.Single(log.Errors);
+        Assert.Contains($"The setting {setting} ", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The errors the application logs.</summary>
+    private sealed class Lines : ILoggerProvider, ILogger
+    {
+        public List<string> Errors { get; } = [];
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel)) Errors.Add(formatter(state, exception));
+        }
+        public void Dispose() { }
     }
 
     [Fact]

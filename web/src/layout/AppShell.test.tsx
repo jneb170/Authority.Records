@@ -360,6 +360,22 @@ describe('AppShell maintenance banner', () => {
     }
   });
 
+  it('does not ask again on another page for a role that may not read them: each refusal is logged', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => undefined));
+    try {
+      const { client, router } = mountAt('/app/', ['records.read', 'name.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      act(() => {
+        client.setQueryData(maintenanceNoticeQuery.queryKey, null, { updatedAt: Date.now() - 61_000 });
+      });
+      await act(() => router.navigate({ to: '/names' as never }));
+      await screen.findByRole('heading', { level: 1, name: 'Names' });
+      expect(client.getQueryState(maintenanceNoticeQuery.queryKey)?.fetchStatus).toBe('idle');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('asks for the notice for every agency only where the server answers it', async () => {
     const asked = (client: QueryClient, of: QueryKey) =>
       client.getQueryCache().find({ queryKey: of, exact: true })?.isActive();

@@ -9,7 +9,8 @@ namespace Modules.Records.UI.Setup;
 /// <c>check-notice --time &lt;UTC time&gt; --lead-hours &lt;hours&gt;</c> (roadmap 1.6, D32): the application started to answer one
 /// question and exit. Were the users of every agency told of maintenance at that time, at least that long before it? The release
 /// workflow runs it from the image that is serving, before it deploys the next one, and stops on any exit code but
-/// <see cref="Covered"/>. It reads one row of the accounts database and writes nothing, and nothing else of the application starts.
+/// <see cref="Covered"/>. It reads the notice, and the account that set it, from the accounts database and writes nothing, and nothing
+/// else of the application starts.
 /// </summary>
 /// <remarks>
 /// It answers for the time it is given and says nothing of the clock: a caller that asks about last week's notice is told that last
@@ -59,7 +60,7 @@ public static class CheckNoticeCommand
         }
         catch (Exception ex)
         {
-            await errors.WriteLineAsync($"The installation's notice could not be read, so nothing was checked. {ex.GetType().Name}: {ex.Message}");
+            await errors.WriteLineAsync($"The installation's notice could not be read, so nothing was checked. {Why(ex)}");
             return NotChecked;
         }
 
@@ -79,6 +80,18 @@ public static class CheckNoticeCommand
                 await output.WriteLineAsync($"Not covered: the installation's notice for {asked} was set at {Shown(notice!.SetAtUtc)}, less than {lead.TotalHours:0} hours before.");
                 return SetTooLate;
         }
+    }
+
+    // The cause underneath (a host name that does not resolve, a password refused), not the wrapper around it that says only "a transient
+    // failure". A connection string that does not parse is named and not quoted: its parser repeats a piece of it, which can be a piece of
+    // the password, and a release's log is read by more people than the host's settings are.
+    private static string Why(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is ArgumentException or FormatException)
+                return "The accounts database's connection string cannot be used.";
+        var cause = ex.GetBaseException();
+        return $"{cause.GetType().Name}: {cause.Message}";
     }
 
     // Each option once and nothing else: a gate must not pass on an argument that was mistyped and ignored.

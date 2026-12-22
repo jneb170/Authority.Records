@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
@@ -57,8 +58,22 @@ public static class InstallationApiEndpoints
 /// <summary>The installation's notice to set. Every property is required, so a client never replaces a notice it did not know of.</summary>
 public sealed record SetInstallationNoticeRequest(
     [property: JsonRequired] string Message,
-    [property: JsonRequired] DateTimeOffset AtUtc,
+    [property: JsonRequired, JsonConverter(typeof(InstantJsonConverter))] DateTimeOffset AtUtc,
     [property: JsonRequired] Guid? ExpectedVersion)
 {
     public SetInstallationNoticeCommand ToCommand() => new(Message, AtUtc, ExpectedVersion);
+}
+
+/// <summary>
+/// Reads an instant, which needs its Z or offset. The serializer's own reading takes a time without one as the server's local time, so
+/// what was stored would depend on the host's clock zone.
+/// </summary>
+public sealed class InstantJsonConverter : JsonConverter<DateTimeOffset>
+{
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && MaintenanceNotice.TryParseAt(reader.GetString(), out var at)
+            ? new DateTimeOffset(at, TimeSpan.Zero)
+            : throw new JsonException("Expected a time with Z or an offset, such as 2027-01-10T04:00:00Z.");
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) => writer.WriteStringValue(value);
 }

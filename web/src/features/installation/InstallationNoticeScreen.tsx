@@ -171,7 +171,6 @@ function NoticeEditor({ notice }: { notice: InstallationNotice | null }) {
       if (entered) setValue('expectedVersion', null);
       noticeChanged(queryClient, null);
       setSaid('The notice is taken away. Nobody sees it any more.');
-      focusAfterDialog(() => heading.current);
     } catch (e) {
       const latest = isConflict(e) ? await readInstallationNotice(queryClient).catch(() => undefined) : undefined;
       if (latest === undefined) setProblem({ action: 'Could not take the notice away', error: e });
@@ -183,6 +182,8 @@ function NoticeEditor({ notice }: { notice: InstallationNotice | null }) {
         );
     } finally {
       setBusy(false);
+      // Refused or not, the button that opened the question is gone or was disabled while this ran.
+      focusAfterDialog(() => heading.current);
     }
   };
 

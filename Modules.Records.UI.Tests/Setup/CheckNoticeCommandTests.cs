@@ -105,7 +105,28 @@ public sealed class CheckNoticeCommandTests : IDisposable
         var (code, output, errors) = await RunAsync(AskedADayAhead);
         Assert.Equal(1, code);
         Assert.Empty(output);
-        Assert.Contains("could not be read, so nothing was checked", errors, StringComparison.Ordinal);
+        Assert.Contains("could not be read, so nothing was checked. SqliteException: ", errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // Nothing listens there: what is said is the cause, not the wrapper that calls every such failure "transient".
+    [InlineData("Host=127.0.0.1;Port=1;Username=app;Password=kept-secret;Database=accounts;Timeout=5", "SocketException: ")]
+    // A password with a semicolon in it and no quotes: the parser would repeat what follows the semicolon.
+    [InlineData("Host=127.0.0.1;Username=app;Password=kept;secret=1;Database=accounts", "The accounts database's connection string cannot be used.")]
+    public async Task What_went_wrong_is_said_and_no_part_of_a_password(string connection, string said)
+    {
+        var errors = new StringWriter();
+        var settings = new Dictionary<string, string?>
+        {
+            ["DefaultDatabaseProvider"] = "Postgres",
+            ["ConnectionStrings:PostgresAuthConnection"] = connection,
+        };
+        var code = await CheckNoticeCommand.RunAsync(
+            [CheckNoticeCommand.Name, .. AskedADayAhead], new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), new StringWriter(), errors);
+
+        Assert.Equal(1, code);
+        Assert.Contains(said, errors.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", errors.ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>The application itself, started as the release workflow starts it: it answers, writes nothing and exits.</summary>

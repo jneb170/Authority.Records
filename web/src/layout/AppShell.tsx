@@ -47,7 +47,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // page at the lock.
   useEffect(() => startSessionLock(), [user.userId]);
 
-  useNoticesOnNavigate();
+  useNoticesOnNavigate(user);
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the

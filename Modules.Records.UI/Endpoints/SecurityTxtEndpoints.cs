@@ -9,6 +9,11 @@ namespace Modules.Records.UI.Endpoints;
 /// signing in. It holds what the host configures (<see cref="SecurityTxtOptions"/>) and a date, and nothing about the system. An
 /// installation that configures no contact, as the demo does not, has no such file: 404.
 /// </summary>
+/// <remarks>
+/// A value that is not an address is left out and logged as an error at the start, naming the setting. It does not stop the start: the
+/// host's settings stay as they are when a deploy is rolled back, so the earlier image would not come up either, and a records system
+/// must not be down for this.
+/// </remarks>
 public static class SecurityTxtEndpoints
 {
     public const string Path = "/.well-known/security.txt";
@@ -16,23 +21,27 @@ public static class SecurityTxtEndpoints
 
     public static IServiceCollection AddSecurityTxt(this IServiceCollection services)
     {
-        services.AddOptions<SecurityTxtOptions>()
-            .BindConfiguration(SecurityTxtOptions.SectionName)
-            .Validate(o => string.IsNullOrWhiteSpace(o.Contact) || SecurityTxtOptions.ContactUri(o.Contact) is not null,
-                $"{SecurityTxtOptions.SectionName}:Contact must be an e-mail address or an https address.")
-            .Validate(o => string.IsNullOrWhiteSpace(o.PolicyUrl) || SecurityTxtOptions.HttpsUri(o.PolicyUrl) is not null,
-                $"{SecurityTxtOptions.SectionName}:PolicyUrl must be an https address.")
-            .ValidateOnStart();
+        services.AddOptions<SecurityTxtOptions>().BindConfiguration(SecurityTxtOptions.SectionName);
         return services;
     }
 
-    public static IEndpointConventionBuilder MapSecurityTxt(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapMethods(Path, [HttpMethods.Get, HttpMethods.Head], (IOptions<SecurityTxtOptions> options) =>
+    public static IEndpointConventionBuilder MapSecurityTxt(this IEndpointRouteBuilder endpoints)
+    {
+        var configured = endpoints.ServiceProvider.GetRequiredService<IOptions<SecurityTxtOptions>>().Value;
+        var log = endpoints.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(SecurityTxtEndpoints));
+        // The setting is named and its value is not: a log is read by more people than the host's settings are.
+        if (!string.IsNullOrWhiteSpace(configured.Contact) && SecurityTxtOptions.ContactUri(configured.Contact) is null)
+            log.LogError("The setting Security:Contact is neither an e-mail address nor an https address, so {Path} is not published.", Path);
+        if (!string.IsNullOrWhiteSpace(configured.PolicyUrl) && SecurityTxtOptions.HttpsUri(configured.PolicyUrl) is null)
+            log.LogError("The setting Security:PolicyUrl is not an https address, so {Path} names no policy.", Path);
+
+        return endpoints.MapMethods(Path, [HttpMethods.Get, HttpMethods.Head], (IOptions<SecurityTxtOptions> options) =>
                 Text(options.Value, BuildDate) is { } text
                     ? Results.Text(text, "text/plain", System.Text.Encoding.UTF8)
                     : Results.NotFound())
             .AllowAnonymous()
             .ExcludeFromDescription();
+    }
 
     /// <summary>
     /// The file, or null without a contact. It expires a year after the build, the longest RFC 9116 recommends: an installation
@@ -83,7 +92,8 @@ public sealed class SecurityTxtOptions
     }
 
     internal static string? HttpsUri(string? value) =>
-        value?.Trim() is { } address && Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        // A line break or a space inside is a mistyped setting too, which Uri would drop or escape without a word.
+        value?.Trim() is { } address && !address.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) && Uri.TryCreate(address, UriKind.Absolute, out var uri)
                                      && uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrEmpty(uri.Host) && string.IsNullOrEmpty(uri.UserInfo)
             ? uri.AbsoluteUri
             : null;

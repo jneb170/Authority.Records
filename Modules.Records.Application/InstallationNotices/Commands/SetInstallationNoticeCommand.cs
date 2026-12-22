@@ -12,7 +12,7 @@ namespace Modules.Records.Application.InstallationNotices.Commands;
 /// Sets the maintenance notice for every agency of the installation (roadmap 1.6, D32; CJIS CM-3), in place of the one there.
 /// Super's: it needs <c>super.jurisdictions</c>, which no agency role holds. Any time still to come is taken: how far ahead a
 /// release must be announced is the release workflow's to enforce, through <see cref="InstallationNoticeCheck"/>. Its audit row
-/// says what was asked, and the account row of the save what changed.
+/// says who asked and how it ended, and the account row of the save says what changed: a refused change leaves only the first.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
 [Audited(AuditKind.Admin)]

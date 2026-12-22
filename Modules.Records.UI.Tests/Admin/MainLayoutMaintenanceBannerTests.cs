@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Bunit;
 using Bunit.TestDoubles;
 using MediatR;
@@ -58,7 +57,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     [Fact]
     public void A_signed_in_user_sees_the_banner_beside_the_page()
     {
-        _context.AddAuthorization().SetAuthorized("officer");
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.ConfigRead);
 
         var layout = RenderLayout();
 
@@ -73,7 +72,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     [Fact]
     public void Super_sees_the_notice_for_every_agency_and_no_agencys_is_asked_for()
     {
-        _context.AddAuthorization().SetAuthorized("super").SetRoles(RoleNames.Super);
+        _context.AddAuthorization().SetAuthorized("super").SetRoles(RoleNames.Super).SetPolicies(Permissions.SuperJurisdictions);
         _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/super/jurisdictions");
 
         var layout = RenderLayout();
@@ -82,15 +81,16 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         Assert.All(_sender.NoticeReads, r => Assert.Equal(nameof(GetInstallationNoticeForSuperQuery), r));
     }
 
+    /// <summary>An account whose agency is gone, or a role whose agency took config.read from it: each refusal would be logged, on every page.</summary>
     [Fact]
-    public void An_account_whose_agency_is_gone_is_not_asked_for_notices_it_would_be_refused()
+    public void Nobody_is_asked_for_notices_the_server_would_refuse_them()
     {
-        _context.AddAuthorization().SetAuthorized("officer").SetClaims(new Claim("agency", Guid.NewGuid().ToString()));
-        _context.Services.AddSingleton<IActiveAgencyContext>(new FakeAgencyContext(selected: false));
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.AuditRead);
 
         var layout = RenderLayout();
 
-        layout.WaitForAssertion(() => Assert.Contains("its pages are unavailable", layout.Find(".top-header-agency-banner").TextContent));
+        layout.WaitForAssertion(() => Assert.NotEmpty(layout.FindAll(".audit-alert-banner")));
+        Assert.Contains("page body", layout.Markup);
         Assert.Empty(layout.FindAll(".maintenance-banner"));
         Assert.Empty(_sender.NoticeReads);
     }
@@ -132,7 +132,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     [Fact]
     public void A_user_without_audit_read_sees_no_audit_alert_banner_and_no_status_is_read()
     {
-        _context.AddAuthorization().SetAuthorized("officer");
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.ConfigRead);
 
         var layout = RenderLayout();
 
@@ -193,7 +193,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public void Reset() { }
     }
 
-    internal sealed class FakeAgencyContext(bool selected = true) : IActiveAgencyContext
+    internal sealed class FakeAgencyContext : IActiveAgencyContext
     {
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
@@ -201,7 +201,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public string? ActiveAgencyName => "Demo PD";
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => false;
-        public bool HasSelectedAgency => selected;
+        public bool HasSelectedAgency => true;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
         public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(AgencySelectionResult.Unchanged);

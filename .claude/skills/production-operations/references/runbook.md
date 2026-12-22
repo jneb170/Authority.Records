@@ -116,7 +116,8 @@ first (roadmap 1.6, D32; CJIS CM-3). The demo's nightly deploy does not need it.
    | 4 | The notice is for another time |
    | 5 | The notice is for that time but was set too late |
 
-   It reads one row of the accounts database, writes nothing, starts nothing else and prints one line. It does not look
+   It reads the notice and the account that set it from the accounts database, writes nothing, starts nothing else and
+   prints one line. It does not look
    at the clock: a window that has already gone by is still "covered", so deploy at the time you asked about. The release
    workflow (roadmap 1.6 PR 9) runs it as its gate.
 

@@ -206,6 +206,8 @@ describe('the Installation notice screen', () => {
     await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Take it away' }));
     expect(await screen.findByText(/nothing was taken away/)).toBeInTheDocument();
     await waitFor(() => expect(now()).toHaveTextContent('Theirs.'));
+    // The button that opened the question was disabled meanwhile, so the focus would be lost.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'The notice now' })).toHaveFocus());
   });
 
   it('says a notice whose time has passed is seen by nobody, and starts a blank form', async () => {

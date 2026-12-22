@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -149,6 +150,8 @@ public sealed class InstallationNoticeApiTests(ApiTestHost host) : IClassFixture
         var blank = await Refused(new { message = " ", atUtc = InHours(1), expectedVersion = (Guid?)null });
         Assert.True(blank.GetProperty("errors").TryGetProperty("Message", out _));
         await Refused(new { message = Message, atUtc = InHours(1) });
+        // With no Z or offset it would be read on the server's own clock.
+        await Refused(new { message = Message, atUtc = InHours(30).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), expectedVersion = (Guid?)null });
         Assert.Null(await Store.FindAsync());
     }
 
