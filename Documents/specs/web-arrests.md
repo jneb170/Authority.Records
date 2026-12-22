@@ -723,8 +723,9 @@ Not in this item:
 - the NIBRS arrestee segment;
 - (printing is built: see the record header);
 - booking;
-- custody, magistration, bond and tracking-number fields, which the arrest model does not have yet (see the
-  `texas-arrest-to-court` skill, "Arrest additions");
+- custody, magistration and bond fields, which the arrest model does not have yet, and the tracking numbers and the
+  counts and dates of a charge, which the API has and the screens do not ([arrest to court](arrest-to-court.md), PRs 2
+  to 4);
 - a juvenile variant;
 - per-charge facts;
 - mugshot management;

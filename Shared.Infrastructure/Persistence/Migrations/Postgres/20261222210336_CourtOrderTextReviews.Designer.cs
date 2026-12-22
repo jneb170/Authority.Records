@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222205439_CourtOrderTextReviews")]
+    [Migration("20261222210336_CourtOrderTextReviews")]
     partial class CourtOrderTextReviews
     {
         /// <inheritdoc />
@@ -3555,11 +3555,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("ChargeId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Counts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<bool?>("FamilyViolence")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -3579,10 +3587,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("OffenseDate")
+                        .HasColumnType("date");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("bytea");
+
+                    b.Property<int?>("Sequence")
+                        .HasColumnType("integer");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
@@ -3592,9 +3606,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("ArrestId");
 
                     b.HasIndex("ChargeId");
-
-                    b.HasIndex("ArrestId", "ChargeId")
-                        .IsUnique();
 
                     b.ToTable("ArrestChargeLinks");
                 });
@@ -3803,6 +3814,69 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("ArrestNameSnapshots");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestTracking", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BookingNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NumbersVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("StateIdNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StateTrackingNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArrestId")
+                        .IsUnique();
+
+                    b.HasIndex("AgencyId", "StateTrackingNumber");
+
+                    b.ToTable("ArrestTrackings");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Attachment", b =>
@@ -14139,6 +14213,52 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("Modules.Records.Domain.Entities.ArrestNameSnapshot", "ArrestId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestTracking", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
+                        .WithMany()
+                        .HasForeignKey("ArrestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ArrestChargeSuffix", "Suffixes", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ArrestChargeLinkId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ArrestTrackingId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Suffix")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ArrestChargeLinkId");
+
+                            b1.HasIndex("ArrestTrackingId", "Suffix")
+                                .IsUnique();
+
+                            b1.ToTable("ArrestChargeSuffixes", (string)null);
+
+                            b1.HasOne("Modules.Records.Domain.Entities.ArrestChargeLink", null)
+                                .WithMany()
+                                .HasForeignKey("ArrestChargeLinkId")
+                                .OnDelete(DeleteBehavior.Cascade)
+                                .IsRequired();
+
+                            b1.WithOwner()
+                                .HasForeignKey("ArrestTrackingId");
+                        });
+
+                    b.Navigation("Suffixes");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Case", b =>

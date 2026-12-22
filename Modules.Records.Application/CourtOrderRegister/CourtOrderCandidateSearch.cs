@@ -681,7 +681,8 @@ internal static class CourtOrderRecordFacts
     /// <summary>
     /// The records whose subject was under <paramref name="adultCriminalAge"/> at the time, by every known date of birth
     /// (the name record's, any other the person gave, a merged name's, and as recorded on the record), the exports' rule
-    /// (any reading under the age counts): an arrest's arrestee on the day of the arrest; a citation's defendant on the
+    /// (any reading under the age counts): an arrest's arrestee on the day of the arrest, on its incident's or on a charge's
+    /// offense date (<see cref="LinkedRecordFacts.ConductOfArrest"/>); a citation's defendant on the
     /// day it was issued; for an incident, the person the order concerns (one of <paramref name="person"/>'s name records)
     /// in an offender's role on the day they were involved or the day it occurred, or as the arrestee or defendant of an
     /// arrest or citation linked to it; a case follows its incident. Where the index matched no name to the order's
@@ -747,7 +748,10 @@ internal static class CourtOrderRecordFacts
         bool Under(IEnumerable<DateTime?> births, DateTime? on) =>
             on is { } day && births.OfType<DateTime>().Any() && ExportContext.WasJuvenile(births.ToList(), [day], adultCriminalAge);
 
-        var juvenileArrests = arrests.Where(a => Under(Births(a.NameId, arrestSnapshots.GetValueOrDefault(a.Id)?.DateOfBirth), a.ArrestedAt.Date)).ToList();
+        var conduct = new LinkedRecordFacts(db);
+        await conduct.LoadAsync([], [], cancellationToken, arrests.Select(a => a.Id));
+        var juvenileArrests = arrests.Where(a => new[] { a.ArrestedAt.Date, conduct.ConductOfArrest(a.Id, zone) }
+            .Any(on => Under(Births(a.NameId, arrestSnapshots.GetValueOrDefault(a.Id)?.DateOfBirth), on))).ToList();
         var juvenileCitations = citations.Where(c => Under(Births(c.DefendantNameId, citationSnapshots.GetValueOrDefault(c.Id)?.DateOfBirth), c.IssueDate.Date)).ToList();
         juvenile.UnionWith(juvenileArrests.Select(a => a.Id));
         juvenile.UnionWith(juvenileCitations.Select(c => c.Id));

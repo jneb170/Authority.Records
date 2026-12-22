@@ -27,7 +27,8 @@ public sealed class GetChargesByArrestHandler : IRequestHandler<GetChargesByArre
             from link in _dbContext.ArrestChargeLinks.AsNoTracking()
             join charge in _dbContext.Charges.AsNoTracking() on link.ChargeId equals charge.Id
             where link.ArrestId == request.ArrestId
-            orderby charge.OffenseName, charge.UcrCode
+            // The arrest's own order (post-MVP item 5); a line from before charges had one comes after, by name.
+            orderby link.Sequence == null, link.Sequence, charge.OffenseName, charge.UcrCode
             select new RecordChargeDto(
                 charge.Id,
                 charge.OffenseName,
@@ -42,7 +43,10 @@ public sealed class GetChargesByArrestHandler : IRequestHandler<GetChargesByArre
                 charge.StatuteCitation,
                 charge.DpsOffenseCode,
                 charge.NibrsMappingKind,
-                charge.NibrsCandidateCodes))
+                charge.NibrsCandidateCodes)
+            {
+                ArrestLine = new ArrestChargeLineDto(link.Id, link.Sequence, link.Counts, link.OffenseDate, link.FamilyViolence),
+            })
             .ToListAsync(cancellationToken);
     }
 }
