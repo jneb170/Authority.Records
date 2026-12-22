@@ -326,7 +326,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 
 **Left out of the schedule**, as in the roadmap:
 
-- The 1G items, booking (1.22), the administrative modules (1.24), and tier 4 items other
+- The 1G items except 1.6I, booking (1.22), the administrative modules (1.24), and tier 4 items other
   than 4.2, 4.10 and 4.11. These depend on a pilot agency's needs. 4.11 custom fields
   is scheduled because configurability is now a product rule (it builds on 1.26).
 - 3.10 offline field reporting, which depends on the outcome of D1.

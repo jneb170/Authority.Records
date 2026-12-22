@@ -494,7 +494,7 @@ On #633 (no reply in 15 minutes; taken as recommended under the owner's standing
 - The area maps at about 16 KB each are accepted.
 - A Sonnet test-only PR lists the places that write role rows outside `AgencyRoleWriter`.
 - The last-administrator rule is built in 1.3 PR 7, then 1.3R PR 5b.
-- A `Location` factory is added in 1.12 PR 2.
+- A `Location` factory is added in 1.12 PR 2. **Corrected: it goes first, in a small PR of its own; see [rulings/1.12.md](rulings/1.12.md).**
 - The browser Google geocoder, using the jurisdiction's own key, is kept per 1.12 D29 as a known exception to "configurable, with defaults".
 - 1.12 PR 10 is one migration with no schema change (the spec line is corrected when it is built). **Corrected: PR 10 adds `LegacyCoordinatesText`; see [rulings/1.12.md](rulings/1.12.md).**
 - 1.11 PR 3a writes the custody digest (D21).

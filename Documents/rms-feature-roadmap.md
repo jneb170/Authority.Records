@@ -994,8 +994,9 @@ interface and does not wait for a pilot agency; what it needs from outside is th
 Effort L · Value 5 · Status: specified (`Documents/specs/1.6I-aws-platform.md`, see its Progress list); nothing built: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3 (answered 9 December 2026), 1.6D
 
 **Placement.** Moved here from tier 1 on 22 December 2026 (owner, `Documents/rulings/1.6I.md`): it stays on the list
-and is built after every other core item, not when a pilot agency signs. It keeps its number, which its specification,
-packets and rulings use. PRs 6 to 13 of 1.6 need it and so come after it.
+and is built at the back of the core items, not when a pilot agency signs: after every core item that can be built
+without it. Only PRs 6 to 13 of 1.6, which need it, and the 1G items that wait for a vendor, a state agency or a pilot
+agency can come later. It keeps its number, which its specification, packets and rulings use.
 
 **Specification.** `Documents/specs/1.6I-aws-platform.md` has the decisions, the pull requests in order and the
 owner's questions; `.claude/skills/production-operations/references/terraform-aws.md` has the Terraform conventions,
