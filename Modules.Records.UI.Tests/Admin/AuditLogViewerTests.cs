@@ -206,6 +206,17 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_with_no_record_shows_no_empty_id()
+    {
+        // A search of names is sent without the first name it found.
+        _entries = [Entry(recordType: "Name", payload: string.Empty) with { RecordNumber = null, NavigationUrl = null, AggregateId = Guid.Empty, NameDetailsWithheld = true }];
+        var viewer = Render();
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+
+        Assert.DoesNotContain(Guid.Empty.ToString(), viewer.Markup);
+    }
+
+    [Fact]
     public void Escape_closes_the_detail()
     {
         _entries = [Entry()];

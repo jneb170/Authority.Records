@@ -93,6 +93,18 @@ public sealed class NameRowTests
         Assert.Equal(AuditLogNameRows.NameLookups.Concat(byId).Order(), requests.Order());
     }
 
+    [Fact]
+    public void No_reference_read_names_a_name_or_a_file()
+    {
+        // Its row, written when it showed a holder a protected name, would be one no other name has (WithoutThoseOnlyAProtectedNameGets).
+        string[] types = [AuditSubjects.Name, AuditSubjects.NameMerge, AuditSubjects.NameDuplicate, AuditSubjects.NameProposedUpdate, AuditSubjects.Mugshot, AuditSubjects.Attachment];
+        var references = typeof(GetNamesPageQuery).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<AuditedAttribute>() is { Kind: AuditKind.Reference }).ToList();
+
+        Assert.NotEmpty(references);
+        Assert.DoesNotContain(references, t => types.Contains(t.GetCustomAttribute<AuditedAttribute>()!.Subject));
+    }
+
     /// <summary>
     /// An event whose <paramref name="property"/> holds a name's id, its other ids of their own, its texts and lists not null, and
     /// the record it is on, or is an output of, a name when that is what the property is.

@@ -127,8 +127,9 @@ public static class AuditApiEndpoints
                 + "caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, "
                 + "possible duplicate or proposed update of it, protected or not) and every search or list of names with "
                 + "nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or "
-                + "identifier finds one; a name's recordNumber finds the entries about it and none that lists it, and a search or list "
-                + "of names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that "
+                + "identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the "
+                + "entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of "
+                + "names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that "
                 + "caller. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))

@@ -256,6 +256,9 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         Assert.All(about, r => AssertDetailsWithheld(r, shown[r.Id]));
         Assert.DoesNotContain(Surname, JsonSerializer.Serialize(shown.Values), StringComparison.OrdinalIgnoreCase);
         await AssertNotFoundByWhatTheySayAsync(about);
+        // A file's row does not say which name it is on: the name's page leaves the victim's files out, so the two would tell.
+        Assert.All(about.Where(r => r.RecordType == "Attachment").Select(r => shown[r.Id]), r => Assert.Null(r.RecordNumber));
+        Assert.DoesNotContain((await RowsAsync(Search(number: await NumberAsync(victim)))).Values, r => r.RecordType == "Attachment");
         // The report's request that entered the person is found by its other rows, not by the name's.
         Assert.All(shown.Values.Where(r => r.NameDetailsWithheld), r => Assert.Null(r.CorrelationId));
     }
@@ -535,6 +538,24 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         var shown = await RowsAsync();
         Assert.All(rows, r => AssertDetailsWithheld(r, shown[r.Id]));
         await AssertNotFoundByWhatTheySayAsync(rows);
+    }
+
+    [Fact]
+    public async Task A_search_of_the_text_finds_what_it_may_past_any_number_of_newer_rows_about_names()
+    {
+        // The newest 500 that match are checked: names' rows, which it may not find, must not use up their places.
+        await VictimAsync();
+        AuditLogReadModel Row(string type, int minutesAgo) => AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "Probe", "Information",
+            DateTime.UtcNow.AddMinutes(-minutesAgo), JurisdictionId, Guid.NewGuid(), 1, type, "Probe", UserA, "Quarterly probe.", "{}", agencyId: AgencyA);
+        var older = Row(AuditSubjects.Location, minutesAgo: 60);
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange(Enumerable.Range(0, AuditLogQueryExecutor.SearchCheckLimit).Select(_ => Row(AuditSubjects.Name, minutesAgo: 1)).Append(older));
+            await db.SaveChangesAsync();
+        }
+
+        AsCommand();
+        Assert.Equal(older.Id, Assert.Single(await RowsAsync(Search("quarterly probe"))).Key);
     }
 
     // ---- Whose names are hidden, and from whom ----

@@ -306,7 +306,10 @@ else if (_result is not null)
                             <td>@item.ActorDisplayName</td>
                             <td>
                                 <div>@item.Message</div>
-                                <div class="text-muted small">@item.AggregateId</div>
+                                @if (item.AggregateId != Guid.Empty)
+                                {
+                                    <div class="text-muted small">@item.AggregateId</div>
+                                }
                             </td>
                             <td>@item.EventType</td>
                             <td class="audit-log-details-cell">
@@ -449,8 +452,11 @@ else if (_result is not null)
                         <dt class="col-sm-3">Message</dt>
                         <dd class="col-sm-9">@entry.Message</dd>
 
-                        <dt class="col-sm-3">Aggregate</dt>
-                        <dd class="col-sm-9">@entry.AggregateId</dd>
+                        @if (entry.AggregateId != Guid.Empty)
+                        {
+                            <dt class="col-sm-3">Aggregate</dt>
+                            <dd class="col-sm-9">@entry.AggregateId</dd>
+                        }
                     </dl>
 
                     @* The query empties these already; the page does not rely on it. *@

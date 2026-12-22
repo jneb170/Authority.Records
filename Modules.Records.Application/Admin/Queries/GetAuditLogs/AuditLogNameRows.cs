@@ -22,14 +22,19 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <summary>
 /// The audit log's rows about a name record (a person, an organization): the name, a merge, a possible duplicate or a proposed
 /// update of it, a file or a photo on it; and every search of the name index, whatever it found. To a reader who may not see
-/// every protected victim's true name (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), each keeps who did what to which
-/// record and when, and its text is withheld (roadmap 1.27; the owner's ruling of 22 December 2026).
+/// every protected victim's true name (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), each keeps who did what and when,
+/// with its record's number where it has one, and its text is withheld (roadmap 1.27; the owner's ruling of 22 December 2026).
 /// </summary>
 /// <remarks>
+/// The row of a merge, a possible duplicate, a photo or a file has no number: only its text said which name it is on, so that
+/// is withheld too. A file's must be: a protected victim's files are left out of the name's page for such a reader, so an entry
+/// that puts one on a name whose page lists none would say whose it is.
+/// <para>
 /// Every name's rows are shown alike, protected or not, and nothing here reads which names are protected. Withholding only the
 /// protected ones' marked them: with their numbers left out, the "created" rows skipped exactly those numbers. So a rule that
 /// treats one name's row differently from another's must not be added here. A row only a protected name gets is left out of
 /// what such a reader is given, its text withheld or not (<see cref="WithoutThoseOnlyAProtectedNameGets"/>).
+/// </para>
 /// </remarks>
 internal static class AuditLogNameRows
 {
@@ -104,8 +109,8 @@ internal static class AuditLogNameRows
     /// <paramref name="query"/> without the rows about a name, or a file on one, that a protected one gets and another does not:
     /// <list type="bullet">
     /// <item>A request that showed a holder a protected victim's true name is always recorded (roadmap 1.27), so a change that
-    /// wrote its change rows has a second, succeeded row only then, and a reference read has a row only then. A change that
-    /// succeeded and changed nothing, of any name, goes with them.</item>
+    /// wrote its change rows has a second, succeeded row only then. A change that succeeded and changed nothing, of any name,
+    /// goes with them. (So would a reference read's row be; none names a name, which <c>NameRowTests</c> holds.)</item>
     /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
     /// refused that.</item>
     /// </list>
@@ -117,11 +122,10 @@ internal static class AuditLogNameRows
     {
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
-        var reference = AuditCategories.Of(AuditKind.Reference);
         var files = FilesOnNames(db);
         return query.Where(x => !(
             (clearances.Contains(x.EventType)
-                || ((x.Category == AuditCategories.Command || x.Category == reference) && x.Outcome == AuditOutcomes.Succeeded)
+                || (x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Succeeded)
                 || (x.Outcome == AuditOutcomes.Denied && x.Payload.Contains(RefusedAsWithheld)))
             && (nameTypes.Contains(x.RecordType) || (x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId)))));
     }
