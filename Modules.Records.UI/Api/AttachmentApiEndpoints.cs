@@ -9,7 +9,6 @@ using Microsoft.Net.Http.Headers;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
-using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Commands.RestoreAttachment;
@@ -146,20 +145,22 @@ public static class AttachmentApiEndpoints
                     [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClearProtectedNamesRequest? request, ISender sender,
                     CancellationToken ct) =>
             {
-                await sender.Send(new ClearAttachmentOfProtectedNamesCommand(id, request?.PseudonymsRecordedUpToUtc?.UtcDateTime ?? default), ct);
+                await sender.Send((request ?? new ClearProtectedNamesRequest(null)).ToCommand(id), ct);
                 return TypedResults.NoContent();
             })
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithSummary("Confirm a file withheld for a protected victim neither names nor shows one")
             .WithDescription("Needs records.pseudonym covering the file's report. An incident's or a case's file only, while a victim "
                 + "pseudonym is in force on its incident (mayNameProtectedVictim): users without records.pseudonym then see it, until "
                 + "a pseudonym is recorded on the report after the clearance. A name's file (it stands for the victim), an arrest's, a "
-                + "removed one, one with nothing to clear or already cleared are refused (422). { \"pseudonymsRecordedUpToUtc\": ... } is "
-                + "the file's value as you saw it: a pseudonym recorded since refuses the clearing (422 attachment.clear.changed). "
+                + "removed one, one with nothing to clear or already cleared are refused (422). pseudonymsRecordedUpToUtc and "
+                + "expectedVersion are the file's pseudonymsRecordedUpToUtc and version as you saw them: a pseudonym recorded since "
+                + "refuses the clearing (422 attachment.clear.changed), as does a change to the file (409 concurrency). "
                 + "A file withheld from you is a 404. "
                 + "Allowed while the report waits for review: it changes who may see the file, not the report.");
 

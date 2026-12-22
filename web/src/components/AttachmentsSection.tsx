@@ -18,7 +18,6 @@ import {
   clearAttachment,
   downloadAttachment,
   previewableTypes,
-  readAttachment,
   readAttachmentContent,
   removeAttachment,
   restoreAttachment,
@@ -412,7 +411,8 @@ function AttachmentEntry({
                 {when(a.addedAtUtc)}
                 {a.addedByName ? ` by ${a.addedByName}` : ''}
               </dd>
-              {/* For holders only: on a name, a jump in the numbers could tell others that files are left out (D12 b). */}
+              {/* For holders only, and the server sends it to agency-wide ones alone: on a name, a jump in the numbers could
+                  tell others that files are left out (D12 b). */}
               {mayClear && a.previousReference && (
                 <>
                   <dt>Earlier reference</dt>
@@ -647,8 +647,8 @@ function ReasonForm({
 
 /**
  * Clearing a file (D13): a holder of records.pseudonym confirms that it neither names nor shows a protected victim. The
- * pseudonyms weighed are those the file showed when Clear was pressed; one recorded since refuses it, and the holder
- * looks again before confirming anew.
+ * pseudonyms weighed are those the file showed when Clear was pressed; one recorded since refuses it, as does a change to
+ * the file, and the holder looks again before confirming anew.
  */
 function ClearDialog({
   attachment,
@@ -705,47 +705,29 @@ function ClearForm({
 }) {
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  // The server clears the title and description as they are now, so a file changed since is not the one confirmed here.
-  const [sending, setSending] = useState(false);
-  const [foundChanged, setFoundChanged] = useState(false);
-  const changedSince = foundChanged || (changed && !busy);
+  // A file changed since Clear was pressed is not the one confirmed here: the list read again shows it, or the server
+  // refuses the version sent.
+  const refusedAsChanged = isProblem(problem, ProblemCodes.concurrency);
+  const changedSince = refusedAsChanged || (changed && !busy);
   // Refused because the report or the file moved on: this confirmation is spent, so only Close is left.
   const spent = changedSince || (problem instanceof ApiProblem && (problem.code?.startsWith('attachment.') ?? false));
-  // Cancel, Escape or a press outside while the file is read again: nothing is sent.
-  const closed = useRef(false);
-  useEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
-    };
-  }, []);
   const clear = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
     if (busy || spent) return;
+    sentRef.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
-      // The list may be minutes old and the request carries no version: the file is read again first.
-      const now = await readAttachment(attachment.id);
-      if (closed.current) return;
-      if (now.version !== attachment.version) {
-        setFoundChanged(true);
-        setBusy(false);
-        onStale();
-        return;
-      }
-      sentRef.current = true;
-      setSending(true);
-      await clearAttachment(attachment.id, attachment.pseudonymsRecordedUpToUtc ?? '');
+      await clearAttachment(attachment.id, attachment.pseudonymsRecordedUpToUtc ?? '', attachment.version);
       sentRef.current = false;
       await onCleared();
     } catch (e) {
       sentRef.current = false;
-      setSending(false);
       setProblem(e);
       setBusy(false);
-      if (e instanceof ApiProblem && e.code?.startsWith('attachment.')) onStale();
+      if (isProblem(e, ProblemCodes.concurrency) || (e instanceof ApiProblem && e.code?.startsWith('attachment.')))
+        onStale();
     }
   };
   return (
@@ -759,16 +741,18 @@ function ClearForm({
         Users who may not see the victim’s name can then open it, until another pseudonym is recorded on the report or
         its title or description changes. Your confirmation is recorded in the audit log.
       </p>
-      {changedSince && problem === undefined && (
+      {changedSince && (refusedAsChanged || problem === undefined) && (
         <StatusMessage kind="warning" title="This file changed after you looked at it">
           Close this dialog and look at the file, its title and its description again before clearing it.
         </StatusMessage>
       )}
-      {problem !== undefined && <ProblemMessage error={problem} action="Could not clear the file" />}
+      {problem !== undefined && !refusedAsChanged && (
+        <ProblemMessage error={problem} action="Could not clear the file" />
+      )}
       <div className={styles.dialogActions}>
         {/* The dialog pattern: the safe choice takes the focus. */}
         {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-        <Button autoFocus onPress={onCancel} isDisabled={sending}>
+        <Button autoFocus onPress={onCancel} isDisabled={busy}>
           {spent ? 'Close' : 'Cancel'}
         </Button>
         {!spent && (

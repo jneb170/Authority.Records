@@ -22,7 +22,11 @@ namespace Modules.Records.Application.DTOs;
 /// clearing on an incident's or a case's file.
 /// </param>
 /// <param name="ClearedAtUtc">When a holder of <c>records.pseudonym</c> cleared the file (D13); it counts only while no pseudonym was recorded after it.</param>
-/// <param name="PreviousReference">The reference the file had before a name merge, or its undoing, moved it (D35).</param>
+/// <param name="PreviousReference">
+/// The reference the file had before a name merge, or its undoing, moved it (D35), for a caller holding
+/// <c>records.pseudonym</c> agency-wide only (<c>AttachmentWithholding.MaySeePreviousReferences</c>): null for everyone else,
+/// moved or not, since on a name it can tell of files left out.
+/// </param>
 /// <param name="PseudonymsRecordedUpToUtc">
 /// On an incident's or a case's file marked <see cref="MayNameProtectedVictim"/>: when the latest pseudonym in force on its
 /// report was recorded. A clearance sends it back, and is refused if one was recorded since (D13).
@@ -64,7 +68,8 @@ public sealed record AttachmentDto(
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Attachment, Id);
 
     internal static AttachmentDto From(
-        Attachment a, IReadOnlyDictionary<Guid, string> names, bool mayNameProtectedVictim, DateTime? pseudonymsRecordedUpToUtc = null) => new(
+        Attachment a, IReadOnlyDictionary<Guid, string> names, bool mayNameProtectedVictim, DateTime? pseudonymsRecordedUpToUtc,
+        bool showPreviousReference) => new(
         a.Id,
         a.OwnerType,
         a.OwnerId,
@@ -94,7 +99,7 @@ public sealed record AttachmentDto(
         a.ClearedOfProtectedNamesAtUtc,
         a.ClearedOfProtectedNamesByUserId,
         a.ClearedOfProtectedNamesByUserId is { } clearedBy ? names.GetValueOrDefault(clearedBy) : null,
-        a.PreviousReference,
+        showPreviousReference ? a.PreviousReference : null,
         pseudonymsRecordedUpToUtc);
 
     /// <summary>
