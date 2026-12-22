@@ -1,0 +1,753 @@
+using System.Data.Common;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Infrastructure.IntegrationTests.Evidence;
+
+/// <summary>
+/// Roadmap 1.11 PR 5a's first part (D14, D15, D24) through the real pipeline: a disposition asked for, signed off and decided; every hold and
+/// rule asked again at each step; who the case officer is; who may not decide, read from what they really did; what each reader is shown.
+/// </summary>
+public sealed partial class EvidenceHoldFlowTests
+{
+    private static readonly Guid Custodian = Guid.NewGuid();
+    private static readonly Guid Custodian2 = Guid.NewGuid();
+    private static readonly Guid Approver = Guid.NewGuid();
+    private static readonly Guid Approver2 = Guid.NewGuid();
+    private static readonly Guid Detective = Guid.NewGuid();
+    private static readonly Guid Boss = Guid.NewGuid();
+    private static readonly Guid Reader = Guid.NewGuid();
+
+    private static readonly EvidenceDispositionTerms Incinerate = new("The case is over.", DestructionMethodCode: "Incineration");
+    private static readonly EvidenceProsecutorSignOff Reyes = new("Quincy Reyes", "County Attorney", new DateOnly(2026, 12, 1), "Zebra letter 26-114");
+
+    /// <summary>Runs once, just after a command that reads the text given, so that something happens between a handler's reads and its save.</summary>
+    private sealed class AfterRead : DbCommandInterceptor
+    {
+        private string? _text;
+        private Func<Task>? _act;
+
+        public void Once(string text, Func<Task> act) => (_text, _act) = (text, act);
+
+        public bool Ran => _act is null;
+
+        public override InterceptionResult DataReaderDisposing(DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
+        {
+            if (_act is { } act && command.CommandText.Contains(_text!, StringComparison.Ordinal))
+            {
+                _act = null;
+                // The tests share one connection, which takes no other work while a reader is open on it.
+                eventData.DataReader.Dispose();
+                Task.Run(act).GetAwaiter().GetResult();
+            }
+            return result;
+        }
+    }
+
+    private readonly AfterRead _atRead = new();
+
+    // ---- Arrangement ----
+
+    /// <summary>The user in a role's own permissions, with <paramref name="more"/>.</summary>
+    private void As(Guid user, string role, params string[] more)
+    {
+        ActAs(user, AgencyA);
+        ActWith(RolePermissions.For(role).Concat(more).ToHashSet());
+    }
+
+    private void AsCustodian(Guid? who = null) => As(who ?? Custodian, RoleNames.EvidenceTechnician);
+
+    private void AsApprover(Guid? who = null) => As(who ?? Approver, RoleNames.Supervisor);
+
+    /// <summary>A room in a state with no evidence rules of its own, where every kind but a return is offered.</summary>
+    private async Task<Guid> RoomAsync()
+    {
+        foreach (var (user, name) in new[]
+                 {
+                     (Custodian, "Tech Cole"), (Custodian2, "Tech Diaz"), (Approver, "Lt. Price"), (Approver2, "Lt. Shaw"), (Detective, "Det. Lane"),
+                     (Boss, "Sgt. Boyd"), (Reader, "Officer Wade"),
+                 })
+            (UserNames[user], UserAgencies[user]) = (name, AgencyA);
+        var drop = await DropLockerAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        return drop;
+    }
+
+    private async Task SetAsync(string key, string value)
+    {
+        AsCommander();
+        await Send(new SetAgencyConfigurationCommand(key, value));
+    }
+
+    /// <summary>An item nothing holds, whose days have run; the commander wrote its report, so they are its case officer.</summary>
+    private Task<Held> OldItemAsync(Guid drop, string retentionClass = EvidenceRetentionClasses.General) =>
+        StoredItemAsync(drop, takenInDaysAgo: 900, closedDaysAgo: 800, retentionClass);
+
+    private async Task<EvidenceDispositionOpened> AskAsync(EvidenceDispositionKind kind, EvidenceDispositionTerms terms, params Guid[] items)
+    {
+        AsCustodian();
+        return await Send(new RequestEvidenceDispositionCommand(kind, terms, items));
+    }
+
+    private Task<EvidenceDispositionOpened> AskAsync(params Held[] items) =>
+        AskAsync(EvidenceDispositionKind.Destroy, Incinerate, items.Select(i => i.Item).ToArray());
+
+    private Task<EvidenceDispositionActed> OfficerSignsAsync(Guid request, params Held[] items) =>
+        Send(new SignOffAsCaseOfficerCommand(request, 1, items.Select(i => i.Item).ToList()));
+
+    private Task<EvidenceDispositionActed> ProsecutorSignsAsync(Guid request, params Held[] items)
+    {
+        AsCustodian(Custodian2);
+        return Send(new RecordProsecutorSignOffCommand(request, 1, items.Select(i => i.Item).ToList(), Reyes));
+    }
+
+    private async Task BothSignAsync(Guid request, params Held[] items)
+    {
+        AsCommander();
+        await OfficerSignsAsync(request, items);
+        await ProsecutorSignsAsync(request, items);
+    }
+
+    private Task<EvidenceDispositionActed> ApproveAsync(Guid request, params Held[] items) =>
+        Send(new DecideEvidenceDispositionCommand(request, 1, Approve: true, items.Select(i => i.Item).ToList()));
+
+    private Task<EvidenceDispositionActed> DenyAsync(Guid request, params Held[] items) =>
+        Send(new DecideEvidenceDispositionCommand(request, 1, Approve: false, items.Select(i => i.Item).ToList(), "Xylophone: not yet."));
+
+    private async Task<EvidenceDispositionDto> ReadAsync(Guid request) =>
+        await Send(new GetEvidenceDispositionQuery(request)) ?? throw new InvalidOperationException("The reader is not shown the request.");
+
+    /// <summary>What each item was refused for: the first code, by tag.</summary>
+    private static async Task<Dictionary<string, string>> RefusedAsync(Func<Task> act) =>
+        (await Assert.ThrowsAsync<EvidenceBatchRefusedException>(act)).Refusals.ToDictionary(r => r.Item, r => r.Code);
+
+    private static async Task<string> CodeAsync(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
+
+    // ---- The whole way ----
+
+    [Fact]
+    public async Task A_destruction_is_asked_for_signed_off_twice_and_approved_by_someone_else_and_moves_no_item()
+    {
+        var drop = await RoomAsync();
+        var (knife, coat) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        AsCustodian();
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate, [knife.Item], [coat.Tag.ToLowerInvariant()]));
+        Assert.Equal((90000L, 1, 2), (asked.RecordNumber, asked.TermsVersion, asked.ItemCount));
+        var waiting = await ReadAsync(asked.Id);
+        Assert.All(waiting.Items, i => Assert.Equal([EvidenceSignOffKind.CaseOfficer, EvidenceSignOffKind.Prosecutor], i.SignOffsNeeded));
+        Assert.Equal((true, (bool?)true), (waiting.Items.All(i => i.Blockers.Count == 0 && !i.IsCaseOfficer && !i.CallerMayDecide), waiting.NeedsDestructionWitness));
+
+        AsApprover();
+        Assert.All((await ReadAsync(asked.Id)).Items, i => Assert.True(i.CallerMayDecide));
+        Assert.Equal(EvidenceDispositionCodes.SignOffRequired, (await RefusedAsync(() => ApproveAsync(asked.Id, knife)))[knife.Tag]);
+
+        // The custodian who asked does not record the prosecutor's sign-off, and nobody but the case officer gives theirs.
+        AsCustodian();
+        Assert.Equal(EvidenceDispositionCodes.SeparationOfDuties,
+            await CodeAsync(() => Send(new RecordProsecutorSignOffCommand(asked.Id, 1, [knife.Item], Reyes))));
+        Assert.Equal("evidence.sign-off.not-case-officer", (await RefusedAsync(() => OfficerSignsAsync(asked.Id, knife)))[knife.Tag]);
+        await BothSignAsync(asked.Id, knife, coat);
+
+        AsApprover();
+        Assert.Equal(EvidenceDispositionStatus.Requested, (await ApproveAsync(asked.Id, knife)).Status);
+        Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(asked.Id, coat)).Status);
+        var approved = await ReadAsync(asked.Id);
+        Assert.All(approved.Items, i => Assert.Equal((true, "Lt. Price", 2, 0), (i.Decisions.Single().Approved, i.Decisions.Single().DecidedByName, i.SignOffs.Count, i.SignOffsNeeded.Count)));
+
+        // Nothing moved: carrying it out is an act of its own.
+        await using var db = CreateDb();
+        Assert.All(await db.EvidenceItems.ToListAsync(), i => Assert.Equal(EvidenceStatus.InStorage, i.Status));
+        Assert.Equal(2, await db.EvidenceCustodyEvents.CountAsync());
+        // The trail says which items and what was done, and no word anyone typed.
+        var trail = await db.Set<Shared.Infrastructure.Outbox.OutboxMessage>().Where(m => m.Type.Contains(nameof(EvidenceDispositionChangedDomainEvent))).Select(m => m.Content).ToListAsync();
+        Assert.Equal(5, trail.Count);
+        foreach (var word in new[] { "The case is over", "Reyes", "County Attorney", "Zebra", "Incineration" })
+            Assert.DoesNotContain(trail, t => t.Contains(word, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task In_Texas_an_item_can_only_be_kept_with_a_day_to_look_again_which_needs_an_approval_and_no_sign_off()
+    {
+        var drop = await DropLockerAsync();
+        var held = await FreeItemAsync(drop);
+        await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage));
+        UserAgencies[Custodian] = UserAgencies[Approver] = AgencyA;
+        // On hold too: keeping it is what a hold asks for.
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item));
+        foreach (var kind in Enum.GetValues<EvidenceDispositionKind>().Except([EvidenceDispositionKind.Retain]))
+            Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => AskAsync(kind, new EvidenceDispositionTerms("No longer needed."), held.Item)));
+
+        var kept = await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Civil suit may follow."), held.Item);
+        var read = await ReadAsync(kept.Id);
+        Assert.Equal((Today().AddYears(1), (bool?)null, 0), (read.Terms.ReviewOn!.Value, read.NeedsDestructionWitness, read.Items.Single().SignOffsNeeded.Count));
+        AsApprover();
+        Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(kept.Id, held)).Status);
+    }
+
+    [Fact]
+    public async Task An_agency_that_left_Texas_is_offered_no_more_until_its_rules_end()
+    {
+        var held = await StoredItemAsync(await DropLockerAsync(), 900, 800);
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => AskAsync(held)));
+        await DueAsync(ConfigurationKeys.EvidenceFormerStates);
+        await AskAsync(held);
+    }
+
+    // ---- Asking ----
+
+    [Fact]
+    public async Task A_batch_with_an_item_that_may_not_go_asks_for_none_and_says_why_for_each()
+    {
+        var drop = await RoomAsync();
+        var (free, held, recent) = (await OldItemAsync(drop), await OldItemAsync(drop), await StoredItemAsync(drop, 300, 20));
+        var asked = await OldItemAsync(drop);
+        var number = (await AskAsync(asked)).RecordNumber;
+        AsCommander();
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item, Note: "Zebulon's suit."));
+
+        var unknown = Guid.NewGuid();
+        var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            AskAsync(EvidenceDispositionKind.Destroy, Incinerate, free.Item, held.Item, recent.Item, asked.Item, unknown));
+        Assert.Equal(new Dictionary<string, string>
+        {
+            [held.Tag] = EvidenceDispositionCodes.OnHold, [recent.Tag] = EvidenceDispositionCodes.NotEligible,
+            [asked.Tag] = "evidence.disposition.already-requested", [unknown.ToString()] = "evidence.not-found",
+        }, refused.Refusals.ToDictionary(r => r.Item, r => r.Code));
+        Assert.Contains($"disposition request {number}", refused.Message);
+        Assert.DoesNotContain("Zebulon", refused.Message);
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.EvidenceDispositionRequests.CountAsync());
+        Assert.Equal(1, await db.EvidenceDispositionItems.CountAsync());
+    }
+
+    [Fact]
+    public async Task What_is_asked_for_is_named_from_the_agencys_lists_and_said_in_full()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var missing = await Assert.ThrowsAsync<ValidationException>(() => AskAsync(EvidenceDispositionKind.Destroy, Incinerate with { DestructionMethodCode = null }, held.Item));
+        Assert.Equal("Terms.DestructionMethodCode", Assert.Single(missing.Errors).PropertyName);
+        Assert.Equal("evidence.disposition.method", await CodeAsync(() => AskAsync(EvidenceDispositionKind.Destroy, Incinerate with { DestructionMethodCode = "Dynamite" }, held.Item)));
+        Assert.Equal("evidence.party", await CodeAsync(() => AskAsync(EvidenceDispositionKind.TransferPermanently,
+            new EvidenceDispositionTerms("They asked for it.", PartyCode: "Nobody"), held.Item)));
+        await Assert.ThrowsAsync<ValidationException>(() => AskAsync(EvidenceDispositionKind.Destroy, Incinerate));
+        await Assert.ThrowsAsync<ValidationException>(() => AskAsync(EvidenceDispositionKind.Destroy, Incinerate, held.Item, Guid.Empty));
+        AsApprover();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate, [held.Item])));
+    }
+
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("cancelled")]
+    [InlineData("denied")]
+    public async Task An_item_is_on_one_open_request_at_a_time_and_is_free_once_it_leaves(string how)
+    {
+        var drop = await RoomAsync();
+        var (knife, coat) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var first = await AskAsync(knife, coat);
+        Assert.Equal(["evidence.disposition.already-requested"], (await RefusedAsync(() => AskAsync(knife))).Values);
+        switch (how)
+        {
+            case "removed":
+                AsCustodian(Custodian2);
+                await Send(new RemoveDispositionItemsCommand(first.Id, [knife.Item]));
+                break;
+            case "cancelled":
+                AsApprover(); // who may not decide it still may
+                await Send(new CancelEvidenceDispositionCommand(first.Id, "Asked for by mistake."));
+                break;
+            default:
+                AsApprover();
+                await DenyAsync(first.Id, knife);
+                break;
+        }
+        var second = await AskAsync(knife);
+        Assert.Equal(how == "cancelled" ? 0 : 1, (await ReadAsync(first.Id)).Items.Count(i => i.State == EvidenceDispositionItemState.Open));
+        // Only a denial follows the item to its next request, with its words.
+        var earlier = (await ReadAsync(second.Id)).Items.Single().EarlierDenials;
+        Assert.Equal(how == "denied" ? [(first.RecordNumber, "Xylophone: not yet.")] : [], earlier.Select(d => (d.RequestNumber, d.Note!)));
+    }
+
+    [Fact]
+    public async Task Of_two_requests_for_an_item_at_the_same_moment_one_is_told_to_read_again()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        AsCustodian();
+        // The second is asked for after the first has seen that the item is free.
+        _atRead.Once("EvidenceHoldReleases", () => Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate, [held.Item])));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => AskAsync(held));
+        Assert.True(_atRead.Ran);
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.EvidenceDispositionRequests.CountAsync());
+    }
+
+    // ---- Asked again at each step ----
+
+    [Fact]
+    public async Task A_hold_placed_or_a_report_opened_after_the_sign_offs_stops_the_approval_and_not_a_denial()
+    {
+        var drop = await RoomAsync();
+        var (knife, coat, bag) = (await OldItemAsync(drop), await OldItemAsync(drop), await OldItemAsync(drop));
+        var asked = await AskAsync(knife, coat, bag);
+        await BothSignAsync(asked.Id, knife, coat, bag);
+        AsCommander();
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, knife.Item));
+        await SetStatusAsync<Incident>(coat.Incident, RecordStatus.Open);
+
+        AsApprover();
+        Assert.Equal(new Dictionary<string, string> { [knife.Tag] = EvidenceDispositionCodes.OnHold, [coat.Tag] = EvidenceDispositionCodes.OnHold },
+            await RefusedAsync(() => ApproveAsync(asked.Id, knife, coat, bag)));
+        var shown = (await ReadAsync(asked.Id)).Items.ToDictionary(i => i.TagNumber, i => string.Join(",", i.Blockers));
+        Assert.Equal((EvidenceDispositionCodes.OnHold, $"{EvidenceDispositionCodes.OnHold},{EvidenceDispositionCodes.NotEligible}", ""), (shown[knife.Tag], shown[coat.Tag], shown[bag.Tag]));
+        await DenyAsync(asked.Id, knife, coat);
+        Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(asked.Id, bag)).Status);
+    }
+
+    [Fact]
+    public async Task A_hold_placed_between_the_check_and_the_approvals_save_makes_the_approval_fail()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        await BothSignAsync(asked.Id, held);
+        AsApprover();
+        // The chain of custody is read after the holds.
+        _atRead.Once("OldCustodyReason", async () =>
+        {
+            AsCommander();
+            await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item));
+            AsApprover();
+        });
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ApproveAsync(asked.Id, held));
+        Assert.True(_atRead.Ran);
+        await using var db = CreateDb();
+        Assert.Empty(await db.EvidenceDispositionDecisions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Two_acts_on_one_request_at_the_same_moment_do_not_both_stand()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        await BothSignAsync(asked.Id, held);
+        AsApprover();
+        _atRead.Once("EvidenceHoldReleases", async () =>
+        {
+            AsCustodian();
+            await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate with { DestructionMethodCode = "Smelting" }));
+            AsApprover();
+        });
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ApproveAsync(asked.Id, held));
+        Assert.Equal((EvidenceDispositionStatus.Requested, 2, 0), ((await ReadAsync(asked.Id)).Status, (await ReadAsync(asked.Id)).TermsVersion, (await ReadAsync(asked.Id)).Items.Single().Decisions.Count));
+    }
+
+    [Fact]
+    public async Task Changed_terms_set_the_sign_offs_aside_and_whoever_read_the_old_ones_is_told()
+    {
+        var drop = await RoomAsync();
+        var (knife, coat) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var asked = await AskAsync(knife);
+        AsCommander();
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate, AddTags: [coat.Tag]));
+        await BothSignAsync(asked.Id, knife, coat);
+
+        AsCustodian();
+        Assert.Equal(1, (await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate with { Reason = " The case is over. " }))).TermsVersion);
+        Assert.Equal(2, (await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate with { DestructionMethodCode = "Smelting" }))).TermsVersion);
+        AsApprover();
+        Assert.Equal(EvidenceDispositionCodes.TermsChanged, await CodeAsync(() => ApproveAsync(asked.Id, knife)));
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal(("Smelting", "Incineration"), (read.Terms.DestructionMethodCode, Assert.Single(read.EarlierTerms).DestructionMethodCode));
+        Assert.All(read.Items, i => Assert.Equal((2, true), (i.SignOffsNeeded.Count, i.SignOffs.All(s => !s.Stands))));
+        var late = await OldItemAsync(drop);
+        AsCustodian();
+        Assert.Equal(EvidenceDispositionRequest.ItemsFixedCode, await CodeAsync(() =>
+            Send(new ChangeDispositionRequestCommand(asked.Id, 2, Incinerate with { DestructionMethodCode = "Smelting" }, [late.Item]))));
+    }
+
+    // ---- Sign-offs ----
+
+    [Fact]
+    public async Task The_sign_offs_the_agency_asks_for_are_loosened_in_thirty_days_and_the_rules_ask_for_theirs_whatever_it_says()
+    {
+        var drop = await RoomAsync();
+        var (knife, sample, old) = (await OldItemAsync(drop), await OldItemAsync(drop, EvidenceRetentionClasses.Biological), await StoredItemAsync(drop, 900, closedDaysAgo: null));
+        await SetAsync(ConfigurationKeys.EvidenceDispositionSignOffs, "None");
+        var asked = await AskAsync(knife, sample, old);
+        async Task<Dictionary<string, string>> NeededAsync() => (await ReadAsync(asked.Id)).Items.ToDictionary(i => i.TagNumber, i => string.Join(",", i.SignOffsNeeded));
+        Assert.All((await NeededAsync()).Values, n => Assert.Equal("CaseOfficer,Prosecutor", n));
+
+        await DueAsync(ConfigurationKeys.EvidenceDispositionSignOffsPending);
+        // Kept until a sign-off: the prosecutor's. Closed before that time was kept, so no day comes: both.
+        Assert.Equal(new Dictionary<string, string> { [knife.Tag] = "", [sample.Tag] = "Prosecutor", [old.Tag] = "CaseOfficer,Prosecutor" }, await NeededAsync());
+        AsApprover();
+        Assert.Equal([sample.Tag, old.Tag], (await RefusedAsync(() => ApproveAsync(asked.Id, knife, sample, old))).Keys);
+        await ApproveAsync(asked.Id, knife);
+
+        // Asked for again, it is at once.
+        await SetAsync(ConfigurationKeys.EvidenceDispositionSignOffs, "CaseOfficer");
+        AsCustodian();
+        Assert.Equal("CaseOfficer,Prosecutor", (await NeededAsync())[sample.Tag]);
+    }
+
+    [Fact]
+    public async Task What_was_once_held_as_evidence_is_signed_off_and_what_never_was_is_not()
+    {
+        var drop = await RoomAsync();
+        var (once, never) = (await OldItemAsync(drop), await StoredItemAsync(drop, 900, 800, reason: EvidenceCustodyReason.FoundProperty));
+        AsCustodian();
+        var request = await Send(new RequestReclassificationCommand(once.Item, EvidenceCustodyReason.Safekeeping, EvidenceCategories.GeneralEvidence, "Owner identified."));
+        AsApprover();
+        await Send(new ConfirmReclassificationCommand(once.Item, request.EventId, Confirm: true));
+        // An approver's part in the item, and no custodian's: they still decide it.
+        var asked = await AskAsync(once, never);
+        AsApprover();
+        var read = (await ReadAsync(asked.Id)).Items.ToDictionary(i => i.TagNumber);
+        Assert.Equal((2, 0), (read[once.Tag].SignOffsNeeded.Count, read[never.Tag].SignOffsNeeded.Count));
+        Assert.True(read[once.Tag].CallerMayDecide);
+    }
+
+    [Fact]
+    public async Task The_case_officer_is_the_investigator_of_the_reports_case_and_else_whoever_answers_for_the_report()
+    {
+        var drop = await RoomAsync();
+        var (written, answered, investigated) = (await OldItemAsync(drop), await OldItemAsync(drop), await OldItemAsync(drop));
+        async Task AnswersAsync(Guid incident, Guid officer)
+        {
+            await using var db = CreateDb();
+            var owner = OfficerOwner.Of(await db.Incidents.SingleAsync(i => i.Id == incident));
+            db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(owner, OfficerOfRecordRoles.Reporting, officer, "Someone", null, 0, Commander, Now));
+            await db.SaveChangesAsync();
+        }
+        async Task InvestigatesAsync(Guid incident, Guid officer)
+        {
+            AsCommander();
+            var caseId = await CaseAsync(incident, CaseStatus.Unassigned);
+            await using var db = CreateDb();
+            (await db.Cases.SingleAsync(c => c.Id == caseId)).Assign(officer, null, null, Commander, Now);
+            await db.SaveChangesAsync();
+            await SetCaseStatusAsync(caseId, CaseStatus.Closed);
+            var closed = DaysAgo(400);
+            await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.ClosedAtUtc, closed));
+        }
+        await AnswersAsync(answered.Incident, Reader);
+        await AnswersAsync(investigated.Incident, Reader);
+        await InvestigatesAsync(investigated.Incident, Detective);
+
+        var asked = await AskAsync(written, answered, investigated);
+        foreach (var (user, own) in new[] { (Commander, written), (Reader, answered), (Detective, investigated) })
+        {
+            As(user, RoleNames.Officer);
+            Assert.Equal([own.Tag], (await ReadAsync(asked.Id)).Items.Where(i => i.IsCaseOfficer).Select(i => i.TagNumber));
+            Assert.Equal(1, (await Send(new GetEvidenceDispositionsPageQuery(AwaitingMySignOff: true))).TotalCount);
+            Assert.Equal(new[] { written, answered, investigated }.Except([own]).Select(h => h.Tag).Order(),
+                (await RefusedAsync(() => OfficerSignsAsync(asked.Id, written, answered, investigated))).Keys.Order());
+            await OfficerSignsAsync(asked.Id, own);
+            Assert.Equal(0, (await Send(new GetEvidenceDispositionsPageQuery(AwaitingMySignOff: true))).TotalCount);
+        }
+    }
+
+    [Fact]
+    public async Task An_arrests_evidence_is_its_incidents_investigators_to_sign_for()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var incident = await CreateIncidentAsync();
+        var arrest = await ArrestAsync(incident);
+        var property = await PropertyAsync();
+        var entry = await EntryAsync(InvolvementOwnerTypes.Arrest, arrest, property);
+        var taken = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Arrest, arrest, entry, EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop));
+        await AlterItemAsync(taken.Id, s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage));
+        var caseId = await CaseAsync(incident, CaseStatus.Unassigned);
+        await using (var db = CreateDb())
+        {
+            (await db.Cases.SingleAsync(c => c.Id == caseId)).Assign(Detective, null, null, Commander, Now);
+            await db.SaveChangesAsync();
+        }
+        // Everything is still open: to a court it goes all the same.
+        var asked = await AskAsync(EvidenceDispositionKind.TransferPermanently, new EvidenceDispositionTerms("The court keeps it.", PartyCode: EvidenceParties.Court), taken.Id);
+        As(Detective, RoleNames.Investigator);
+        Assert.True((await ReadAsync(asked.Id)).Items.Single().IsCaseOfficer);
+        AsCommander();
+        Assert.False((await ReadAsync(asked.Id)).Items.Single().IsCaseOfficer); // who wrote both, and has an investigator in their place
+    }
+
+    [Fact]
+    public async Task A_supervisor_signs_for_a_case_officer_who_left_and_for_no_other()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        void AsBoss(params string[] without)
+        {
+            ActAs(Boss, AgencyA);
+            ActWith(RolePermissions.For(RoleNames.InvestigationsSupervisor).Except(without).ToHashSet());
+        }
+        async Task<bool> SignsAsync()
+        {
+            try
+            {
+                await OfficerSignsAsync(asked.Id, held);
+                return true;
+            }
+            catch (EvidenceBatchRefusedException refused) when (refused.Refusals.Single().Code == "evidence.sign-off.not-case-officer")
+            {
+                return false;
+            }
+        }
+        // Active, and one the directory leaves out while they still belong to the agency.
+        AsBoss();
+        _directory[Commander] = true;
+        Assert.False(await SignsAsync());
+        _directory[Commander] = false;
+        AsBoss(Permissions.CaseSupervise);
+        Assert.False(await SignsAsync());
+        AsBoss();
+        Assert.True(await SignsAsync());
+        Assert.True((await ReadAsync(asked.Id)).Items.Single().SignOffs.Single().ForOfficerWhoLeft);
+        // And whoever signed for them does not decide it.
+        ActWith(RolePermissions.For(RoleNames.InvestigationsSupervisor).Append(Permissions.EvidenceApproveDisposition).ToHashSet());
+        Assert.Equal(EvidenceDispositionCodes.SeparationOfDuties, (await RefusedAsync(() => DenyAsync(asked.Id, held)))[held.Tag]);
+    }
+
+    // ---- Separation of duties, from what people really did ----
+
+    [Theory]
+    [InlineData("asked for it")]
+    [InlineData("changed what is asked for")]
+    [InlineData("moved it")]
+    [InlineData("recorded the prosecutor's sign-off on an earlier request")]
+    [InlineData("lifted a hold on it")]
+    [InlineData("lifted a hold on its report")]
+    [InlineData("lifted a hold on a report it was since taken off")]
+    [InlineData("released its voided report")]
+    [InlineData("recorded the end of a prosecution")]
+    [InlineData("recorded the end of a prosecution of an arrest since unlinked")]
+    [InlineData("ended the link that held it")]
+    public async Task Whoever_had_a_part_in_an_item_neither_approves_nor_denies_it_whatever_they_hold(string part)
+    {
+        var drop = await RoomAsync();
+        var (held, other) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        void AsThem()
+        {
+            ActAs(Approver, AgencyA);
+            ActWith(Everything); // an administrator's, and more
+        }
+        var asks = part == "asked for it" ? Approver : Custodian;
+        switch (part)
+        {
+            case "moved it":
+                await using (var db = CreateDb())
+                {
+                    var shelf = await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA && !l.IsTemporary && l.IsActive).Select(l => l.Id).FirstAsync();
+                    AsThem();
+                    await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, [held.Item], LocationId: shelf));
+                }
+                break;
+            case "recorded the prosecutor's sign-off on an earlier request":
+                var earlier = await AskAsync(held);
+                AsThem();
+                await Send(new RecordProsecutorSignOffCommand(earlier.Id, 1, [held.Item], Reyes));
+                await Send(new CancelEvidenceDispositionCommand(earlier.Id, "Asked for by mistake."));
+                break;
+            case "lifted a hold on it":
+                AsCommander();
+                var onItem = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item));
+                AsThem();
+                await Send(new LiftEvidenceHoldCommand(onItem, "The suit settled."));
+                break;
+            case "lifted a hold on its report":
+                AsCommander();
+                var onReport = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: held.Incident));
+                AsThem();
+                await Send(new LiftEvidenceHoldCommand(onReport, "The suit settled."));
+                break;
+            case "lifted a hold on a report it was since taken off":
+                AsCommander();
+                var second = await CreateIncidentAsync();
+                var entry = await EntryAsync(InvolvementOwnerTypes.Incident, second, held.Property);
+                var onSecond = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: second));
+                AsThem();
+                await Send(new LiftEvidenceHoldCommand(onSecond, "The suit settled."));
+                await DeletedAsync<PropertyInvolvement>(entry); // as an entry taken off before the item was evidence is
+                break;
+            case "released its voided report":
+                await SetStatusAsync<Incident>(held.Incident, RecordStatus.Voided);
+                AsThem();
+                await Send(new ReleaseDerivedHoldCommand(EvidenceHoldReleaseKind.VoidedReport, InvolvementOwnerTypes.Incident, held.Incident, "Entered twice."));
+                break;
+            case "recorded the end of a prosecution":
+            case "recorded the end of a prosecution of an arrest since unlinked":
+            case "ended the link that held it":
+                var arrest = await ArrestAsync(held.Incident);
+                await BackdateArrestAsync(arrest);
+                if (part == "ended the link that held it")
+                {
+                    AsThem();
+                    await Send(new AcquireArrestLockCommand(arrest));
+                    await Send(new UnlinkArrestFromIncidentCommand(arrest, held.Incident));
+                    break;
+                }
+                AsThem();
+                await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest, Today().AddDays(-700));
+                if (part.EndsWith("unlinked", StringComparison.Ordinal))
+                {
+                    AsCommander();
+                    await Send(new AcquireArrestLockCommand(arrest));
+                    await Send(new UnlinkArrestFromIncidentCommand(arrest, held.Incident));
+                }
+                break;
+        }
+
+        // Kept, not destroyed: what is asked here is only who decides.
+        ActAs(asks, AgencyA);
+        ActWith(asks == Approver ? Everything : RolePermissions.For(RoleNames.EvidenceTechnician));
+        var keep = new EvidenceDispositionTerms("Civil suit may follow.");
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Retain, keep, [held.Item, other.Item]));
+        var version = 1;
+        if (part == "changed what is asked for")
+        {
+            AsThem();
+            await Send(new ChangeDispositionRequestCommand(asked.Id, 1, keep with { Reason = "A suit was filed." }));
+            AsCustodian();
+            version = (await Send(new ChangeDispositionRequestCommand(asked.Id, 2, keep))).TermsVersion;
+        }
+
+        AsThem();
+        // Whoever asked did so for both; any other part was in one item alone.
+        var both = part is "asked for it" or "changed what is asked for";
+        Assert.Equal(both ? [] : [other.Tag], (await ReadAsync(asked.Id)).Items.Where(i => i.CallerMayDecide).Select(i => i.TagNumber));
+        foreach (var approve in new[] { true, false })
+            Assert.Equal(new Dictionary<string, string> { [held.Tag] = EvidenceDispositionCodes.SeparationOfDuties },
+                await RefusedAsync(() => Send(new DecideEvidenceDispositionCommand(asked.Id, version, approve, [held.Item], "Not for me."))));
+
+        AsApprover(Approver2);
+        Assert.Equal(EvidenceDispositionStatus.Approved,
+            (await Send(new DecideEvidenceDispositionCommand(asked.Id, version, true, [held.Item, other.Item]))).Status);
+    }
+
+    // ---- An order of the register ----
+
+    [Fact]
+    public async Task An_order_is_the_basis_only_of_what_it_covers_and_only_for_who_may_open_the_register()
+    {
+        var drop = await RoomAsync();
+        var (covered, not) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, covered.Incident, CourtOrders.Remove);
+        var naming = Incinerate with { CourtOrderId = order };
+        Assert.Equal([EvidenceDispositionCodes.OnHold], (await RefusedAsync(() => AskAsync(covered))).Values);
+
+        // The technician may not open the register, so an order that is there and one that is not are the same to them.
+        var there = await Assert.ThrowsAsync<DomainException>(() => AskAsync(EvidenceDispositionKind.Destroy, naming, covered.Item));
+        var notThere = await Assert.ThrowsAsync<DomainException>(() => AskAsync(EvidenceDispositionKind.Destroy, naming with { CourtOrderId = Guid.NewGuid() }, covered.Item));
+        Assert.Equal((EvidenceDispositionCodes.Order, there.Message), (there.Code, notThere.Message));
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        Assert.Equal(new Dictionary<string, string> { [not.Tag] = EvidenceDispositionCodes.Order },
+            await RefusedAsync(() => Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, naming, [covered.Item, not.Item]))));
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, naming, [covered.Item]));
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((order, false, 0), (read.Terms.CourtOrderId!.Value, read.PartNotShown, read.Items.Single().Blockers.Count));
+
+        // Whoever may not open it learns only that something is out of their sight, and that the item is on hold, as any reader does.
+        await BothSignAsync(asked.Id, covered);
+        As(Approver, RoleNames.Supervisor);
+        ActWith(RolePermissions.For(RoleNames.Supervisor).Except([Permissions.CourtOrderRead]).ToHashSet());
+        var unseen = await ReadAsync(asked.Id);
+        Assert.Equal(((Guid?)null, false, true, false), (unseen.Terms.CourtOrderId, unseen.Terms.OrderDirectsDisposition, unseen.PartNotShown, unseen.Items.Single().CallerMayDecide));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], unseen.Items.Single().Blockers);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => ApproveAsync(asked.Id, covered)));
+
+        As(Approver, RoleNames.Supervisor, Permissions.CourtOrderRead);
+        // Withdrawn, the order holds nothing and is no basis any more.
+        await EndOrderAsync(order);
+        Assert.Equal([EvidenceDispositionCodes.Order], (await RefusedAsync(() => ApproveAsync(asked.Id, covered))).Values);
+        await using (var db = CreateDb())
+        {
+            var again = await db.CourtOrders.SingleAsync(o => o.Id == order);
+            db.Entry(again).Property(o => o.Status).CurrentValue = CourtOrders.Received;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(asked.Id, covered)).Status);
+    }
+
+    // ---- Who is shown what ----
+
+    [Fact]
+    public async Task A_request_is_shown_to_who_sees_an_item_of_it_without_the_words_and_part_of_it_cannot_be_decided()
+    {
+        var drop = await RoomAsync();
+        var (open, secret) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var asked = await AskAsync(open, secret);
+        var alone = await AskAsync(await OldItemAsync(drop));
+        await ProsecutorSignsAsync(asked.Id, open, secret);
+        await RestrictAsync(secret.Incident);
+        await using (var db = CreateDb())
+        {
+            var other = (await db.EvidenceDispositionItems.SingleAsync(i => i.EvidenceDispositionRequestId == alone.Id)).EvidenceItemId;
+            await RestrictAsync((await db.EvidenceItems.SingleAsync(i => i.Id == other)).OwnerId);
+        }
+
+        As(Reader, RoleNames.Officer);
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((open.Tag, true, true), (Assert.Single(read.Items).TagNumber, read.PartNotShown, read.WordsWithheld));
+        Assert.Equal((null, "Incineration"), (read.Terms.Reason, read.Terms.DestructionMethodCode));
+        var signed = Assert.Single(read.Items[0].SignOffs);
+        Assert.Equal((EvidenceSignOffKind.Prosecutor, null, null, null), (signed.Kind, signed.ProsecutorName, signed.ProsecutorOffice, signed.DocumentReference));
+        Assert.Null(await Send(new GetEvidenceDispositionQuery(alone.Id)));
+        var listed = Assert.Single((await Send(new GetEvidenceDispositionsPageQuery())).Items);
+        Assert.Equal((asked.Id, 1), (listed.Id, listed.ItemCount));
+        // A filter by an item they may not see says nothing of it.
+        Assert.Equal((1, 0), ((await Send(new GetEvidenceDispositionsPageQuery(ItemId: open.Item))).TotalCount, (await Send(new GetEvidenceDispositionsPageQuery(ItemId: secret.Item))).TotalCount));
+
+        AsApprover();
+        Assert.False((await ReadAsync(asked.Id)).WordsWithheld);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => DenyAsync(asked.Id, open)));
+        // Named, the other item is one that does not exist.
+        As(Reader, RoleNames.Officer);
+        Assert.Equal("evidence.not-found", (await RefusedAsync(() => OfficerSignsAsync(asked.Id, secret)))[secret.Item.ToString()]);
+        // Its case officer signs for it, whether they may see it or not, and reads the words that concern them.
+        ActAs(Commander, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer));
+        Assert.False((await ReadAsync(asked.Id)).WordsWithheld);
+        await OfficerSignsAsync(asked.Id, open, secret);
+
+        ActAs(Approver, AgencyB);
+        ActWith(Everything);
+        Assert.Null(await Send(new GetEvidenceDispositionQuery(asked.Id)));
+        Assert.Empty((await Send(new GetEvidenceDispositionsPageQuery())).Items);
+        Assert.Equal("Evidence disposition record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => DenyAsync(asked.Id, open))).Message);
+    }
+
+    [Fact]
+    public async Task The_list_filters_by_status_and_kind_and_sorts_by_day_or_number()
+    {
+        var drop = await RoomAsync();
+        var first = await AskAsync(await OldItemAsync(drop));
+        var second = await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Civil suit may follow."), (await OldItemAsync(drop)).Item);
+        AsApprover();
+        await Send(new CancelEvidenceDispositionCommand(first.Id, "Asked for by mistake."));
+        async Task<Guid[]> ListAsync(GetEvidenceDispositionsPageQuery query) => (await Send(query)).Items.Select(i => i.Id).ToArray();
+        Assert.Equal([second.Id, first.Id], await ListAsync(new()));
+        Assert.Equal([first.Id, second.Id], await ListAsync(new(SortField: EvidenceDispositionSortFields.Number, SortDescending: false)));
+        Assert.Equal([first.Id], await ListAsync(new(Status: EvidenceDispositionStatus.Cancelled)));
+        Assert.Equal([second.Id], await ListAsync(new(Kind: EvidenceDispositionKind.Retain)));
+        await Assert.ThrowsAsync<ValidationException>(() => ListAsync(new(SortField: "reason")));
+        // Keeping an item asks for nobody's sign-off, so it waits for no case officer.
+        AsCommander();
+        Assert.Empty(await ListAsync(new(AwaitingMySignOff: true)));
+    }
+}

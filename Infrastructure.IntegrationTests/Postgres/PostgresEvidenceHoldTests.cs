@@ -22,7 +22,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// hold runs there and finds each; and a hold placed after an item was read fails the save that read it. The rules themselves are
 /// <c>EvidenceHoldFlowTests</c>'.
 /// </summary>
-public sealed class PostgresEvidenceHoldTests : IDisposable
+public sealed partial class PostgresEvidenceHoldTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 12, 20, 15, 0, 0, DateTimeKind.Utc);
     private static readonly EvidencePerson Commander = new(Guid.NewGuid(), "Commander Osei", null);

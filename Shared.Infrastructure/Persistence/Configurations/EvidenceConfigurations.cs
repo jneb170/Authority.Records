@@ -200,7 +200,6 @@ internal sealed class EvidenceInventoryConfiguration : IEntityTypeConfiguration<
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.RowVersion).IsConcurrencyToken();
-        // 70000 is left for the disposition requests (1.11 PR 5a).
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
                .UseIdentityByDefaultColumn()
@@ -342,6 +341,136 @@ internal sealed class EvidenceHoldReleaseConfiguration : IEntityTypeConfiguratio
         // Of two people lifting one hold at once, the second is refused (AppDbContext.IsHoldLiftRace).
         builder.HasIndex(x => x.EvidenceHoldId).IsUnique();
         builder.HasIndex(x => new { x.AgencyId, x.OwnerId });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>
+/// A request to dispose of evidence, or to keep it (roadmap 1.11, D14): never deleted. What is on it are rows of their own, written only
+/// through it and never cascaded.
+/// </summary>
+internal sealed class EvidenceDispositionRequestConfiguration : IEntityTypeConfiguration<EvidenceDispositionRequest>
+{
+    public void Configure(EntityTypeBuilder<EvidenceDispositionRequest> builder)
+    {
+        builder.ToTable("EvidenceDispositionRequests");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
+        builder.Property(x => x.RecordNumber)
+               .ValueGeneratedOnAdd()
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 90000);
+        builder.HasIndex(x => x.RecordNumber).IsUnique();
+
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.RequestedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.CancelledByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.CancelReason).HasMaxLength(EvidenceDispositionRequest.NoteMaxLength);
+        builder.Ignore(x => x.Terms);
+        builder.Ignore(x => x.IsClosed);
+        builder.Ignore(x => x.OpenItemIds);
+
+        builder.HasMany(x => x.TermsVersions).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(x => x.SignOffs).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(x => x.Decisions).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(x => x.TermsVersions).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(x => x.SignOffs).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(x => x.Decisions).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasIndex(x => new { x.AgencyId, x.Status });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.RequestedAtUtc });
+    }
+}
+
+/// <summary>What a disposition request asks for, one insert-only row for each version (roadmap 1.11, D14).</summary>
+internal sealed class EvidenceDispositionTermsVersionConfiguration : IEntityTypeConfiguration<EvidenceDispositionTermsVersion>
+{
+    public void Configure(EntityTypeBuilder<EvidenceDispositionTermsVersion> builder)
+    {
+        builder.ToTable("EvidenceDispositionTerms");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Reason).HasMaxLength(EvidenceDispositionTerms.ReasonMaxLength).IsRequired();
+        builder.Property(x => x.PartyCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.PartyReference).HasMaxLength(EvidenceCustodyEvent.ExternalReferenceMaxLength);
+        builder.Property(x => x.DestructionMethodCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Ignore(x => x.Terms);
+
+        builder.HasOne<CourtOrder>().WithMany().HasForeignKey(x => x.CourtOrderId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.Version }).IsUnique();
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>An item on a disposition request (roadmap 1.11, D14): never deleted, and open on one request at most.</summary>
+internal sealed class EvidenceDispositionItemConfiguration : IEntityTypeConfiguration<EvidenceDispositionItem>
+{
+    /// <summary>The filter of the one-open-request index, in PostgreSQL SQL, which SQLite (the tests) reads too.</summary>
+    public const string OpenFilter = "\"State\" = 'Open'";
+
+    /// <summary>Of two people asking for one item at once, the second is refused by it (<c>AppDbContext.IsDispositionItemRace</c>).</summary>
+    public const string OpenItemIndex = "IX_EvidenceDispositionItems_EvidenceItemId_Open";
+
+    public void Configure(EntityTypeBuilder<EvidenceDispositionItem> builder)
+    {
+        builder.ToTable("EvidenceDispositionItems");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.State).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.EndedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.EvidenceItemId, OpenItemIndex).IsUnique().HasFilter(OpenFilter);
+        builder.HasIndex(x => x.EvidenceItemId);
+        builder.HasIndex(x => x.EvidenceDispositionRequestId);
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>The sign-offs on a disposition request (roadmap 1.11, D15): insert-only, one of a kind for each item and version of the terms.</summary>
+internal sealed class EvidenceDispositionSignOffConfiguration : IEntityTypeConfiguration<EvidenceDispositionSignOff>
+{
+    public void Configure(EntityTypeBuilder<EvidenceDispositionSignOff> builder)
+    {
+        builder.ToTable("EvidenceSignOffs");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.ProsecutorName).HasMaxLength(EvidenceProsecutorSignOff.NameMaxLength);
+        builder.Property(x => x.ProsecutorOffice).HasMaxLength(EvidenceProsecutorSignOff.NameMaxLength);
+        builder.Property(x => x.DocumentReference).HasMaxLength(EvidenceProsecutorSignOff.DocumentReferenceMaxLength);
+        builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion, x.Kind }).IsUnique();
+        builder.HasIndex(x => x.EvidenceItemId);
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>The decisions on a disposition request (roadmap 1.11, D14): insert-only, one for each item and version of the terms.</summary>
+internal sealed class EvidenceDispositionDecisionConfiguration : IEntityTypeConfiguration<EvidenceDispositionDecision>
+{
+    public void Configure(EntityTypeBuilder<EvidenceDispositionDecision> builder)
+    {
+        builder.ToTable("EvidenceDispositionDecisions");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Note).HasMaxLength(EvidenceDispositionRequest.NoteMaxLength);
+        builder.Property(x => x.DecidedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion }).IsUnique();
+        builder.HasIndex(x => x.EvidenceItemId);
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
 }

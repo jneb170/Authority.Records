@@ -258,6 +258,22 @@ public static class EvidenceRetentionRules
 /// </summary>
 public sealed record EvidenceRetentionCutoffs(DateOnly TakenInBy, DateOnly? EndedBy);
 
+/// <summary>What keeps an item, as far as it has ended: its reports, the cases on them and the prosecutions they lead to.</summary>
+/// <param name="AllEnded">Nothing of it is still open; false too when nothing lists the item.</param>
+/// <param name="AnyTimeUnknown">One closed before its time was kept (22 December 2026), so nobody can count from it.</param>
+/// <param name="LastKnown">The last day one is known to have ended.</param>
+public sealed record EvidenceEnds(bool AllEnded, bool AnyTimeUnknown, DateOnly? LastKnown);
+
+/// <summary>
+/// Where the agency's own rules leave an item (roadmap 1.11, D12), told apart as <see cref="EvidenceRetention.EligibleOn"/>'s null is
+/// not: a disposition is refused while the days still count, but one no day can free is let go by the sign-offs.
+/// </summary>
+/// <param name="FreeOn">The latest day a rule gives; null when none gives one.</param>
+/// <param name="StillCounting">A rule counts from a close that has not come.</param>
+/// <param name="OnSignOff">A rule names no day: the prosecutor's sign-off frees the item.</param>
+/// <param name="CloseTimeUnknown">A rule counts from a close whose time nobody kept: the case officer's and the prosecutor's do.</param>
+public sealed record EvidenceRetentionStanding(DateOnly? FreeOn, bool StillCounting, bool OnSignOff, bool CloseTimeUnknown);
+
 /// <summary>
 /// When evidence may be looked at for disposal (roadmap 1.11, D12 and D13): the date worked out on read, never stored, from the
 /// agency's rules, the law's floors and what the records say. An item on hold is never eligible, whatever its date.
@@ -306,6 +322,33 @@ public static class EvidenceRetention
                 latest = day;
         }
         return latest;
+    }
+
+    /// <summary>
+    /// What the agency's rules say of an item for its disposition. The floors only choose the rules here, as in
+    /// <see cref="RulesFor"/>: whether one has run is asked beside this (<see cref="EvidenceDispositionRules"/>), as an order can set it aside.
+    /// </summary>
+    public static EvidenceRetentionStanding StandingOf(
+        EvidenceCustodyReason reason, string retentionClass, DateOnly takenInOn, EvidenceEnds ends,
+        IReadOnlyDictionary<string, EvidenceRetentionRule> rules, IReadOnlyList<EvidenceRetentionFloor> floors)
+    {
+        var standing = new EvidenceRetentionStanding(null, false, false, false);
+        foreach (var rule in RulesFor(reason, retentionClass, rules, floors))
+        {
+            var from = rule.Trigger switch
+            {
+                EvidenceRetentionTrigger.Intake => takenInOn,
+                EvidenceRetentionTrigger.ReportClosed => ends.LastKnown,
+                _ => null,
+            };
+            var day = from?.AddDays(rule.Days);
+            standing = new EvidenceRetentionStanding(
+                day is null || standing.FreeOn > day ? standing.FreeOn : day,
+                standing.StillCounting || (rule.Trigger == EvidenceRetentionTrigger.ReportClosed && !ends.AllEnded),
+                standing.OnSignOff || rule.Trigger == EvidenceRetentionTrigger.OnSignOff,
+                standing.CloseTimeUnknown || (rule.Trigger == EvidenceRetentionTrigger.ReportClosed && ends.AnyTimeUnknown));
+        }
+        return standing;
     }
 
     /// <summary>

@@ -55,7 +55,7 @@ public static partial class RequestExceptionClassifier
         _ => new { Error = exception.GetType().Name },
     };
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found.", "Evidence item record not found.", "Evidence inventory record not found.", "Evidence hold record not found.", "Digital evidence reference not found." and "Field contact not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found.", "Evidence item record not found.", "Evidence inventory record not found.", "Evidence hold record not found.", "Evidence disposition record not found.", "Digital evidence reference not found." and "Field contact not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     public static bool IsNotFound(string message) => NotFoundMessage().IsMatch(message);
 
@@ -67,6 +67,6 @@ public static partial class RequestExceptionClassifier
     public static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
-    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Digital evidence reference|Field contact|Separation rule|Picklist item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Evidence disposition|Digital evidence reference|Field contact|Separation rule|Picklist item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
     private static partial Regex NotFoundMessage();
 }

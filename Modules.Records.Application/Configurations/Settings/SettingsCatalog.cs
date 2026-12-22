@@ -909,6 +909,47 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.EvidenceDispositionSignOffs,
+            Area = SettingAreas.Evidence,
+            Title = "Sign-offs before evidence is disposed of",
+            Description = "Who signs off each item that is or ever was held as evidence before its disposal can be approved: the case officer, " +
+                          "in their own session, and the prosecutor, by the document they sent. Someone who had no part in the item always " +
+                          "approves it as well. The prosecutor is still asked where the item is held for an open report or a prosecution, where " +
+                          "its retention rule waits for them, and for drugs to be returned. A sign-off added is asked for at once; one taken " +
+                          "out is asked for 30 more days. Needs evidence.manage as well.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = Choices((nameof(EvidenceSignOffKind.CaseOfficer), "Case officer"),
+                                    (nameof(EvidenceSignOffKind.Prosecutor), "Prosecutor")),
+            DefaultFor = _ => EvidenceDispositionSignOffs.DefaultValue,
+            ToCanonical = v => EvidenceDispositionSignOffs.TryParse(v, out var kinds, out _) ? EvidenceDispositionSignOffs.Write(kinds) : v,
+            Check = v => EvidenceDispositionSignOffs.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceDispositionSignOffs}: {error}",
+            ResolveWith = (stored, _state) => EvidenceDispositionSignOffs.Write(EvidenceDispositionSignOffs.FromSetting(stored)),
+            Loosening = new(ConfigurationKeys.EvidenceDispositionSignOffsPending, (from, to, _settings) => EvidenceDispositionSignOffs.Write(
+                EvidenceDispositionSignOffs.WhileLooseningWaits(EvidenceDispositionSignOffs.FromSetting(from), EvidenceDispositionSignOffs.FromSetting(to)))),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceDestructionWitness,
+            Area = SettingAreas.Evidence,
+            Title = "Witness of a destruction",
+            Description = "Whether a second person watches each destruction of evidence and confirms it in their own session: neither the person " +
+                          "who destroys it nor the one who approved it. Asked for at once when switched on; for 30 more days when switched off. " +
+                          "Needs evidence.manage as well.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceDestructionWitness.Required, "A witness confirms each destruction"),
+                                    (EvidenceDestructionWitness.NotRequired, "No witness")),
+            DefaultFor = _ => EvidenceDestructionWitness.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceDestructionWitness, EvidenceDestructionWitness.All),
+            Loosening = new(ConfigurationKeys.EvidenceDestructionWitnessPending, (from, to, _settings) =>
+                EvidenceDestructionWitness.IsRequired(from) || EvidenceDestructionWitness.IsRequired(to)
+                    ? EvidenceDestructionWitness.Required
+                    : EvidenceDestructionWitness.NotRequired),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
             Key = ConfigurationKeys.DigitalEvidenceLinkTemplates,
             Area = SettingAreas.Evidence,
             Title = "Links to digital evidence",
@@ -2513,6 +2554,8 @@ public static class SettingsCatalog
         WaitingSetting(ConfigurationKeys.EvidenceIntakeWitnessPending, "Witnessed intake, the change that waits"),
         WaitingSetting(ConfigurationKeys.EvidenceCategoryClassesPending, "Retention class of each evidence category, the change that waits"),
         WaitingSetting(ConfigurationKeys.EvidenceRetentionRulesPending, "How long evidence is kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceDispositionSignOffsPending, "Sign-offs before evidence is disposed of, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceDestructionWitnessPending, "Witness of a destruction, the change that waits"),
         new()
         {
             Key = ConfigurationKeys.EvidenceFormerStates,

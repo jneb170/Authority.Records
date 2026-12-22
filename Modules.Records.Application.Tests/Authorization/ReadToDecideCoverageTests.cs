@@ -199,6 +199,9 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
                 "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
                 + "withheld from a reader who does not see a report that decides it (D24)."),
+            ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (8,
+                "Who the case officer of an item is (roadmap 1.11, D15), by the case, the officer of record or the author of the report it was taken "
+                + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report."),
 
             // Incidents.
             ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,

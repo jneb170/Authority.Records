@@ -210,6 +210,19 @@ public interface IApplicationDbContext
         => throw new NotSupportedException("This context has no evidence holds.");
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
         => throw new NotSupportedException("This context has no evidence hold releases.");
+
+    /// <summary>
+    /// The requests to dispose of evidence (roadmap 1.11, D14), never deleted, with what is on each: its terms, items, sign-offs and
+    /// decisions, written only through the request. The defaults are for the application tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest> EvidenceDispositionRequests
+        => throw new NotSupportedException("This context has no evidence disposition requests.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem> EvidenceDispositionItems
+        => throw new NotSupportedException("This context has no evidence disposition items.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff> EvidenceSignOffs
+        => throw new NotSupportedException("This context has no evidence disposition sign-offs.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
+        => throw new NotSupportedException("This context has no evidence disposition decisions.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

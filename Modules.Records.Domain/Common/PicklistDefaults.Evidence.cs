@@ -61,6 +61,14 @@ public static partial class PicklistDefaults
                 ("ProsecutorReview",        "Prosecutor review"),
                 ("Photography",             "Photography"),
             ],
+            PicklistTypes.EvidenceDestructionMethod =>
+            [
+                ("Incineration",        "Incineration"),
+                ("Shredding",           "Shredding"),
+                ("Smelting",            "Smelting"),
+                ("ChemicalDestruction", "Chemical destruction"),
+                ("Other",               "Other"),
+            ],
             PicklistTypes.DigitalEvidenceSystem =>
             [
                 ("BodyWornCamera",  "Body-worn camera"),

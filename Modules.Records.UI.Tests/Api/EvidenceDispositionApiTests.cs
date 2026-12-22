@@ -1,0 +1,354 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
+using Shared.Infrastructure.Persistence;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// Requests to dispose of evidence through the HTTP API (roadmap 1.11 PR 5a, D14 and D15) over the real host: a destruction asked for,
+/// signed off by the case officer and for the prosecutor, and approved by someone else; what is refused, with each item's rule; the version
+/// of the terms a client read; items taken off and a request cancelled; who may do and read what, by role; every route's 401, 403 and 400
+/// without the antiforgery token; a field missing or wrong as a 400 on it; another agency's request not found; and every route refused
+/// with the module switched off. Who may decide what is <c>EvidenceHoldFlowTests</c>' in the integration tests. Each test uses an agency of its own.
+/// </summary>
+public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string Dispositions = "/api/v1/evidence-dispositions";
+    private static readonly object Shred = new { reason = "Marigold is over.", destructionMethodCode = "Shredding" };
+    private static readonly DateTime LongAgo = new(2026, 2, 2, 17, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// An agency in a state with no evidence rules of its own, with an item from a report closed long ago: the investigator who wrote it is its
+    /// case officer, one technician asks, another records what the prosecutor sent, and a supervisor decides.
+    /// </summary>
+    private sealed record Agency(Guid Id, ApiClient CaseOfficer, ApiClient Tech, TestAccount TechAccount, ApiClient OtherTech, ApiClient Approver,
+        TestAccount ApproverAccount, Guid Item, string Tag) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var client in new[] { CaseOfficer, Tech, OtherTech, Approver })
+                client.Dispose();
+        }
+    }
+
+    private async Task<Agency> NewAgencyAsync(string state = "OK")
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.AgencyState, state);
+        var seized = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "6", "Seized");
+        var techAccount = await host.CreateUserAsync(RoleNames.EvidenceTechnician, agency);
+        var tech = await host.SignedInAsync(techAccount);
+        await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
+        var locker = (await JsonAsync(await tech.GetAsync("/api/v1/evidence-locations"))).EnumerateArray()
+            .Single(l => l.GetProperty("code").GetString() == "MAIN-DROP").GetProperty("id").GetGuid();
+        var investigator = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Investigator, agency));
+        var incident = await CreateIncidentAsync(investigator);
+        var linked = await JsonAsync(await investigator.PostAsync($"/api/v1/incidents/{incident}/property",
+            new { propertyItemId = await CreatePropertyItemAsync(investigator), roleId = seized }), HttpStatusCode.Created);
+        var taken = await JsonAsync(await investigator.PostAsync("/api/v1/evidence", new
+        {
+            ownerId = incident, entryId = linked.GetProperty("involvementId").GetGuid(), custodyReason = "Evidence", categoryCode = "GeneralEvidence",
+            values = new { quantity = 1, packagingCode = "PaperBag" }, dropOffLocationId = locker,
+        }), HttpStatusCode.Created);
+        var item = taken.GetProperty("id").GetGuid();
+        await host.SetIncidentStatusAsync(incident, RecordStatus.Closed);
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident).ExecuteUpdateAsync(s => s.SetProperty(i => i.ClosedAtUtc, LongAgo));
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.Status, EvidenceStatus.InStorage).SetProperty(i => i.SubmittedAtUtc, LongAgo));
+        }
+        var approver = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        return new Agency(agency, investigator, tech, techAccount, await host.SignedInAsync(await host.CreateUserAsync(RoleNames.EvidenceTechnician, agency)),
+            await host.SignedInAsync(approver), approver, item, taken.GetProperty("tagNumber").GetString()!);
+    }
+
+    private static async Task<string?> CodeAsync(HttpResponseMessage response, HttpStatusCode expected) => Problem.Code(await Problem.ReadAsync(response, expected));
+
+    private static async Task<Guid> AskedAsync(Agency agency) => (await JsonAsync(
+        await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+    private static object OfficerSigns(Agency agency, int version = 1) => new { kind = "CaseOfficer", termsVersion = version, itemIds = new[] { agency.Item } };
+
+    private static object ProsecutorSigns(Agency agency, int version = 1) => new
+    {
+        kind = "Prosecutor", termsVersion = version, itemIds = new[] { agency.Item }, prosecutorName = "Quincy Reyes", prosecutorOffice = "Heliotrope County Attorney",
+        signedOn = "2026-12-01", documentReference = "Letter 26-114",
+    };
+
+    private static object Decides(Agency agency, bool approve, int version = 1, string? note = null) => new { termsVersion = version, approve, itemIds = new[] { agency.Item }, note };
+
+    /// <summary>The one refusal of a batch: the item as it was named, and the rule's code.</summary>
+    private static async Task<(string? Item, string? Code)> RefusalAsync(HttpResponseMessage response)
+    {
+        var refusal = Assert.Single((await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)).GetProperty("refusals").EnumerateArray());
+        return (refusal.GetProperty("item").GetString(), refusal.GetProperty("code").GetString());
+    }
+
+    private static JsonElement ItemOf(JsonElement disposition) => Assert.Single(disposition.GetProperty("items").EnumerateArray());
+
+    private static List<string?> Strings(JsonElement list) => list.EnumerateArray().Select(s => s.GetString()).ToList();
+
+    private static async Task<List<Guid>> ListAsync(ApiClient client, string query = "") => (await JsonAsync(await client.GetAsync(Dispositions + query)))
+        .GetProperty("items").EnumerateArray().Select(d => d.GetProperty("id").GetGuid()).ToList();
+
+    [Fact]
+    public async Task A_destruction_is_asked_for_signed_off_and_approved_and_no_word_of_it_is_in_the_audit_rows()
+    {
+        using var agency = await NewAgencyAsync();
+        var response = await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, tags = new[] { agency.Tag.ToLowerInvariant() } });
+        var opened = await JsonAsync(response, HttpStatusCode.Created);
+        var id = opened.GetProperty("id").GetGuid();
+        Assert.Equal((1, 1, $"{Dispositions}/{id}"), (opened.GetProperty("termsVersion").GetInt32(), opened.GetProperty("itemCount").GetInt32(), response.Headers.Location!.OriginalString));
+
+        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"));
+        Assert.Equal(("Destroy", "Requested", "Shredding", true), (read.GetProperty("kind").GetString(), read.GetProperty("status").GetString(),
+            read.GetProperty("terms").GetProperty("destructionMethodCode").GetString(), read.GetProperty("needsDestructionWitness").GetBoolean()));
+        var item = ItemOf(read);
+        Assert.Equal((agency.Item, agency.Tag, "Open", false), (item.GetProperty("itemId").GetGuid(), item.GetProperty("tagNumber").GetString(),
+            item.GetProperty("state").GetString(), item.GetProperty("callerMayDecide").GetBoolean()));
+        Assert.Equal(["CaseOfficer", "Prosecutor"], Strings(item.GetProperty("signOffsNeeded")));
+        Assert.Empty(Strings(item.GetProperty("blockers")));
+        Assert.Equal([id], await ListAsync(agency.CaseOfficer, "?awaitingMySignOff=true"));
+
+        Assert.Equal((agency.Tag, "evidence.sign-off-required"), await RefusalAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true))));
+        Assert.Equal((agency.Tag, "evidence.sign-off.not-case-officer"), await RefusalAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency))));
+        Assert.Equal("evidence.separation-of-duties", await CodeAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)), HttpStatusCode.UnprocessableEntity));
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        Assert.Empty(await ListAsync(agency.CaseOfficer, "?awaitingMySignOff=true"));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)));
+
+        Assert.True(ItemOf(await JsonAsync(await agency.Approver.GetAsync($"{Dispositions}/{id}"))).GetProperty("callerMayDecide").GetBoolean());
+        var decided = await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true, note: "Marigold, seen.")));
+        Assert.Equal(("Approved", 1), (decided.GetProperty("status").GetString(), decided.GetProperty("termsVersion").GetInt32()));
+        Assert.Equal([id], await ListAsync(agency.Approver, $"?status=Approved&kind=Destroy&itemId={agency.Item}&sort=number&descending=false&page=1&pageSize=10"));
+
+        // Each act names the request and the item, and the rows hold nothing typed.
+        var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).Concat(await host.AuditRowsForAsync(agency.ApproverAccount.UserId)).ToList();
+        foreach (var name in new[] { "GetEvidenceDispositionQuery", "DecideEvidenceDispositionCommand", "RecordProsecutorSignOffCommand" })
+            Assert.Equal(new[] { agency.Item, id }.Order(), (await host.AuditSubjectsAsync(rows.Last(r => r.RequestName == name).Id)).Select(s => s.RecordId!.Value).Distinct().Order());
+        Assert.Equal(["Approved", "Requested"], rows.Where(r => r.RecordType == AuditSubjects.EvidenceDisposition && r.RequestName is null).Select(r => r.ActionType).Order(StringComparer.Ordinal));
+        foreach (var word in new[] { "Marigold", "Reyes", "Heliotrope", "26-114" })
+            Assert.All(rows, r => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Terms_changed_since_they_were_read_are_a_409_and_the_new_ones_are_signed_and_decided()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        var changed = await JsonAsync(await agency.Tech.PutAsync($"{Dispositions}/{id}", new { termsVersion = 1, terms = new { reason = "Marigold is over.", destructionMethodCode = "Smelting" } }));
+        Assert.Equal(2, changed.GetProperty("termsVersion").GetInt32());
+        foreach (var stale in new[]
+                 {
+                     await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)),
+                     await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)),
+                     await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true)),
+                     await agency.Tech.PutAsync($"{Dispositions}/{id}", new { termsVersion = 1, terms = Shred }),
+                 })
+            Assert.Equal("evidence.disposition.terms-changed", await CodeAsync(stale, HttpStatusCode.Conflict));
+
+        var read = await JsonAsync(await agency.Approver.GetAsync($"{Dispositions}/{id}"));
+        Assert.Equal(["CaseOfficer", "Prosecutor"], Strings(ItemOf(read).GetProperty("signOffsNeeded")));
+        Assert.Equal("Shredding", Assert.Single(read.GetProperty("earlierTerms").EnumerateArray()).GetProperty("destructionMethodCode").GetString());
+        var denied = await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: false, version: 2, note: "Not this year.")));
+        Assert.Equal("Denied", denied.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task What_may_not_go_is_refused_by_its_tag_and_rule_and_an_item_is_free_again_once_its_request_ends()
+    {
+        using var agency = await NewAgencyAsync();
+        var unknown = Guid.NewGuid();
+        Assert.Equal((unknown.ToString(), "evidence.not-found"),
+            await RefusalAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { unknown } })));
+        var first = await AskedAsync(agency);
+        Assert.Equal((agency.Tag, "evidence.disposition.already-requested"),
+            await RefusalAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })));
+        // The last item is not taken off: the request is cancelled.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await agency.Tech.PostAsync($"{Dispositions}/{first}/items/remove", new { itemIds = new[] { agency.Item } })).StatusCode);
+        Assert.Equal("Cancelled", (await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{first}/cancel", new { reason = "Asked too early." }))).GetProperty("status").GetString());
+
+        using (var commander = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency.Id)))
+            await JsonAsync(await commander.PostAsync($"/api/v1/evidence/{agency.Item}/holds", new { reason = "LegalHold" }), HttpStatusCode.Created);
+        Assert.Equal((agency.Tag, "evidence.on-hold"),
+            await RefusalAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })));
+        // What is held can still be kept.
+        await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Retain", terms = new { reason = "Still held." }, itemIds = new[] { agency.Item } }), HttpStatusCode.Created);
+        Assert.Equal("evidence.disposition.not-available", await CodeAsync(
+            await agency.Tech.PostAsync(Dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Its owner asked." }, itemIds = new[] { agency.Item } }), HttpStatusCode.UnprocessableEntity));
+    }
+
+    [Fact]
+    public async Task In_Texas_evidence_can_only_be_asked_to_be_kept()
+    {
+        using var agency = await NewAgencyAsync("TX");
+        foreach (var kind in Enum.GetNames<Modules.Records.Domain.Evidence.EvidenceDispositionKind>().Where(k => k != "Retain"))
+            Assert.Equal("evidence.disposition.not-available", await CodeAsync(await agency.Tech.PostAsync(Dispositions, new
+            {
+                kind, itemIds = new[] { agency.Item },
+                terms = new { reason = "Marigold is over.", destructionMethodCode = kind == "Destroy" ? "Shredding" : null },
+            }), HttpStatusCode.UnprocessableEntity));
+        var kept = await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Retain", terms = new { reason = "Still wanted.", reviewOn = "2027-06-01" }, itemIds = new[] { agency.Item } }), HttpStatusCode.Created);
+        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{kept.GetProperty("id").GetGuid()}"));
+        Assert.Equal("2027-06-01", read.GetProperty("terms").GetProperty("reviewOn").GetString());
+        Assert.Empty(Strings(ItemOf(read).GetProperty("signOffsNeeded")));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.EvidenceTechnician, true, false, true)]
+    [InlineData(RoleNames.Command, false, true, true)]
+    [InlineData(RoleNames.Supervisor, false, true, true)]
+    [InlineData(RoleNames.RecordsSupervisor, false, true, true)]
+    [InlineData(RoleNames.Admin, false, false, true)]
+    [InlineData(RoleNames.Records, false, false, true)]
+    [InlineData(RoleNames.Auditor, false, false, true)]
+    [InlineData(RoleNames.Dispatcher, false, false, false)]
+    [InlineData(RoleNames.Analyst, false, false, false)]
+    public async Task Each_role_asks_decides_and_reads_what_its_permissions_allow(string role, bool asks, bool decides, bool reads)
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(role, agency.Id));
+        foreach (var path in new[] { Dispositions, $"{Dispositions}/{id}" })
+            Assert.Equal(reads ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
+        if (reads)
+            Assert.Equal(!asks && !decides, (await JsonAsync(await client.GetAsync($"{Dispositions}/{id}"))).GetProperty("wordsWithheld").GetBoolean());
+        // Nobody else is its case officer, whatever they hold.
+        Assert.Equal(reads ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency))).StatusCode);
+        Assert.Equal(asks ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+            (await client.PutAsync($"{Dispositions}/{id}", new { termsVersion = 1, terms = Shred })).StatusCode);
+        Assert.Equal(asks ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden,
+            (await client.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })).StatusCode);
+        Assert.Equal(asks ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency))).StatusCode);
+        Assert.Equal(decides ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden,
+            (await client.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true))).StatusCode);
+        Assert.Equal(asks || decides ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/cancel", new { reason = "Asked too early." })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Unauthenticated_gets_401_on_every_route()
+    {
+        using var client = host.NewClient();
+        foreach (var response in await EveryRouteAsync(client, Guid.NewGuid(), Guid.NewGuid()))
+            Assert.Equal("unauthenticated", await CodeAsync(response, HttpStatusCode.Unauthorized));
+    }
+
+    [Fact]
+    public async Task Another_agencys_request_is_not_there()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        var elsewhere = Guid.NewGuid();
+        foreach (var role in new[] { RoleNames.EvidenceTechnician, RoleNames.Supervisor })
+        {
+            using var other = await host.SignedInAsync(await host.CreateUserAsync(role, elsewhere));
+            foreach (var response in (await EveryRouteAsync(other, id, agency.Item)).Skip(2)) // but the list, and asking for one
+                if (response.StatusCode != HttpStatusCode.Forbidden)
+                    Assert.Equal("not-found", await CodeAsync(response, HttpStatusCode.NotFound));
+            Assert.Empty(await ListAsync(other));
+            Assert.Empty(await ListAsync(other, $"?itemId={agency.Item}"));
+        }
+        using var tech = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.EvidenceTechnician, elsewhere));
+        await host.SetAgencySettingAsync(elsewhere, ConfigurationKeys.AgencyState, "OK");
+        await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
+        Assert.Equal((agency.Item.ToString(), "evidence.not-found"),
+            await RefusalAsync(await tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })));
+        Assert.Equal("Requested", (await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_change_without_the_antiforgery_token_is_refused_and_a_missing_or_wrong_field_is_400_on_it()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        foreach (var (method, path, body) in new (HttpMethod, string, object)[]
+                 {
+                     (HttpMethod.Post, Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } }),
+                     (HttpMethod.Put, $"{Dispositions}/{id}", new { termsVersion = 1, terms = Shred }),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/items/remove", new { itemIds = new[] { agency.Item } }),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/decisions", Decides(agency, approve: false, note: "Not this year.")),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
+                 })
+            Assert.Equal("antiforgery", await CodeAsync(await agency.Tech.SendAsync(method, path, body, withToken: false), HttpStatusCode.BadRequest));
+
+        async Task RefusedOnAsync(string field, HttpResponseMessage response)
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
+            Assert.Contains(problem.GetProperty("errors").EnumerateObject(), e => e.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
+        }
+        Task<HttpResponseMessage> AskAsync(object body) => agency.Tech.PostAsync(Dispositions, body);
+        var items = new[] { agency.Item };
+        await RefusedOnAsync("kind", await AskAsync(new { terms = Shred, itemIds = items }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskAsync(new { kind = "Burn", terms = Shred, itemIds = items })).StatusCode);
+        await RefusedOnAsync("ItemIds", await AskAsync(new { kind = "Destroy", terms = Shred }));
+        await RefusedOnAsync("ItemIds", await AskAsync(new { kind = "Destroy", terms = Shred, itemIds = new[] { Guid.Empty } }));
+        await RefusedOnAsync("Tags", await AskAsync(new { kind = "Destroy", terms = Shred, tags = new[] { "no tag" } }));
+        await RefusedOnAsync("Terms.Reason", await AskAsync(new { kind = "Destroy", itemIds = items }));
+        await RefusedOnAsync("Terms.DestructionMethodCode", await AskAsync(new { kind = "Destroy", terms = new { reason = "Marigold is over." }, itemIds = items }));
+        await RefusedOnAsync("Terms.PartyCode", await AskAsync(new { kind = "TransferPermanently", terms = new { reason = "Marigold is over." }, itemIds = items }));
+        await RefusedOnAsync("Terms.ReviewOn", await AskAsync(new { kind = "Retain", terms = new { reason = "Still wanted.", reviewOn = "2020-01-01" }, itemIds = items }));
+        await RefusedOnAsync("Terms.Reason", await agency.Tech.PutAsync($"{Dispositions}/{id}", new { termsVersion = 1, terms = new { destructionMethodCode = "Shredding" } }));
+        await RefusedOnAsync("ItemIds", await agency.Tech.PostAsync($"{Dispositions}/{id}/items/remove", new { }));
+        await RefusedOnAsync("kind", await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", new { termsVersion = 1, itemIds = items }));
+        await RefusedOnAsync("Prosecutor.SignedOn", await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs",
+            new { kind = "Prosecutor", termsVersion = 1, itemIds = items, prosecutorName = "Quincy Reyes", prosecutorOffice = "County Attorney", documentReference = "Letter 26-114" }));
+        await RefusedOnAsync("approve", await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", new { termsVersion = 1, itemIds = items }));
+        await RefusedOnAsync("Note", await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: false)));
+        await RefusedOnAsync("Reason", await agency.Tech.PostAsync($"{Dispositions}/{id}/cancel", new { }));
+        await RefusedOnAsync("PageSize", await agency.Tech.GetAsync($"{Dispositions}?pageSize=100000"));
+        await RefusedOnAsync("SortField", await agency.Tech.GetAsync($"{Dispositions}?sort=reason"));
+        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"));
+        Assert.Equal(("Requested", 1, 0), (read.GetProperty("status").GetString(), read.GetProperty("termsVersion").GetInt32(), ItemOf(read).GetProperty("signOffs").GetArrayLength()));
+    }
+
+    [Fact]
+    public async Task With_the_evidence_module_switched_off_every_route_is_refused_and_the_request_is_kept()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency.Id));
+        var off = await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = false, expectedVersion = 0 });
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        var version = (await off.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("version").GetInt64();
+        foreach (var client in new[] { agency.Tech, agency.Approver })
+            foreach (var response in await EveryRouteAsync(client, id, agency.Item))
+                Assert.Contains(await CodeAsync(response, HttpStatusCode.Forbidden), new[] { "module-switched-off", "forbidden" });
+        Assert.Equal("module-switched-off", await CodeAsync(await agency.Tech.GetAsync(Dispositions), HttpStatusCode.Forbidden));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+        Assert.Equal([id], await ListAsync(agency.Tech));
+    }
+
+    /// <summary>One request on each route: the list and asking for one first.</summary>
+    private static async Task<List<HttpResponseMessage>> EveryRouteAsync(ApiClient client, Guid id, Guid item)
+    {
+        var items = new[] { item };
+        return
+        [
+            await client.GetAsync(Dispositions),
+            await client.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = items }),
+            await client.GetAsync($"{Dispositions}/{id}"),
+            await client.PutAsync($"{Dispositions}/{id}", new { termsVersion = 1, terms = Shred }),
+            await client.PostAsync($"{Dispositions}/{id}/items/remove", new { itemIds = items }),
+            await client.PostAsync($"{Dispositions}/{id}/sign-offs", new { kind = "CaseOfficer", termsVersion = 1, itemIds = items }),
+            await client.PostAsync($"{Dispositions}/{id}/sign-offs", new
+            {
+                kind = "Prosecutor", termsVersion = 1, itemIds = items, prosecutorName = "Quincy Reyes", prosecutorOffice = "County Attorney", signedOn = "2026-12-01", documentReference = "Letter 26-114",
+            }),
+            await client.PostAsync($"{Dispositions}/{id}/decisions", new { termsVersion = 1, approve = false, itemIds = items, note = "Not this year." }),
+            await client.PostAsync($"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
+        ];
+    }
+}

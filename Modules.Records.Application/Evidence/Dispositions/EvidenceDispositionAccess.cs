@@ -1,0 +1,141 @@
+using FluentValidation;
+using FluentValidation.Results;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Modules.Records.Application.Evidence.Dispositions;
+
+/// <summary>
+/// A disposition request as its caller may know it (roadmap 1.11, D24): read by whoever sees one of its items, and by the case officer of
+/// one still on it, who signs for it whether or not they see it otherwise. Everything else on it is out of their sight, and they are told
+/// only that something is.
+/// </summary>
+/// <remarks>
+/// <b>What is out of sight</b> is an item, or that an order of the register is its basis. The two are never told apart: as few people as
+/// possible should learn that such an order exists.
+/// </remarks>
+internal sealed class EvidenceDispositionAccess
+{
+    /// <summary>The answer for a request that does not exist, is another agency's, or the caller may not see: a 404.</summary>
+    internal const string NotFoundMessage = "Evidence disposition record not found.";
+
+    internal const string UnseenCode = "evidence.disposition.unseen";
+
+    private const string UnseenMessage = "Part of this request is out of your sight, so someone who may see all of it does this.";
+
+    public required EvidenceDispositionRequest Request { get; init; }
+
+    /// <summary>The items of the request, ended ones too, that the caller sees, tracked, by id.</summary>
+    public required IReadOnlyDictionary<Guid, EvidenceItem> Seen { get; init; }
+
+    /// <summary>The items still on it whose case officer the caller is, by id, whether or not they see them otherwise.</summary>
+    public required IReadOnlyDictionary<Guid, EvidenceItem> OwnCases { get; init; }
+
+    /// <summary>Its terms name an order, and the caller may not open the register.</summary>
+    public required bool OrderUnseen { get; init; }
+
+    /// <summary>An item still on it, or its basis, is out of the caller's sight.</summary>
+    public bool PartUnseen => OrderUnseen || Request.OpenItemIds.Any(id => !Seen.ContainsKey(id));
+
+    /// <summary>An approval, or a change of what is asked for, is made by someone who sees all of the request (D24).</summary>
+    public void RequireSeesAll()
+    {
+        if (PartUnseen)
+            throw new DomainException(UnseenCode, UnseenMessage);
+    }
+
+    /// <summary>The request, tracked with what is on it, or "Evidence disposition record not found."</summary>
+    public static async Task<EvidenceDispositionAccess> FindAsync(
+        IApplicationDbContext db, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken) =>
+        await FindOrDefaultAsync(db, agencyId, userId, requestId, cancellationToken) ?? throw new InvalidOperationException(NotFoundMessage);
+
+    public static async Task<EvidenceDispositionAccess?> FindOrDefaultAsync(
+        IApplicationDbContext db, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken)
+    {
+        if (agencyId == Guid.Empty)
+            return null;
+        var request = await db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
+            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.Id == requestId, cancellationToken);
+        if (request is null)
+            return null;
+        // Read one after another, not joined: up to 500 items, each with its sign-offs and decisions. The context puts them on the request.
+        await db.EvidenceDispositionItems.Where(i => i.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        await db.EvidenceSignOffs.Where(s => s.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        await db.EvidenceDispositionDecisions.Where(d => d.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+
+        var ids = request.Items.Select(i => i.EvidenceItemId).Distinct().ToList();
+        var seen = await EvidenceItemRules.Visible(db, agencyId).Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, cancellationToken);
+        var openIds = request.OpenItemIds;
+        var open = await db.EvidenceItems.Where(i => i.AgencyId == agencyId && openIds.Contains(i.Id)).ToListAsync(cancellationToken);
+        var officers = await EvidenceCaseOfficers.ForReportsAsync(db, open.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+        var own = open.Where(i => officers[i.OwnerId].Contains(userId)).ToDictionary(i => i.Id);
+        return seen.Count == 0 && own.Count == 0
+            ? null
+            : new EvidenceDispositionAccess
+            {
+                Request = request, Seen = seen, OwnCases = own,
+                OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
+            };
+    }
+
+    /// <summary>
+    /// The items a request names, on this request and seen by the caller, or a refusal of each that is not, in the words of an item that does
+    /// not exist (D24).
+    /// </summary>
+    public List<EvidenceItem> Named(IReadOnlyCollection<Guid> itemIds, List<EvidenceBatchRefusal> refusals)
+    {
+        var open = Request.OpenItemIds.ToHashSet();
+        var items = new List<EvidenceItem>();
+        foreach (var id in itemIds.Distinct())
+        {
+            if (open.Contains(id) && (Seen.GetValueOrDefault(id) ?? OwnCases.GetValueOrDefault(id)) is { } item)
+                items.Add(item);
+            else
+                refusals.Add(new EvidenceBatchRefusal(id.ToString(), EvidenceItemRules.NotFoundCode, EvidenceItemRules.NotFoundMessage));
+        }
+        return items;
+    }
+}
+
+/// <summary>What the terms of a disposition request are checked with, beside each item's own rules.</summary>
+internal static class EvidenceDispositionTermsCheck
+{
+    /// <summary>
+    /// <paramref name="terms"/> as they may be saved, or a refusal: complete for the kind, naming values of the agency's lists and an order of
+    /// the register the caller may open. A kept item with no day given is looked at again in a year (the owner, 6 December 2026).
+    /// </summary>
+    /// <param name="current">The terms they replace: a value switched off since may stay.</param>
+    public static async Task<EvidenceDispositionTerms> CheckedAsync(IApplicationDbContext db, Guid agencyId, EvidenceDispositionKind kind,
+        EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn is null)
+            terms = terms with { ReviewOn = today.AddYears(1) };
+        if (terms.ProblemFor(kind, today) is { } problem)
+            throw new ValidationException([new ValidationFailure($"Terms.{problem.Term}", problem.Message)]);
+
+        if (terms.PartyCode?.Trim() is { Length: > 0 } party && party != current?.PartyCode)
+        {
+            // What a party already has, it may keep, though the agency no longer sends it anything.
+            var anyValue = kind == EvidenceDispositionKind.KeptByParty;
+            if (!await db.PicklistItems.AsNoTracking().AnyAsync(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.EvidenceExternalParty
+                    && p.Value == party && (p.IsActive || anyValue), cancellationToken))
+                throw new DomainException("evidence.party", "Choose the outside party from the agency's list.");
+        }
+        if (terms.DestructionMethodCode?.Trim() is { Length: > 0 } method && method != current?.DestructionMethodCode)
+            await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceDestructionMethod, method,
+                "evidence.disposition.method", "Choose the method of destruction from the agency's list.", cancellationToken);
+        // One answer for an order that is not there, is closed, or the caller may not know of (3.3, D21).
+        if (terms.CourtOrderId is { } orderId
+            && !await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
+                .AnyAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken))
+            throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
+        return terms;
+    }
+}

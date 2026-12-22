@@ -148,6 +148,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"RemovedAtUtc\" IS NULL)", predicates["IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live"]);
         // At most one active evidence item of an agency per property item; disposed ones are kept beside it (roadmap 1.11, D1).
         Assert.Equal("((\"Status\")::text <> 'Disposed'::text)", predicates["IX_EvidenceItems_AgencyId_PropertyItemId_Active"]);
+        // An item is on one open disposition request at a time; those it left are kept beside it (roadmap 1.11, D14).
+        Assert.Equal("((\"State\")::text = 'Open'::text)", predicates["IX_EvidenceDispositionItems_EvidenceItemId_Open"]);
         // One reporting officer per record; assisting officers are any number beside it (post-MVP item 1).
         Assert.Equal("((\"Role\")::text = 'Reporting'::text)", predicates["IX_OfficersOfRecord_OneReporting"]);
         // One arresting and one transporting officer per arrest; assisting officers are any number beside them (PR 2).
@@ -185,6 +187,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             UnsentNibrsSubmission,
             "(\"RemovedAtUtc\" IS NULL)",
             "((\"Status\")::text <> 'Disposed'::text)",
+            "((\"State\")::text = 'Open'::text)",
             "((\"Role\")::text = 'Reporting'::text)",
             "((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
             "(\"BadgeNumber\" IS NOT NULL)",

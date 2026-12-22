@@ -192,6 +192,14 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHold>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest> EvidenceDispositionRequests
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem> EvidenceDispositionItems
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff> EvidenceSignOffs
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -406,6 +414,20 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private const string HoldLiftIndex = "IX_EvidenceHoldReleases_EvidenceHoldId";
+
+    /// <summary>
+    /// True for two people asking for one evidence item's disposition at once (roadmap 1.11, D14): an item is open on one request, so the
+    /// second meets the first's row. A conflict to read again, as <see cref="IsCustodySequenceRace"/> is. By the index alone: of the rows
+    /// saved together, a request with its terms and items, <see cref="DbUpdateException.Entries"/> names another on PostgreSQL.
+    /// </summary>
+    internal static bool IsDispositionItemRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == Configurations.EvidenceDispositionItemConfiguration.OpenItemIndex,
+            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains("EvidenceDispositionItems.EvidenceItemId", StringComparison.Ordinal),
+            _ => false,
+        };
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -839,6 +861,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException("Someone else lifted this hold at the same moment. Read it again.", ex);
         }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsDispositionItemRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else asked for one of these items at the same moment. Read them again.", ex);
+        }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {
             throw new DbUpdateConcurrencyException(
@@ -1245,7 +1271,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
     /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
     /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 70000 for
-    /// FieldContact, 80000 for EvidenceInventory) and increments by one, keeping the short, sequential, URL-friendly numbers
+    /// FieldContact, 80000 for EvidenceInventory, 90000 for EvidenceDispositionRequest) and increments by one, keeping the short, sequential, URL-friendly numbers
     /// users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -1265,6 +1291,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Warrant>(seed: 60000);
         AssignSqliteRecordNumbers<FieldContact>(seed: 70000);
         AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>(seed: 80000);
+        AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>(seed: 90000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -1432,6 +1459,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<FieldContact>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // The tests have always built this unique index without its filter, so at most one Incident per
         // (Jurisdiction, Agency) may have a blank IncidentNum there. PostgreSQL keeps the filter
@@ -1576,6 +1604,23 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
             .HasQueryFilter(QueryFilterNames.Agency, l => !IsAgencyScoped || l.AgencyId == CurrentAgencyId);
+        // What is on a disposition request (D14): rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTermsVersion>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTermsVersion>()
+            .HasQueryFilter(QueryFilterNames.Agency, t => !IsAgencyScoped || t.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, i => i.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>()
+            .HasQueryFilter(QueryFilterNames.Agency, i => !IsAgencyScoped || i.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, d => d.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
+            .HasQueryFilter(QueryFilterNames.Agency, d => !IsAgencyScoped || d.AgencyId == CurrentAgencyId);
 
         // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
         modelBuilder.Entity<RecordOutputSubject>()

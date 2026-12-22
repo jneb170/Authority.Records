@@ -366,7 +366,7 @@ public sealed class RecordCustodyEventsHandler(
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var occurred = act.OccurredAtUtc ?? act.NowUtc;
-        var (named, refusals) = await ItemsAsync(agencyId, request, cancellationToken);
+        var (named, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, cancellationToken);
 
         // What every item's act shares, checked once: a refusal here is the request's, not an item's.
         var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
@@ -470,36 +470,6 @@ public sealed class RecordCustodyEventsHandler(
         return new EvidenceBatchRecorded(recorded
             .Select(r => new EvidenceActRecorded(r.Item.Id, r.Item.TagNumber, r.Event.Id, r.Event.Sequence, r.Event.Kind, r.Item.Version))
             .ToList());
-    }
-
-    /// <summary>
-    /// The items the request names, in its order (ids, then tags), each once, and a refusal for each it does not find among those
-    /// the caller sees (another agency's, an unseen one and an unknown one read alike) or names twice.
-    /// </summary>
-    private async Task<(List<EvidenceItem> Items, List<EvidenceBatchRefusal> Refusals)> ItemsAsync(
-        Guid agencyId, RecordCustodyEventsCommand request, CancellationToken cancellationToken)
-    {
-        var ids = (request.ItemIds ?? []).ToList();
-        var tags = (request.Tags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t) ?? t.Trim()).ToList();
-        var visible = EvidenceItemRules.Visible(db, agencyId);
-        var found = await visible.Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
-        var byId = found.ToDictionary(i => i.Id);
-        var byTag = found.ToDictionary(i => i.TagNumber, StringComparer.Ordinal);
-
-        var items = new List<EvidenceItem>();
-        var refusals = new List<EvidenceBatchRefusal>();
-        var seen = new HashSet<Guid>();
-        foreach (var (label, item) in ids.Select(id => (id.ToString(), byId.GetValueOrDefault(id)))
-                     .Concat(tags.Select(tag => (tag, byTag.GetValueOrDefault(tag)))))
-        {
-            if (item is null)
-                refusals.Add(new EvidenceBatchRefusal(label, EvidenceItemRules.NotFoundCode, EvidenceItemRules.NotFoundMessage));
-            else if (!seen.Add(item.Id))
-                refusals.Add(new EvidenceBatchRefusal(item.TagNumber, "evidence.batch.twice", "The item is named more than once."));
-            else
-                items.Add(item);
-        }
-        return (items, refusals);
     }
 
     private async Task<EvidenceCustodyEvent> PendingAsync(EvidenceItem item, Guid? pending, string code, string message,
