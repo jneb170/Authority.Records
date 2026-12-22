@@ -74,23 +74,26 @@ public sealed class OwnSettingsTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// Keys a person chose are the keys of the same action in an agency they also work in. Sent back there as they are kept, by a
-    /// page that sends all four, they are no less theirs in the others.
+    /// D25: keys an agency gives already, chosen by a person who works there, are their choice for the other agencies too, which
+    /// give others. Sent back as they are kept, by a page that sends all four, they are no less theirs.
     /// </summary>
     [Fact]
-    public async Task A_shortcut_sent_as_it_is_kept_stays_where_an_agency_gives_the_same()
+    public async Task Keys_the_agency_gives_already_are_the_persons_choice_for_the_others()
     {
         ActAs(UserB, AgencyB);
         await Send(new UpdateAgencyHotkeysCommand(null, null, "Alt+P", null));
         ActAs(UserA, AgencyA);
+        await SetAsync((Save, "Alt+Q"));
+
+        ActAs(UserA, AgencyB);
         await SetAsync((Save, "Alt+P"));
+        Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
+        ActAs(UserA, AgencyA);
+        Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
 
         ActAs(UserA, AgencyB);
         await Send(new SetMyHotkeysCommand("Alt+B", null, "Alt+P", null));
-
         Assert.Equal([(New, "Alt+B"), (Save, "Alt+P")], await ShortcutsAsync());
-        ActAs(UserA, AgencyA);
-        Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
     }
 
     // ---- A region's lock ----
@@ -131,7 +134,6 @@ public sealed class OwnSettingsTests : MasterIndexHarness
         Assert.Equal([(New, "Alt+M")], await ShortcutsAsync());
     }
 
-    /// <summary>A lock on one region's shortcut is that region's; its own people alone have it.</summary>
     [Fact]
     public async Task A_lock_reaches_only_the_shortcut_it_is_on()
     {
@@ -213,11 +215,11 @@ public sealed class OwnSettingsTests : MasterIndexHarness
 
     // ---- What is recorded ----
 
-    /// <summary>D28 and D36: one change row a save, with the old and new keys, and the keys the person has anyway are no choice.</summary>
+    /// <summary>D28 and D36: one change row a save, with the old and new keys; what the person has already is no change.</summary>
     [Fact]
-    public async Task A_change_is_one_audit_row_and_a_value_the_person_has_anyway_is_none()
+    public async Task A_change_is_one_audit_row_and_a_value_the_person_has_already_is_none()
     {
-        await SetAsync((Save, "alt + s"));
+        await SetAsync((Save, null), (ConfigurationKeys.Theme, "system"));
         Assert.Empty(await RowsAsync());
         Assert.Empty(await ChangesAsync());
 

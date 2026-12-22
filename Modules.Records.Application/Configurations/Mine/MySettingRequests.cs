@@ -29,8 +29,8 @@ public sealed record MySettingsDto(bool CanSave, IReadOnlyList<MySettingDto> Set
 /// <param name="InheritedSource">The layer that value comes from.</param>
 /// <param name="KeysTakenBy">
 /// For a shortcut of their own that is not used in the agency they are working in: the key of the setting whose action already
-/// has its keys there (D25). That action's keys are the agency's, or the person's own where they gave two actions the same while a
-/// lock kept one of them out of use. Null for any other setting.
+/// has its keys there (D25). That action's keys are the agency's, or the person's own where two of theirs came to have the same: one
+/// chosen while a lock kept the other out of use, or each on another device at the same moment. Null for any other setting.
 /// </param>
 public sealed record MySettingDto(
     string Key, string? Value, SettingSource Source, SettingSource? LockedBy, string? OwnValue, string? InheritedValue,

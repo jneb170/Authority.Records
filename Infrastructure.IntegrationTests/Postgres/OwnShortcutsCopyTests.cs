@@ -102,7 +102,10 @@ public sealed class OwnShortcutsCopyTests
             (await RowsAsync(h)).Order());
     }
 
-    /// <summary>A start whose copy failed serves people meanwhile: what they chose in that time is newer than the old table.</summary>
+    /// <summary>
+    /// A start whose copy failed serves people meanwhile: what they chose in that time is newer than the old table, and stays the
+    /// only one of theirs with its keys.
+    /// </summary>
     [PostgresFact]
     public async Task What_a_person_has_set_since_stays()
     {
@@ -111,7 +114,8 @@ public sealed class OwnShortcutsCopyTests
         await using var h = await MigratedAsync(records, accounts);
         await SaveOldAsync(h,
             new(Region, AgencyA, Officer, HotkeyActions.Save, "Alt+P", At(0)),
-            new(Region, AgencyA, Officer, HotkeyActions.New, "Alt+B", At(0)));
+            new(Region, AgencyA, Officer, HotkeyActions.New, "Alt+B", At(0)),
+            new(Region, AgencyA, Officer, HotkeyActions.Modify, "Alt+Z", At(1)));
         await using (var db = h.RawRecords())
         {
             db.UserSettings.Add(new UserSetting(Region, Officer, Save, "Alt+Z", At(9)));

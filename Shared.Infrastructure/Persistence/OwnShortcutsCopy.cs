@@ -11,8 +11,8 @@ namespace Shared.Infrastructure.Persistence;
 /// to their rows of <c>UserSettings</c>, one a person and setting (roadmap 3.11 PR 9a, D25).
 /// <para>
 /// Where a person set different ones in two agencies, the one they changed last is kept: for an action, and for keys they gave
-/// one action in one agency and another action in the other. A row <c>UserSettings</c> has already is newer than any of these and
-/// stays. The old table is not touched, so an image put back by hand still reads it, as it was when this version was installed.
+/// one action in one agency and another action in the other. A row <c>UserSettings</c> has already is newer than any of these: it
+/// stays, and nothing with its keys is copied beside it. The old table is not touched, so an image put back by hand still reads it, as it was when this version was installed.
 /// </para>
 /// <para>
 /// The table has left the model, so it is read by SQL. The release that drops it takes this step away; a database that release
@@ -52,16 +52,15 @@ public static class OwnShortcutsCopy
             return;
 
         var keys = Settings.Values.ToList();
-        var held = (await db.UserSettings.IgnoreQueryFilters().AsNoTracking().Where(s => keys.Contains(s.Key))
-                .Select(s => new { s.JurisdictionId, s.UserId, s.Key }).ToListAsync(cancellationToken))
-            .Select(s => (s.JurisdictionId, s.UserId, s.Key)).ToHashSet();
+        var since = (await db.UserSettings.IgnoreQueryFilters().AsNoTracking().Where(s => keys.Contains(s.Key)).ToListAsync(cancellationToken))
+            .ToLookup(s => (s.JurisdictionId, s.UserId));
 
         var old = await db.Database.SqlQueryRaw<OldRow>(ReadOldTable).ToListAsync(cancellationToken);
         var (copied, people) = (0, 0);
         foreach (var person in old.Where(r => Settings.ContainsKey(r.Action)).GroupBy(r => (r.JurisdictionId, r.UserId)))
         {
             var kept = Kept(person);
-            foreach (var row in kept.Where(r => !held.Contains((r.JurisdictionId, r.UserId, Settings[r.Action]))))
+            foreach (var row in kept.Where(r => since[person.Key].All(s => s.Key != Settings[r.Action] && !HotkeyRules.Same(s.Value, r.Binding))))
             {
                 db.UserSettings.Add(new UserSetting(row.JurisdictionId, row.UserId, Settings[row.Action], row.Binding, row.UpdatedAtUtc));
                 copied++;

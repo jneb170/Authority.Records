@@ -37,12 +37,12 @@ internal static class OwnSettings
         var mine = await MySettings.ReadMineAsync(db, tenant, cancellationToken);
         var rows = await MySettings.OwnRows(db, region, me).ToListAsync(cancellationToken);
         var before = rows.ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
-        var wanted = changes.Select(c => (Setting: SettingsCatalog.Get(c.Key), To: Wanted(c, mine, before.GetValueOrDefault(c.Key)), Asked: !string.IsNullOrWhiteSpace(c.Value))).ToList();
+        var wanted = changes.Select(c => (Setting: SettingsCatalog.Get(c.Key), To: Wanted(c, mine))).ToList();
         EnsureUsable(mine, before, wanted, field);
 
         var changed = new Dictionary<string, object>(StringComparer.Ordinal);
         var now = DateTime.UtcNow;
-        foreach (var (definition, to, _) in wanted)
+        foreach (var (definition, to) in wanted)
         {
             var row = rows.FirstOrDefault(r => r.Key == definition.Key);
             if (string.Equals(row?.Value, to, StringComparison.Ordinal))
@@ -98,18 +98,16 @@ internal static class OwnSettings
     }
 
     /// <summary>
-    /// The value to keep, or null for none: what the person would have anyway is no choice of their own (D36). One they chose
-    /// already and send as it is stays, though the agency they are in now gives the same: it is theirs in the others too.
+    /// The value to keep, or null for none: what the person would have anyway is no choice of their own (D36). But not of a setting
+    /// an agency may hold: what this one gives another may not, and the person's own is one for all of them (D25).
     /// </summary>
-    private static string? Wanted(MySettingChange change, MySettings mine, string? stored)
+    private static string? Wanted(MySettingChange change, MySettings mine)
     {
         if (string.IsNullOrWhiteSpace(change.Value))
             return null;
         var definition = SettingsCatalog.Get(change.Key);
         var to = definition.Canonical(change.Value);
-        if (stored is not null && definition.SameValue(to, stored))
-            return stored;
-        return definition.SameValue(to, mine.WithoutOwn(definition).Value) ? null : to;
+        return !definition.Layers.HasFlag(SettingLayers.Agency) && definition.SameValue(to, mine.WithoutOwn(definition).Value) ? null : to;
     }
 
     /// <summary>
@@ -119,18 +117,18 @@ internal static class OwnSettings
     /// </summary>
     private static void EnsureUsable(
         MySettings mine, IReadOnlyDictionary<string, string> before,
-        IReadOnlyList<(SettingDefinition Setting, string? To, bool Asked)> wanted, Func<int, string> field)
+        IReadOnlyList<(SettingDefinition Setting, string? To)> wanted, Func<int, string> field)
     {
         var after = mine.WithOwn(wanted.ToDictionary(w => w.Setting.Key, w => w.To, StringComparer.Ordinal));
         var failures = new List<ValidationFailure>();
         for (var i = 0; i < wanted.Count; i++)
         {
-            var (setting, to, asked) = wanted[i];
+            var (setting, to) = wanted[i];
             if (before.GetValueOrDefault(setting.Key) == to)
                 continue;
             var refusal = to is not null && mine.LockedBy(setting) is not null
                 ? $"Your region has set \"{setting.Title}\" to {mine.WithoutOwn(setting).Value} and locked it, so you can't choose your own."
-                : setting.Kind == SettingKind.KeyCombination ? SharedKeys(setting, to, asked)
+                : setting.Kind == SettingKind.KeyCombination ? SharedKeys(setting, to)
                 : null;
             if (refusal is not null)
                 failures.Add(new ValidationFailure(field(i), refusal));
@@ -138,7 +136,7 @@ internal static class OwnSettings
         if (failures.Count > 0)
             throw new ValidationException(failures);
 
-        string? SharedKeys(SettingDefinition shortcut, string? to, bool asked)
+        string? SharedKeys(SettingDefinition shortcut, string? to)
         {
             // By what they chose, so that both of two choices with the same keys say so; and by what they press here, where one of
             // theirs another agency's keys put aside has gone back to keys this change asks for.
@@ -149,11 +147,9 @@ internal static class OwnSettings
             if (mine.InUse(shortcut).Source != SettingSource.User)
                 return null;
             var back = after.WithoutOwn(shortcut).Value!;
-            if (AgencyShortcuts.HeldBy(shortcut.Key, back, key => Chosen(SettingsCatalog.Get(key)) ?? "") is not { } by)
-                return null;
-            return asked
-                ? AgencyShortcuts.AlreadyUsed(back, by)
-                : $"{AgencyShortcuts.Label(shortcut)} would go back to {back}, which you chose for {AgencyShortcuts.Label(by)}. Change {AgencyShortcuts.Label(by)} first.";
+            return AgencyShortcuts.HeldBy(shortcut.Key, back, key => Chosen(SettingsCatalog.Get(key)) ?? "") is { } by
+                ? $"{AgencyShortcuts.Label(shortcut)} would go back to {back}, which you chose for {AgencyShortcuts.Label(by)}. Change {AgencyShortcuts.Label(by)} first."
+                : null;
         }
 
         string? Chosen(SettingDefinition shortcut) => after.LockedBy(shortcut) is null ? after.Own(shortcut) : null;

@@ -6,15 +6,24 @@
 //   says why, in the classic layout's words (NoAgencyBanner, layout/noAgency.ts); the page names the state and points
 //   nowhere;
 // - any other: every area it uses is still a classic page, each an entry of the menu. No link to the site's root, which
-//   redirects back here.
+//   redirects back here. A role that opens nothing at all has My settings alone in the menu, and is told whom to ask.
 import { PageHeader } from '../components/PageHeader';
 import { useCurrentUser } from '../auth/session';
+import { visibleNavigation } from './navigation';
 import { noAgencyMessage } from './noAgency';
 
 export function NoScreensScreen() {
   const user = useCurrentUser();
   // The banner carries the message, so the page does not repeat it.
   if (noAgencyMessage(user)) return <PageHeader title="No active agency" />;
+  const opensSomething = visibleNavigation(user.permissions, false).some((s) => s.entries.some((e) => !e.everyone));
+  if (!opensSomething)
+    return (
+      <>
+        <PageHeader title="Nothing here for your role yet" meta="Your role in this agency opens no pages." />
+        <p>Ask your agency’s administrator if you expected some.</p>
+      </>
+    );
   return (
     <>
       <PageHeader

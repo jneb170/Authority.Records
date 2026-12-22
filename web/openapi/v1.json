@@ -67617,7 +67617,7 @@
         ]
       },
       "put": {
-        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the value you would have without one. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region has locked, or a shortcut whose keys another of your actions has. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
+        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the theme or density you would have without one; a shortcut you name is kept as yours in every agency, whatever this one gives. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region has locked, or a shortcut whose keys another of your actions has. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
         "requestBody": {
           "content": {
             "application/json": {

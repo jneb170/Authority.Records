@@ -63,14 +63,15 @@ public sealed class HotkeysApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal("Alt+N", Text(cleared, "effective", "new"));
     }
 
+    /// <summary>It is one for every agency the user works in (roadmap 3.11, D25), and another may give Save other keys.</summary>
     [Fact]
-    public async Task A_shortcut_equal_to_the_agencys_is_no_override()
+    public async Task A_shortcut_equal_to_the_agencys_is_the_users_own_too()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
 
         var set = await JsonAsync(await officer.PutAsync(Route, Body(save: "alt+s")));
 
-        Assert.Null(Text(set, "overrides", "save"));
+        Assert.Equal("Alt+S", Text(set, "overrides", "save"));
         Assert.Equal("Alt+S", Text(set, "effective", "save"));
     }
 
