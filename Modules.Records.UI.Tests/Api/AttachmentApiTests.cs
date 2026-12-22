@@ -997,7 +997,7 @@ public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Ho
         Assert.DoesNotContain(rows, r => r.RequestName == "AddAttachmentCommand");
     }
 
-    /// <summary>1G.0 PR 5a: a file or a sample for an interface connection has the same time, and holds the same places.</summary>
+    /// <summary>1G.0 PR 5a: a file or a sample for an interface connection has the same time to arrive.</summary>
     [Theory]
     [InlineData("POST", "files")]
     [InlineData("POST", "test-files")]

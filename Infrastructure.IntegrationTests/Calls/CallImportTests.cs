@@ -114,10 +114,44 @@ public sealed class CallImportTests : CallHarness
 
         await ImportAsync(connection, new Row("26-5") { Units = "B9" });
         Assert.Equal("B9", (await StoredCallAsync("26-5")).Units);
-        var back = await ImportAsync(connection, day);
-        Assert.Equal((1, 1), (Of(back, InterfaceMessageOutcome.Stored), Of(back, InterfaceMessageOutcome.Duplicate)));
+        var back = await ImportAsync(connection, [.. day, new Row("26-7")]);
+        Assert.Equal((2, 1), (Of(back, InterfaceMessageOutcome.Stored), Of(back, InterfaceMessageOutcome.Duplicate)));
         Assert.Equal("B1", (await StoredCallAsync("26-5")).Units);
-        Assert.Equal(2, (await StoredCallsAsync()).Count);
+        Assert.Equal(3, (await StoredCallsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task An_older_file_uploaded_again_undoes_nothing_a_later_file_said()
+    {
+        var connection = await DispatchAsync();
+        // The export gives no update number or time. Monday's call is general; on Tuesday it proves to be about a child.
+        Row[] monday = [new("26-20"), new("26-21") { Nature = "WELFARE CHK" }, new("26-22")];
+        await ImportAsync(connection, monday);
+        await ImportAsync(connection, new Row("26-20") { Final = "RUNAWAY" }, new Row("26-21") { Units = "B4" });
+
+        var again = await ImportAsync(connection, monday);
+        Assert.Equal((1, 2), (Of(again, InterfaceMessageOutcome.Superseded), Of(again, InterfaceMessageOutcome.Duplicate)));
+        Assert.Equal("RUNAWAY", (await StoredCallAsync("26-20")).TypeClosed);
+        Assert.DoesNotContain("26-20", (await SeenByAsync(Officer)));
+
+        // The way to get a held call in is to upload its file again once the code is answered: it adds what later files did not
+        // bring, and still undoes nothing they did.
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "WELFARE CHK", CallForServiceMessage.GeneralType);
+        again = await ImportAsync(connection, monday);
+        Assert.Equal((2, 1), (Of(again, InterfaceMessageOutcome.Superseded), Of(again, InterfaceMessageOutcome.Stored)));
+        Assert.Equal(("RUNAWAY", "B4"), ((await StoredCallAsync("26-20")).TypeClosed!, (await StoredCallAsync("26-21")).Units!));
+
+        // Another file that says the same of one call is dispatch's newer word on it.
+        await ImportAsync(connection, new Row("26-20"), new Row("26-23"));
+        Assert.Null((await StoredCallAsync("26-20")).TypeClosed);
+    }
+
+    private async Task<string[]> SeenByAsync(Guid user)
+    {
+        As(user);
+        var seen = (await Send(new GetCallsPageQuery())).Items.Select(c => c.CallNumber).ToArray();
+        AsAdmin();
+        return seen;
     }
 
     [Fact]
@@ -135,6 +169,13 @@ public sealed class CallImportTests : CallHarness
         Assert.Equal(2, Of(await ImportAsync(connection, day), InterfaceMessageOutcome.Duplicate));
         var types = (await Send(new GetInterfaceCrosswalksQuery(connection.Id))).Single(l => l.ListKey == CallForServiceMessage.TypeListKey);
         Assert.Equal(("WELFARE CHK", 1), types.Entries.Where(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet).Select(e => (e.TheirValue, e.TimesHeld)).Single());
+
+        // The cleaner deletes an unanswered value with the content that carried it (D32): sent again, it is listed again.
+        await using (var db = CreateDb())
+            await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().Where(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet).ExecuteDeleteAsync();
+        Assert.Equal(2, Of(await ImportAsync(connection, day), InterfaceMessageOutcome.Duplicate));
+        types = (await Send(new GetInterfaceCrosswalksQuery(connection.Id))).Single(l => l.ListKey == CallForServiceMessage.TypeListKey);
+        Assert.Equal("WELFARE CHK", types.Entries.Single(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet).TheirValue);
 
         await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "WELFARE CHK", CallForServiceMessage.GeneralType);
         var answered = await ImportAsync(connection, day);
@@ -196,6 +237,7 @@ public sealed class CallImportTests : CallHarness
 
         var batch = (await Send(new GetInterfaceBatchQuery(receipt.BatchId)))!;
         Assert.True(batch.TestMode);
+        Assert.Equal(batch.Counts, (await Send(new GetInterfaceTestBatchQuery(receipt.BatchId)))!.Counts);
         Assert.Equal((1, 1), (Of(batch, InterfaceMessageOutcome.Tested), Of(batch, InterfaceMessageOutcome.Held)));
         await using var db = CreateDb();
         Assert.False(await db.CallsForService.IgnoreQueryFilters().AnyAsync());
@@ -205,6 +247,7 @@ public sealed class CallImportTests : CallHarness
         Assert.Equal("interface.file.status",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new ImportInterfaceFileCommand(connection.Id, File(new Row("26-12")))))).Code);
         var live = await DispatchAsync();
+        Assert.Null(await Send(new GetInterfaceTestBatchQuery((await ImportAsync(live, new Row("26-13"))).BatchId)));
         Assert.Equal("interface.file.status",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new TestInterfaceFileCommand(live.Id, File(new Row("26-12")))))).Code);
     }

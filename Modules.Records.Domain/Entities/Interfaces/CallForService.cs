@@ -72,7 +72,7 @@ public sealed record CallForServiceDetails
 /// </summary>
 /// <param name="Sequence">The source's own count of the call's updates.</param>
 /// <param name="UpdatedUtc">The source's time of the update.</param>
-/// <param name="ReceivedUtc">When we received the message.</param>
+/// <param name="ReceivedUtc">When what the message says came to us (<see cref="InterfaceMessage.OrderedAtUtc"/>): a file uploaded again is as old as when it first came.</param>
 /// <param name="Position">Its place in the file it came in; 0 for a message handed in on its own.</param>
 public readonly record struct CallUpdateStamp(int? Sequence, DateTime? UpdatedUtc, DateTime ReceivedUtc, int Position)
 {
@@ -96,7 +96,7 @@ public readonly record struct CallUpdateStamp(int? Sequence, DateTime? UpdatedUt
 /// <remarks>
 /// <para>
 /// Identity. A call is known by its connection and the source's own identifier, or by its call number when the source sends
-/// none (<see cref="SourceKey"/>). Some systems start their numbers again (each year, or when a counter runs out), so the same
+/// none (<see cref="SourceKey"/>). Some systems start their numbers again (each year or month, or when a counter runs out), so the same
 /// number with a received time more than <see cref="SameNumberWithin"/> away is another call (<see cref="SourceKeyUse"/>); a
 /// source's own identifier is never used twice.
 /// </para>
@@ -129,8 +129,12 @@ public sealed class CallForService : AggregateRoot, IMultiTenant, IAgencyOwned
     public const int DispositionMaxLength = 100;
     public const int ReportNeedMaxLength = 16;
 
-    /// <summary>Two calls of one number received further apart than this are two calls: the source started its numbers again.</summary>
-    public static readonly TimeSpan SameNumberWithin = TimeSpan.FromDays(90);
+    /// <summary>
+    /// Two calls of one number received further apart than this are two calls: the source started its numbers again. Shorter
+    /// than a month, so numbers that start again each month are told apart; far longer than dispatch corrects a time received
+    /// by. A source that starts them again sooner has to send an identifier of its own.
+    /// </summary>
+    public static readonly TimeSpan SameNumberWithin = TimeSpan.FromDays(14);
 
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }

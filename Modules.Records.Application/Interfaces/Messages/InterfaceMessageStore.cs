@@ -65,7 +65,8 @@ public static class InterfaceMessageStore
             return new InterfaceReceipt(first, AlreadyHad: true);
 
         var (message, stored) = await MakeAsync(
-            db, protector, connection, messageType, content, sourceId, handedInBy, receivedUtc, batch: null, cancellationToken);
+            db, protector, connection, messageType, content, await DigestAsync(protector, connection, content, cancellationToken), sourceId,
+            handedInBy, receivedUtc, batch: null, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -86,7 +87,8 @@ public static class InterfaceMessageStore
     /// Stores each of <paramref name="contents"/>, the items of one file in its order, as a message of its own under one batch
     /// (PR 5a, "a file of many calls is one message per call under one batch"), all in one save: the whole file is stored, or
     /// nothing of it. They share one time received, and their place in the file orders them. An item has no identifier of the
-    /// source's own message: one sent before, unchanged, is told by its content (D8) when it is processed.
+    /// source's own message: one sent before, unchanged, is told by its content (D8) when it is processed. The same file sent
+    /// again is told here, by all its items in their order, and its messages say when it first came.
     /// </summary>
     /// <exception cref="DomainException">As <see cref="ReceiveAsync"/>; and when the file held no item.</exception>
     public static async Task<InterfaceBatchReceipt> ReceiveBatchAsync(
@@ -106,13 +108,53 @@ public static class InterfaceMessageStore
         foreach (var content in contents)
             EnsureWithinLimit(content);
 
+        var digests = new List<string>(contents.Count);
+        foreach (var content in contents)
+            digests.Add(await DigestAsync(protector, connection, content, cancellationToken));
+        var firstReceivedUtc = await FileFirstReceivedAsync(db, connection, digests, cancellationToken);
+
         var batchId = Guid.NewGuid();
         for (var i = 0; i < contents.Count; i++)
-            await MakeAsync(db, protector, connection, messageType, contents[i], sourceId: null, handedInBy, receivedUtc,
-                new InterfaceBatchPlace(batchId, i + 1), cancellationToken);
+            await MakeAsync(db, protector, connection, messageType, contents[i], digests[i], sourceId: null, handedInBy, receivedUtc,
+                new InterfaceBatchPlace(batchId, i + 1, firstReceivedUtc), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return new InterfaceBatchReceipt(batchId, contents.Count);
     }
+
+    /// <summary>
+    /// When the file of these items, in this order, was first uploaded to the connection in the same mode, or null when it was
+    /// not. A dispatch export often gives no update number or time, so without this an old file uploaded again by mistake would
+    /// be the newest word on every call in it, and undo what later files said (a call's type, and so who may see it, included).
+    /// </summary>
+    private static async Task<DateTime?> FileFirstReceivedAsync(
+        IApplicationDbContext db, InterfaceConnection connection, List<string> digests, CancellationToken cancellationToken)
+    {
+        var testMode = connection.Status == InterfaceConnectionStatus.Test;
+        var (first, last, count) = (digests[0].ToLowerInvariant(), digests[^1].ToLowerInvariant(), digests.Count);
+        var messages = db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(m => m.ConnectionId == connection.Id && m.JurisdictionId == connection.JurisdictionId && m.AgencyId == connection.AgencyId
+                        && m.TestMode == testMode && m.BatchId != null);
+        // As long, and alike at both ends: few enough to compare whole, even where every export begins with the same call.
+        var alike = await messages
+            .Where(m => m.ContentDigest == first && m.BatchPosition == 1
+                        && messages.Any(l => l.BatchId == m.BatchId && l.BatchPosition == count && l.ContentDigest == last)
+                        && !messages.Any(l => l.BatchId == m.BatchId && l.BatchPosition > count))
+            .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
+            .Select(m => new { m.BatchId, m.ReceivedUtc, m.FileFirstReceivedUtc })
+            .ToListAsync(cancellationToken);
+        foreach (var file in alike)
+        {
+            var theirs = await messages.Where(m => m.BatchId == file.BatchId).OrderBy(m => m.BatchPosition)
+                .Select(m => m.ContentDigest).ToListAsync(cancellationToken);
+            if (theirs.SequenceEqual(digests, StringComparer.OrdinalIgnoreCase))
+                return file.FileFirstReceivedUtc ?? file.ReceivedUtc;
+        }
+        return null;
+    }
+
+    private static Task<string> DigestAsync(
+        IFieldProtector protector, InterfaceConnection connection, ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+        protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
 
     private static void EnsureReceives(
         IInterfaceConnectorRegistry registry, InterfaceConnection connection, InterfaceMessageType messageType, InterfaceHandedInBy handedInBy)
@@ -143,10 +185,9 @@ public static class InterfaceMessageStore
     /// <summary>The message and its encrypted content, added to <paramref name="db"/> and not saved.</summary>
     private static async Task<(InterfaceMessage Message, InterfaceMessageContent Stored)> MakeAsync(
         IApplicationDbContext db, IFieldProtector protector, InterfaceConnection connection, InterfaceMessageType messageType,
-        ReadOnlyMemory<byte> content, string? sourceId, InterfaceHandedInBy handedInBy, DateTime receivedUtc, InterfaceBatchPlace? batch,
-        CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> content, string digest, string? sourceId, InterfaceHandedInBy handedInBy, DateTime receivedUtc,
+        InterfaceBatchPlace? batch, CancellationToken cancellationToken)
     {
-        var digest = await protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
         var message = InterfaceMessage.Receive(
             connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version,
             connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch);

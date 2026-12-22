@@ -64,7 +64,7 @@ public static class CallForServiceWriter
             .Where(m => m.Id == messageId && m.JurisdictionId == repeat.JurisdictionId && m.AgencyId == repeat.AgencyId)
             .AnyAsync(m => db.InterfaceMessageRecords.Any(r =>
                     r.MessageId == m.Id && r.RecordType == InterfaceMessageRecord.CallForServiceType
-                    && db.CallsForService.Any(c => c.Id == r.RecordId && c.AgencyId == m.AgencyId && c.LastMessageReceivedUtc == m.ReceivedUtc
+                    && db.CallsForService.Any(c => c.Id == r.RecordId && c.AgencyId == m.AgencyId && c.LastMessageReceivedUtc == (m.FileFirstReceivedUtc ?? m.ReceivedUtc)
                                                    && c.LastMessagePosition == (m.BatchPosition ?? 0))),
                 cancellationToken);
 

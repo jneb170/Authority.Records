@@ -7260,6 +7260,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DuplicateOfMessageId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("FileFirstReceivedUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("HeldCause")
                         .IsRequired()
                         .HasMaxLength(32)

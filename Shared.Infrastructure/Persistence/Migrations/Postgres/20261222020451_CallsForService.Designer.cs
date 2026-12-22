@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222010314_CallsForService")]
+    [Migration("20261222020451_CallsForService")]
     partial class CallsForService
     {
         /// <inheritdoc />
@@ -7262,6 +7262,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("DuplicateOfMessageId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("FileFirstReceivedUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("HeldCause")
                         .IsRequired()

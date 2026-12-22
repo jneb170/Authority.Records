@@ -184,6 +184,15 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>Its place in the file, from 1, which orders the messages of one batch: they were all received at one moment.</summary>
     public int? BatchPosition { get; private set; }
 
+    /// <summary>
+    /// When the file it came in was first uploaded to the connection, when this is the same file again; otherwise null. A file
+    /// uploaded again says what it said then, so what it carries is as old as that (<see cref="OrderedAtUtc"/>).
+    /// </summary>
+    public DateTime? FileFirstReceivedUtc { get; private set; }
+
+    /// <summary>When what it says came to us, for the order of two messages about one record (D10).</summary>
+    public DateTime OrderedAtUtc => FileFirstReceivedUtc ?? ReceivedUtc;
+
     /// <summary>When its content was deleted (its period passed, D32); null while it is kept, and for a message that had none.</summary>
     public DateTime? ContentClearedUtc { get; private set; }
 
@@ -265,6 +274,7 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             ContentDigest = contentDigest.ToLowerInvariant(),
             BatchId = batch?.BatchId,
             BatchPosition = batch?.Position,
+            FileFirstReceivedUtc = batch?.FileFirstReceivedUtc,
             Outcome = InterfaceMessageOutcome.Waiting,
         };
     }
@@ -486,8 +496,11 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 }
 
-/// <summary>A message's place in the file it came in (PR 5a): the batch, and its position from 1.</summary>
-public readonly record struct InterfaceBatchPlace(Guid BatchId, int Position);
+/// <summary>
+/// A message's place in the file it came in (PR 5a): the batch, its position from 1, and, when the same file was uploaded
+/// before, when it first was (<see cref="InterfaceMessage.FileFirstReceivedUtc"/>).
+/// </summary>
+public readonly record struct InterfaceBatchPlace(Guid BatchId, int Position, DateTime? FileFirstReceivedUtc = null);
 
 /// <summary>
 /// One try at a message (D9): when it ran, how it ended, why, and the mapping version it used (from PR 4). Written by the

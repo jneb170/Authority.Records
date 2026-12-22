@@ -188,6 +188,28 @@ public sealed class CallApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
+    public async Task A_test_files_result_is_read_by_who_may_send_one_and_a_live_files_is_not()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var id = await DispatchAsync(admin, agency, live: false);
+
+        // A role that sets connections up and does not review what live ones bring.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records, [Permissions.InterfaceRead, Permissions.InterfaceConfigure]);
+        using var setup = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var sent = await SendAsync(setup, $"{Connections}/{id}/test-files", Day);
+        Assert.Equal(HttpStatusCode.Accepted, sent.StatusCode);
+        while (await host.ProcessInterfaceMessagesAsync() > 0) { }
+        var result = await JsonAsync(await setup.GetAsync(sent.Headers.Location!.OriginalString));
+        Assert.Equal(("Tested", 3), (result.GetProperty("counts")[0].GetProperty("outcome").GetString(), result.GetProperty("counts")[0].GetProperty("messages").GetInt32()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await setup.GetAsync($"/api/v1/interfaces/batches/{result.GetProperty("batchId").GetGuid()}")).StatusCode);
+
+        var live = await JsonAsync(await SendAsync(admin, $"{Connections}/{await DispatchAsync(admin, agency)}/files", Day), HttpStatusCode.Accepted);
+        while (await host.ProcessInterfaceMessagesAsync() > 0) { } // None is left for another test's count.
+        Assert.Equal(HttpStatusCode.NotFound, (await setup.GetAsync($"/api/v1/interfaces/test-batches/{live.GetProperty("batchId").GetGuid()}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Files_and_calls_are_closed_to_other_roles_and_agencies()
     {
         var agency = Guid.NewGuid();

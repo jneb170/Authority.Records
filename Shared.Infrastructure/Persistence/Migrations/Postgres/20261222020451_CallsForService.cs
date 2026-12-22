@@ -23,6 +23,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 type: "integer",
                 nullable: true);
 
+            migrationBuilder.AddColumn<DateTime>(
+                name: "FileFirstReceivedUtc",
+                table: "InterfaceMessages",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "CallsForService",
                 columns: table => new
@@ -230,6 +236,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropColumn(
                 name: "BatchPosition",
+                table: "InterfaceMessages");
+
+            migrationBuilder.DropColumn(
+                name: "FileFirstReceivedUtc",
                 table: "InterfaceMessages");
         }
     }

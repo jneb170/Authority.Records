@@ -23,7 +23,7 @@ public static class InterfaceFileApiEndpoints
         + "for an upload (408 upload-timeout). The whole file is read and checked "
         + "before anything of it is stored: one that cannot be read is refused whole (interface.file.unreadable), with no item kept, and so is one whose items come to more than 32 MB once each is stored with its fields' names "
         + "(interface.file.size). "
-        + "202 with the batch: the items are processed one by one, and GET /interfaces/batches/{batchId} says how far that has come. ";
+        + "202 with the batch: the items are processed one by one, and the Location says how far that has come. ";
 
     public static void MapInterfaceFileApi(this RouteGroupBuilder interfaces, RouteGroupBuilder connections)
     {
@@ -40,14 +40,22 @@ public static class InterfaceFileApiEndpoints
                 + "Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still "
                 + "Waiting. finished is true once none is waiting. Counts only: nothing an item holds.");
 
+        interfaces.MapGet("/test-batches/{batchId:guid}", async (Guid batchId, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetInterfaceTestBatchQuery(batchId), ct) is { } batch ? TypedResults.Ok(batch) : ApiProblems.NotFound("batch"))
+            .Produces<InterfaceBatchDto>()
+            .WithSummary("What has become of a file uploaded to a connection in test")
+            .WithDescription("Needs interface.configure. As GET /interfaces/batches/{batchId}, for a test file only: a live connection's is "
+                + "not found.");
+
         Upload(connections.MapPost("/{id:guid}/files", (Guid id, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct) =>
-                ReceiveAsync(http, content => new ImportInterfaceFileCommand(id, content), uploads, sender, ct)))
+                ReceiveAsync(http, content => new ImportInterfaceFileCommand(id, content), "batches", uploads, sender, ct)))
             .WithSummary("Import a file to a live connection")
-            .WithDescription("Needs interface.review. " + FileRules + "The same file sent again adds nothing. Refused for a connection that "
+            .WithDescription("Needs interface.review. " + FileRules + "The same file sent again adds nothing, and changes "
+                + "nothing a later file said. Refused for a connection that "
                 + "is not live (interface.file.status) or whose connector takes no file (interface.file.connector), and for a demo visitor.");
 
         Upload(connections.MapPost("/{id:guid}/test-files", (Guid id, HttpRequest http, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct) =>
-                ReceiveAsync(http, content => new TestInterfaceFileCommand(id, content), uploads, sender, ct)))
+                ReceiveAsync(http, content => new TestInterfaceFileCommand(id, content), "test-batches", uploads, sender, ct)))
             .WithSummary("Upload a file to a connection in test")
             .WithDescription("Needs interface.configure. " + FileRules + "Each item is mapped and ends as Tested, Held or Skipped, and adds "
                 + "nothing; test messages are deleted after 7 days. Refused for a connection that is not in test (interface.file.status).");
@@ -72,13 +80,13 @@ public static class InterfaceFileApiEndpoints
         .RequireRateLimiting(AttachmentApiEndpoints.UploadConcurrencyPolicy);
 
     private static async Task<IResult> ReceiveAsync(
-        HttpRequest http, Func<byte[], IRequest<InterfaceFileReceiptDto>> request, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct)
+        HttpRequest http, Func<byte[], IRequest<InterfaceFileReceiptDto>> request, string batches, IOptions<AttachmentUploadOptions> uploads, ISender sender, CancellationToken ct)
     {
         var (content, refused) = await InterfaceFileBody.ReadAsync(
             http, MaxBytes, "file", $"A file is at most {MaxBytes / 1024 / 1024} MB: send a shorter period.", uploads.Value.UploadTimeout, ct);
         if (refused is not null)
             return refused;
         var receipt = await sender.Send(request(content!), ct);
-        return TypedResults.Accepted($"/api/v1/interfaces/batches/{receipt.BatchId}", receipt);
+        return TypedResults.Accepted($"/api/v1/interfaces/{batches}/{receipt.BatchId}", receipt);
     }
 }

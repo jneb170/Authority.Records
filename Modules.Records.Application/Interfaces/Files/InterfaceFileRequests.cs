@@ -64,6 +64,14 @@ public sealed record TestInterfaceFileCommand(
 [Audited(AuditKind.Reference)]
 public sealed record GetInterfaceBatchQuery(Guid BatchId) : IRequest<InterfaceBatchDto?>;
 
+/// <summary>
+/// The same for a file uploaded to a connection in test, for whoever may upload one: someone who sets connections up and does
+/// not review what live ones bring. Null for a live connection's file too.
+/// </summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceTestBatchQuery(Guid BatchId) : IRequest<InterfaceBatchDto?>;
+
 public sealed class ImportInterfaceFileValidator : AbstractValidator<ImportInterfaceFileCommand>
 {
     public ImportInterfaceFileValidator()
@@ -190,12 +198,19 @@ public sealed class GetInterfaceFileConnectionsHandler(IApplicationDbContext db,
 }
 
 public sealed class GetInterfaceBatchHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users)
-    : IRequestHandler<GetInterfaceBatchQuery, InterfaceBatchDto?>
+    : IRequestHandler<GetInterfaceBatchQuery, InterfaceBatchDto?>, IRequestHandler<GetInterfaceTestBatchQuery, InterfaceBatchDto?>
 {
-    public async Task<InterfaceBatchDto?> Handle(GetInterfaceBatchQuery request, CancellationToken cancellationToken)
+    public Task<InterfaceBatchDto?> Handle(GetInterfaceBatchQuery request, CancellationToken cancellationToken) =>
+        ReadAsync(request.BatchId, testOnly: false, cancellationToken);
+
+    public Task<InterfaceBatchDto?> Handle(GetInterfaceTestBatchQuery request, CancellationToken cancellationToken) =>
+        ReadAsync(request.BatchId, testOnly: true, cancellationToken);
+
+    private async Task<InterfaceBatchDto?> ReadAsync(Guid batchId, bool testOnly, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var messages = db.InterfaceMessages.AsNoTracking().Where(m => m.AgencyId == agencyId && m.BatchId == request.BatchId);
+        var messages = db.InterfaceMessages.AsNoTracking()
+            .Where(m => m.AgencyId == agencyId && m.BatchId == batchId && (m.TestMode || !testOnly));
         var first = await messages.OrderBy(m => m.BatchPosition)
             .Select(m => new { m.ConnectionId, m.TestMode, m.ReceivedUtc, m.ReceivedByUserId }).FirstOrDefaultAsync(cancellationToken);
         if (first is null)
@@ -206,7 +221,7 @@ public sealed class GetInterfaceBatchHandler(IApplicationDbContext db, ITenantPr
         var connection = await db.InterfaceConnections.AsNoTracking()
             .Where(c => c.Id == first.ConnectionId && c.AgencyId == agencyId).Select(c => c.Name).FirstOrDefaultAsync(cancellationToken);
         return new InterfaceBatchDto(
-            request.BatchId, first.ConnectionId, connection ?? string.Empty, first.TestMode, first.ReceivedUtc,
+            batchId, first.ConnectionId, connection ?? string.Empty, first.TestMode, first.ReceivedUtc,
             first.ReceivedByUserId is { } by ? await users.GetDisplayNameAsync(by, cancellationToken) ?? "A former user" : "A connected system",
             counts.Sum(c => c.Messages),
             counts.All(c => c.Outcome != InterfaceMessageOutcome.Waiting),

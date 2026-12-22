@@ -181,7 +181,7 @@ public static class CallForServiceMessage
     public static CallUpdateStamp Stamp(InterfaceMappedItem item, InterfaceMessage message) => new(
         int.TryParse(item.Values[UpdateSequence].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence) ? sequence : null,
         item.Values[UpdatedAt].Value is { } updated ? Instant(updated) : null,
-        message.ReceivedUtc,
+        message.OrderedAtUtc,
         message.BatchPosition ?? 0);
 
     private static DateTime Instant(string value) =>

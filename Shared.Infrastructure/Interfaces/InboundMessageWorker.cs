@@ -222,7 +222,7 @@ public sealed class InboundMessageWorker(
             var decided = await TryAsync(db, scope.ServiceProvider.GetRequiredService<IUserDirectory>(), message, connection, unmatched, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             if (decided && unmatched.Count > 0)
-                await ListUnmatchedAsync(connection!, unmatched, cancellationToken);
+                await ListUnmatchedAsync(connection!, unmatched, repeat: message.Outcome == InterfaceMessageOutcome.Duplicate, cancellationToken);
             if (!decided)
             {
                 logger.LogInformation("Interface message {MessageId} on connection {ConnectionId} waits for an earlier message of the same content.",
@@ -303,7 +303,6 @@ public sealed class InboundMessageWorker(
             if (earlier is null || earlier.Outcome != outcome || earlier.HeldCause != cause || earlier.MappingVersion != mappingVersion)
                 return false;
             message.MarkDuplicateOf(earlier.Id, Now);
-            unmatched.Clear();
             return true;
         }
 
@@ -456,7 +455,10 @@ public sealed class InboundMessageWorker(
     /// is saved, in a scope of its own and read afresh, so a person answering the list (or another worker listing the same
     /// value) at the same moment never undoes the outcome: the loser of that race is logged, and the message stays held.
     /// </summary>
-    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched,
+    /// <param name="repeat">
+    /// The message repeats one held for the same values: each stays listed, or is listed again, and is not counted twice.
+    /// </param>
+    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, bool repeat,
         CancellationToken cancellationToken)
     {
         try
@@ -478,7 +480,7 @@ public sealed class InboundMessageWorker(
                 if (entries.FirstOrDefault(e => e.ListKey == value.ListKey && e.MatchKey == match) is { } entry)
                 {
                     if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet)
-                        entry.Held(now);
+                        entry.Held(now, repeat);
                     continue;
                 }
                 if (entries.Count(e => e.ListKey == value.ListKey && e.Disposition == InterfaceCrosswalkDisposition.NoneYet) >= UnmatchedListCap)

@@ -86,17 +86,17 @@ public sealed class CallForServiceTests
     }
 
     [Fact]
-    public void A_number_within_ninety_days_is_the_same_call_and_beyond_it_another()
+    public void A_number_within_fourteen_days_is_the_same_call_and_beyond_it_another()
     {
-        var january = Call(Details("0001", received: Received.AddDays(-200)));
+        var january = Call(Details("0001", received: Received.AddDays(-30)));
         var held = new[] { january, Call(Details("0001"), use: 2) };
 
-        Assert.Same(held[1], CallForService.Match(held, Details("0001", received: Received.AddDays(-90))));
-        Assert.Same(january, CallForService.Match(held, Details("0001", received: Received.AddDays(-201))));
-        Assert.Null(CallForService.Match(held, Details("0001", received: Received.AddDays(91))));
+        Assert.Same(held[1], CallForService.Match(held, Details("0001", received: Received.AddDays(-14))));
+        Assert.Same(january, CallForService.Match(held, Details("0001", received: Received.AddDays(-31))));
+        Assert.Null(CallForService.Match(held, Details("0001", received: Received.AddDays(15))));
         // Within reach of both: the nearer.
         Assert.Same(january, CallForService.Match(
-            [january, Call(Details("0001", received: Received.AddDays(-100)), use: 2)], Details("0001", received: Received.AddDays(-160))));
+            [january, Call(Details("0001", received: Received.AddDays(-10)), use: 2)], Details("0001", received: Received.AddDays(-22))));
     }
 
     [Fact]

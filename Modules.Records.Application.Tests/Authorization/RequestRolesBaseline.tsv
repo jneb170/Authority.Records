@@ -656,6 +656,7 @@ Modules.Records.Application.Interfaces.Connections.PauseInterfaceConnectionComma
 Modules.Records.Application.Interfaces.Connections.RetireInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceBatchQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceFileConnectionsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Files.GetInterfaceTestBatchQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Files.ImportInterfaceFileCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.TestInterfaceFileCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.GetInterfaceMappingsQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
