@@ -164,6 +164,29 @@ public sealed class FieldContactWorkflowTests
     }
 
     [Fact]
+    public void A_tie_is_taken_from_a_submitted_contact_unless_that_is_what_leaves_it_incomplete()
+    {
+        var (incident, citation) = (Guid.NewGuid(), Guid.NewGuid());
+        var stop = Draft(Stop() with { LegalBasis = null });
+        stop.AddLink(InvolvementOwnerTypes.Incident, incident, null, ByOfficer);
+        stop.AddLink(InvolvementOwnerTypes.Citation, citation, null, ByOfficer);
+        stop.Submit(Rules, ByOfficer);
+
+        // Its basis is the citation, and only that tie holds it.
+        Refused(FieldContact.IncompleteCode, () => stop.RemoveLink(InvolvementOwnerTypes.Citation, citation, Rules, null, ByOfficer));
+
+        // The citation deleted since: the stop lacks its basis with the ties or without them.
+        var deleted = Draft(Stop() with { LegalBasis = null });
+        deleted.AddLink(InvolvementOwnerTypes.Incident, incident, null, ByOfficer);
+        deleted.AddLink(InvolvementOwnerTypes.Citation, citation, null, ByOfficer);
+        deleted.Submit(Rules, ByOfficer);
+        var since = Rules with { DeletedCitations = new HashSet<Guid> { citation } };
+        Assert.True(deleted.RemoveLink(InvolvementOwnerTypes.Incident, incident, since, null, ByOfficer));
+        Assert.True(deleted.RemoveLink(InvolvementOwnerTypes.Citation, citation, since, null, ByOfficer));
+        Assert.Equal(FieldContactStatus.Submitted, deleted.ContactStatus);
+    }
+
+    [Fact]
     public void Submitting_reviewing_and_returning_go_in_that_order_and_each_records_who_and_when()
     {
         var contact = Draft(Stop());

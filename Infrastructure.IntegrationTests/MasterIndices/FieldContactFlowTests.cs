@@ -669,6 +669,15 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         await UnlinkAsync(stop.Id, InvolvementOwnerTypes.Citation, citation);
         Assert.Equal(second, Assert.Single((await StoredAsync(stop.Id)).Links).RecordId);
         Assert.Equal(FieldContactStatus.Submitted, (await WithLockAsync(stop.Id, () => Send(new SubmitFieldContactCommand(stop.Id)))).Status);
+
+        // The basis while it is there, and no bar once it is deleted: the stop stays submitted (A8).
+        await RefusedAsync(FieldContact.IncompleteCode, () => UnlinkAsync(stop.Id, InvolvementOwnerTypes.Citation, second));
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == second).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
+        await UnlinkAsync(stop.Id, InvolvementOwnerTypes.Citation, second);
+        var stored = await StoredAsync(stop.Id);
+        Assert.Empty(stored.Links);
+        Assert.Equal(FieldContactStatus.Submitted, stored.ContactStatus);
     }
 
     [Fact]

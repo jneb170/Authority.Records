@@ -353,8 +353,9 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     }
 
     /// <summary>
-    /// Takes a tie away (D8), under the caller's lock. Refused when a submitted contact would be incomplete without it: a
-    /// stop whose linked citation is its legal basis (A7 b).
+    /// Takes a tie away (D8), under the caller's lock. Refused when a submitted contact is complete only with it: a stop whose
+    /// linked citation is its legal basis (A7 b). What was missing before, the basis of a stop whose citation was deleted
+    /// since, stops nothing.
     /// </summary>
     /// <returns>False when the contact is not tied to that record.</returns>
     public bool RemoveLink(string recordType, Guid recordId, FieldContactSubmitRules rules, string? reason, IModificationContext context)
@@ -365,9 +366,10 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         if (_links.FirstOrDefault(l => l.RecordType == recordType && l.RecordId == recordId) is not { } link)
             return false;
 
+        var missingWithIt = MissingForSubmit(rules);
         _links.Remove(link);
         if (ContactStatus == FieldContactStatus.Submitted)
-            EnsureComplete(rules);
+            EnsureNothingMissing(MissingForSubmit(rules).Except(missingWithIt).ToList());
         MarkContentChanged();
         AddDomainEvent(new FieldContactUnlinkedDomainEvent(Id, recordType, recordId, why, context.UserId));
         return true;
@@ -429,9 +431,11 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         return missing;
     }
 
-    private void EnsureComplete(FieldContactSubmitRules rules)
+    private void EnsureComplete(FieldContactSubmitRules rules) => EnsureNothingMissing(MissingForSubmit(rules));
+
+    private static void EnsureNothingMissing(IReadOnlyList<string> missing)
     {
-        if (MissingForSubmit(rules) is { Count: > 0 } missing)
+        if (missing.Count > 0)
             throw new DomainException(IncompleteCode, string.Join(" ", missing));
     }
 
