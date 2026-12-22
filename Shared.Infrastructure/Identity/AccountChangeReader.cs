@@ -114,6 +114,8 @@ internal sealed class AccountChangeReader(
             .Where(e => e.Entity is not Security.FieldKey)
             // A signed-in session (roadmap 1.5) is not an account change: the sign-in rows describe it.
             .Where(e => e.Entity is not UserSession)
+            // Nor is a court order's journal (roadmap 1.20, D29): an audit row would keep, beside it, that rows went and when (D25).
+            .Where(e => e.Entity is not CourtOrderRegister.CourtOrderJournalEntry)
             .ToList());
         if (entries.Count == 0)
             return [];

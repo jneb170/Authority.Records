@@ -52,7 +52,67 @@ public enum CourtOrderStoreClass
 /// The columns that hold prose a person typed, which no code can search for a person: each is listed for review when
 /// the person is taken out of a record that stays (D23).
 /// </param>
-public sealed record CourtOrderStore(string Table, CourtOrderStoreClass Class, string? BelongsTo = null, params string[] FreeText);
+public sealed record CourtOrderStore(string Table, CourtOrderStoreClass Class, string? BelongsTo = null, params string[] FreeText)
+{
+    /// <summary>The columns by which a removed record is found in this table, and what each does to the row (1.20 PR 4b).</summary>
+    public IReadOnlyList<CourtOrderStoreKey> Keys { get; private init; } = [];
+
+    /// <summary>What removing a record does here, where the class and the keys alone do not say it (<see cref="CourtOrderStoreRules"/>).</summary>
+    public CourtOrderStoreEffect? OwnRule { get; private init; }
+
+    /// <summary>States <see cref="OwnRule"/>.</summary>
+    public CourtOrderStore By(CourtOrderStoreEffect rule) => this with { OwnRule = rule };
+
+    /// <summary>
+    /// The row goes with the row that <paramref name="column"/> names, in <paramref name="of"/> (one of several for an owner's
+    /// id), or in the table it belongs to.
+    /// </summary>
+    public CourtOrderStore GoesWith(string column, params string[] of) => With(column, CourtOrderKeyRule.GoesWith, of);
+
+    /// <summary>The row stays, and <paramref name="column"/> (with the type column beside it) is emptied when the record it names goes.</summary>
+    public CourtOrderStore Empties(string column, string? typeColumn, params string[] of) => With(column, CourtOrderKeyRule.Empties, of, typeColumn);
+
+    /// <summary>
+    /// The row names a person's name record and stays: a name record is not removed while such a row is left. The name record
+    /// is a scope line of its own, and never goes with a report.
+    /// </summary>
+    public CourtOrderStore RefersTo(string column) => With(column, CourtOrderKeyRule.RefersTo, ["Names"]);
+
+    /// <summary>While a row names the record, the order that removes it is refused: another slice has to deal with the row first.</summary>
+    public CourtOrderStore Stops(string column, params string[] of) => With(column, CourtOrderKeyRule.Stops, of);
+
+    private CourtOrderStore With(string column, CourtOrderKeyRule rule, string[] of, string? typeColumn = null) =>
+        this with
+        {
+            Keys =
+            [
+                .. Keys,
+                new CourtOrderStoreKey(column, rule,
+                    of.Length > 0 ? of : [BelongsTo ?? throw new InvalidOperationException($"{Table}.{column}: say which table it names.")], typeColumn),
+            ],
+        };
+}
+
+/// <summary>What removing a record does to a row that names it.</summary>
+public enum CourtOrderKeyRule
+{
+    /// <summary>The row is deleted.</summary>
+    GoesWith,
+
+    /// <summary>The row stays, its pointer emptied.</summary>
+    Empties,
+
+    /// <summary>The row stays and keeps the name record it names from being removed.</summary>
+    RefersTo,
+
+    /// <summary>The order is refused while the row exists.</summary>
+    Stops,
+}
+
+/// <param name="Column">The property or column that holds the other row's id.</param>
+/// <param name="Of">The tables whose rows it can name.</param>
+/// <param name="TypeColumn">For a pointer that is emptied: the column beside it that says what kind of record it names.</param>
+public sealed record CourtOrderStoreKey(string Column, CourtOrderKeyRule Rule, IReadOnlyList<string> Of, string? TypeColumn = null);
 
 /// <summary>
 /// Every table of the records database, classified by how a court order reaches it (decision D22). "Reaches every copy"
@@ -69,277 +129,318 @@ public static class CourtOrderStoreCatalog
     private const string Cases = "Cases";
     private const string Names = "Names";
 
+    /// <summary>The records an involvement, a narrative, an officer or a restriction can belong to.</summary>
+    private static readonly string[] Reports = [Incidents, Arrests, Citations];
+
+    /// <summary>Every record that can be a scope line.</summary>
+    private static readonly string[] Subjects = [Incidents, Arrests, Citations, Cases, Names];
+
+    /// <summary>The rows a merge can have moved from one name record to another.</summary>
+    private static readonly string[] NameDetails =
+        ["NameAliases", "NameAdditionalDatesOfBirth", "NameIdentifiers", "NameAddresses", "NameEmails", "NameEmployers", "NameScarsMarksTattoos",
+         "NameOrganizationContacts", "NameDescriptorHistory", "VehiclePersonLinks"];
+
+    /// <summary>A row whose keys or rule are chained to it.</summary>
+    private static CourtOrderStore Row(string table, CourtOrderStoreClass storeClass, string? belongsTo = null, params string[] freeText) =>
+        new(table, storeClass, belongsTo, freeText);
+
     public static readonly IReadOnlyList<CourtOrderStore> All =
     [
         // ---- Subjects ----
-        new(Arrests, CourtOrderStoreClass.Subject),
-        new(Citations, CourtOrderStoreClass.Subject, null, "Description"),
-        new(Incidents, CourtOrderStoreClass.Subject, null, "Description", "VoidReason", "ReopenReason", "NumberCorrectionReason"),
-        new(Cases, CourtOrderStoreClass.Subject, null, "DispositionReason"),
-        new(Names, CourtOrderStoreClass.Subject, null, "ModusOperandi"),
+        Row(Arrests, CourtOrderStoreClass.Subject).RefersTo("NameId").Empties("PrimaryIncidentId", null, Incidents),
+        Row(Citations, CourtOrderStoreClass.Subject, null, "Description").RefersTo("DefendantNameId"),
+        Row(Incidents, CourtOrderStoreClass.Subject, null, "Description", "VoidReason", "ReopenReason", "NumberCorrectionReason"),
+        Row(Cases, CourtOrderStoreClass.Subject, null, "DispositionReason").GoesWith("IncidentId", Incidents),
+        Row(Names, CourtOrderStoreClass.Subject, null, "ModusOperandi").GoesWith("MergedIntoNameId", Names),
 
         // ---- Part of an arrest ----
-        new("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests),
-        new("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests),
+        Row("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").RefersTo("SourceNameId"),
+        Row("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
-        new("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments"),
-        new("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests),
+        Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
+        Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         // Amendments of the approved arrest report (the owner's ruling on #501): who took it for editing and why.
-        new("ArrestAmendments", CourtOrderStoreClass.PartOf, Arrests, "Reason"),
+        Row("ArrestAmendments", CourtOrderStoreClass.PartOf, Arrests, "Reason").GoesWith("ArrestId"),
 
         // ---- Part of a citation ----
-        new("CitationNameSnapshots", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationChargeLinks", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationOfficerProfiles", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationTexasDetails", CourtOrderStoreClass.PartOf, Citations),
+        Row("CitationNameSnapshots", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId").RefersTo("SourceNameId"),
+        Row("CitationChargeLinks", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId"),
+        Row("CitationOfficerProfiles", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId").RefersTo("SourceNameId"),
+        Row("CitationTexasDetails", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId"),
         // The two signature texts are short, and are a typed name: the defendant's is the wrongly named person's under
         // an order to re-identify (D17).
-        new("CitationOffenseDetails", CourtOrderStoreClass.PartOf, Citations, "NarrativeOtherViolations", "AcceptedBondNotes",
-            "DefendantSignatureText", "ComplainantSignatureText"),
-        new("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationVehicles", CourtOrderStoreClass.PartOf, Citations),
+        Row("CitationOffenseDetails", CourtOrderStoreClass.PartOf, Citations, "NarrativeOtherViolations", "AcceptedBondNotes",
+            "DefendantSignatureText", "ComplainantSignatureText").GoesWith("CitationId"),
+        Row("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId"),
+        Row("CitationVehicles", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId"),
         // Which index vehicle the citation's vehicle is (1.9, D16): the plate, state, make and year it read.
-        new("CitationVehicleLinks", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationCorrections", CourtOrderStoreClass.PartOf, Citations, "Reason"),
+        Row("CitationVehicleLinks", CourtOrderStoreClass.PartOf, Citations).GoesWith("CitationId"),
+        Row("CitationCorrections", CourtOrderStoreClass.PartOf, Citations, "Reason").GoesWith("CitationId"),
 
         // ---- Part of an incident ----
-        new("IncidentOffenders", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentVictims", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents),
-        new("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents),
+        Row("IncidentOffenders", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId").RefersTo("NameId"),
+        Row("IncidentVictims", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId").RefersTo("NameId"),
+        Row("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
         // that is gone, or that a removed record was a juvenile's.
-        new("RestrictedRecords", CourtOrderStoreClass.PartOf),
-        new("RecordAccessGrants", CourtOrderStoreClass.PartOf),
+        Row("RestrictedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
+        Row("RecordAccessGrants", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.
-        new("RecordRestrictionLedger", CourtOrderStoreClass.PartOf, null, "Reason", "LiftReason"),
-        new("RecordAccessListEntries", CourtOrderStoreClass.PartOf),
+        Row("RecordRestrictionLedger", CourtOrderStoreClass.PartOf, null, "Reason", "LiftReason").GoesWith("RecordId", Reports),
+        Row("RecordAccessListEntries", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // A record's officers of record (post-MVP item 1): each row is one incident's (an arrest's in the item's second PR),
         // by OwnerType and OwnerId, and goes with it. The names are officers', typed for one of another agency, never the
         // subject's, and short.
-        new("OfficersOfRecord", CourtOrderStoreClass.PartOf),
+        Row("OfficersOfRecord", CourtOrderStoreClass.PartOf).GoesWith("OwnerId", Reports),
         // A name that is only a juvenile subject, beside each record it is on (1.3 PR 4c, fourth part, D15): a row joins one
         // name record to one incident, arrest or citation, and goes when either goes, so none is left saying that a removed
         // name or record was a juvenile's.
-        new("JuvenileOnlyNameRecords", CourtOrderStoreClass.Link),
+        Row("JuvenileOnlyNameRecords", CourtOrderStoreClass.Link).GoesWith("RecordId", Reports).GoesWith("NameId", Names),
         // The records each user changed (roadmap 2.2, the home page's "My recent work"): each row is one incident's,
         // arrest's, citation's or name record's, by RecordType and RecordId, and goes with it, for the same reason.
-        new("UserRecordChanges", CourtOrderStoreClass.PartOf),
+        Row("UserRecordChanges", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
         // The records each user pinned (roadmap 5.5): a type, an id and a time, no text. A pin is a bookmark of one record
         // and goes with it; the pinned list never shows a record its reader may not see, so a sealed one is already absent.
-        new("PinnedRecords", CourtOrderStoreClass.PartOf),
+        Row("PinnedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
         // The shortcuts each user set for themselves (roadmap 5.3): an action name and a key combination, no record data.
-        new("UserHotkeyOverrides", CourtOrderStoreClass.PartOf),
-        new("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments"),
-        new("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason"),
+        new("UserHotkeyOverrides", CourtOrderStoreClass.NoPersonData),
+        Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
+        Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
-        new("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason"),
-        new("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason"),
-        new("VictimPseudonymDuties", CourtOrderStoreClass.PartOf, Incidents, "Note"),
+        Row("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason").GoesWith("IncidentId"),
+        Row("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason")
+            .GoesWith("OwnerId", Reports).GoesWith("InvolvementId", "NameInvolvements").RefersTo("NameId"),
+        Row("VictimPseudonymDuties", CourtOrderStoreClass.PartOf, Incidents, "Note").GoesWith("PseudonymId", "VictimPseudonyms"),
         // The recordings other systems hold that the incident names (roadmap 1.11, D22): the id is typed and can hold a name, and
         // it says which system outside still has the footage once the row is gone.
-        new("DigitalEvidenceReferences", CourtOrderStoreClass.PartOf, Incidents, "ExternalId", "WithdrawalReason"),
+        Row("DigitalEvidenceReferences", CourtOrderStoreClass.PartOf, Incidents, "ExternalId", "WithdrawalReason").GoesWith("IncidentId"),
 
         // ---- Part of a case ----
-        new("CaseActivities", CourtOrderStoreClass.PartOf, Cases, "Summary", "StrikeReason"),
-        new("CaseTasks", CourtOrderStoreClass.PartOf, Cases, "Instructions", "CancelReason"),
-        new("CaseSolvabilityAssessments", CourtOrderStoreClass.PartOf, Cases),
-        new("CaseClosureRequests", CourtOrderStoreClass.PartOf, Cases, "Reason", "DecisionNote"),
-        new("CaseAssignments", CourtOrderStoreClass.PartOf, Cases, "Reason"),
-        new("CaseStatusChanges", CourtOrderStoreClass.PartOf, Cases, "Reason"),
-        new("CaseFilings", CourtOrderStoreClass.PartOf, Cases, "DecisionNote"),
-        new("CaseFilingCharges", CourtOrderStoreClass.PartOf, Cases),
-        new("CaseFilingChecklistAnswers", CourtOrderStoreClass.PartOf, Cases, "Note"),
-        new("CaseFilingDisclosures", CourtOrderStoreClass.PartOf, Cases),
-        new("CaseFilingDisclosedItems", CourtOrderStoreClass.PartOf, Cases),
+        Row("CaseActivities", CourtOrderStoreClass.PartOf, Cases, "Summary", "StrikeReason")
+            .GoesWith("CaseId").GoesWith("IncidentId", Incidents).Empties("NarrativeId", null, "Narratives"),
+        Row("CaseTasks", CourtOrderStoreClass.PartOf, Cases, "Instructions", "CancelReason").GoesWith("CaseId").GoesWith("IncidentId", Incidents),
+        Row("CaseSolvabilityAssessments", CourtOrderStoreClass.PartOf, Cases).GoesWith("CaseId").GoesWith("IncidentId", Incidents),
+        Row("CaseClosureRequests", CourtOrderStoreClass.PartOf, Cases, "Reason", "DecisionNote").GoesWith("CaseId"),
+        Row("CaseAssignments", CourtOrderStoreClass.PartOf, Cases, "Reason").GoesWith("CaseId"),
+        Row("CaseStatusChanges", CourtOrderStoreClass.PartOf, Cases, "Reason").GoesWith("CaseId"),
+        Row("CaseFilings", CourtOrderStoreClass.PartOf, Cases, "DecisionNote")
+            .GoesWith("CaseId").GoesWith("IncidentId", Incidents).GoesWith("ArrestId", Arrests).RefersTo("DefendantNameId").Empties("RefilesFilingId", null, "CaseFilings"),
+        Row("CaseFilingCharges", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
+        Row("CaseFilingChecklistAnswers", CourtOrderStoreClass.PartOf, Cases, "Note").GoesWith("FilingId", "CaseFilings"),
+        Row("CaseFilingDisclosures", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
+        Row("CaseFilingDisclosedItems", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings")
+            .Stops("ItemId", "Narratives", "CaseActivities"),
 
         // ---- Part of a name record ----
-        new("NameMerges", CourtOrderStoreClass.PartOf, Names, "Reason", "UnmergeReason"),
-        new("NameMergeEntries", CourtOrderStoreClass.PartOf, Names, "PreviousValue", "MergedValue"),
-        new("NameProposedUpdates", CourtOrderStoreClass.PartOf, Names, "Values"),
-        new("NameDuplicateCandidates", CourtOrderStoreClass.PartOf, Names),
+        Row("NameMerges", CourtOrderStoreClass.PartOf, Names, "Reason", "UnmergeReason").GoesWith("SurvivorNameId").GoesWith("RetiredNameId"),
+        Row("NameMergeEntries", CourtOrderStoreClass.PartOf, Names, "PreviousValue", "MergedValue")
+            .GoesWith("MergeId", "NameMerges").GoesWith("ItemId", NameDetails),
+        Row("NameProposedUpdates", CourtOrderStoreClass.PartOf, Names, "Values").GoesWith("NameId"),
+        Row("NameDuplicateCandidates", CourtOrderStoreClass.PartOf, Names).GoesWith("FirstNameId").GoesWith("SecondNameId"),
 
         // ---- Part of the report it states (its source kind and id) ----
-        new("NibrsReportStates", CourtOrderStoreClass.PartOf, null, "ChangeSummary"),
+        Row("NibrsReportStates", CourtOrderStoreClass.PartOf, null, "ChangeSummary").GoesWith("SourceId", Reports),
 
         // ---- Details that record the report they were learned from ----
-        new("NameAliases", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameAdditionalDatesOfBirth", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameIdentifiers", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameAddresses", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameEmails", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameEmployers", CourtOrderStoreClass.SourcedDetail, Names),
+        Row("NameAliases", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameAdditionalDatesOfBirth", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameIdentifiers", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameAddresses", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameEmails", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameEmployers", CourtOrderStoreClass.SourcedDetail, Names)
+            .GoesWith("NameId").GoesWith("SourceOwnerId", Reports).RefersTo("EmployerNameId"),
         // An organization's contact (roadmap 1.13, D21): learned from an expunged report, it goes with the report; kept, it
         // is a reference that keeps the contact's own name record, as a vehicle's person link is (A7).
-        new("NameOrganizationContacts", CourtOrderStoreClass.SourcedDetail, Names),
-        new("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description"),
-        new("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names),
-        new("VehiclePersonLinks", CourtOrderStoreClass.SourcedDetail, "Vehicles"),
+        Row("NameOrganizationContacts", CourtOrderStoreClass.SourcedDetail, Names)
+            .GoesWith("NameId").GoesWith("SourceOwnerId", Reports).RefersTo("ContactNameId"),
+        Row("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description").GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
+        Row("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("SubjectId").GoesWith("SourceOwnerId", Reports),
+        Row("VehiclePersonLinks", CourtOrderStoreClass.SourcedDetail, "Vehicles")
+            .GoesWith("VehicleId").GoesWith("SourceOwnerId", Reports).RefersTo("NameId"),
 
         // ---- Links ----
-        new("IncidentArrestLinks", CourtOrderStoreClass.Link),
-        new("IncidentCitationLinks", CourtOrderStoreClass.Link),
+        Row("IncidentArrestLinks", CourtOrderStoreClass.Link).GoesWith("IncidentId", Incidents).GoesWith("ArrestId", Arrests),
+        Row("IncidentCitationLinks", CourtOrderStoreClass.Link).GoesWith("IncidentId", Incidents).GoesWith("CitationId", Citations),
         // A report and the dispatch call it was started from (roadmap 1G.0, D12): it joins the two and goes when either goes.
-        new("CallIncidentLinks", CourtOrderStoreClass.Link),
-        new("NameInvolvements", CourtOrderStoreClass.Link, null, "DescriptionAtTime"),
-        new("LocationInvolvements", CourtOrderStoreClass.Link),
-        new("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description"),
-        new("PropertyInvolvementDrugs", CourtOrderStoreClass.Link),
-        new("PropertyReportItemNumbers", CourtOrderStoreClass.Link),
-        new("VehicleInvolvements", CourtOrderStoreClass.Link, null, "Damage", "Remarks", "Features"),
-        new("ReportVehicleNumbers", CourtOrderStoreClass.Link),
-        new("MugshotLinks", CourtOrderStoreClass.Link),
-        new("NarrativeLinks", CourtOrderStoreClass.Link),
-        new("SupplementReviews", CourtOrderStoreClass.Link, null, "Comments"),
-        new("SupplementWriters", CourtOrderStoreClass.Link),
-        new("ReleaseRequestRecordLinks", CourtOrderStoreClass.Link),
+        Row("CallIncidentLinks", CourtOrderStoreClass.Link).GoesWith("IncidentId", Incidents).GoesWith("CallId", "CallsForService"),
+        Row("NameInvolvements", CourtOrderStoreClass.Link, null, "DescriptionAtTime").GoesWith("OwnerId", Reports).RefersTo("NameId"),
+        Row("LocationInvolvements", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
+        Row("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description").GoesWith("OwnerId", Reports).RefersTo("OwnerNameId"),
+        Row("PropertyInvolvementDrugs", CourtOrderStoreClass.Link).GoesWith("PropertyInvolvementId", "PropertyInvolvements"),
+        Row("PropertyReportItemNumbers", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
+        Row("VehicleInvolvements", CourtOrderStoreClass.Link, null, "Damage", "Remarks", "Features")
+            .GoesWith("OwnerId", Reports).RefersTo("DriverNameId").RefersTo("OwnerNameId"),
+        Row("ReportVehicleNumbers", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
+        Row("MugshotLinks", CourtOrderStoreClass.Link).GoesWith("OwnerId", Arrests, Names).GoesWith("MugshotId", "Mugshots"),
+        Row("NarrativeLinks", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports).GoesWith("NarrativeId", "Narratives"),
+        Row("SupplementReviews", CourtOrderStoreClass.Link, null, "Comments").GoesWith("NarrativeLinkId", "NarrativeLinks"),
+        Row("SupplementWriters", CourtOrderStoreClass.Link).GoesWith("NarrativeLinkId", "NarrativeLinks"),
+        Row("ReleaseRequestRecordLinks", CourtOrderStoreClass.Link).GoesWith("RecordId", Reports).GoesWith("RequestId", "ReleaseRequests"),
 
         // ---- Shared ----
-        new("Narratives", CourtOrderStoreClass.Shared, null, "Title", "Content"),
-        new("Mugshots", CourtOrderStoreClass.Shared),
+        Row("Narratives", CourtOrderStoreClass.Shared, null, "Title", "Content").By(CourtOrderStoreEffect.DeletedWithLastLink),
+        Row("Mugshots", CourtOrderStoreClass.Shared).By(CourtOrderStoreEffect.DeletedWithLastLink),
         // Files on records (1.8, D27): an attachment lives while its owner lives; the file under its StorageKey goes with the row.
-        new("Attachments", CourtOrderStoreClass.Shared, null, "Title", "Description", "OriginalFileName", "RemovedReason"),
+        Row("Attachments", CourtOrderStoreClass.Shared, null, "Title", "Description", "OriginalFileName", "RemovedReason")
+            .GoesWith("OwnerId", Incidents, Arrests, Citations, Cases, Names, "Locations", "PropertyItems", "Vehicles"),
 
         // ---- Read models ----
-        new("ArrestReadModels", CourtOrderStoreClass.Copy, Arrests),
-        new("CitationReadModels", CourtOrderStoreClass.Copy, Citations),
-        new("IncidentReadModels", CourtOrderStoreClass.Copy, Incidents),
-        new("CaseReadModels", CourtOrderStoreClass.Copy, Cases),
-        new("NameReadModels", CourtOrderStoreClass.Copy, Names),
-        new("NameMatchKeyReadModels", CourtOrderStoreClass.Copy, Names),
-        new("MugshotReadModels", CourtOrderStoreClass.Copy, "Mugshots"),
-        new("MugshotLinkReadModels", CourtOrderStoreClass.Copy, "MugshotLinks"),
-        new("NarrativeReadModels", CourtOrderStoreClass.Copy, "Narratives"),
-        new("NarrativeLinkReadModels", CourtOrderStoreClass.Copy, "NarrativeLinks"),
-        new("IncidentArrestLinkReadModels", CourtOrderStoreClass.Copy, "IncidentArrestLinks"),
-        new("IncidentCitationLinkReadModels", CourtOrderStoreClass.Copy, "IncidentCitationLinks"),
-        new("InvolvementReadModels", CourtOrderStoreClass.Copy, "NameInvolvements"),
-        new("LocationReadModels", CourtOrderStoreClass.Copy, "Locations"),
-        new("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems"),
-        new("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles"),
-        new("FieldContactReadModels", CourtOrderStoreClass.Copy, "FieldContacts"),
+        Row("ArrestReadModels", CourtOrderStoreClass.Copy, Arrests).GoesWith("Id"),
+        Row("CitationReadModels", CourtOrderStoreClass.Copy, Citations).GoesWith("Id"),
+        Row("IncidentReadModels", CourtOrderStoreClass.Copy, Incidents).GoesWith("Id"),
+        Row("CaseReadModels", CourtOrderStoreClass.Copy, Cases).GoesWith("Id").GoesWith("IncidentId", Incidents),
+        Row("NameReadModels", CourtOrderStoreClass.Copy, Names).GoesWith("Id"),
+        Row("NameMatchKeyReadModels", CourtOrderStoreClass.Copy, Names).GoesWith("NameId"),
+        Row("MugshotReadModels", CourtOrderStoreClass.Copy, "Mugshots").GoesWith("Id"),
+        Row("MugshotLinkReadModels", CourtOrderStoreClass.Copy, "MugshotLinks")
+            .GoesWith("Id").GoesWith("MugshotId", "Mugshots").GoesWith("OwnerId", Arrests, Names),
+        Row("NarrativeReadModels", CourtOrderStoreClass.Copy, "Narratives").GoesWith("Id"),
+        Row("NarrativeLinkReadModels", CourtOrderStoreClass.Copy, "NarrativeLinks")
+            .GoesWith("Id").GoesWith("NarrativeId", "Narratives").GoesWith("OwnerId", Reports),
+        Row("IncidentArrestLinkReadModels", CourtOrderStoreClass.Copy, "IncidentArrestLinks")
+            .GoesWith("Id").GoesWith("IncidentId", Incidents).GoesWith("ArrestId", Arrests),
+        Row("IncidentCitationLinkReadModels", CourtOrderStoreClass.Copy, "IncidentCitationLinks")
+            .GoesWith("Id").GoesWith("IncidentId", Incidents).GoesWith("CitationId", Citations),
+        Row("InvolvementReadModels", CourtOrderStoreClass.Copy, "NameInvolvements")
+            .GoesWith("Id", "NameInvolvements", "LocationInvolvements", "PropertyInvolvements", "VehicleInvolvements").GoesWith("OwnerId", Reports),
+        Row("LocationReadModels", CourtOrderStoreClass.Copy, "Locations").GoesWith("Id"),
+        Row("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems").GoesWith("Id"),
+        Row("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles").GoesWith("Id"),
+        Row("FieldContactReadModels", CourtOrderStoreClass.Copy, "FieldContacts").GoesWith("Id"),
 
         // ---- Report facts (roadmap 1.21, D13 and D33): copies the fact builder writes from the records ----
-        new("IncidentFacts", CourtOrderStoreClass.Copy, Incidents),
-        new("OffenseFacts", CourtOrderStoreClass.Copy, Incidents),
-        new("VictimFacts", CourtOrderStoreClass.Copy, Incidents),
-        new("ClearanceFacts", CourtOrderStoreClass.Copy, Incidents),
-        new("ArrestFacts", CourtOrderStoreClass.Copy, Arrests),
-        new("ArrestChargeFacts", CourtOrderStoreClass.Copy, Arrests),
-        new("CitationFacts", CourtOrderStoreClass.Copy, Citations),
-        new("ViolationFacts", CourtOrderStoreClass.Copy, Citations),
-        new("CaseFacts", CourtOrderStoreClass.Copy, Cases),
+        Row("IncidentFacts", CourtOrderStoreClass.Copy, Incidents).GoesWith("IncidentId"),
+        Row("OffenseFacts", CourtOrderStoreClass.Copy, Incidents).GoesWith("IncidentId"),
+        Row("VictimFacts", CourtOrderStoreClass.Copy, Incidents).GoesWith("IncidentId"),
+        Row("ClearanceFacts", CourtOrderStoreClass.Copy, Incidents).GoesWith("IncidentId").GoesWith("SourceId", Arrests, Citations),
+        Row("ArrestFacts", CourtOrderStoreClass.Copy, Arrests).GoesWith("ArrestId"),
+        Row("ArrestChargeFacts", CourtOrderStoreClass.Copy, Arrests).GoesWith("ArrestId"),
+        Row("CitationFacts", CourtOrderStoreClass.Copy, Citations).GoesWith("CitationId"),
+        Row("ViolationFacts", CourtOrderStoreClass.Copy, Citations).GoesWith("CitationId"),
+        Row("CaseFacts", CourtOrderStoreClass.Copy, Cases).GoesWith("CaseId").GoesWith("IncidentId", Incidents),
 
         // ---- Logs ----
-        new("OutboxMessages", CourtOrderStoreClass.Log),
-        new("DeadLetterMessages", CourtOrderStoreClass.Log),
-        new("AuditTrailEntries", CourtOrderStoreClass.Log),
-        new("AuditEntrySubjects", CourtOrderStoreClass.Log),
-        new("RecordOutputs", CourtOrderStoreClass.Log),
+        Row("OutboxMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
+        Row("DeadLetterMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
+        Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
+        Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
+        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", Subjects),
         // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
-        new("RecordOutputSubjects", CourtOrderStoreClass.Log),
+        Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
         // Record ids waiting to be built; worked off and deleted.
-        new("ReportFactsQueue", CourtOrderStoreClass.Log),
+        Row("ReportFactsQueue", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
         // Agencies waiting for the NIBRS re-check after a setting change (1.15 PR 5a); no record named, deleted once re-checked.
-        new("NibrsRecheckQueue", CourtOrderStoreClass.Log),
+        Row("NibrsRecheckQueue", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
         // Refused attempts waiting for their restricted-record audit row (1.3, D22; #505); decided within seconds and deleted.
-        new("RestrictedRefusalChecks", CourtOrderStoreClass.Log),
+        Row("RestrictedRefusalChecks", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
 
         // ---- What was sent ----
-        new("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings"),
-        new("CaseFilingExports", CourtOrderStoreClass.Sent, "CaseFilings"),
-        new("ReleaseCopies", CourtOrderStoreClass.Sent),
-        new("ReleaseCopyDecisions", CourtOrderStoreClass.Sent, "ReleaseCopies"),
-        new("ReleaseCopyConfirmations", CourtOrderStoreClass.Sent, "ReleaseCopies"),
-        new("ReleaseCopyPreparers", CourtOrderStoreClass.Sent, "ReleaseCopies"),
-        new("ReleaseCopyFiles", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+        Row("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings").GoesWith("FilingId").GoesWith("CaseId", Cases),
+        Row("CaseFilingExports", CourtOrderStoreClass.Sent, "CaseFilings").GoesWith("FilingId").GoesWith("CaseId", Cases),
+        Row("ReleaseCopies", CourtOrderStoreClass.Sent).GoesWith("RecordId", Reports).GoesWith("RequestId", "ReleaseRequests"),
+        Row("ReleaseCopyDecisions", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),
+        Row("ReleaseCopyConfirmations", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),
+        Row("ReleaseCopyPreparers", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),
+        Row("ReleaseCopyFiles", CourtOrderStoreClass.Sent, "ReleaseCopies").GoesWith("CopyId"),
         // The media blotter and public statistics (roadmap 1.21, D40): prepared as 1.19's copies are, and stored as they left.
         // An issued blotter names its records (IssuedPublicOutputRecords), so an order's list of copies that left finds it
         // (3.3 D30).
-        new("PreparedPublicOutputs", CourtOrderStoreClass.Sent),
-        new("PreparedPublicOutputDecisions", CourtOrderStoreClass.Sent, "PreparedPublicOutputs"),
-        new("IssuedPublicOutputs", CourtOrderStoreClass.Sent),
-        new("IssuedPublicOutputRecords", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
-        new("IssuedPublicOutputFiles", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
+        Row("PreparedPublicOutputs", CourtOrderStoreClass.Sent).By(CourtOrderStoreEffect.PublicOutputs),
+        Row("PreparedPublicOutputDecisions", CourtOrderStoreClass.Sent, "PreparedPublicOutputs").GoesWith("PreparedOutputId").By(CourtOrderStoreEffect.PublicOutputs),
+        Row("IssuedPublicOutputs", CourtOrderStoreClass.Sent).By(CourtOrderStoreEffect.PublicOutputs),
+        Row("IssuedPublicOutputRecords", CourtOrderStoreClass.Sent, "IssuedPublicOutputs").GoesWith("RecordId", Reports).GoesWith("IssuedOutputId"),
+        Row("IssuedPublicOutputFiles", CourtOrderStoreClass.Sent, "IssuedPublicOutputs").GoesWith("IssuedOutputId").By(CourtOrderStoreEffect.PublicOutputs),
         // The monthly NIBRS submission (roadmap 1.15, D24): what was sent to the state program, kept unchanged for the FBI's
         // two-year database, and what the state answered. Whether an expunction reaches a sent file is 3.3's open question 4.
         // The state's message on a result line is the state's own prose; an item's hold reasons are listed for review as a
         // report state's change summary is.
-        new("NibrsSubmissions", CourtOrderStoreClass.Sent),
-        new("NibrsSubmissionItems", CourtOrderStoreClass.Sent, "NibrsSubmissions", "HoldReasons"),
-        new("NibrsSubmissionFiles", CourtOrderStoreClass.Sent, "NibrsSubmissions"),
-        new("NibrsSubmissionResponses", CourtOrderStoreClass.Sent, "NibrsSubmissions"),
-        new("NibrsSubmissionResults", CourtOrderStoreClass.Sent, "NibrsSubmissions", "Message"),
+        Row("NibrsSubmissions", CourtOrderStoreClass.Sent).By(CourtOrderStoreEffect.StateReports),
+        Row("NibrsSubmissionItems", CourtOrderStoreClass.Sent, "NibrsSubmissions", "HoldReasons").GoesWith("SubmissionId").By(CourtOrderStoreEffect.StateReports),
+        Row("NibrsSubmissionFiles", CourtOrderStoreClass.Sent, "NibrsSubmissions").GoesWith("SubmissionId").By(CourtOrderStoreEffect.NotCleared),
+        Row("NibrsSubmissionResponses", CourtOrderStoreClass.Sent, "NibrsSubmissions").GoesWith("SubmissionId").By(CourtOrderStoreEffect.NotCleared),
+        Row("NibrsSubmissionResults", CourtOrderStoreClass.Sent, "NibrsSubmissions", "Message").GoesWith("SubmissionId").By(CourtOrderStoreEffect.StateReports),
 
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),
         new("PropertyItems", CourtOrderStoreClass.Index),
-        new("Vehicles", CourtOrderStoreClass.Index),
-        new("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles"),
-        new("VehicleStatusEntries", CourtOrderStoreClass.Index, "Vehicles"),
+        Row("Vehicles", CourtOrderStoreClass.Index).Empties("CreatedFromOwnerId", "CreatedFromOwnerType", Reports),
+        Row("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
+        Row("VehicleStatusEntries", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
 
         // ---- Other records that can name the person ----
-        new("ProtectionOrders", CourtOrderStoreClass.OtherRecord, null, "OtherTerms", "DeleteReason"),
-        new("ProtectionOrderParties", CourtOrderStoreClass.OtherRecord, "ProtectionOrders"),
-        new("ProtectionOrderProtectedContacts", CourtOrderStoreClass.OtherRecord, "ProtectionOrders"),
-        new("ProtectionOrderPlaces", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Description"),
-        new("ProtectionOrderConditionLines", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Details"),
-        new("ProtectionOrderCustodyNotices", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
-        new("ProtectionOrderExpiryChanges", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
-        new("ProtectionOrderModifications", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Summary"),
-        new("ProtectionOrderRelatedOrders", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
-        new("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes"),
-        new("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        Row("ProtectionOrders", CourtOrderStoreClass.OtherRecord, null, "OtherTerms", "DeleteReason")
+            .Empties("ArrestId", null, Arrests).Empties("IncidentId", null, Incidents),
+        Row("ProtectionOrderParties", CourtOrderStoreClass.OtherRecord, "ProtectionOrders").GoesWith("ProtectionOrderId").RefersTo("NameId"),
+        Row("ProtectionOrderProtectedContacts", CourtOrderStoreClass.OtherRecord, "ProtectionOrders").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderPlaces", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Description").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderConditionLines", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Details").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderCustodyNotices", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderExpiryChanges", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderModifications", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Summary").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderRelatedOrders", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes").GoesWith("ProtectionOrderId"),
+        Row("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note").GoesWith("ProtectionOrderId"),
         // An evidence item and its chain of custody (roadmap 1.11, D28): records of their own that can name a person (the notes,
         // the intake copy's description, a reason, an outside party's person) and are not a scope line; 3.3's executor reaches
         // them through the checked exemption of D6, after the physical item is dealt with. Every agency user an event names is
         // kept by name in it (owner, 9 December 2026).
-        new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
-        new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
+        Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").Stops("OwnerId", Reports),
+        Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName")
+            .GoesWith("EvidenceItemId"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
         // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
         // a contact (D20) walks them too. The candidate search lists the contacts that name the person beside the warrants, to
         // be set aside or handled by hand.
         new("FieldContacts", CourtOrderStoreClass.OtherRecord, null, "LocationDetail", "LegalBasis", "Narrative", "ReturnReason", "DeleteReason"),
-        new("FieldContactPersons", CourtOrderStoreClass.OtherRecord, "FieldContacts", "DescriptionAtTime"),
-        new("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features"),
-        new("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis"),
-        new("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts"),
+        Row("FieldContactPersons", CourtOrderStoreClass.OtherRecord, "FieldContacts", "DescriptionAtTime")
+            .GoesWith("FieldContactId").RefersTo("NameId"),
+        Row("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features").GoesWith("FieldContactId"),
+        Row("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis").GoesWith("FieldContactId"),
+        Row("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts").GoesWith("FieldContactId").GoesWith("RecordId", Reports),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
         // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
-        new("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories"),
+        Row("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories").GoesWith("EvidenceInventoryId"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
-        new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),
-        new("WarrantCharges", CourtOrderStoreClass.OtherRecord, "Warrants"),
-        new("WarrantCautionLines", CourtOrderStoreClass.OtherRecord, "Warrants"),
-        new("WarrantConfirmations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantLocates", CourtOrderStoreClass.OtherRecord, "Warrants", "Pickup", "WithdrawReason"),
-        new("WarrantSecondPartyChecks", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantServiceAttempts", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantServices", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantStateFileEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantStatusEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
-        new("WarrantSubjectRelinks", CourtOrderStoreClass.OtherRecord, "Warrants", "Reason", "WithdrawReason"),
-        new("WarrantValidations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        Row("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason")
+            .RefersTo("SubjectNameId").Empties("IncidentId", null, Incidents).Empties("CitationId", null, Citations).Empties("CaseId", null, Cases),
+        Row("WarrantCharges", CourtOrderStoreClass.OtherRecord, "Warrants").GoesWith("WarrantId"),
+        Row("WarrantCautionLines", CourtOrderStoreClass.OtherRecord, "Warrants").GoesWith("WarrantId"),
+        Row("WarrantConfirmations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantLocates", CourtOrderStoreClass.OtherRecord, "Warrants", "Pickup", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantSecondPartyChecks", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantServiceAttempts", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantServices", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason")
+            .GoesWith("WarrantId").Empties("ArrestId", null, Arrests),
+        Row("WarrantStateFileEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantStatusEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
+        Row("WarrantSubjectRelinks", CourtOrderStoreClass.OtherRecord, "Warrants", "Reason", "WithdrawReason")
+            .GoesWith("WarrantId").RefersTo("FromNameId").RefersTo("ToNameId"),
+        Row("WarrantValidations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason").GoesWith("WarrantId"),
         new("ReleaseRequests", CourtOrderStoreClass.OtherRecord, null, "Description", "ClosingSummary"),
         // Dispatch's calls for service (roadmap 1G.0 PR 5a, D11, D12, D36). A call is its own record, not a part of the report
         // written from it: its address, units and remarks can still tell of an expunged event. The slice that carries an order out
         // reaches it through its link to the report (CallIncidentLinks). The caller and the remarks are encrypted, in a table of their own.
         new("CallsForService", CourtOrderStoreClass.OtherRecord, null, "Units", "Officers"),
-        new("CallRemarks", CourtOrderStoreClass.OtherRecord, "CallsForService"),
-        new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),
+        Row("CallRemarks", CourtOrderStoreClass.OtherRecord, "CallsForService", "Protected").GoesWith("CallId"),
+        Row("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note").GoesWith("RequestId"),
 
         // ---- The register itself ----
         new("CourtOrders", CourtOrderStoreClass.Register),
         new("CourtOrderMatters", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
+        // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
+        // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
+        new("CourtOrderStoreCounts", CourtOrderStoreClass.Register, "CourtOrders"),
+        Row("CourtOrderCopiesLeft", CourtOrderStoreClass.Register, "CourtOrders").Empties("OfIncidentId", null, Incidents),
+        new("CourtOrderPendingFiles", CourtOrderStoreClass.Register, "CourtOrders"),
 
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),
@@ -383,10 +484,10 @@ public static class CourtOrderStoreCatalog
         // The records a message is about are named in a table of their own, by type and id (InterfaceMessageRecords, D36, from
         // PR 5a): a log too, by which an order finds every message, and so every stored content, about a record it reaches. A
         // message's summary counts items and names our fields, and quotes nothing.
-        new("InterfaceMessages", CourtOrderStoreClass.Log),
-        new("InterfaceMessageAttempts", CourtOrderStoreClass.Log),
-        new("InterfaceMessageContents", CourtOrderStoreClass.Log),
-        new("InterfaceMessageRecords", CourtOrderStoreClass.Log),
+        Row("InterfaceMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
+        Row("InterfaceMessageAttempts", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages"),
+        Row("InterfaceMessageContents", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages"),
+        Row("InterfaceMessageRecords", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages").Stops("RecordId", Subjects),
         // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with
         // constants an administrator typed; a crosswalk entry is a code of theirs and its answer, held only up to 100
         // characters (a longer value is not listed). An officer crosswalk (a later message type's) names users, as other
@@ -395,7 +496,7 @@ public static class CourtOrderStoreCatalog
         new("InterfaceCrosswalkEntries", CourtOrderStoreClass.NoPersonData),
         // A mapping's sample (D32): a real export of the other system, a log of set-up: encrypted, and deleted when a mapping of
         // its type goes live or after 30 days. It names no record of ours.
-        new("InterfaceMappingSamples", CourtOrderStoreClass.Log),
+        Row("InterfaceMappingSamples", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =

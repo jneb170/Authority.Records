@@ -406,10 +406,18 @@ internal static class CourtOrderRules
         {
             var set = await ReadableIdsAsync(db, access, group.Key, group.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
             // A line that names a person is readable only by someone who can read name records.
-            readable.UnionWith(group.Where(l => set.Contains(l.RecordId) && (l.PersonNameId is null || access.CanReadNames)).Select(l => l.Id));
+            // A line carried out names a record that is gone, so whether they could open it can no longer be asked: it is shown to
+            // whoever reads every record of its kind, one that was restricted or deleted only to whoever could see any such record.
+            readable.UnionWith(group.Where(l => (set.Contains(l.RecordId) || (l.JournalEntryId is not null && ReadsEveryRecordLike(access, l)))
+                                                && (l.PersonNameId is null || access.CanReadNames)).Select(l => l.Id));
         }
         return readable;
     }
+
+    private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
+        CanReadType(access, line.RecordType)
+        && access.ReadScopeOf(line.RecordType) == PermissionScope.Agency
+        && (!line.WasRestricted || (access.QualifiesForEveryRestriction && access.CanSeeDeletedOwner(line.RecordType)));
 
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a

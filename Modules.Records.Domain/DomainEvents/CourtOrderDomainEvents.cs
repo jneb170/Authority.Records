@@ -14,3 +14,9 @@ public sealed record CourtOrderChangedDomainEvent(Guid OrderId, int Year, long N
 
 /// <summary>An order moved from one status to another.</summary>
 public sealed record CourtOrderStatusChangedDomainEvent(Guid OrderId, int Year, long Number, string From, string To) : DomainEvent;
+
+/// <summary>
+/// An order was carried out (D31): every record in its scope was dealt with in one transaction. The only event a carry-out
+/// raises: no record it removed or touched says so. <paramref name="Effect"/> is what the order did, never its kind.
+/// </summary>
+public sealed record CourtOrderCarriedOutDomainEvent(Guid OrderId, int Year, long Number, string Effect, int LineCount) : DomainEvent;

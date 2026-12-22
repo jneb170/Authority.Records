@@ -1,0 +1,282 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Reports.Public;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
+using Modules.Records.Domain.Entities;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+// What left the agency, or was made ready to: release copies, blotters and the state's reports. A copy of a removed record goes
+// with it by the catalog's keys; here are the copies of other records that carried it.
+internal sealed partial class CourtOrderRemoval
+{
+    /// <summary>
+    /// The release copies of an incident that stays: what was decided about the removed arrest on them, and the file of an issued
+    /// one the arrest was left in. The copy's own row stays, and its download answers that the file is no longer held.
+    /// </summary>
+    private async Task TakeReleaseElementsAsync(CancellationToken cancellationToken)
+    {
+        var arrests = _taken.Ids("Arrests");
+        if (arrests.Count == 0 || _incidents.Count == 0)
+            return;
+        // An element's key begins with what it is about: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder).
+        const string prefix = "arrest.";
+        const int length = 43;
+        var keys = arrests.ToDictionary(id => $"{prefix}{id:D}", id => _taken.LineOf("Arrests", id), StringComparer.Ordinal);
+        var wanted = keys.Keys.ToList();
+        var decisions = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.JurisdictionId == order.JurisdictionId)
+            .SelectMany(c => c.Decisions, (c, d) => new { CopyId = c.Id, c.Status, d.Id, d.Decision, d.ElementKey })
+            .Where(x => wanted.Contains(x.ElementKey.Substring(0, length))).ToListAsync(cancellationToken);
+        foreach (var d in decisions)
+            _taken.Add("ReleaseCopyDecisions", d.Id, keys[d.ElementKey[..length]]);
+        var confirmations = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.JurisdictionId == order.JurisdictionId)
+            .SelectMany(c => c.Confirmations, (c, x) => new { x.Id, x.Key }).Where(x => x.Key.StartsWith(prefix)).ToListAsync(cancellationToken);
+        foreach (var c in confirmations.Where(c => c.Key.Length >= length && keys.ContainsKey(c.Key[..length])))
+            _taken.Add("ReleaseCopyConfirmations", c.Id, keys[c.Key[..length]]);
+
+        var carried = decisions.Where(d => d.Status == ReleaseCopies.Issued && d.Decision == ReleaseCopies.Included)
+            .GroupBy(d => d.CopyId).ToDictionary(g => g.Key, g => keys[g.First().ElementKey[..length]]);
+        var copies = carried.Keys.ToList();
+        foreach (var f in await db.ReleaseCopyFiles.IgnoreQueryFilters().AsNoTracking().Where(f => copies.Contains(f.CopyId))
+                     .Select(f => new { f.Id, f.CopyId }).ToListAsync(cancellationToken))
+            _taken.Add("ReleaseCopyFiles", f.Id, carried[f.CopyId]);
+    }
+
+    /// <summary>
+    /// The blotters that carried a removed record (A2). Issued: its file goes, its row for the record went by the catalog's key,
+    /// and the content it was made from loses the record. Prepared and not issued: discarded whole.
+    /// </summary>
+    private async Task TakeBlottersAsync(CancellationToken cancellationToken)
+    {
+        var records = _taken.Ids("Arrests").Select(id => (Id: id, Line: _taken.LineOf("Arrests", id)))
+            .Concat(_taken.Ids("Incidents").Select(id => (Id: id, Line: _taken.LineOf("Incidents", id))))
+            .ToDictionary(r => r.Id, r => r.Line);
+        if (records.Count == 0)
+            return;
+
+        var rows = _taken.Ids("IssuedPublicOutputRecords");
+        var issued = (await db.IssuedPublicOutputs.IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(o => o.Records.Where(r => rows.Contains(r.Id)), (o, r) => new { OutputId = o.Id, r.Id }).ToListAsync(cancellationToken))
+            .GroupBy(x => x.OutputId).ToDictionary(g => g.Key, g => _taken.LineOf("IssuedPublicOutputRecords", g.First().Id));
+        var outputs = issued.Keys.ToList();
+        foreach (var f in await db.IssuedPublicOutputFiles.IgnoreQueryFilters().AsNoTracking().Where(f => outputs.Contains(f.IssuedOutputId))
+                     .Select(f => new { f.Id, f.IssuedOutputId }).ToListAsync(cancellationToken))
+            _taken.Add("IssuedPublicOutputFiles", f.Id, issued[f.IssuedOutputId]);
+
+        var prepared = _tables["PreparedPublicOutputs"];
+        var holding = (await _tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null, records.Keys, cancellationToken))
+            .GroupBy(x => x.Id).ToDictionary(g => g.Key, g => records[g.First().Names]);
+        var ids = holding.Keys.ToList();
+        var discarded = new List<(string, Guid, Guid)>();
+        foreach (var output in await db.PreparedPublicOutputs.IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken))
+        {
+            var line = holding[output.Id];
+            if (output.Status != PublicOutputs.Issued)
+            {
+                discarded.Add(("PreparedPublicOutputs", output.Id, line));
+                continue;
+            }
+            foreach (var decision in output.Decisions.Where(d => records.Keys.Any(id => d.Key.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase))))
+                _taken.Add("PreparedPublicOutputDecisions", decision.Id, line);
+            var content = PublicOutputContent.Deserialize<BlotterContent>(output.ContentJson);
+            var gone = content.Rows.Where(r => records.ContainsKey(r.RecordId)).ToList();
+            var numbers = gone.Select(r => r.Printed.Number).Concat(gone.Select(r => r.Reference)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var left = content with
+            {
+                Rows = content.Rows.Except(gone)
+                    .Select(r => r.Printed.LinkedIncident is { } incident && numbers.Contains(incident)
+                        ? r with { Printed = r.Printed with { LinkedIncident = null } }
+                        : r).ToList(),
+            };
+            var column = prepared.Column(nameof(PreparedPublicOutput.ContentJson));
+            _edits.Add(new CourtOrderEdit(prepared.Name, output.Id, line, [column],
+                new Dictionary<string, object?> { [column] = PublicOutputContent.Serialize(left) }));
+        }
+        await _walk.FollowAsync(_taken, discarded, null, Follows, cancellationToken);
+    }
+
+    /// <summary>
+    /// The state's crime reports (D24 as A1 changed it). A report of the removed record that the state holds, or that waits for
+    /// its answer, refuses the order: deleting it here would delete the only keys a response could be matched by, or a delete be
+    /// sent with. So does one in a file made and not sent, which would still carry the record to the state. A report of an
+    /// incident that stays is cut to its keys, so that the next check builds it again from what is left.
+    /// </summary>
+    private async Task TakeStateReportsAsync(CancellationToken cancellationToken)
+    {
+        var removed = new[] { "Arrests", "Citations", "Incidents" }
+            .SelectMany(t => _taken.Ids(t).Select(id => (Id: id, Line: _taken.LineOf(t, id)))).ToDictionary(x => x.Id, x => x.Line);
+        if (removed.Count == 0)
+            return;
+        var ids = removed.Keys.ToList();
+        var written = ids.Select(id => id.ToString("D")).ToList();
+        var staying = _incidents.Keys.ToList();
+        var submissions = db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == order.AgencyId);
+
+        if (await submissions.AnyAsync(s => s.Status == NibrsSubmissionStatus.Preparing, cancellationToken))
+            foreach (var line in removed.Values.Distinct())
+                Refuse(line, "A monthly report to the state is being prepared. Try again when it is done.");
+
+        var items = await submissions
+            .SelectMany(s => s.Items.Where(i => (i.SourceId != null && (ids.Contains(i.SourceId.Value) || staying.Contains(i.SourceId.Value)))
+                                                || (i.ContributingRecords != null && written.Any(w => i.ContributingRecords.Contains(w)))),
+                (s, i) => new
+                {
+                    SubmissionId = s.Id, s.Status, i.Id, i.Held, i.SourceKind, i.SourceId, i.Outcome, i.Projection, i.ContributingRecords, i.ReportNumber,
+                })
+            .ToListAsync(cancellationToken);
+        var reached = new Dictionary<Guid, Guid>();
+        var ownItems = new Dictionary<Guid, Guid>();
+        var ownNumbers = new Dictionary<(Guid, string), Guid>();
+        var cut = _incidents.ToDictionary(i => i.Key, i => i.Value.First());
+        foreach (var i in items)
+        {
+            var contributed = NibrsContributingRecord.Split(i.ContributingRecords).Where(r => removed.ContainsKey(r.Id)).ToList();
+            var own = i.SourceId is { } source && removed.ContainsKey(source);
+            var line = own ? removed[i.SourceId!.Value] : contributed.Count > 0 ? removed[contributed[0].Id] : cut[i.SourceId!.Value];
+            if (!i.Held)
+                reached.TryAdd(i.SubmissionId, line);
+            if (!i.Held && i.Status == NibrsSubmissionStatus.Prepared)
+                Refuse(line, "It is in a monthly report to the state that was made and not sent. Send or discard that one first.");
+
+            if (own || i.SourceKind != NibrsReportSourceKind.Incident)
+            {
+                // The record's own report, or another record's of the same apprehension that this one is part of.
+                if (i.Outcome == NibrsSubmissionOutcome.Pending)
+                    Refuse(line, "It was reported to the state, which has not answered. Record the answer first.");
+                else if (!own && i.Outcome is NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings)
+                    Refuse(line, HeldByState);
+            }
+            else if (i.SourceId is { } incident)
+            {
+                // The arrest was on the incident when it was reported, and may have been taken off it since.
+                cut.TryAdd(incident, line);
+            }
+
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if (own)
+            {
+                foreach (var column in new[]
+                         {
+                             nameof(NibrsSubmissionItem.Projection), nameof(NibrsSubmissionItem.ProjectionVersion), nameof(NibrsSubmissionItem.Fingerprint),
+                             nameof(NibrsSubmissionItem.ContributingRecords), nameof(NibrsSubmissionItem.SourceId),
+                             nameof(NibrsSubmissionItem.SourceRecordNumber), nameof(NibrsSubmissionItem.ReportNumber),
+                             nameof(NibrsSubmissionItem.DeleteOri), nameof(NibrsSubmissionItem.DeleteNumber), nameof(NibrsSubmissionItem.DeleteDate),
+                             nameof(NibrsSubmissionItem.HoldReasons),
+                         })
+                    set[column] = null;
+                ownItems[i.Id] = line;
+                if (i.ReportNumber is { Length: > 0 } number)
+                    ownNumbers.TryAdd((i.SubmissionId, number), line);
+            }
+            else
+            {
+                if (contributed.Count > 0)
+                    set[nameof(NibrsSubmissionItem.ContributingRecords)] =
+                        NibrsContributingRecord.Join(NibrsContributingRecord.Split(i.ContributingRecords).Where(r => !removed.ContainsKey(r.Id))) is { Length: > 0 } rest
+                            ? rest
+                            : null;
+                if (!string.IsNullOrEmpty(i.Projection))
+                {
+                    var shape = i.SourceKind == NibrsReportSourceKind.Incident ? ShapeOf(i.Projection) : null;
+                    if (shape is null && i.SourceKind == NibrsReportSourceKind.Incident)
+                        Refuse(line, UnreadableReport);
+                    set[nameof(NibrsSubmissionItem.Projection)] = shape;
+                }
+            }
+            Edit("NibrsSubmissionItems", i.Id, line, set);
+        }
+
+        // What the state said of the removed report: a line it could match to the item, and one it could not but that quotes its number.
+        var itemIds = ownItems.Keys.ToList();
+        var answered = ownNumbers.Keys.Select(k => k.Item1).Distinct().ToList();
+        foreach (var r in await db.Set<NibrsSubmissionResult>().IgnoreQueryFilters().AsNoTracking()
+                     .Where(r => (r.ItemId != null && itemIds.Contains(r.ItemId.Value)) || (r.ItemId == null && answered.Contains(r.SubmissionId)))
+                     .Select(r => new { r.Id, r.ItemId, r.SubmissionId, r.ReturnedNumber }).ToListAsync(cancellationToken))
+            if (r.ItemId is { } item)
+                _taken.Add("NibrsSubmissionResults", r.Id, ownItems[item]);
+            else if (r.ReturnedNumber is { } number && ownNumbers.TryGetValue((r.SubmissionId, number.Trim()), out var line))
+                _taken.Add("NibrsSubmissionResults", r.Id, line);
+
+        // The clerk's own additions to a preparation name the report by its record.
+        foreach (var s in await submissions.Where(s => s.IncludedReports != null && written.Any(w => s.IncludedReports!.Contains(w)))
+                     .Select(s => new { s.Id, s.IncludedReports }).ToListAsync(cancellationToken))
+        {
+            var sources = NibrsReportSource.Split(s.IncludedReports);
+            Edit("NibrsSubmissions", s.Id, removed[sources.First(x => removed.ContainsKey(x.Id)).Id], new Dictionary<string, object?>
+            {
+                [nameof(NibrsSubmission.IncludedReports)] =
+                    NibrsReportSource.Join(sources.Where(x => !removed.ContainsKey(x.Id))) is { Length: > 0 } rest ? rest : null,
+            });
+        }
+
+        var reported = ids.Concat(cut.Keys).ToList();
+        foreach (var s in await db.NibrsReportStates.IgnoreQueryFilters().AsNoTracking().Where(s => reported.Contains(s.SourceId))
+                     .Select(s => new { s.Id, s.SourceId, s.DeletedOn, s.AcceptedProjection }).ToListAsync(cancellationToken))
+        {
+            if (removed.TryGetValue(s.SourceId, out var own))
+            {
+                // Its row went by the catalog's key. Once the state has deleted its copy nothing waits on the keys.
+                if (s.DeletedOn is null)
+                    Refuse(own, HeldByState);
+                continue;
+            }
+            var set = new Dictionary<string, object?> { [nameof(NibrsReportState.ChangeSummary)] = null, [nameof(NibrsReportState.CurrentFingerprint)] = null };
+            if (s.AcceptedProjection.Length > 0)
+            {
+                set[nameof(NibrsReportState.AcceptedProjection)] = ShapeOf(s.AcceptedProjection);
+                if (set[nameof(NibrsReportState.AcceptedProjection)] is null)
+                    Refuse(cut[s.SourceId], UnreadableReport);
+            }
+            Edit("NibrsReportStates", s.Id, cut[s.SourceId], set);
+        }
+
+        // The file as it was sent and the state's answers cannot be changed and still be what they are (A1): named as not cleared.
+        var sent = reached.Keys.ToList();
+        foreach (var id in await db.Set<NibrsSubmissionStoredFile>().IgnoreQueryFilters().AsNoTracking().Where(f => sent.Contains(f.SubmissionId))
+                     .Select(f => f.SubmissionId).ToListAsync(cancellationToken))
+            NotCleared("NibrsSubmissionFiles", reached[id], 1);
+        foreach (var id in await db.Set<NibrsSubmissionResponse>().IgnoreQueryFilters().AsNoTracking().Where(r => sent.Contains(r.SubmissionId))
+                     .Select(r => r.SubmissionId).ToListAsync(cancellationToken))
+            NotCleared("NibrsSubmissionResponses", reached[id], 1);
+    }
+
+    private const string HeldByState =
+        "The state holds its crime report. Until the owner decides how a report is taken back after an expunction, the system does not remove it.";
+
+    private const string UnreadableReport =
+        "A crime report of a record that stays cannot be read, so the person cannot be taken out of it.";
+
+    private void Edit(string table, Guid id, Guid line, Dictionary<string, object?> set)
+    {
+        if (set.Count == 0)
+            return;
+        var at = _tables[table];
+        var columns = set.ToDictionary(x => at.Column(x.Key), x => x.Value, StringComparer.Ordinal);
+        _edits.Add(new CourtOrderEdit(table, id, line, [.. columns.Keys], columns));
+    }
+
+    /// <summary>
+    /// An incident's report cut to its shape (A1): its keys, and whether it was a standalone Texas Segment 9, which the state's
+    /// delete record has to say. Nothing of an offender, a victim or an arrestee. Null when the report cannot be read.
+    /// </summary>
+    internal static string? ShapeOf(string projection)
+    {
+        if (NibrsReportJson.TryReadAnyVersion(projection) is not NibrsIncidentReport report)
+            return null;
+        return NibrsReportJson.Serialize(report with
+        {
+            Administrative = new NibrsAdministrativeSegment(
+                report.Administrative.IncidentNumber, report.Administrative.IncidentDate, null, null, null, string.Empty, null),
+            Offenses = [],
+            Property = [],
+            Victims = [],
+            Offenders = [],
+            Arrestees = [],
+            TexasFamilyViolence = null,
+            TexasSexualAssault = NibrsAcceptedReport.IsStandaloneSegment9(report) ? [new TexasSexualAssaultSegment(0, 0, [], null, null, null)] : [],
+            TexasDrugSeizure = null,
+        });
+    }
+}

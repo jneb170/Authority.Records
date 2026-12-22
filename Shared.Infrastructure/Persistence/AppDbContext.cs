@@ -157,6 +157,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<IssuedPublicOutputFile> IssuedPublicOutputFiles => Set<IssuedPublicOutputFile>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
+    public DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => Set<CourtOrderStoreCount>();
+    public DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => Set<CourtOrderCopyLeft>();
+    public DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => Set<CourtOrderPendingFile>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();

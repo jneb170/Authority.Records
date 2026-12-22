@@ -83,8 +83,11 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             return null;
 
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
-        var found = await CourtOrderCopies.ReadAsync(
-            db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
+        // Once the order is carried out the list is the one stored then: the rows it was read from are gone.
+        var found = order.CarriedOutAtUtc is null
+            ? await CourtOrderCopies.ReadAsync(
+                db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken)
+            : await StoredAsync(order.Id, readable, cancellationToken);
         var incidents = await CourtOrderRules.ReadableIdsAsync(
             db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken);
         var copies = found.Where(c => c.OfIncidentId is not { } of || incidents.Contains(of)).ToList();
@@ -102,6 +105,13 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             found.Count - copies.Count,
             CourtOrderCopies.NotListed);
     }
+
+    private async Task<IReadOnlyList<CourtOrderCopy>> StoredAsync(Guid orderId, IReadOnlySet<Guid> readable, CancellationToken cancellationToken) =>
+        (await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == orderId).OrderBy(c => c.Position).ToListAsync(cancellationToken))
+        .Select(c => new CourtOrderCopy(
+            c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.OfIncidentId))
+        .Where(c => c.LineIds.Count > 0)
+        .ToList();
 }
 
 /// <summary>A copy that left, as the register keeps it: whom, when, how and by whom, and the scope lines whose record is in it.</summary>

@@ -98,6 +98,25 @@ public sealed class CourtOrderScopeLine
     public Guid AddedByUserId { get; private set; }
     public DateTime AddedAtUtc { get; private set; }
 
+    /// <summary>
+    /// When the line was carried out: its record is gone, or was left alone because the order keeps it in ordinary use. Every
+    /// line of an order is done together (D31).
+    /// </summary>
+    public DateTime? DoneAtUtc { get; private set; }
+
+    /// <summary>
+    /// The entry of the carried-out journal (D29) that says which rows went with this line. The journal is written before the
+    /// records are deleted for good, so only the entry named here was carried out: another entry of the same line was left by
+    /// an attempt that was rolled back, and nothing it names may be deleted on its word.
+    /// </summary>
+    public Guid? JournalEntryId { get; private set; }
+
+    /// <summary>
+    /// For a line whose record was removed: the record was restricted or deleted then, so not everyone who reads that kind of
+    /// record could open it. It can no longer be asked, and the line, with the copies that left, must stay closed to them (D8).
+    /// </summary>
+    public bool WasRestricted { get; private set; }
+
     private CourtOrderScopeLine() { }
 
     internal CourtOrderScopeLine(Guid orderId, string recordType, Guid recordId, long? recordNumber, Guid byUserId, DateTime nowUtc)
@@ -118,6 +137,13 @@ public sealed class CourtOrderScopeLine
         Note = note;
         RetainClosed = retainClosed;
         Instruction = instruction;
+    }
+
+    internal void Done(CourtOrderLineRemoval? removal, DateTime nowUtc)
+    {
+        DoneAtUtc = nowUtc;
+        JournalEntryId = removal?.JournalEntryId;
+        WasRestricted = removal?.WasRestricted ?? false;
     }
 }
 
@@ -273,6 +299,15 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public Guid? ScopedByUserId { get; private set; }
     public DateTime? ConfirmedAtUtc { get; private set; }
     public Guid? ConfirmedByUserId { get; private set; }
+
+    /// <summary>
+    /// When the order was carried out: its records are deleted. The status follows once their files are gone too (D31), so an
+    /// order can be carried out and still <see cref="CourtOrders.Confirmed"/> for a moment, or for as long as a file cannot be
+    /// deleted.
+    /// </summary>
+    public DateTime? CarriedOutAtUtc { get; private set; }
+    public Guid? CarriedOutByUserId { get; private set; }
+
     public DateTime? ClosedAtUtc { get; private set; }
     public Guid? ClosedByUserId { get; private set; }
 
@@ -307,7 +342,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <summary>True while the order's details and scope can still change: nothing has been carried out.</summary>
     public bool IsBeforeCarryOut =>
-        Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
+        CarriedOutAtUtc is null
+        && Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
 
     private CourtOrder() { } // EF Core materialization: must not raise events.
 
@@ -593,6 +629,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// <summary>Opens a scope that was declared complete, voiding its confirmation.</summary>
     public void ReopenScope()
     {
+        EnsureBeforeCarryOut();
         if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
             throw new DomainException("court-order.status", "The scope is not closed.");
         ClearScopeSteps();
@@ -628,6 +665,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// <param name="today">Today on the agency's calendar.</param>
     public void EnsureReadyToCarryOut(DateOnly today)
     {
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has already been carried out.");
         if (Status != CourtOrders.Confirmed)
             throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
         if (IsOnHold)
@@ -640,11 +679,59 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.date", "The order is not final yet.");
     }
 
+    /// <summary>
+    /// Records that every line was carried out, in the transaction that did it (D31): all of them or none. With files still to
+    /// delete the order stays <see cref="CourtOrders.Confirmed"/> until <see cref="FilesDeleted"/>. The one event says that the
+    /// order was carried out, its effect and how many lines it had, and names no record (D25).
+    /// </summary>
+    /// <param name="scopeVersion">The scope the person who carries it out was shown.</param>
+    /// <param name="today">Today on the agency's calendar.</param>
+    /// <param name="removals">For each line whose record was removed, what the executor says of it.</param>
+    /// <param name="filesToDelete">Whether files remain to be deleted once the transaction is committed.</param>
+    public void CarryOut(
+        Guid scopeVersion, DateOnly today, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> removals, bool filesToDelete, Guid byUserId,
+        DateTime nowUtc)
+    {
+        EnsureReadyToCarryOut(today);
+        EnsureScopeAsShown(scopeVersion);
+        foreach (var line in _scopeLines)
+        {
+            var removal = removals.GetValueOrDefault(line.Id);
+            if (removal is null && line.Disposition != CourtOrders.Retain)
+                throw new InvalidOperationException("A line that takes a record away needs its journal entry.");
+            line.Done(removal, nowUtc);
+        }
+        ClearProposedClose();
+        CarriedOutAtUtc = nowUtc;
+        CarriedOutByUserId = byUserId;
+        if (!filesToDelete)
+            Status = CourtOrders.CarriedOut;
+        MarkContentChanged();
+        AddDomainEvent(new CourtOrderCarriedOutDomainEvent(Id, Year, Number, Effect, _scopeLines.Count));
+    }
+
+    /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>
+    public void FilesDeleted()
+    {
+        if (CarriedOutAtUtc is null || Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "The order has no files left to delete.");
+        SetStatus(CourtOrders.CarriedOut);
+    }
+
+    /// <summary>Refuses to act on a scope that changed since it was shown (D32).</summary>
+    public void EnsureScopeAsShown(Guid scopeVersion)
+    {
+        if (scopeVersion != ScopeVersion)
+            throw new DomainException("court-order.scope.stale", "The scope has changed since it was shown. Read it again before carrying the order out.");
+    }
+
     /// <summary>Puts the order on hold (D7): it cannot be confirmed or carried out, and its date keeps counting.</summary>
     public void Hold(string reason, string? note, Guid byUserId, DateTime nowUtc)
     {
         if (!IsOpen)
             throw new DomainException("court-order.status", "The order is closed.");
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has been carried out, so there is nothing left to hold.");
         if (IsOnHold)
             throw new DomainException("court-order.hold", "The order is already on hold.");
         if (!CourtOrders.HoldReasons.Contains(reason))
