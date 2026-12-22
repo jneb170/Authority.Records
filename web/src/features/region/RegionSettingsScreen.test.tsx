@@ -160,6 +160,7 @@ describe('the region settings screen', () => {
     const dialog = await change(u, shortcut.title);
     await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
     expect(await within(dialog).findByText(/That is the default/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /Value for the region/ })).toHaveFocus();
     expect(mock.preview).not.toHaveBeenCalled();
     await u.keyboard('{Escape}');
 
@@ -178,6 +179,7 @@ describe('the region settings screen', () => {
     await u.type(field(), 'Alt+S');
     await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
     await waitFor(() => expect(field()).toHaveAccessibleDescription(/from 5 to 30/));
+    expect(field()).toHaveFocus();
 
     mock.set.mockRejectedValueOnce(refused('Alt+S is already used for Save.'));
     await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
@@ -214,8 +216,8 @@ describe('the region settings screen', () => {
       new ApiProblem(409, {
         status: 409,
         code: 'concurrency',
-        title: 'Conflict',
-        detail: 'Someone else changed these settings.',
+        title: 'Changed by someone else',
+        detail: 'The record was changed by another user since you read it. Read it again and reapply your change.',
       }),
     );
     const u = userEvent.setup();
@@ -230,7 +232,10 @@ describe('the region settings screen', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
 
     expect(await within(dialog).findByText('The region’s value changes from 10 to 15.')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Someone else changed these settings.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      /Not saved: someone else saved at the same moment.*made again/,
+    );
+    expect(within(dialog).queryByText(/reapply your change/)).not.toBeInTheDocument();
 
     // Back starts from the colleague's 10 too: the 20 the page had is a change again.
     await u.click(within(dialog).getByRole('button', { name: 'Back' }));
@@ -239,6 +244,49 @@ describe('the region settings screen', () => {
     await u.type(again, '20');
     await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
     expect(await within(dialog).findByText('The region’s value changes from 10 to 20.')).toBeInTheDocument();
+  });
+
+  it('judges whether anything changes by what the region holds now', async () => {
+    const u = userEvent.setup();
+    show();
+    const dialog = await change(u, idle.title);
+    // The page shows 20. A colleague has set 25: keeping 20 is a change.
+    mock.read.mockResolvedValue([shortcut, autoLink, { ...idle, value: '25' }]);
+    await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
+    expect(await within(dialog).findByText('The region’s value changes from 25 to 20.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Someone else changed this setting meanwhile')).toBeInTheDocument();
+
+    // And a colleague who has just made the same change left nothing to save.
+    await u.click(within(dialog).getByRole('button', { name: 'Back' }));
+    mock.read.mockResolvedValue([shortcut, autoLink, idle]);
+    await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
+    expect(await within(dialog).findByText(/Someone else has just made this change/)).toBeInTheDocument();
+    expect(mock.preview).toHaveBeenCalledTimes(1);
+  });
+
+  it('says on its own card that a reset could not be checked', async () => {
+    mock.preview.mockRejectedValueOnce(new ApiProblem(500, { status: 500, title: 'Server error' }));
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await card(idle.title)).getByRole('button', { name: /Reset to the default/ }));
+    expect(await within(await card(idle.title)).findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it("keeps the server's words when what somebody else saved cannot be read again", async () => {
+    mock.set.mockRejectedValueOnce(
+      new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed', detail: 'Read it again.' }),
+    );
+    const u = userEvent.setup();
+    show();
+    const dialog = await change(u, idle.title);
+    await u.click(within(dialog).getByRole('checkbox', { name: 'Make it a limit' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
+    await within(dialog).findByRole('heading', { name: 'Check before you save' });
+    mock.read.mockRejectedValue(new Error('offline'));
+    await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
+    expect(await within(dialog).findByText(/Read it again/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/made again/)).not.toBeInTheDocument();
   });
 
   it('stays open while a save is under way', async () => {
@@ -263,6 +311,7 @@ describe('the region settings screen', () => {
     show();
     await u.click(within(await card(idle.title)).getByRole('button', { name: /Reset to the default/ }));
     const dialog = await screen.findByRole('dialog', { name: `Reset ${idle.title} to the default` });
+    expect(within(dialog).getByRole('heading', { name: 'Check before you save' })).toHaveFocus();
     expect(mock.preview).toHaveBeenCalledWith(idle.key, undefined);
     expect(within(dialog).getByText(/The region’s value, 20, is taken away\./)).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));

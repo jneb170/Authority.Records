@@ -26,7 +26,8 @@ export function RegionSettingsScreen() {
   const { data, error } = useQuery(regionSettingsQuery);
   const [open, setOpen] = useState<{ setting: RegionSetting; reset?: Review }>();
   const [notice, setNotice] = useState<string>();
-  const [problem, setProblem] = useState<unknown>();
+  // A reset that could not be checked, told on its own card: the page is long.
+  const [problem, setProblem] = useState<{ key: string; error: unknown }>();
   const [busy, setBusy] = useState<string>();
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function RegionSettingsScreen() {
     try {
       setOpen({ setting, reset: await loadReview(queryClient, setting, { value: null, locked: false }) });
     } catch (e) {
-      setProblem(e);
+      setProblem({ key: setting.key, error: e });
     } finally {
       setBusy(undefined);
     }
@@ -58,8 +59,9 @@ export function RegionSettingsScreen() {
       />
       <p className={styles.note}>
         An agency uses the region&rsquo;s value until it sets its own. A lock keeps agencies&rsquo; own values out of
-        use without deleting them. Each agency&rsquo;s administrator sees the region&rsquo;s value and lock on their
-        Agency Settings page. A setting not listed here is each agency&rsquo;s own to decide.
+        use without deleting them. An agency&rsquo;s administrator sees the region&rsquo;s value and lock beside each
+        setting the agency can set, on their Agency Settings page. Any other setting on that page is the agency&rsquo;s
+        own to decide.
         {hasPermission(user, Permissions.adminConfig) && (
           <>
             {' '}
@@ -69,9 +71,6 @@ export function RegionSettingsScreen() {
         )}
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-      {problem !== undefined && (
-        <ProblemMessage error={problem} action="Could not check the reset" onDismiss={() => setProblem(undefined)} />
-      )}
       {error ? (
         <ProblemMessage error={error} action="Could not load the region's settings" />
       ) : !data ? (
@@ -87,6 +86,8 @@ export function RegionSettingsScreen() {
                   setting={s}
                   isChecking={busy === s.key}
                   isWaiting={busy !== undefined && busy !== s.key}
+                  problem={problem?.key === s.key ? problem.error : undefined}
+                  onDismissProblem={() => setProblem(undefined)}
                   onChange={() => {
                     started();
                     setOpen({ setting: s });
@@ -119,12 +120,16 @@ function SettingCard({
   setting: s,
   isChecking,
   isWaiting,
+  problem,
+  onDismissProblem,
   onChange,
   onReset,
 }: {
   setting: RegionSetting;
   isChecking: boolean;
   isWaiting: boolean;
+  problem: unknown;
+  onDismissProblem: () => void;
   onChange: () => void;
   onReset: () => void;
 }) {
@@ -181,6 +186,9 @@ function SettingCard({
           </Button>
         )}
       </div>
+      {problem !== undefined && (
+        <ProblemMessage error={problem} action="Could not check the reset" onDismiss={onDismissProblem} />
+      )}
     </li>
   );
 }

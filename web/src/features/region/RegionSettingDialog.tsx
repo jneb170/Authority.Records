@@ -40,14 +40,25 @@ export interface Review {
   changedMeanwhile: boolean;
 }
 
-/** What the change would do, and what the region holds now; `setting` is as it was when the change was begun. */
-export async function loadReview(client: QueryClient, setting: RegionSetting, to: Held): Promise<Review> {
-  const [effect, settings] = await Promise.all([
-    previewRegionSetting(setting.key, to.value === null ? undefined : { value: to.value, locked: to.locked }),
-    client.fetchQuery({ ...regionSettingsQuery, staleTime: 0 }),
-  ]);
-  const latest = settings.find((s) => s.key === setting.key) ?? setting;
-  return { to, effect, latest, changedMeanwhile: !sameHeld(heldNow(latest), heldNow(setting)) };
+/** The setting as the region holds it now, read again. */
+async function readAgain(client: QueryClient, setting: RegionSetting): Promise<RegionSetting> {
+  const settings = await client.fetchQuery({ ...regionSettingsQuery, staleTime: 0 });
+  return settings.find((s) => s.key === setting.key) ?? setting;
+}
+
+/** What the change would do to what the region holds now; `setting` is as it was when the change was begun. */
+export async function loadReview(
+  client: QueryClient,
+  setting: RegionSetting,
+  to: Held,
+  latest?: RegionSetting,
+): Promise<Review> {
+  const now = latest ?? (await readAgain(client, setting));
+  const effect = await previewRegionSetting(
+    setting.key,
+    to.value === null ? undefined : { value: to.value, locked: to.locked },
+  );
+  return { to, effect, latest: now, changedMeanwhile: !sameHeld(heldNow(now), heldNow(setting)) };
 }
 
 /** The setting's own refusal of a value or a lock, for its field; undefined for any other error. */
@@ -76,36 +87,46 @@ export function RegionSettingDialog({
   const [base, setBase] = useState(reset?.latest ?? setting);
   const [refusal, setRefusal] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
+  // Somebody saved at the same moment, and the review shown is already made again.
+  const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   // Each step replaces the other's controls, the pressed button among them: the focus goes to what the step starts with.
   const reviewing = review !== undefined;
+  const focusValue = () => formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])')?.focus();
   useEffect(() => {
     if (reviewing) reviewHeading.current?.focus();
-    else formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])')?.focus();
+    else focusValue();
   }, [reviewing]);
+  // A field's error is not announced by itself: the focus goes to the field, which is read with it.
+  useEffect(() => {
+    if (refusal !== undefined && !reviewing) focusValue();
+  }, [refusal, reviewing]);
 
   const toReview = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const to = asKept(base, { value: canonical(base, value), locked });
-    if (sameHeld(to, heldNow(base))) {
-      setRefusal(
-        to.value === null
-          ? `That is the default, which an agency without its own value already uses. Choose another value${setting.canLock ? ', or lock it' : ''}.`
-          : 'Nothing is changed yet.',
-      );
-      return;
-    }
     setRefusal(undefined);
     setProblem(undefined);
     setBusy(true);
     try {
-      const next = await loadReview(queryClient, base, to);
-      setBase(next.latest);
-      setReview(next);
+      // Whether it is a change at all is judged by what the region holds now, not by what the page shows.
+      const latest = await readAgain(queryClient, base);
+      const to = asKept(latest, { value: canonical(latest, value), locked });
+      if (sameHeld(to, heldNow(latest))) {
+        setRefusal(
+          !sameHeld(heldNow(latest), heldNow(base))
+            ? 'Someone else has just made this change: the region holds it already.'
+            : to.value === null
+              ? `That is the default, which an agency without its own value already uses. Choose another value${setting.canLock ? ', or lock it' : ''}.`
+              : 'Nothing is changed yet.',
+        );
+      } else {
+        setReview(await loadReview(queryClient, base, to, latest));
+      }
+      setBase(latest);
     } catch (err) {
       const refused = refusalOf(err);
       if (refused) setRefusal(refused);
@@ -119,6 +140,7 @@ export function RegionSettingDialog({
     e.preventDefault();
     if (busy || !review) return;
     setProblem(undefined);
+    setConflict(false);
     setBusy(true);
     try {
       if (review.to.value === null) await resetRegionSetting(setting.key);
@@ -132,13 +154,17 @@ export function RegionSettingDialog({
         setRefusal(refused);
         setReview(undefined);
       } else {
-        setProblem(err);
-        // Somebody saved at the same moment: the review is made again from what the region holds now.
-        if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency) {
-          const next = await loadReview(queryClient, base, review.to).catch(() => review);
+        // Somebody saved at the same moment: the review is made again from what the region holds now. When that cannot be
+        // read, the server's own words stand, which say to read it again.
+        const next =
+          err instanceof ApiProblem && err.code === ProblemCodes.concurrency
+            ? await loadReview(queryClient, base, review.to).catch(() => undefined)
+            : undefined;
+        if (next) {
           setBase(next.latest);
           setReview(next);
-        }
+          setConflict(true);
+        } else setProblem(err);
       }
     } finally {
       setBusy(false);
@@ -152,6 +178,7 @@ export function RegionSettingDialog({
   };
   const back = () => {
     setProblem(undefined);
+    setConflict(false);
     setReview(undefined);
   };
 
@@ -167,6 +194,11 @@ export function RegionSettingDialog({
             Check before you save
           </h3>
           <ReviewBody review={review} />
+          {conflict && (
+            <StatusMessage kind="error" title="Not saved: someone else saved at the same moment">
+              <p>What is above is made again from what the region has now. Check it, then save.</p>
+            </StatusMessage>
+          )}
           {problem !== undefined &&
             (refusalOf(problem) ? (
               // A reset has no field to put the reason on, such as default keys the region uses for another action.
