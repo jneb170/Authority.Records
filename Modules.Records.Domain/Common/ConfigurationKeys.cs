@@ -420,7 +420,7 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// A looser <see cref="EvidenceIntakeWitness"/> that waits its 30 days (roadmap 1.11, D27): when it takes effect, then the value
-    /// (<c>WaitingValue</c>). The setting's own row keeps the value in force until then. Written by the settings commands alone.
+    /// (<c>WaitingChange</c>). The setting's own row keeps the value in force until then. Written by the settings commands alone.
     /// </summary>
     public const string EvidenceIntakeWitnessPending = "EvidenceIntakeWitnessPending";
 

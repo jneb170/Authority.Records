@@ -6,6 +6,7 @@ using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.Tests.Common;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Domain.Tests.Entities;
 
@@ -64,6 +65,7 @@ public sealed class ReportClosingTests
         var before = DateTime.UtcNow;
         arrest.Close(Context, policy);
         var closed = AssertClosedSince(before, arrest.ClosedAtUtc);
+        arrest.Finalize();
         arrest.Archive(Context, policy);
         Assert.Equal(closed, arrest.ClosedAtUtc);
     }

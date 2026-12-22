@@ -574,6 +574,108 @@ public sealed class ConfigurationImportPlanTests
         Assert.Equal(ImportRowKind.Unchanged, Row(preview, PicklistTypes.ArrestType).Kind);
     }
 
+    // ---- What waits (roadmap 1.11, D27) ----
+
+    [Fact]
+    public void What_an_import_loosens_of_the_evidence_settings_waits_and_the_row_says_so()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        var target = Stored((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency"), (ConfigurationKeys.EvidenceRetentionRules, "General=ReportClosed:400"));
+
+        var looser = Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs")), target, user: evidence);
+        var row = Row(looser, ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, "Drugs,Currency", "Drugs"), (row.Kind, row.CurrentValue, row.IncomingValue));
+        Assert.Contains("takes effect 30 days after the import", row.Reason);
+        // The file leaves the rules out, so they go back to their default, which is looser.
+        var reset = Row(looser, ConfigurationKeys.EvidenceRetentionRules);
+        Assert.Equal(ImportRowKind.ResetToDefault, reset.Kind);
+        Assert.Contains("takes effect 30 days after the import", reset.Reason);
+
+        var stricter = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency,Firearm")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, null), (stricter.Kind, stricter.Reason));
+    }
+
+    [Fact]
+    public void An_import_leaves_the_change_that_waits_alone_when_it_is_the_files_and_withdraws_it_when_it_is_not()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        var waiting = new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10));
+        var target = Stored((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency"), (ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString()));
+
+        var same = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal(ImportRowKind.Unchanged, same.Kind);
+        Assert.Contains($"takes effect on {waiting.TakesEffectAtUtc:yyyy-MM-dd}", same.Reason);
+
+        var own = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, "It also withdraws the change that waits."), (own.Kind, own.Reason));
+
+        // At its default with only the change stored: a file without the setting means the default, and withdraws the change.
+        var onlyWaiting = Stored((ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString()));
+        var absent = Row(Plan(Document((ConfigurationKeys.CaseStalledAfterDays, "21")), onlyWaiting, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.ResetToDefault, null, "It also withdraws the change that waits."), (absent.Kind, absent.CurrentValue, absent.Reason));
+
+        // The companion itself is the application's: a file that names one is an edited one.
+        Assert.Equal(ImportRowKind.Skipped, Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitnessPending, "2020-01-01T00:00:00Z None")), onlyWaiting, user: evidence),
+            ConfigurationKeys.EvidenceIntakeWitnessPending).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(Plan(Document((ConfigurationKeys.EvidenceFormerStates, "OK 2020-01-01T00:00:00Z")), onlyWaiting, user: evidence),
+            ConfigurationKeys.EvidenceFormerStates).Kind);
+    }
+
+    [Fact]
+    public void Without_evidence_manage_an_import_leaves_the_evidence_settings_and_what_waits_alone()
+    {
+        var waiting = new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10));
+        var preview = Plan(Document((ConfigurationKeys.EvidenceRetentionRules, "General=Intake:1")),
+            Stored((ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString())), user: new Holding(Permissions.AdminConfig));
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.EvidenceRetentionRules).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.EvidenceIntakeWitness).Kind);
+    }
+
+    [Fact]
+    public void An_import_that_changes_the_state_needs_evidence_manage_only_while_the_agency_holds_evidence()
+    {
+        var document = Document((ConfigurationKeys.AgencyState, "OK"));
+        ImportRow State(bool holdsEvidence, bool change, params string[] permissions) => Row(
+            ConfigurationImportPlan.Build(document, null, change, Target(Stored()) with { HoldsEvidence = holdsEvidence }, AgencyId, new DefaultRoles(), new Holding(permissions)),
+            ConfigurationKeys.AgencyState);
+
+        var refused = State(holdsEvidence: true, change: true, Permissions.AdminConfig);
+        Assert.Equal((ImportRowKind.Refused, Modules.Records.Application.Evidence.EvidenceStateChange.Refusal), (refused.Kind, refused.Reason));
+        Assert.Equal(ImportRowKind.Add, State(holdsEvidence: true, change: true, Permissions.AdminConfig, Permissions.EvidenceManage).Kind);
+        Assert.Equal(ImportRowKind.Add, State(holdsEvidence: false, change: true, Permissions.AdminConfig).Kind);
+        // The agency keeps its own state, so nothing is asked.
+        Assert.Equal(ImportRowKind.Skipped, State(holdsEvidence: true, change: false, Permissions.AdminConfig).Kind);
+    }
+
+    [Fact]
+    public void Rules_under_the_floor_of_the_state_the_agency_moves_to_are_refused()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        const string rules = "Biological=ReportClosed:90,General=ReportClosed:90";
+        var toTexas = Plan(Document((ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.EvidenceRetentionRules, rules)),
+            Stored((ConfigurationKeys.AgencyState, "OK")), changeStateAndTimeZone: true, evidence);
+        var row = Row(toTexas, ConfigurationKeys.EvidenceRetentionRules);
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("38.43(c)", row.Reason);
+
+        var stays = Plan(Document((ConfigurationKeys.EvidenceRetentionRules, rules)), Stored((ConfigurationKeys.AgencyState, "OK")), user: evidence);
+        Assert.Equal(ImportRowKind.Add, Row(stays, ConfigurationKeys.EvidenceRetentionRules).Kind);
+
+        // Kept because the importer may not change it, and under the new state's floor: the move is refused.
+        var kept = ConfigurationImportPlan.Build(Document((ConfigurationKeys.AgencyState, "TX")), null, true,
+            Target(Stored((ConfigurationKeys.AgencyState, "OK"), (ConfigurationKeys.EvidenceRetentionRules, rules))), AgencyId, new DefaultRoles(), new Holding(Permissions.AdminConfig));
+        Assert.Equal(ImportRowKind.Refused, Row(kept, ConfigurationKeys.EvidenceRetentionRules).Kind);
+    }
+
+    [Fact]
+    public void A_change_that_waits_is_part_of_the_fingerprint()
+    {
+        (string, string) own = (ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency");
+        var none = Fingerprint(Stored(own));
+        var one = Fingerprint(Stored(own, (ConfigurationKeys.EvidenceIntakeWitnessPending, new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10)).ToString())));
+        Assert.NotEqual(none, one);
+    }
+
     private sealed class Holding(params string[] permissions) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => false;

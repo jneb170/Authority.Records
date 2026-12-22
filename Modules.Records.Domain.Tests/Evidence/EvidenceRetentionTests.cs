@@ -245,8 +245,12 @@ public sealed class EvidenceRetentionTests
     [Fact]
     public void A_mapping_too_long_to_hold_both_waits_whole()
     {
-        string Long(string letter) => string.Join(",", Enumerable.Range(10, 4).Select(i => $"{new string(letter[0], 98)}{i}=Weapon"));
-        Assert.True(EvidenceCategoryClasses.TryParse(Long("a"), out var from, out _) && EvidenceCategoryClasses.TryParse(Long("b"), out var to, out _));
+        static IReadOnlyList<(string Category, string Class)> Long(char letter)
+        {
+            Assert.True(EvidenceCategoryClasses.TryParse(string.Join(",", Enumerable.Range(10, 4).Select(i => $"{new string(letter, 98)}{i}=Weapon")), out var mapping, out _));
+            return mapping;
+        }
+        var (from, to) = (Long('a'), Long('b'));
         Assert.Same(from, EvidenceCategoryClasses.WhileLooseningWaits(from, to, EvidenceRetentionRules.Default, []));
     }
 

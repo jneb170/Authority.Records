@@ -38,7 +38,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// report's own answer agree, that every way a hold starts fails a save that read the item before it, what each reader is told, and the
 /// lifts and releases. Each test has a database of its own.
 /// </summary>
-public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
+public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
 {
     private readonly TestCustodyKeys _keys = new();
     private static readonly Guid Commander = Guid.NewGuid();
