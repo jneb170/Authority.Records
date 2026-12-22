@@ -277,8 +277,6 @@ done
 its migration, or a snapshot merged by hand, cannot merge. Never edit `ModelSnapshot.cs` by hand.
 
 **Regenerating a migration** (two PRs that each add one to the same set, or undoing one that has not merged):
-for the first case `scripts/redo-migration.py` does these steps and keeps what was written by hand (ship skill,
-`references/ci-and-finish.md`, "Waiting in line"). By hand:
 
 1. Merge `master` (if that is the reason).
 2. Put back `master`'s snapshot for the set: `git checkout origin/master --
