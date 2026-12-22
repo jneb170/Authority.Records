@@ -39,7 +39,8 @@ export function ChoiceField({
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = group.current;
-    const forward = () => element?.querySelector<HTMLInputElement>('input:checked, input')?.focus();
+    const forward = () =>
+      (element?.querySelector<HTMLInputElement>('input:checked') ?? element?.querySelector('input'))?.focus();
     element?.addEventListener('focus', forward);
     return () => element?.removeEventListener('focus', forward);
   }, []);
