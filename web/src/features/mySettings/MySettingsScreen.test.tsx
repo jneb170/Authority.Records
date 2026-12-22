@@ -1,0 +1,274 @@
+// My settings (roadmap 3.11 PR 9a) mounted with the API replaced: the user's default theme and density beside what this
+// device uses, and their shortcuts: whose they have without one of their own, what a lock and another action's keys do to
+// theirs, what is sent (only what changed), and where a refusal lands.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { MySettingChange, MySettings } from '../../api/mySettings';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
+import { mySettingsOf } from '../../test/mySettings';
+
+// jsdom has no matchMedia, which the theme's listener needs when preferences.ts loads.
+vi.hoisted(() => {
+  window.matchMedia = (() => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+
+const mock = vi.hoisted(() => ({
+  read: vi.fn<() => Promise<MySettings>>(),
+  save: vi.fn<(changes: MySettingChange[]) => Promise<MySettings>>(),
+}));
+vi.mock('../../api/mySettings', async (original) => ({
+  ...(await original<typeof import('../../api/mySettings')>()),
+  mySettingsQuery: { queryKey: ['me', 'settings'], queryFn: () => mock.read(), staleTime: 300_000 },
+  setMySettings: (changes: MySettingChange[]) => mock.save(changes),
+}));
+
+const { MySettingsScreen } = await import('./MySettingsScreen');
+const { clearDensity, clearTheme, setTheme } = await import('../../theme/preferences');
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['agency', 'settings'], { hotkeys: {} });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MySettingsScreen />
+    </QueryClientProvider>,
+  );
+  return { ...view, client };
+}
+
+const validation = (errors: Record<string, string[]>) =>
+  new ApiProblem(400, { status: 400, code: 'validation', title: 'Validation failed', errors });
+
+const user = userEvent.setup();
+const field = (label: string) => screen.findByRole('textbox', { name: label });
+const press = (name: string | RegExp) => user.click(screen.getByRole('button', { name }));
+
+beforeEach(() => {
+  mock.read.mockReset().mockResolvedValue(mySettingsOf());
+  mock.save.mockReset().mockResolvedValue(mySettingsOf());
+  act(() => {
+    clearTheme();
+    clearDensity();
+  });
+});
+
+describe('the default theme and density', () => {
+  const group = (name: 'Theme' | 'Density') => screen.findByRole('group', { name });
+
+  async function choose(name: 'Theme' | 'Density', option: string) {
+    await user.click(within(await group(name)).getByRole('button', { name: /^Default|Default (theme|density)/ }));
+    await user.click(await screen.findByRole('option', { name: option }));
+  }
+
+  it('saves the default alone, and says whether this device uses it', async () => {
+    mock.save.mockResolvedValue(mySettingsOf({ Theme: 'dark' }));
+    const { container } = show();
+    expect(within(await group('Theme')).getByText('This device uses your default.')).toBeInTheDocument();
+
+    await choose('Theme', 'Dark');
+
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'Theme', value: 'dark' }]]]);
+    expect(await screen.findByText('Your default theme is saved.')).toBeInTheDocument();
+    expect(window.localStorage.getItem('ar.theme')).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('leaves a device where something was chosen as it is, until its user goes back to the default', async () => {
+    mock.read.mockResolvedValue(mySettingsOf({ Theme: 'dark' }));
+    act(() => setTheme('light'));
+    const { container } = show();
+    const theme = await group('Theme');
+    expect(theme).toHaveTextContent('You chose Light on this device, so it is used here and not your default, Dark.');
+    // Only the theme was chosen here.
+    expect(within(await group('Density')).queryByRole('button', { name: /on this device/ })).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await press('Use my default on this device (theme)');
+
+    expect(window.localStorage.getItem('ar.theme')).toBeNull();
+    expect(theme).toHaveTextContent('This device uses your default.');
+    expect(theme).toHaveTextContent('This device uses your default theme now: Dark.');
+    // The button went with the choice: the keyboard stays at the setting.
+    expect(theme).toHaveFocus();
+    expect(mock.save).not.toHaveBeenCalled();
+  });
+
+  it('says so when a default is not saved, and shows the one that stands', async () => {
+    mock.save.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
+    show();
+    await choose('Density', 'Compact');
+    expect(await screen.findByText(/Could not save your default density/)).toBeInTheDocument();
+    expect(within(await group('Density')).getByRole('button', { name: /Automatic/ })).toBeInTheDocument();
+    expect(screen.queryByText('Your default density is saved.')).not.toBeInTheDocument();
+  });
+});
+
+describe('the keyboard shortcuts', () => {
+  it('shows whose shortcut the user has without one of their own', async () => {
+    mock.read.mockResolvedValue(
+      mySettingsOf({
+        HotkeyNew: { value: 'Alt+G', source: 'Agency', inheritedValue: 'Alt+G', inheritedSource: 'Agency' },
+        HotkeyModify: { value: 'F4', source: 'Region', inheritedValue: 'F4', inheritedSource: 'Region' },
+        HotkeySave: 'Ctrl+Shift+S',
+      }),
+    );
+    const { container } = show();
+    expect(await field('Save')).toHaveValue('Ctrl+Shift+S');
+    expect(await field('New')).toHaveValue('');
+    expect(await field('New')).toHaveAccessibleDescription(/Agency shortcut: Alt G/);
+    expect(await field('Modify')).toHaveAccessibleDescription(/Region shortcut: F4/);
+    expect(await field('Save')).toHaveAccessibleDescription(/Standard shortcut: Alt S/);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('sends only what changed, null for one that was emptied, and reads the shortcuts in use again', async () => {
+    mock.read.mockResolvedValue(mySettingsOf({ HotkeySave: 'Ctrl+Shift+S', HotkeyRelease: 'Alt+Q' }));
+    mock.save.mockResolvedValue(mySettingsOf({ HotkeyNew: 'Alt+M', HotkeyRelease: 'Alt+Q' }));
+    const { client } = show();
+    await user.type(await field('New'), ' alt+m ');
+    await press(/Clear Save shortcut/);
+    expect(mock.save).not.toHaveBeenCalled(); // nothing is saved until Save shortcuts
+    expect(unsavedChanges.any()).toBe(true);
+
+    await press('Save shortcuts');
+
+    expect(await screen.findByText('Your shortcuts are saved.')).toBeInTheDocument();
+    expect(mock.save.mock.calls).toEqual([
+      [
+        [
+          { key: 'HotkeyNew', value: 'alt+m' },
+          { key: 'HotkeySave', value: null },
+        ],
+      ],
+    ]);
+    // As the server keeps it.
+    expect(await field('New')).toHaveValue('Alt+M');
+    expect(await field('Save')).toHaveValue('');
+    expect(client.getQueryState(['agency', 'settings'])?.isInvalidated).toBe(true);
+    expect(unsavedChanges.any()).toBe(false);
+  });
+
+  it('has nothing to send when nothing changed', async () => {
+    show();
+    await user.type(await field('Save'), '  ');
+    await press('Save shortcuts');
+    expect(await screen.findByText(/Nothing has changed/)).toBeInTheDocument();
+    expect(mock.save).not.toHaveBeenCalled();
+  });
+
+  it('puts each refusal on the field it is about, keeps what was typed and goes to the first', async () => {
+    mock.save.mockRejectedValue(
+      validation({ 'Settings[1].Value': ['Alt+N is already used for New. Choose another shortcut.'] }),
+    );
+    show();
+    await user.type(await field('Modify'), 'Alt+M');
+    await user.type(await field('Save'), 'Alt+N');
+    await press('Save shortcuts');
+
+    expect(await screen.findByText(/Alt\+N is already used for New/)).toBeInTheDocument();
+    expect(await field('Save')).toBeInvalid();
+    expect(await field('Save')).toHaveValue('Alt+N');
+    await waitFor(async () => expect(await field('Save')).toHaveFocus());
+    expect(await field('Modify')).toBeValid();
+    expect(await field('Modify')).toHaveValue('Alt+M');
+  });
+
+  it('says so when a save fails for another reason', async () => {
+    mock.save.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
+    show();
+    await user.type(await field('Save'), 'Alt+P');
+    await press('Save shortcuts');
+    expect(await screen.findByText(/Could not save your shortcuts/)).toBeInTheDocument();
+    expect(await field('Save')).toHaveValue('Alt+P');
+  });
+
+  // D7 and D20: what PR 9a makes a region's lock do.
+  it('shows a locked shortcut as the region has it, with the user’s own kept, and sends nothing for it', async () => {
+    const locked = mySettingsOf({
+      HotkeySave: {
+        value: 'Alt+G',
+        source: 'Region',
+        lockedBy: 'Region',
+        ownValue: 'Alt+P',
+        inheritedValue: 'Alt+G',
+        inheritedSource: 'Region',
+      },
+      HotkeyRelease: { value: 'Alt+Q', source: 'Region', lockedBy: 'Region', inheritedValue: 'Alt+Q' },
+    });
+    mock.read.mockResolvedValue(locked);
+    mock.save.mockResolvedValue(locked);
+    const { container } = show();
+    const save = await field('Save');
+    expect(save).toHaveValue('Alt+G');
+    expect(save).toHaveAttribute('readonly');
+    expect(save).toHaveAccessibleDescription(
+      /Locked by your region Your own, Alt P, is kept and comes back when the lock is lifted\./,
+    );
+    expect(await field('Release')).toHaveAccessibleDescription(/^Locked by your region Stops editing/);
+    expect(screen.queryByRole('button', { name: /Clear (Save|Release)/ })).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await user.type(await field('New'), 'Alt+M');
+    await press('Save shortcuts');
+    expect(mock.save).toHaveBeenLastCalledWith([{ key: 'HotkeyNew', value: 'Alt+M' }]);
+
+    // Asked for none of their own, the user is not given one back when the lock is lifted.
+    await press('Reset all shortcuts');
+    expect(mock.save).toHaveBeenLastCalledWith([{ key: 'HotkeySave', value: null }]);
+    expect(await screen.findByText('Your shortcuts are reset.')).toBeInTheDocument();
+  });
+
+  // D25: one shortcut for every agency can have the keys of another action in one of them.
+  it('says where the user’s own is not used, and what is', async () => {
+    mock.read.mockResolvedValue(
+      mySettingsOf({
+        HotkeySave: {
+          value: 'Alt+G',
+          source: 'Agency',
+          ownValue: 'Alt+P',
+          inheritedValue: 'Alt+G',
+          inheritedSource: 'Agency',
+          keysTakenBy: 'HotkeyModify',
+        },
+      }),
+    );
+    const { container } = show();
+    expect(await field('Save')).toHaveValue('Alt+P');
+    expect(await field('Save')).toHaveAccessibleDescription(
+      /Not used in this agency, where Alt P is for Modify\. Here, Save is Alt G\./,
+    );
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('has nothing to reset where the user chose nothing', async () => {
+    show();
+    await field('Save');
+    expect(screen.getByRole('button', { name: 'Reset all shortcuts' })).toBeDisabled();
+  });
+});
+
+// D27: visitors past the hourly number of accounts share one, so it keeps nothing.
+it('shows the shared demo account its settings and says why it cannot change them', async () => {
+  mock.read.mockResolvedValue(mySettingsOf({}, false));
+  const { container } = show();
+  expect(await screen.findByText(/shared by several visitors/)).toBeInTheDocument();
+  expect(await field('Save')).toHaveAttribute('readonly');
+  expect(screen.queryByText(/Type a shortcut such as/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /shortcut/ })).not.toBeInTheDocument();
+  for (const name of [/Default theme/, /Default density/]) expect(screen.getByRole('button', { name })).toBeDisabled();
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it('says so when the settings cannot be loaded', async () => {
+  mock.read.mockRejectedValue(new ApiProblem(500, { status: 500, code: 'server-error', title: 'Boom' }));
+  show();
+  expect(await screen.findByText(/Could not load your settings|Something went wrong/)).toBeInTheDocument();
+});

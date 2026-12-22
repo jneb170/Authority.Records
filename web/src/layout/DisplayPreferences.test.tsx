@@ -4,10 +4,13 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
 import { ApiProblem } from '../api/problems';
 import type { MySettingChange, MySettings } from '../api/mySettings';
+import { useSaveMySettings } from '../api/useSaveMySettings';
+import { mySettingsOf } from '../test/mySettings';
 
 const mock = vi.hoisted(() => ({
   read: vi.fn<() => Promise<MySettings>>(),
@@ -30,13 +33,11 @@ vi.mock('../theme/preferences', () => ({
 
 const { DisplayPreferences, useDisplayDefaults } = await import('./DisplayPreferences');
 
-const mine = (theme = 'system', density = 'auto', canSave = true): MySettings => ({
-  canSave,
-  settings: [
-    { key: 'Density', value: density, source: density === 'auto' ? 'Default' : 'User', lockedBy: null },
-    { key: 'Theme', value: theme, source: theme === 'system' ? 'Default' : 'User', lockedBy: null },
-  ],
-});
+const mine = (theme = 'system', density = 'auto', canSave = true): MySettings =>
+  mySettingsOf(
+    { ...(theme !== 'system' && { Theme: theme }), ...(density !== 'auto' && { Density: density }) },
+    canSave,
+  );
 
 /** The shell, whose navigation is not on the page while the drawer is closed. */
 function Shell({ drawerOpen }: { drawerOpen: boolean }) {
@@ -44,11 +45,12 @@ function Shell({ drawerOpen }: { drawerOpen: boolean }) {
   return drawerOpen ? <DisplayPreferences display={display} /> : null;
 }
 
-function show(drawerOpen = true) {
+function show(drawerOpen = true, page: ReactNode = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (open: boolean) => (
     <QueryClientProvider client={client}>
       <Shell drawerOpen={open} />
+      {page}
     </QueryClientProvider>
   );
   const view = render(tree(drawerOpen));
@@ -208,6 +210,30 @@ describe('display preferences', () => {
     await choose('Theme', 'Light');
     expect(screen.queryByText('Not saved as your default')).not.toBeInTheDocument();
     expect(mock.save).toHaveBeenCalledTimes(1);
+  });
+
+  // PR 9a: My settings sets the same defaults, on a page beside these controls.
+  it('forgets a default that was not saved once another is saved elsewhere on the page', async () => {
+    function MySettingsPage() {
+      const save = useSaveMySettings();
+      return (
+        <>
+          <button onClick={() => save.mutate([{ key: 'Density', value: 'compact' }])}>density</button>
+          <button onClick={() => save.mutate([{ key: 'Theme', value: 'light' }])}>theme</button>
+        </>
+      );
+    }
+    mock.save.mockRejectedValueOnce(refused());
+    show(true, <MySettingsPage />);
+    await choose('Theme', 'Dark');
+    await screen.findByText('Not saved as your default');
+
+    // Another setting's save leaves it to be saved; the same setting's settles it.
+    await user.click(screen.getByRole('button', { name: 'density' }));
+    await waitFor(() => expect(mock.save).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Not saved as your default')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'theme' }));
+    await waitFor(() => expect(screen.queryByText('Not saved as your default')).not.toBeInTheDocument());
   });
 
   it('works on this device when the defaults cannot be read', async () => {

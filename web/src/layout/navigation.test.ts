@@ -1,12 +1,21 @@
 import { currentEntryOf, isCurrentScreen, navigation, onScreen, visibleNavigation, type NavEntry } from './navigation';
 
 describe('visibleNavigation', () => {
-  const labels = (perms: string[], demo = false) =>
-    visibleNavigation(perms, demo).flatMap((s) => s.entries.map((e) => e.label));
+  // Without My settings, which everybody has whatever they hold: its own test is the first.
+  const sections = (perms: string[], demo = false) =>
+    visibleNavigation(perms, demo).filter((s) => s.title !== 'Personal');
+  const labels = (perms: string[], demo = false) => sections(perms, demo).flatMap((s) => s.entries.map((e) => e.label));
+
+  it('shows My settings to anybody signed in, a Super user and one who holds nothing too (roadmap 3.11 PR 9a)', () => {
+    for (const perms of [[], ['config.read'], ['incident.read'], ['super.jurisdictions']]) {
+      const own = visibleNavigation(perms, false).filter((s) => s.title === 'Personal');
+      expect(own.flatMap((s) => s.entries.map((e) => [e.label, e.to]))).toEqual([['My settings', '/settings']]);
+    }
+  });
 
   it('shows an entry for any of its permissions and drops empty sections', () => {
     expect(labels(['incident.read'])).toEqual(['Incidents']);
-    expect(visibleNavigation(['incident.read'], false).map((s) => s.title)).toEqual(['Operations']);
+    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Operations']);
     expect(labels(['charge.seed'])).toEqual(['Charges']);
   });
 
@@ -32,14 +41,14 @@ describe('visibleNavigation', () => {
 
   it('shows Reports and Analytics in their own section to a holder of reports.run', () => {
     expect(labels(['reports.run'])).toEqual(['Reports', 'Analytics']);
-    expect(visibleNavigation(['reports.run'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(sections(['reports.run']).map((s) => s.title)).toEqual(['Reports']);
     // Building and officer figures alone open no screen.
     expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
   });
 
   it('shows Units, Shifts and Personnel in Administration to a holder of admin.org only (1.3R, R23)', () => {
     expect(labels(['admin.org'])).toEqual(['Units', 'Shifts', 'Personnel']);
-    expect(visibleNavigation(['admin.org'], false).map((s) => s.title)).toEqual(['Administration']);
+    expect(sections(['admin.org']).map((s) => s.title)).toEqual(['Administration']);
     // Users, roles and restricted access open none: the structure is admin.org's alone.
     for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read', 'audit.read']) {
       for (const entry of ['Units', 'Shifts', 'Personnel']) expect(labels([other])).not.toContain(entry);
@@ -63,7 +72,7 @@ describe('visibleNavigation', () => {
 
   it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
     expect(labels(['interface.read'])).toEqual(['Interfaces']);
-    expect(visibleNavigation(['interface.read'], false).map((s) => s.title)).toEqual(['Administration']);
+    expect(sections(['interface.read']).map((s) => s.title)).toEqual(['Administration']);
     for (const other of ['interface.configure', 'interface.activate', 'interface.review', 'admin.config']) {
       expect(labels([other])).not.toContain('Interfaces');
     }
@@ -71,7 +80,7 @@ describe('visibleNavigation', () => {
 
   it('shows Public outputs in the Reports section to a holder of reports.public', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
-    expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(sections(['reports.public']).map((s) => s.title)).toEqual(['Reports']);
     expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
   });
 });

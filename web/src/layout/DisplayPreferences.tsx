@@ -2,20 +2,15 @@
 // applies on this device; it is also kept on the server as the user's default, for a device where they have chosen nothing,
 // unless they tick "Only on this device" or use the shared demo account, which keeps nothing (D27).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import {
-  myDensityKey,
-  mySettingsQuery,
-  mySettingValue,
-  myThemeKey,
-  setMySettings,
-  type MySettingChange,
-} from '../api/mySettings';
+import { myDensityKey, mySettingsQuery, mySettingValue, myThemeKey, type MySettingChange } from '../api/mySettings';
 import { ApiProblem, ProblemCodes } from '../api/problems';
+import { mySettingsMutation, useSaveMySettings } from '../api/useSaveMySettings';
 import { Button } from '../components/Button';
 import { CheckboxField, SelectField } from '../components/fields';
 import { StatusMessage } from '../components/StatusMessage';
+import { densityOptions, themeOptions } from '../theme/choices';
 import {
   setDefaults,
   setDensity,
@@ -26,43 +21,50 @@ import {
 } from '../theme/preferences';
 import styles from './DisplayPreferences.module.css';
 
+interface Unsaved {
+  changes: MySettingChange[];
+  error: unknown;
+}
+
 const without = (changes: MySettingChange[], taken: MySettingChange[]) =>
   changes.filter((c) => !taken.some((t) => t.key === c.key));
+
+/** What is still to be saved once these are settled: saved, or for this device alone now. */
+const settle =
+  (changes: MySettingChange[]) =>
+  (before: Unsaved | undefined): Unsaved | undefined => {
+    const left = without(before?.changes ?? [], changes);
+    return before && left.length > 0 ? { ...before, changes: left } : undefined;
+  };
 
 /** Reads the user's defaults and puts them in use, and saves a new one. For the shell, which is on every signed-in page. */
 export function useDisplayDefaults() {
   const queryClient = useQueryClient();
   const { data } = useQuery(mySettingsQuery);
   const [onlyHere, setOnlyHere] = useState(false);
-  const [unsaved, setUnsaved] = useState<{ changes: MySettingChange[]; error: unknown }>();
+  const [unsaved, setUnsaved] = useState<Unsaved>();
 
   useEffect(() => {
     if (data) setDefaults(mySettingValue(data, myThemeKey), mySettingValue(data, myDensityKey));
   }, [data]);
 
-  /** These are settled: saved, or for this device alone now. */
-  const forget = (changes: MySettingChange[]) =>
-    setUnsaved((before) => {
-      const left = without(before?.changes ?? [], changes);
-      return before && left.length > 0 ? { ...before, changes: left } : undefined;
-    });
+  // Saved here or on My settings: either way, an earlier choice that was not saved is no longer the one to save.
+  useEffect(
+    () =>
+      queryClient.getMutationCache().subscribe((event) => {
+        if (
+          event.type === 'updated' &&
+          event.action.type === 'success' &&
+          event.mutation.options.mutationKey === mySettingsMutation
+        )
+          setUnsaved(settle(event.mutation.state.variables as MySettingChange[]));
+      }),
+    [queryClient],
+  );
 
-  const { mutate, isPending } = useMutation({
-    mutationFn: setMySettings,
-    // One after another, so the last choice made is the last one saved.
-    scope: { id: 'my-settings' },
-    // Offline, a save fails and is said, where the default would hold it back unsaid until the browser is online again.
-    networkMode: 'always',
-    // A read already on its way would answer with what was there before.
-    onMutate: () => queryClient.cancelQueries({ queryKey: mySettingsQuery.queryKey }),
-    onSuccess: (saved, changes) => {
-      queryClient.setQueryData(mySettingsQuery.queryKey, saved);
-      forget(changes);
-    },
-    onError: (error, changes) => {
-      setUnsaved((before) => ({ changes: [...without(before?.changes ?? [], changes), ...changes], error }));
-      void queryClient.invalidateQueries({ queryKey: mySettingsQuery.queryKey });
-    },
+  const { mutate, isPending } = useSaveMySettings({
+    onRefused: (error, changes) =>
+      setUnsaved((before) => ({ changes: [...without(before?.changes ?? [], changes), ...changes], error })),
   });
 
   return {
@@ -73,7 +75,7 @@ export function useDisplayDefaults() {
     /** A choice made on this device a moment ago: the user's default too, unless it is for this device alone. */
     chosen: (change: MySettingChange) => {
       if (data?.canSave === false) return;
-      if (onlyHere) forget([change]);
+      if (onlyHere) setUnsaved(settle([change]));
       else mutate([change]);
     },
     unsaved,
@@ -113,11 +115,7 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
       <SelectField
         label="Theme"
         className={styles.preference}
-        options={[
-          { id: 'system', label: 'System' },
-          { id: 'light', label: 'Light' },
-          { id: 'dark', label: 'Dark' },
-        ]}
+        options={themeOptions}
         selectedKey={theme}
         onSelectionChange={(k) => {
           setTheme(k as ThemeChoice);
@@ -127,12 +125,7 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
       <SelectField
         label="Density"
         className={styles.preference}
-        options={[
-          { id: 'auto', label: 'Automatic' },
-          { id: 'standard', label: 'Standard' },
-          { id: 'comfortable', label: 'Touch' },
-          { id: 'compact', label: 'Compact' },
-        ]}
+        options={densityOptions}
         selectedKey={density}
         onSelectionChange={(k) => {
           setDensity(k as DensityChoice);
@@ -144,7 +137,7 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
           <CheckboxField
             className={styles.only}
             label="Only on this device"
-            help="Theme and density changes are kept as your default, used on any device where you have not chosen. Tick this to keep a change on this device alone. A choice made on a device always comes first there."
+            help="Theme and density changes are kept as your default, used on any device where you have not chosen. Tick this to keep a change on this device alone. A choice made on a device always comes first there. My settings has your default, and the way back to it on this device."
             isSelected={onlyHere}
             onChange={setOnlyHere}
           />
