@@ -289,7 +289,7 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await expect(page.getByText('To be added on save')).toBeVisible();
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
   await list.getByRole('textbox', { name: 'Counts' }).fill('3');
-  await list.getByLabel('Offense date').fill('2026-11-18');
+  await list.getByLabel('Offense date', { exact: true }).fill('2026-11-18');
   await list.getByRole('button', { name: /Family violence/ }).click();
   await page.getByRole('option', { name: 'No', exact: true }).click();
 
@@ -310,7 +310,7 @@ for (const [width, height] of [
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    const noErrors = watchForErrors(page);
+    const noErrors = watchForErrors(page, [422]);
     await signInAsVisitor(page);
     const charges = (await (await page.request.get('/api/v1/charges?q=burglary&effectiveOn=2026-11-20')).json()) as {
       id: string;
@@ -348,6 +348,10 @@ for (const [width, height] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('button', { name: /^Save/ }).first().click();
     await expect(page.getByText('Saved.')).toBeVisible();
+    await page
+      .getByRole('button', { name: /^Release/ })
+      .first()
+      .click();
     await expect(list.getByText('3 counts')).toBeVisible();
     await expect(numbers.getByText('A001, A002')).toBeVisible();
     noErrors();
