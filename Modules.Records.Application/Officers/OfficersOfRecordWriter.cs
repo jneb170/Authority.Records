@@ -48,6 +48,41 @@ public sealed class OfficersOfRecordWriter(
     public Task NameCreatorAsync(IApplicationDbContext db, Arrest arrest, CancellationToken cancellationToken) =>
         NameCreatorAsync(db, OfficerOwner.Of(arrest), cancellationToken);
 
+    /// <summary>
+    /// Names a new field contact's officers (roadmap 1.17, A6) in the save that creates it: the user recording it as its
+    /// reporting officer, and the <paramref name="officers"/> present, if any were given. Nobody else is named its reporting
+    /// officer here: what the contact will be restricted for is decided in the same save, so who qualifies for it is not known
+    /// yet (<see cref="EnsureMayAnswerAsync"/>).
+    /// </summary>
+    public async Task NameFirstAsync(
+        IApplicationDbContext db, FieldContact contact, IReadOnlyList<OfficerChoice>? officers, CancellationToken cancellationToken)
+    {
+        var owner = OfficerOwner.Of(contact);
+        if (officers is null)
+        {
+            await NameCreatorAsync(db, owner, cancellationToken);
+            return;
+        }
+        var me = tenant.GetUserId();
+        static bool IsReporting(OfficerChoice o) => OfficerOfRecordRoles.Normalize(RestrictableRecordTypes.FieldContact, o.Role) == OfficerOfRecordRoles.Reporting;
+        if (officers.Any(o => IsReporting(o) && o.UserId != me))
+            throw new DomainException("officers.reporting.creator",
+                "You are the reporting officer of a contact you record. A reviewer can name another once it is saved.");
+        // Creating a record is one event, so the first officers are not noted as a change of it.
+        await SetAsync(db, owner, _ => { }, officers.Any(IsReporting) ? officers : [new OfficerChoice(OfficerOfRecordRoles.Reporting, me), .. officers],
+            mayBecomeJuvenile: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="contact"/>'s officers <paramref name="desired"/>, in its order (roadmap 1.17, A6). Nothing to do when
+    /// they are already those; otherwise <paramref name="noteChanged"/> notes the change on the contact, by the accounts alone:
+    /// no event of a contact names a person (D20a).
+    /// </summary>
+    /// <param name="mayBecomeJuvenile">The same save changes what the juvenile rule reads: when the contact was made, or who is on it.</param>
+    public Task SetAsync(IApplicationDbContext db, FieldContact contact, IReadOnlyList<OfficerChoice> desired, Action noteChanged,
+        bool mayBecomeJuvenile, CancellationToken cancellationToken) =>
+        SetAsync(db, OfficerOwner.Of(contact), _ => noteChanged(), desired, mayBecomeJuvenile, cancellationToken);
+
     private async Task NameCreatorAsync(IApplicationDbContext db, OfficerOwner owner, CancellationToken cancellationToken)
     {
         var me = tenant.GetUserId();

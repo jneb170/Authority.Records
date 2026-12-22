@@ -456,11 +456,11 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         using var db = CreateDb();
         var types = db.Model.GetEntityTypes().ToList();
 
-        // Worked out here apart from the guard: the four records and the tables the court-order catalog makes part of them,
+        // Worked out here apart from the guard: the five records and the tables the court-order catalog makes part of them,
         // every row naming a record by a column or an owner, then every row whose foreign key or owner leads to one. A column
         // names a record by its ending, not by the guard's list, so a new one (a "SourceIncidentId") fails here until the
         // guard's list holds it or the row is said not to be record content.
-        string[] records = ["Incidents", "Arrests", "Citations", "Cases"];
+        string[] records = ["Incidents", "Arrests", "Citations", "FieldContacts", "Cases"];
         var partOf = CourtOrderStoreCatalog.All
             .Where(s => (s.Class is CourtOrderStoreClass.Subject or CourtOrderStoreClass.PartOf) && records.Contains(s.BelongsTo ?? s.Table))
             .Select(s => s.Table)
@@ -470,6 +470,7 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
                 || t.GetProperties().Any(p => p.ClrType == typeof(Guid) || p.ClrType == typeof(Guid?)
                                               ? p.Name.EndsWith("IncidentId", StringComparison.Ordinal) || p.Name.EndsWith("ArrestId", StringComparison.Ordinal)
                                                 || p.Name.EndsWith("CitationId", StringComparison.Ordinal) || p.Name.EndsWith("CaseId", StringComparison.Ordinal)
+                                                || p.Name.EndsWith("FieldContactId", StringComparison.Ordinal)
                                                 || p.Name == "RecordId"
                                               : false)
                 || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))

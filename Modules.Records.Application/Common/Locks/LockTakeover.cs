@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Narratives;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
@@ -52,7 +53,8 @@ internal static class LockTakeover
 
     /// <summary>
     /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: <c>records.read</c>; for a
-    /// narrative, that the caller may reach and change it; the agency's takeover roles; for a shared record (a name, a
+    /// narrative, that the caller may reach and change it; for a field contact, that the caller could take its lock were it free
+    /// (<see cref="FieldContactAuthority.EnsureMayLockAsync"/>); the agency's takeover roles; for a shared record (a name, a
     /// location, a narrative, a property item), that the holder works for the caller's agency; and the record's own rules
     /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). A vehicle is shared as a property item is. Each refusal is the exception the
     /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
@@ -74,6 +76,9 @@ internal static class LockTakeover
             await IncidentNarrativeGuard.EnsureCanChangeAsync(
                 db, currentUser, tenant.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
         }
+
+        if (record is FieldContact contact)
+            await FieldContactAuthority.EnsureMayLockAsync(db, currentUser, tenant.GetUserId(), contact, cancellationToken);
 
         var agencyId = tenant.GetAgencyId();
         var context = await AuthorizeAsync(db, currentUser, services.Modification, agencyId, cancellationToken);

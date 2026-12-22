@@ -73,7 +73,7 @@ internal sealed record CourtOrderCandidateSet(
 /// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role;</item>
 /// <item>and, as other records no scope line can carry (PR 3b), every warrant whose subject is a matched name record, every
 /// protection order that names one as a party, and every field contact (roadmap 1.17, D27) with a matched name record on it,
-/// or a person whose name as recorded at the time matches the subject's.</item>
+/// or a person whose name as recorded at the time matches the subject's, or linked to a proposed arrest or citation.</item>
 /// </list>
 /// Deleted records are proposed too: an order reaches them (D8). Every read here is a read to decide (<c>ReadToDecide</c>),
 /// past the caller's permissions and record restrictions, because a record the clerk cannot open is the likeliest to be
@@ -242,7 +242,7 @@ internal static class CourtOrderCandidateSearch
         // reader that it exists (D25) ----
         await DropSealedAsync(db, access, candidates, cancellationToken);
 
-        // ---- The incidents linked to a proposed arrest or citation, and the cases on every proposed incident ----
+        // ---- The incidents and field contacts linked to a proposed arrest or citation, and the cases on every proposed incident ----
         var arrestIds = Ids(candidates, CourtOrders.ArrestRecord);
         var citationIds = Ids(candidates, CourtOrders.CitationRecord);
         var linked = new HashSet<Guid>();
@@ -256,6 +256,14 @@ internal static class CourtOrderCandidateSearch
             linked.UnionWith(await db.IncidentCitationLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId)).Select(l => l.IncidentId).ToListAsync(cancellationToken));
         foreach (var id in linked)
             At(CourtOrders.IncidentRecord, id).Reasons.Add(CourtOrders.MatchedLinked);
+        // The field contacts linked to them (roadmap 1.17, D8): the stop an arrest or a citation came from, which names nobody
+        // when the officer did not identify the driver on it.
+        foreach (var id in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
+                     .SelectMany(x => x.Links)
+                     .Where(l => (l.RecordType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(l.RecordId))
+                                 || (l.RecordType == InvolvementOwnerTypes.Citation && citationIds.Contains(l.RecordId)))
+                     .Select(l => l.FieldContactId).Distinct().ToListAsync(cancellationToken))
+            At(CourtOrders.FieldContactRecord, id).Reasons.Add(CourtOrders.MatchedLinked);
         await DropSealedAsync(db, access, candidates, cancellationToken);
         var incidentIds = Ids(candidates, CourtOrders.IncidentRecord);
         if (incidentIds.Count > 0)

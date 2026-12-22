@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -99,7 +100,9 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
                 // A citation linked to it is a report too (1.9 PR 7, D16).
                 || await _dbContext.CitationVehicleLinks.AsNoTracking()
                     .IgnoreQueryFilters([QueryFilterNames.Agency])
-                    .AnyAsync(l => l.VehicleId == vehicle.Id, cancellationToken);
+                    .AnyAsync(l => l.VehicleId == vehicle.Id, cancellationToken)
+                // And a field contact (roadmap 1.17).
+                || await VehicleRules.ContactsWith(_dbContext, vehicle.Id).AnyAsync(cancellationToken);
             if (elsewhere)
                 throw new InvalidOperationException(
                     "Nothing identifies this vehicle (no VIN, plate or owner-applied number), so it belongs to one report. Enter it again on this report.");

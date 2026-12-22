@@ -32,6 +32,8 @@ public sealed partial class RequestAuditCoverageTests
             "apart); its row names the candidates it showed, which naming that report first would push from the row's own record",
         [typeof(Modules.Records.Application.Warrants.Commands.CreateWarrantCommand)] =
             "a new warrant, attached to no report; its subject is a person in the index, as an arrest's is",
+        [typeof(Modules.Records.Application.FieldContacts.Commands.CreateFieldContactCommand)] =
+            "a new field contact, attached to no report; the people, vehicles and place it names are records in the indexes",
         [typeof(Modules.Records.Application.ProtectionOrders.Commands.CreateProtectionOrderCommand)] =
             "a new protection order, attached to no report; its parties are people in the index, protected persons among them",
         [typeof(Modules.Records.Application.CourtOrderRegister.LogCourtOrderCommand)] =

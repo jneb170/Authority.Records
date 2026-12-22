@@ -15,3 +15,49 @@ public sealed record FieldContactCreatedDomainEvent(
 public sealed record FieldContactSoftDeletedDomainEvent(Guid FieldContactId, string DeleteReason, Guid DeletedByUserId) : DomainEvent;
 
 public sealed record FieldContactRestoredDomainEvent(Guid FieldContactId, Guid RestoredByUserId) : DomainEvent;
+
+/// <summary>
+/// What the contact says was changed (D10). <paramref name="Changed"/> names the parts that did (the people, the place, the
+/// narrative), never what they say. <paramref name="ChangeReason"/> is typed text, scrubbed in the audit row, and is given
+/// for a change after the review.
+/// </summary>
+public sealed record FieldContactChangedDomainEvent(
+    Guid FieldContactId, IReadOnlyList<string> Changed, string? ChangeReason, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>
+/// The contact's officers were changed (A6): the reporting officer by their account, before and after, and nobody by name.
+/// The two are the same when only the officers present changed. <paramref name="ChangeReason"/> as
+/// <see cref="FieldContactChangedDomainEvent"/>'s.
+/// </summary>
+public sealed record FieldContactOfficersChangedDomainEvent(
+    Guid FieldContactId, Guid? ReportingOfficerUserId, Guid? PreviousReportingOfficerUserId, string? ChangeReason, Guid ChangedByUserId)
+    : DomainEvent;
+
+/// <summary>A draft was submitted (D10).</summary>
+public sealed record FieldContactSubmittedDomainEvent(Guid FieldContactId, FieldContactKind Kind, Guid SubmittedByUserId) : DomainEvent;
+
+/// <summary>A submitted contact was marked reviewed (D11).</summary>
+public sealed record FieldContactReviewedDomainEvent(Guid FieldContactId, Guid ReviewedByUserId) : DomainEvent;
+
+/// <summary>A submitted contact was returned to its author as a draft (D11). <paramref name="ReturnReason"/> is typed text, scrubbed in the audit row.</summary>
+public sealed record FieldContactReturnedDomainEvent(Guid FieldContactId, string ReturnReason, Guid ReturnedByUserId) : DomainEvent;
+
+/// <summary>
+/// The contact was tied to an incident, arrest or citation (D8), named by type and id. The row is about the contact, so the
+/// other record is not named as an <c>IncidentId</c>, an <c>ArrestId</c> or a <c>CitationId</c>, which an audit row is filed
+/// under first. <paramref name="LinkReason"/> is typed text, scrubbed in the audit row.
+/// </summary>
+public sealed record FieldContactLinkedDomainEvent(
+    Guid FieldContactId, string LinkedRecordType, Guid LinkedRecordId, string? LinkReason, Guid LinkedByUserId) : DomainEvent;
+
+/// <summary>A tie to an incident, arrest or citation was taken away (D8), as <see cref="FieldContactLinkedDomainEvent"/>.</summary>
+public sealed record FieldContactUnlinkedDomainEvent(
+    Guid FieldContactId, string LinkedRecordType, Guid LinkedRecordId, string? UnlinkReason, Guid UnlinkedByUserId) : DomainEvent;
+
+/// <summary>
+/// A person on the contact was pointed at another name record (D23) by a merge or its undoing (<paramref name="MergeId"/>), or
+/// by a reviewer's correction, whose <paramref name="MoveReason"/> is typed text, scrubbed in the audit row. Neither name is on
+/// it, by id either (D20a): the merge's own row and the correction's access row name them.
+/// </summary>
+public sealed record FieldContactPersonMovedDomainEvent(
+    Guid FieldContactId, Guid? MergeId, string? MoveReason, Guid MovedByUserId) : DomainEvent;

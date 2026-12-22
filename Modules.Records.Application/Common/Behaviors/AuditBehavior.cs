@@ -28,7 +28,8 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// committed change (D10);</item>
 /// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused, unless the agency records
 /// every reference read (<c>AuditRecordReferenceReads</c>, CJIS AU-12 b, PR 5d), when a successful reference read is
-/// recorded and coalesced as a view is;</item>
+/// recorded and coalesced as a view is; one that names its record (<c>Subject</c>) and answers null found no such record, and
+/// is recorded as not found;</item>
 /// <item>a <see cref="AuditKind.Report"/> keeps its parameters and what its response says about the run
 /// (<see cref="IAuditReportSummary"/>), counts the records it counted, and names none (roadmap 1.21, D30);</item>
 /// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
@@ -117,8 +118,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         stopwatch.Stop();
         // A view or print that found nothing, or a search about one record that answers null rather than a list because
         // that record is not there (a name's warrants or protection orders, a vehicle's or an item's cross-references),
-        // found nothing too.
-        var succeeded = rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search && response is null
+        // found nothing too. So did a reference read that names its record (a field contact's lock): asking after a record one
+        // may not see is recorded as opening it would be.
+        var succeeded = response is null && (rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search
+                                             || (IsReferenceRead(rule) && rule.Subject is not null))
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
