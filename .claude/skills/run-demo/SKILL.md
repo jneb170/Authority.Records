@@ -132,6 +132,10 @@ accounts with no password, nameable but not sign-in-able) are the reporting and 
 and the arresting and transporting officers of the seeded arrests (`Modules.Records.UI/Demo/DemoOfficers.cs`); the
 served warrant is linked to arrest `10000`.
 
+**Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that
+waits for a review, `70002` an unidentified teenager (restricted), `70003` the motor vehicle stop linked to citation `10003`, with
+its Texas stop data. The other seeded citations have no stop, so "Record stop data" is offered on them.
+
 **Attachments** (`Demo/DemoAttachments.cs`, roadmap 1.8 PR 8b): on a fresh database the burglary `10000` (`26-004512`)
 has a scene drawing of the forced door (a PNG, so Preview is offered), the graffiti report `26-004590`, waiting for
 review, has one of the painted wall, and the harassment case (`/app/cases/by-incident/10008`) has a one-page consent form

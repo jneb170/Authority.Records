@@ -313,6 +313,17 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'main a[href^="/app/names/"]'], waitFor: 'h3:has-text("Active warrant")', as: 'name profile with a warrant' },
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
+    // Field contacts and stop data (1.17 PR 8a): the list, the entry form with a stop's questions and those that follow
+    // from a search and an arrest, a contact with its answers (the seeded stop), its form under the lock, its link dialog,
+    // and "Record stop data" on a citation nobody has recorded a stop from (DemoFieldContacts.cs, DemoDataset.Citations.cs).
+    { route: '/app/field-contacts' },
+    { route: '/app/field-contacts/new' },
+    { route: '/app/field-contacts/new', clicks: ['label:has-text("Motor vehicle stop")', '[role="radiogroup"]:has-text("Was a search made?") label:has-text("Yes")', '[role="radiogroup"]:has-text("Result of the stop") label:has-text("Citation and arrest")'], waitFor: '[role="radiogroup"]:has-text("What the arrest was based on")', as: 'new motor vehicle stop' },
+    { route: '/app/field-contacts/new', clicks: ['label:has-text("Detention")', 'button:has-text("Save and submit")'], waitFor: '[role="alert"]', as: 'new field contact errors' },
+    { route: '/app/field-contacts?kind=MotorVehicleStop', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Stop data")', as: 'motor vehicle stop' },
+    { route: '/app/field-contacts?kind=Consensual', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'field contact editing' },
+    { route: '/app/field-contacts?kind=Detention', clicks: ['[role="row"][data-href]', 'button:has-text("Link a report")'], waitFor: '[role="dialog"]', as: 'field contact link dialog' },
+    { route: '/app/citations/by-number/10000', clicks: ['button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'citation record stop data' },
     { route: '/app/nibrs/queue' },
     { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
     { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },
