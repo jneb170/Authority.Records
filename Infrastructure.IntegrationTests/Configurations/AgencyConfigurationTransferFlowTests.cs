@@ -117,12 +117,12 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             ],
             document.Inherited!.OrderBy(i => i.Key, StringComparer.Ordinal));
 
-        // Into an agency of the same region: its lock keeps the looser value out, and everything inherited is the same there.
+        // Into an agency of the same region: its lock keeps the looser value out, and what both have from it is no row.
         _tenant.AgencyId = AgencyB;
         var regions = await RegionRowsAsync();
         var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
         Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
-        Assert.Equal(ImportRowKind.Unchanged, preview.Rows.Single(r => r.Key == ConfigurationKeys.HotkeyNew).Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key is ConfigurationKeys.HotkeyNew or ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
         var result = await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
         Assert.Equal((1, 0, 0), (result.Added, result.Changed, result.Reset));
 

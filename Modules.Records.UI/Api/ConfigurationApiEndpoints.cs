@@ -62,7 +62,8 @@ public static class ConfigurationApiEndpoints
         configuration.MapPost("/import/preview", PreviewAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("What importing a configuration file would change in the agency, without changing anything")
-            .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file; for a role, back to its "
+            .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, "
+                + "and not what the file's agency had from its region or by default where this agency's region gives another; for a role, back to its "
                 + "defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or "
                 + "Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with "
                 + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code "

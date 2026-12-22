@@ -20,7 +20,7 @@ public enum ImportRowKind
     /// <summary>Stored with another value; replaced by the file's.</summary>
     Change,
 
-    /// <summary>The agency already has the file's value, or of its own what the file's agency had from its region.</summary>
+    /// <summary>The agency already has the file's value, or of its own what the file's agency had from its region or by default.</summary>
     Unchanged,
 
     /// <summary>
@@ -300,9 +300,13 @@ internal static partial class ConfigurationImportPlan
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
-            return KeptWithoutPermission(definition, current, target, context) is { } refusal
-                ? Row(ImportRowKind.Refused, setting.Value, refusal)
-                : Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.");
+        {
+            if (KeptWithoutPermission(definition, current, target, context) is { } refusal)
+                return Row(ImportRowKind.Refused, setting.Value, refusal);
+            // Somebody who has the permission would meet the region's lock next, so both are said.
+            var lockedOut = definition.Validate(setting.Value, context) is null ? layers.LockRefusal(definition, definition.Canonical(setting.Value)) : null;
+            return Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.{(lockedOut is null ? "" : $" {lockedOut}")}");
+        }
 
         var value = definition.Canonical(setting.Value);
         // The set command measures the stored form against the column; so does the import.

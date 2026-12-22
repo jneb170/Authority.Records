@@ -107,18 +107,15 @@ internal static partial class ConfigurationImportPlan
         }
 
         var same = definition.SameValue(there.Value, after.Value);
-        // Nothing to compare where neither region gives a value.
-        if (!there.FromRegion && (same || after.Source != SettingSource.Region))
+        // Nothing to say where the two are the same, nor to compare where neither region gives a value.
+        if (same || (!there.FromRegion && after.Source != SettingSource.Region))
             return;
         if (at >= 0)
-        {
-            if (!same)
-                rows[at] = Noting(rows[at], Difference());
-            return;
-        }
-        rows.Add(new ImportRow(ConfigurationSections.Settings, definition.Key, definition.Title,
-            same ? ImportRowKind.Unchanged : ImportRowKind.Skipped, CurrentValue: null, there.FromRegion ? there.Value : null,
-            same ? null : Difference(), after.Source == SettingSource.Region ? after.Value : null));
+            rows[at] = Noting(rows[at], Difference());
+        else
+            rows.Add(new ImportRow(ConfigurationSections.Settings, definition.Key, definition.Title, ImportRowKind.Skipped,
+                CurrentValue: null, there.FromRegion ? there.Value : null, Difference(),
+                after.Source == SettingSource.Region ? after.Value : null));
 
         string Difference()
         {

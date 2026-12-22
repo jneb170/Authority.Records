@@ -103,8 +103,8 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal((ImportRowKind.Skipped, null, "15"), (idle.Kind, idle.CurrentValue, idle.IncomingValue));
         Assert.Equal("The file's agency had 15 from its region, which had locked it; yours will have 30 as the default. "
             + "An import never sets a region's value. Set 15 for your agency if it should have it too.", idle.Reason);
-        // The same in both: nothing to say.
-        Assert.Equal((ImportRowKind.Unchanged, null, "On"), (Row(preview, CloseRule).Kind, Row(preview, CloseRule).Reason, Row(preview, CloseRule).RegionValue));
+        // The same in both: nothing to say, nor to count.
+        Assert.DoesNotContain(preview.Rows, r => r.Key == CloseRule);
         // One this agency's region locked, and one no agency may hold: the region's to change.
         Assert.Contains("yours will have Alt+K from its region. An import never sets a region's value. Only a region administrator can change this one.",
             Row(preview, ConfigurationKeys.HotkeySave).Reason, StringComparison.Ordinal);
@@ -144,6 +144,18 @@ public sealed class ConfigurationImportLayersTests
         Assert.Contains("needs the admin.users permission", kept.Reason, StringComparison.Ordinal);
         Assert.Contains("yours will have 10 of its own", kept.Reason, StringComparison.Ordinal);
         Assert.EndsWith("Setting it for your agency needs the admin.users permission.", kept.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_importer_without_the_settings_permission_is_told_of_the_lock_as_well()
+    {
+        var importer = new Holding(Permissions.AdminConfig);
+        var locked = Row(Plan(File((IdleLock, "25")), Agency([new(IdleLock, "20", Locked: true)]), user: importer), IdleLock);
+        Assert.Equal(ImportRowKind.Skipped, locked.Kind);
+        Assert.StartsWith("Changing it needs the admin.users permission. Your region limits \"Idle lock (minutes)\" to 20.", locked.Reason, StringComparison.Ordinal);
+
+        Assert.Equal("Changing it needs the admin.users permission.",
+            Row(Plan(File((IdleLock, "15")), Agency([new(IdleLock, "20", Locked: true)]), user: importer), IdleLock).Reason);
     }
 
     [Fact]
