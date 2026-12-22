@@ -39,6 +39,8 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("OwnSystem", loopback.GetProperty("destinationKind").GetString());
         Assert.True(loopback.GetProperty("canGoLive").GetBoolean());
         Assert.False(loopback.GetProperty("needsAgreement").GetBoolean());
+        Assert.False(loopback.GetProperty("mapped").GetBoolean());
+        Assert.True(Assert.Single(connectors.EnumerateArray(), c => c.GetProperty("key").GetString() == "cad-file-import").GetProperty("mapped").GetBoolean());
 
         var name = $"Bench {Unique()}";
         var response = await admin.PostAsync(Connections, new { connectorKey = "loopback", name });
@@ -121,6 +123,11 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"{Connections}/{id}")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(Connections, new { connectorKey = "loopback", name = "Mine" })).StatusCode);
         }
+        // The counts of each connection's traffic take interface.read too, and name no other agency's connection.
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/activity")).StatusCode);
+        var activity = Assert.Single((await JsonAsync(await auditor.GetAsync("/api/v1/interfaces/activity"))).EnumerateArray());
+        Assert.Equal((id, true, 0), (activity.GetProperty("connectionId").GetGuid(), activity.GetProperty("testMode").GetBoolean(), activity.GetProperty("today").GetInt32()));
+        Assert.Empty((await JsonAsync(await outsider.GetAsync("/api/v1/interfaces/activity"))).EnumerateArray());
         Assert.Equal(id, (await JsonAsync(await auditor.GetAsync($"{Connections}/{id}"))).GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.Forbidden,
             (await auditor.PostAsync($"{Connections}/{id}/start-testing", new { expectedVersion = Version(created) })).StatusCode);
