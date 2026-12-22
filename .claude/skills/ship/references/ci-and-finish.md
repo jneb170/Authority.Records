@@ -74,6 +74,70 @@ open** when, in addition, no thread is unresolved.
    `master` in full and deploys it when it moved; to deploy sooner, the owner runs
    `Build & Deploy (AWS Lightsail)` from the Actions tab.
 
+## Waiting in line: stacked PRs
+
+Several PRs waiting to merge need not run their checks one after another. A PR may be stacked
+on the one ahead of it: its branch holds that PR's head, so its checks test the code `master`
+will have once both have merged. The `master` ruleset allows this (it does not require a branch
+to be up to date). GitHub enforces none of the rules below.
+
+Whoever orders the line (the conductor or coordinator) says which PR yours is behind; don't
+stack on your own. Stack only on a PR that is ready, reviewed and running or passing its
+checks, and keep at most two PRs stacked behind the front one (a full run is about 13 jobs at
+once, so more would mostly wait for runners). Don't stack a docs-only PR, or stack on one:
+it merges before the line forms or after it clears. Never force-push a branch in the line.
+
+To stack PR B on PR A:
+
+1. Finish B's review rounds first, so reviewers don't read A's diff. Turn auto-merge off on B
+   if it is on (`gh api -X DELETE repos/{owner}/{repo}/pulls/{B}/ccr/auto_merge`, or
+   `gh pr merge --disable-auto`) and confirm it is off **before** pushing anything of A's:
+   B's own checks would satisfy the ruleset and merge A's commits with it, ahead of A.
+   `--auto-merge` does not apply to B until every PR below it has merged.
+2. Save B's reviewed diff. Then `git fetch origin master <A's branch>`,
+   `git merge --no-edit origin/master` and `git merge --no-edit origin/<A's branch>`. Never
+   rebase. Resolve conflicts. If a migration needs regenerating (the runbook's "Migrations"
+   section says when), take the snapshot from `origin/<A's branch>`, not `origin/master`.
+   Run `scripts/test-affected.py` and the two check scripts, and push.
+3. B's base stays `master` (a PR based on another branch gets no CI). Mark it ready as in
+   "Finish". Add as the first line under the attribution in its body:
+   `Stacked on #A: do not merge before it.`
+
+While stacked, any further review reads `origin/<A's branch>...HEAD`.
+
+Merge from the front, one at a time. B may merge without another run only when all of these
+hold, with `HEAD` being the pushed head that passed:
+
+- every PR below it shows `merged: true`;
+- the checks on the last of their merge commits have finished and none failed (if one failed,
+  stop the line and report it);
+- `git fetch origin master` and then
+  `[ "$(git merge-tree --write-tree origin/master HEAD)" = "$(git rev-parse 'HEAD^{tree}')" ]`
+  succeeds: the merge would give `master` exactly the tree that was tested;
+- `git diff --stat origin/master HEAD` lists only B's own changes;
+- B is clean, as for any PR.
+
+Waiting for those checks also lets `scripts/ci/master-skip.py` skip the tests on B's merge
+push. If the tree test fails (something else reached `master`, or A changed after you
+stacked), merge `origin/master` into B, push and wait for a new run.
+
+When a PR in the line fails:
+
+- **It gets a fix:** each PR behind it merges the new head of the one just below, in order
+  from the front, pushes and runs again. A PR behind never fixes the failure in its own branch.
+- **It leaves the line** (abandoned, or a long wait for the owner): the PRs behind hold its
+  commits and must drop them. **Do not revert the merge of the other branch:** once that
+  revert is on `master`, merging the dropped PR later silently leaves its changes out.
+  Instead:
+  - start a new branch from `origin/master` (or from the PR still ahead);
+  - cherry-pick only your own commits (your thread knows which; `git log --first-parent
+    --no-merges --reverse origin/master..HEAD` lists them on B's branch);
+  - regenerate any migration on the new base;
+  - compare the new diff with the one saved in step 2, restoring edits that were made inside
+    merge commits, and review anything that differs beyond conflict fixes;
+  - open a new PR, re-post every unresolved review thread and the review log on it, and only
+    then close the old one.
+
 ## One-time GitHub setup (done by the repository owner)
 
 These are repository settings; the agent cannot change them.
