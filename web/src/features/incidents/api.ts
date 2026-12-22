@@ -55,17 +55,23 @@ export const incidentKeys = {
 };
 
 /**
- * The agency's users a report (GET /incidents/officer-choices, needs incident.write) or an arrest (GET
- * /arrests/officer-choices, needs arrest.write) can name as its officers; `canReport` says who may answer for that record.
+ * The agency's users a record can name as its officers: a report (GET /incidents/officer-choices, needs incident.write), an
+ * arrest (/arrests/officer-choices, arrest.write) or a field contact (/field-contacts/officer-choices,
+ * fieldcontact.write); `canReport` says who may answer for that record.
  */
-export const officerChoicesQuery = (record: 'incident' | 'arrest' = 'incident') =>
+export const officerChoicesQuery = (record: 'incident' | 'arrest' | 'field-contact' = 'incident') =>
   queryOptions({
-    queryKey: record === 'arrest' ? (['arrests', 'officer-choices'] as const) : incidentKeys.officerChoices,
+    queryKey:
+      record === 'incident'
+        ? incidentKeys.officerChoices
+        : ([record === 'arrest' ? 'arrests' : 'field-contacts', 'officer-choices'] as const),
     queryFn: ({ signal }) =>
       unwrap(() =>
         record === 'arrest'
           ? api.GET('/api/v1/arrests/officer-choices', { signal })
-          : api.GET('/api/v1/incidents/officer-choices', { signal }),
+          : record === 'field-contact'
+            ? api.GET('/api/v1/field-contacts/officer-choices', { signal })
+            : api.GET('/api/v1/incidents/officer-choices', { signal }),
       ),
     staleTime: 5 * 60_000,
   });

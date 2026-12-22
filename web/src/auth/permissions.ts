@@ -66,8 +66,10 @@ export const Permissions = {
   warrantValidate: 'warrant.validate',
   warrantConfidential: 'warrant.confidential',
   warrantDelete: 'warrant.delete',
-  // Field contacts (roadmap 1.17): their screens come with PR 8a; moving a link to another name asks for the write.
+  // Field contacts (roadmap 1.17): stops, detentions and other contacts. Moving a link to another name asks for the write.
+  fieldContactRead: 'fieldcontact.read',
   fieldContactWrite: 'fieldcontact.write',
+  fieldContactDelete: 'fieldcontact.delete',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',
