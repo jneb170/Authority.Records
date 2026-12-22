@@ -112,6 +112,9 @@ public sealed class ReadToDecideCoverageTests
                 + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
+            ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
+                "The records that hold evidence (roadmap 1.11, D11), kept as queries and reduced in Derived's union to property item and "
+                + "record ids with a hold's code, or to Any; which of those ids a reader is told is EvidenceHoldViews' (D24)."),
         };
 
     [Fact]
@@ -184,6 +187,12 @@ public sealed class ReadToDecideCoverageTests
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
             ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
+
+            // Evidence.
+            ["Evidence/Holds/EvidenceHoldFacts.cs"] = (9,
+                "Which reports, cases, prosecutions and court orders hold an item (roadmap 1.11, D11): whether a disposition is refused, the "
+                + "list's on-hold filter and a hold's code. A record's id goes out only when the reader sees that record, and an order's only "
+                + "with court-order.read (EvidenceHoldViews, D24)."),
 
             // Incidents.
             ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,

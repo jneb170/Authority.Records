@@ -18,7 +18,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
 | `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
-| `AuditSubject.cs` | 7-217 | `AuditSubjects` (17), `IAuditSubjectSource` (202), `IAuditSubjects` (208), `IAuditSubject` (214) | Record types; the request, response and item interfaces. |
+| `AuditSubject.cs` | 7-223 | `AuditSubjects` (17), `IAuditSubjectSource` (208), `IAuditSubjects` (214), `IAuditSubject` (220) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
 | `AuditIdentifierTokens.cs` | 25-187 | `Normalize` (78), `Format` (102) | Token shape; a token holds no digit. |
 
@@ -41,7 +41,7 @@ Under `Shared.Infrastructure/`:
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
 | `Audit/AuditLogEntryFactory.cs` | 44-265 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (164) | Change rows from domain events; typed reasons scrubbed. |
-| `Audit/AuditLogEntryFactory.Payload.cs` | 17-113 | `MaskProperties` (85) | What a row's payload keeps of its event: identifiers masked by name, and the few kept on purpose. |
+| `Audit/AuditLogEntryFactory.Payload.cs` | 17-115 | `MaskProperties` (87) | What a row's payload keeps of its event: identifiers masked by name, and the few kept on purpose. |
 | `Audit/AuditRecordStamp.cs` | 26-36 | `ApplyAsync` (36) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
 | `Audit/Integrity/AuditChainSealer.cs` | 37-104 | `SealBatchAsync` (84) | Hash chains. |
@@ -75,15 +75,15 @@ Under `Modules.Records.Application/`:
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 404-517 | `For` (404) | The only map from permissions to flags. Digest. |
-| `Common/Extensions/AgencyScopeExtensions.cs` | 756-801 | `ReadToDecide` (756) | And `WhereVisibleTo`. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 756-811 | `ReadToDecide` (756) | And `WhereVisibleTo`. Digest. |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 658-801 | `SaveChangesAsync` (658), `Collect` (781), `ApplyAsync` (794) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1436-1480 | `ApplyGlobalFilters` (1436) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 678-824 | `SaveChangesAsync` (678), `Collect` (804), `ApplyAsync` (817) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1463-1507 | `ApplyGlobalFilters` (1463) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 141-299 | `Collect` (141), `ApplyAsync` (299) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
