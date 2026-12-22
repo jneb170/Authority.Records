@@ -266,7 +266,7 @@ test('the vehicle, violation, flags, court appearance and officer: edited under 
   await expect(page.getByText('Saved.')).toBeVisible();
 
   await page.reload();
-  const vehicle = page.getByRole('region', { name: 'Vehicle' });
+  const vehicle = page.getByRole('region', { name: 'Vehicle', exact: true });
   await expect(vehicle).toContainText(`P${word.slice(-6).toUpperCase()}`);
   await expect(vehicle).toContainText('Ford');
   const violation = page.getByRole('region', { name: 'Violation' });

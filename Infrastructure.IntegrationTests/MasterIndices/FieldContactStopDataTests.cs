@@ -744,21 +744,16 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
     [Fact]
     public async Task A_result_kept_from_texas_refuses_no_link_in_a_state_that_asks_for_none()
     {
-        var stop = await DraftStopAsync();
-        var (citation, _, _) = await CitedAsync();
+        // From the citation's page by the stop's number, and from the contact's own page: two requests, one answer.
+        var (stop, other) = (await DraftStopAsync(), await DraftStopAsync());
+        var ((citation, _, _), (second, _, _)) = (await CitedAsync(), await CitedAsync());
         var number = (await StoredAsync(stop)).RecordNumber;
         await RefusedAsync(FieldContact.StopResultCode, () => Send(new LinkStopContactCommand(Citation, citation, number)));
-        await SetAsync(ConfigurationKeys.AgencyState, "OK");
-        await Send(new LinkStopContactCommand(Citation, citation, number));
-        Assert.Equal(citation, Assert.Single((await StoredAsync(stop)).Links).RecordId);
-
-        // The contact's own page links by another request, with the same answer.
-        await SetAsync(ConfigurationKeys.AgencyState, "TX");
-        var other = await DraftStopAsync();
-        var (second, _, _) = await CitedAsync();
         await RefusedAsync(FieldContact.StopResultCode, () => LinkAsync(other, Citation, second));
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await Send(new LinkStopContactCommand(Citation, citation, number));
         await LinkAsync(other, Citation, second);
+        Assert.Equal(citation, Assert.Single((await StoredAsync(stop)).Links).RecordId);
         Assert.Equal(second, Assert.Single((await StoredAsync(other)).Links).RecordId);
     }
 
