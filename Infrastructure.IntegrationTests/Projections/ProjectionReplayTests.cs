@@ -20,6 +20,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.DomainEvents;
@@ -383,6 +384,73 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.NameReadModels.AsNoTracking().SingleAsync(r => r.Id == name.Id),
                 await db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id),
                 await db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id)));
+    }
+
+    /// <summary>
+    /// Field contacts (roadmap 1.17 PR 2): the rebuild writes the row the projection wrote, a deleted contact's (flagged,
+    /// for those who may see deleted contacts) and one under another agency included.
+    /// </summary>
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_writes_the_same_field_contact_rows_as_the_projection(string database)
+    {
+        Start(database);
+        var place = new Location(_jurisdictionId, "100 Main", "Austin");
+        var kept = NewFieldContact(place.Id, FieldContactKind.Consensual);
+        var deleted = NewFieldContact(place.Id, FieldContactKind.Detention);
+        var another = NewFieldContact(place.Id, FieldContactKind.MotorVehicleStop, Guid.NewGuid());
+        await SaveAsync(db => { db.Locations.Add(place); db.FieldContacts.AddRange(kept, deleted, another); });
+        await SaveAsync(async db => (await db.FieldContacts.SingleAsync(c => c.Id == deleted.Id)).SoftDelete(_userId, "Entered twice"));
+        await SaveAsync(async db =>
+        {
+            var contact = await db.FieldContacts.SingleAsync(c => c.Id == kept.Id);
+            contact.ChangeOwningUnit(Guid.NewGuid(), "Patrol", Context, LockTimeout);
+            contact.AcquireLock(Context, LockTimeout);
+        });
+
+        var projected = await RowsAsync();
+        // One row is gone and one is wrong, so rows the rebuild left alone would not pass for rows it wrote.
+        await using (var db = NewContext())
+        {
+            await db.FieldContactReadModels.IgnoreQueryFilters().Where(r => r.Id == another.Id).ExecuteDeleteAsync();
+            await db.FieldContactReadModels.IgnoreQueryFilters().Where(r => r.Id == kept.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Kind, "Stale").SetProperty(r => r.IsLocked, false));
+        }
+        await RebuildAsync();
+        var rebuilt = await RowsAsync();
+
+        Assert.Equivalent(projected, rebuilt, strict: true);
+        Assert.Equal(3, rebuilt.Count);
+        var row = rebuilt.Single(r => r.Id == kept.Id);
+        Assert.True(row.IsLocked);
+        Assert.NotNull(row.OwningUnitId);
+        Assert.Equal(("Consensual", "Draft", (Guid?)place.Id, false), (row.Kind, row.ContactStatus, row.LocationId, row.IsDeleted));
+        Assert.True(rebuilt.Single(r => r.Id == deleted.Id).IsDeleted);
+
+        Task<List<FieldContactReadModel>> RowsAsync() => ReadAsync(db =>
+            db.FieldContactReadModels.IgnoreQueryFilters().AsNoTracking().OrderBy(r => r.RecordNumber).ToListAsync());
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_field_contacts_older_events_delivered_again_leave_its_row_as_the_contact_stands(string database)
+    {
+        Start(database);
+        var place = new Location(_jurisdictionId, "100 Main", "Austin");
+        var contact = NewFieldContact(place.Id, FieldContactKind.Consensual);
+        await SaveAsync(db => { db.Locations.Add(place); db.FieldContacts.Add(contact); });
+        await SaveAsync(async db => (await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).SoftDelete(_userId, "Entered twice"));
+        await SaveAsync(async db => (await db.FieldContacts.IgnoreQueryFilters().SingleAsync(c => c.Id == contact.Id)).Restore(_userId));
+        await SaveAsync(async db => (await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).AcquireLock(Context, LockTimeout));
+        await SaveAsync(async db => (await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).ReleaseLock(Context));
+
+        await RedeliverAsync<FieldContactSoftDeletedDomainEvent>(contact.Id, nth: 0);
+        await RedeliverAsync<LockAcquiredDomainEvent<FieldContact>>(contact.Id, nth: 0);
+        await RedeliverAsync<FieldContactCreatedDomainEvent>(contact.Id, nth: 0);
+
+        var row = await ReadAsync(db => db.FieldContactReadModels.AsNoTracking().SingleAsync(r => r.Id == contact.Id));
+        Assert.Equal((false, false, (Guid?)null), (row.IsDeleted, row.IsLocked, row.LockedByUserId));
+        Assert.Equal(
+            await ReadAsync(db => db.FieldContacts.Where(c => c.Id == contact.Id).Select(c => c.ContentVersion).SingleAsync()),
+            row.ContentVersion);
     }
 
     // ── The version travels with its content ─────────────────────────────────────────────────────────────────────
@@ -2303,6 +2371,16 @@ public sealed class ProjectionReplayTests : IDisposable
         AgencyId = _agencyId,
         Details = Details(description),
     });
+
+    private FieldContact NewFieldContact(Guid locationId, FieldContactKind kind, Guid? agencyId = null) => new FieldContactFactory().Create(
+        _jurisdictionId, agencyId ?? _agencyId, new FieldContactDetails
+        {
+            Kind = kind,
+            ReasonId = Guid.NewGuid(),
+            ContactedAt = AgencyLocalTime.FromLocal(ArrestedAt, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")),
+            LocationId = locationId,
+            Persons = [new() { Role = FieldContactPersonRole.Contacted, DescriptionAtTime = "Tall, green jacket" }],
+        }, _userId);
 
     private async Task RebuildAsync()
     {

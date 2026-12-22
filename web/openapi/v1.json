@@ -29606,6 +29606,10 @@
             "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
             "type": "string"
           },
+          "fieldContactsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
           "incidentsRebuilt": {
             "format": "int32",
             "type": "integer"
@@ -29653,6 +29657,7 @@
           "nameMatchKeysRebuilt",
           "propertyItemsRebuilt",
           "vehiclesRebuilt",
+          "fieldContactsRebuilt",
           "elapsed"
         ],
         "type": "object"

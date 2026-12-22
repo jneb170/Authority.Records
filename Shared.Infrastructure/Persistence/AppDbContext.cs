@@ -64,6 +64,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
     public DbSet<VehicleReadModel> VehicleReadModels => Set<VehicleReadModel>();
+    public DbSet<FieldContactReadModel> FieldContactReadModels => Set<FieldContactReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -115,6 +116,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationVehicleLink> CitationVehicleLinks => Set<CitationVehicleLink>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
+    public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -1201,8 +1203,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// For the tests only (SQLite, roadmap 1.6D decision D2). SQLite has no identity column outside a key, so
     /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
     /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
-    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 80000 for
-    /// EvidenceInventory) and increments by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
+    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 70000 for
+    /// FieldContact, 80000 for EvidenceInventory) and increments by one, keeping the short, sequential, URL-friendly numbers
+    /// users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
     {
@@ -1219,6 +1222,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
         AssignSqliteRecordNumbers<Warrant>(seed: 60000);
+        AssignSqliteRecordNumbers<FieldContact>(seed: 70000);
         AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>(seed: 80000);
     }
 
@@ -1293,7 +1297,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// The notice for a record whose read model carries its content version: names, incidents, arrests, citations,
-    /// locations and narratives. Null for every other versioned record, whose answers take the version from the
+    /// locations, narratives and field contacts. Null for every other versioned record, whose answers take the version from the
     /// record itself (<c>RecordVersionBehavior</c>).
     /// </summary>
     private static (IDomainEvent Event, Guid JurisdictionId)? ContentChangedNotice(object record) => record switch
@@ -1304,6 +1308,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
         Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
         Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
+        FieldContact contact => (new RecordContentChangedDomainEvent<FieldContact>(contact.Id), contact.JurisdictionId),
         _ => null,
     };
 
@@ -1384,6 +1389,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<FieldContact>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // The tests have always built this unique index without its filter, so at most one Incident per

@@ -99,6 +99,16 @@ public static partial class RolePermissions
         Permissions.CallRead,
     ];
 
+    /// <summary>
+    /// Recording field contacts (roadmap 1.17, D16). <c>fieldcontact.read</c> is given role by role and is not one of
+    /// <see cref="Reads"/>: a dispatcher, an evidence technician, internal affairs and an auditor have no investigative use
+    /// for who officers spoke to (need to know).
+    /// </summary>
+    private static readonly string[] FieldContactWork = [Permissions.FieldContactRead, Permissions.FieldContactWrite];
+
+    /// <summary>Reviewing field contacts, and deleting those entered in error (roadmap 1.17, D10, D11).</summary>
+    private static readonly string[] FieldContactOversight = [Permissions.FieldContactReview, Permissions.FieldContactDelete];
+
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
@@ -133,6 +143,8 @@ public static partial class RolePermissions
         // The interface engine (roadmap 1G.0, D35): the records unit works the review queue of what other systems sent, and
         // reads the calls for service with their remarks and callers.
         Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks,
+        // Field contacts (roadmap 1.17, D16): recorded for officers, and their holds and disposal, a records duty.
+        .. FieldContactWork, Permissions.FieldContactManage,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
@@ -154,7 +166,8 @@ public static partial class RolePermissions
                 .. EvidenceIntake, Permissions.EvidenceAudit, Permissions.EvidenceManage,
                 // The interface engine (roadmap 1G.0, D35): set-up, activation, keys, replay and content are the
                 // administrator's; a call's remarks are restricted access.
-                .. InterfaceAdministration]),
+                .. InterfaceAdministration,
+                .. FieldContactWork, .. FieldContactOversight, Permissions.FieldContactManage]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
@@ -167,7 +180,7 @@ public static partial class RolePermissions
                 // Oversight of the property room (roadmap 1.11, D23): holds, approving dispositions, and audits.
                 .. EvidenceOversight, Permissions.EvidenceAudit,
                 // The interface engine (roadmap 1G.0, D35): connections, the monitor and what left the agency, and the calls.
-                .. InterfaceOversight, Permissions.CallRead]),
+                .. InterfaceOversight, Permissions.CallRead, Permissions.FieldContactRead]),
             // Cases are screened, assigned and supervised by the investigations supervisor (PR 6): a patrol supervisor works
             // the cases they are assigned to.
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
@@ -180,15 +193,16 @@ public static partial class RolePermissions
                 // disposition.
                 .. EvidenceIntake, .. EvidenceOversight,
                 // The interface engine (roadmap 1G.0, D35): the review queue, and the calls with their remarks.
-                Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks]),
+                Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks,
+                .. FieldContactWork, .. FieldContactOversight]),
             // The calls for service (roadmap 1G.0, D35): an officer starts a report from one; an investigator reads its remarks.
-            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake, Permissions.CallRead]),
+            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake, Permissions.CallRead, .. FieldContactWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning, .. EvidenceIntake,
-                Permissions.CallRead, Permissions.CallRemarks]),
-            // Evidence as the investigators it supervises hold it (roadmap 1.11: its table names the investigator's grants, and a
+                Permissions.CallRead, Permissions.CallRemarks, .. FieldContactWork]),
+            // Evidence and field contacts as the investigators it supervises hold them (roadmap 1.11: its table names the investigator's grants, and a
             // role 1.3 PR 6 added gets what its kind of work implies).
             [RoleNames.InvestigationsSupervisor] = Set([.. Reads, .. IndexWrites, Permissions.CaseWork, Permissions.CaseSupervise,
-                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning, .. EvidenceIntake]),
+                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning, .. EvidenceIntake, .. FieldContactWork]),
             [RoleNames.Records] = Set(RecordsWork),
             // The records clerk's work, plus deleting and restoring incidents, arrests and citations, and the restricted records a
             // court order can reach: a court order's candidates that are sensitive or internal records of another person must
@@ -213,7 +227,7 @@ public static partial class RolePermissions
                 Permissions.RestrictedSensitive, Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall, Permissions.CallRead]),
-            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding, Permissions.CallRead]),
+            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding, Permissions.CallRead, Permissions.FieldContactRead]),
             // The audit log, and what it needs to read its codes and settings; no record (1.3 PR 6). Evidence audits (roadmap
             // 1.11, D19 and D23), whose conductor must have moved none of the items counted.
             [RoleNames.Auditor] = Set([Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead,

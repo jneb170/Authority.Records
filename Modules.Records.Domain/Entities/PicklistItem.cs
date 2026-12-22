@@ -144,7 +144,9 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
         || (picklistType == PicklistTypes.WarrantCaution && Warrants.NcicCautionCodes.Values.Contains(value))
         // An organization's premises (roadmap 1.13, D7, A8): matching, the location's organizations and the required fields read it.
         // In any letter case, as the start-up step that adds it counts an agency's own "PREMISES" item as it.
-        || (picklistType == PicklistTypes.NameAddressType && string.Equals(value?.Trim(), NameAddressTypes.Premises, StringComparison.OrdinalIgnoreCase));
+        || (picklistType == PicklistTypes.NameAddressType && string.Equals(value?.Trim(), NameAddressTypes.Premises, StringComparison.OrdinalIgnoreCase))
+        // What a person was to a field contact (roadmap 1.17, D4): the juvenile rule and a stop's rules name the four.
+        || (picklistType == PicklistTypes.FieldContactPersonRole && FieldContacts.FieldContactPersonRoles.Values.Contains(value));
 
     /// <summary>
     /// What an always-on item of <paramref name="picklistType"/> is, as a sentence's subject ("A NIBRS type of loss"), for
@@ -155,6 +157,7 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
         PicklistTypes.ProtectionOrderCondition => "An NCIC protection order condition",
         PicklistTypes.WarrantCaution => "An NCIC caution and medical condition code",
         PicklistTypes.NameAddressType => "The address type of an organization's premises",
+        PicklistTypes.FieldContactPersonRole => "A person's role on a field contact",
         _ => "A NIBRS type of loss",
     };
 
@@ -166,6 +169,7 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
                 PicklistTypes.ProtectionOrderCondition => "This condition is an NCIC protection order condition, so it cannot be switched off. You can change its label.",
                 PicklistTypes.WarrantCaution => "This caution is an NCIC caution and medical condition code, so it cannot be switched off. You can change its label.",
                 PicklistTypes.NameAddressType => "This address type marks an organization's premises, which matching and a location's organizations read, so it cannot be switched off. You can change its label.",
+                PicklistTypes.FieldContactPersonRole => "This role is one of the four a field contact's rules read, so it cannot be switched off. You can change its label.",
                 _ => "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.",
             });
         IsActive = false;

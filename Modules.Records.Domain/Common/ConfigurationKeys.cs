@@ -398,6 +398,55 @@ public static class ConfigurationKeys
     /// </summary>
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
+    // ---- Field contacts (roadmap 1.17, Documents/specs/1.17-field-interviews.md, "Settings") ----
+
+    /// <summary>
+    /// The kinds of field contact whose legal basis is asked for before the contact is submitted (D7): <c>FieldContactKind</c>
+    /// values, comma-separated. Always includes <c>Detention</c> and <c>MotorVehicleStop</c>, whatever is stored
+    /// (<c>FieldContactSettings.BasisRequiredKinds</c>), which are also the default.
+    /// </summary>
+    public const string FieldContactBasisRequiredKinds = "FieldContactBasisRequiredKinds";
+
+    /// <summary>
+    /// The person roles on a field contact (<c>FieldContactPersonRole</c> values, comma-separated) whose person, under the
+    /// adult criminal age on the contact's date, makes the contact a juvenile's that only qualified users see (D15). Always
+    /// includes <c>Contacted</c> and <c>Driver</c>, whatever is stored (<c>FieldContactSettings.JuvenileRestrictionRoles</c>).
+    /// Default: all four.
+    /// </summary>
+    public const string FieldContactJuvenileRestrictionRoles = "FieldContactJuvenileRestrictionRoles";
+
+    /// <summary>
+    /// Which submitted field contacts go to the review queue (D11): one of <c>FieldContactReviewModes</c>. Default
+    /// <c>DetentionsAndNotableStops</c> (the owner's ruling of 20 December 2026). A review is never an approval gate.
+    /// </summary>
+    public const string FieldContactReview = "FieldContactReview";
+
+    /// <summary>
+    /// Months from a field contact's date to its expiry (D19). Whole number 12 to 60. Changed with <c>fieldcontact.manage</c>
+    /// as well as <c>admin.config</c>, because a shorter period makes contacts ready for a disposal that cannot be undone.
+    /// </summary>
+    public const string FieldContactRetentionMonths = "FieldContactRetentionMonths";
+    public const int DefaultFieldContactRetentionMonths = 36;
+
+    /// <summary>
+    /// The same for a juvenile's contact, whole number 6 to 60: the shorter of the two periods applies. Changed as
+    /// <see cref="FieldContactRetentionMonths"/> is.
+    /// </summary>
+    public const string FieldContactJuvenileRetentionMonths = "FieldContactJuvenileRetentionMonths";
+    public const int DefaultFieldContactJuvenileRetentionMonths = 12;
+
+    /// <summary>
+    /// Whether a disposal of expired field contacts needs a second person to confirm it (D20): <c>AnotherUser</c> (default)
+    /// or <c>SameUserMayConfirm</c>. Changed with <c>fieldcontact.manage</c> as well as <c>admin.config</c>.
+    /// </summary>
+    public const string FieldContactDisposalConfirmation = "FieldContactDisposalConfirmation";
+
+    /// <summary>
+    /// Whether a search of the field contacts asks for its purpose, which is kept on the search's audit row (D21):
+    /// <c>Off</c> (default) or <c>Required</c>.
+    /// </summary>
+    public const string FieldContactSearchPurpose = "FieldContactSearchPurpose";
+
     // ---- Attachments (roadmap 1.8, Documents/specs/1.8-attachments.md, "Settings") ----
 
     /// <summary>
