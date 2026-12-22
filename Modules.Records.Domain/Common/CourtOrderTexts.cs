@@ -34,7 +34,13 @@ public static class CourtOrderTexts
     /// <summary>The records request the text is of was made by the person about the removed record, and goes whole.</summary>
     public const string DeleteRequest = "DeleteRequest";
 
-    public static readonly IReadOnlyList<string> Decisions = [Redact, NoReference, DeleteRequest];
+    /// <summary>Somebody opened a file on a report the person is taken out of: it does not show them or speak of them, and stays.</summary>
+    public const string KeepFile = "KeepFile";
+
+    /// <summary>The file shows the person, or speaks of them, and is deleted when the order is carried out.</summary>
+    public const string DeleteFile = "DeleteFile";
+
+    public static readonly IReadOnlyList<string> Decisions = [Redact, NoReference, DeleteRequest, KeepFile, DeleteFile];
 
     /// <summary>How many spans one text can carry: more than a person marks by hand, and a bound on what is stored.</summary>
     public const int MaxSpans = 1000;
@@ -47,6 +53,9 @@ public static class CourtOrderTexts
     /// another request.
     /// </summary>
     public static string DigestOfRequest(string requesterName, string description) => Digest($"{requesterName}\n{description}");
+
+    /// <summary>Which file a decision is about: where it is kept, and what was in it when it was stored.</summary>
+    public static string DigestOfFile(string storageKey, string sha256) => Digest($"{storageKey}\n{sha256}");
 
     /// <summary>
     /// The spans in order, those that touch or overlap made one, and none that cuts a character in two. Refused when there is none, or

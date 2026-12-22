@@ -71,9 +71,8 @@ public sealed class CarryOutCourtOrderHandler(
         using var system = SystemAccess.Begin();
         // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
         var copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
-        var removed = lines.Where(l => l.Disposition == CourtOrders.Remove)
-            .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
-        var plan = await removal.PlanAsync(await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken), cancellationToken);
+        var plan = await removal.PlanAsync(
+            await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken), cancellationToken);
         Refuse(lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles));
         RefuseUnread(lines, readable, plan.Texts ?? []);
 

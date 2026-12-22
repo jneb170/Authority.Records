@@ -103,6 +103,11 @@ public static class IntegrityActions
 
     /// <summary>Such records could not be removed again exactly, and are hidden until somebody has dealt with them (D29).</summary>
     public const string RestoredRecordsHeld = "RestoredRecordsHeld";
+
+    /// <summary>
+    /// Such a record that stays, because the order only took a person out of it, is as the order left it again and is no longer hidden (PR 5b).
+    /// </summary>
+    public const string RestoredRecordsShown = "RestoredRecordsShown";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

@@ -8,8 +8,18 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.CourtOrderRegister;
 
-/// <summary>A record an order removes, by the scope line that names it.</summary>
-public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Guid RecordId);
+/// <summary>A record an order removes, or takes a person out of, by the scope line that names it.</summary>
+/// <param name="TakenOut">
+/// For a report or a case that stays: the name records of the person taken out of it. Null for a record that is removed.
+/// </param>
+public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Guid RecordId, IReadOnlyList<Guid>? TakenOut = null)
+{
+    /// <summary>The records of the lines that take something away, as the order has them.</summary>
+    public static List<CourtOrderRemovedRecord> Of(IEnumerable<CourtOrderScopeLine> lines) =>
+        lines.Where(l => CourtOrders.TakesAway(l.Disposition))
+            .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId,
+                l.Disposition != CourtOrders.Obliterate ? null : l.PersonNameId is { } person ? [person] : [])).ToList();
+}
 
 /// <summary>
 /// What removing an order's records asks of this layer when no user sends it (roadmap 1.20 PR 4c, D29): a restored backup brought
@@ -30,15 +40,15 @@ public sealed class CourtOrderRepeat
     /// it was at another moment: what is true of it now is then a person's to say.
     /// </summary>
     /// <param name="access">Every record of the order's agency: the check works for nobody in particular.</param>
-    /// <param name="removedLines">Every line the order removed, those included that something stands in the way of now.</param>
+    /// <param name="removedLines">Every line that took something away and what it did (its disposition), those included that something stands in the way of now.</param>
     public static async Task<CourtOrderRepeat?> FindAsync(
-        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyCollection<Guid> removedLines, TimeZoneInfo zone,
+        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyDictionary<Guid, string> removedLines, TimeZoneInfo zone,
         CancellationToken cancellationToken)
     {
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken);
         if (order is null || !order.WasCarriedOutAs(removedLines))
             return null;
-        return new CourtOrderRepeat(order, removedLines, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
+        return new CourtOrderRepeat(order, removedLines.Keys.ToList(), await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
     }
 
     /// <summary>
@@ -114,23 +124,29 @@ public sealed class CourtOrderRepeat
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CourtOrderSurvivors survivors, CancellationToken cancellationToken) =>
         CourtOrderResync.RunAsync(db, jurisdictionId, agencyId, survivors, cancellationToken);
 
-    /// <summary>For each arrest and citation removed, by its line, its person's name record and every record merged into it.</summary>
+    /// <summary>
+    /// For each arrest and citation removed, by its line, its person's name record and every record merged into it; and for a report a
+    /// person is taken out of, every name record that stands for them.
+    /// </summary>
     public static async Task<ILookup<Guid, Guid>> PersonNamesAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrderRemovedRecord> removed, CancellationToken cancellationToken)
     {
-        List<Guid> Of(string type) => removed.Where(l => l.RecordType == type).Select(l => l.RecordId).ToList();
+        List<Guid> Of(string type) => removed.Where(l => l.TakenOut is null && l.RecordType == type).Select(l => l.RecordId).ToList();
         var arrests = Of(CourtOrders.ArrestRecord);
         var citations = Of(CourtOrders.CitationRecord);
         var people = (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id) && a.NameId != null)
                 .Select(a => new { a.Id, NameId = a.NameId!.Value }).ToListAsync(cancellationToken))
             .Concat(await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => citations.Contains(c.Id) && c.DefendantNameId != null)
                 .Select(c => new { c.Id, NameId = c.DefendantNameId!.Value }).ToListAsync(cancellationToken)).ToList();
-        if (people.Count == 0)
+        var takenOut = removed.Where(l => l.TakenOut is { Count: > 0 }).SelectMany(l => l.TakenOut!.Select(name => (l.LineId, Named: name))).ToList();
+        if (people.Count + takenOut.Count == 0)
             return Array.Empty<(Guid, Guid)>().ToLookup(x => x.Item1, x => x.Item2);
+        var persons = await CourtOrderInvolvements.PeopleAsync(db, access, takenOut.Select(t => t.Named).Distinct().ToList(), cancellationToken);
         var standing = (await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, people.Select(p => p.NameId).Distinct().ToList(), cancellationToken))
             .ToLookup(s => s.Value, s => s.Key);
         return people.SelectMany(p => standing[p.NameId].Append(p.NameId).Distinct()
                 .Select(name => (Line: removed.First(l => l.RecordId == p.Id).LineId, Name: name)))
+            .Concat(takenOut.SelectMany(t => persons[t.Named].Select(name => (Line: t.LineId, Name: name)))).Distinct()
             .ToLookup(x => x.Line, x => x.Name);
     }
 }

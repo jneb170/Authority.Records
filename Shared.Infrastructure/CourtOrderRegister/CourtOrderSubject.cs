@@ -19,17 +19,30 @@ internal sealed record CourtOrderSubject(
     /// <summary>The plan is only read, for the review of the texts: no record is held.</summary>
     public bool OnlyLook { get; private init; }
 
+    /// <summary>Of <see cref="Kept"/>, the records somebody set aside as not covered by the order.</summary>
+    public IReadOnlySet<Guid> SetAside { get; private init; } = new HashSet<Guid>();
+
     public static CourtOrderSubject Of(CourtOrder order, bool onlyLook) => new(
         order.Id, order.JurisdictionId, order.AgencyId,
-        order.ScopeLines.Where(l => l.Disposition == CourtOrders.Remove).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
-            .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, null)).ToList(),
-        order.ScopeLines.Where(l => l.Disposition != CourtOrders.Remove).Select(l => (l.RecordType, l.RecordId))
+        order.ScopeLines.Where(l => CourtOrders.TakesAway(l.Disposition)).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
+            .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, l.Disposition, null)
+            {
+                Involvements = l.Involvements.Select(i => i.InvolvementId).ToList(),
+            }).ToList(),
+        order.ScopeLines.Where(l => !CourtOrders.TakesAway(l.Disposition)).Select(l => (l.RecordType, l.RecordId))
             .Concat(order.SetAsides.Select(s => (s.RecordType, s.RecordId))).ToList(),
-        Again: false) { ScopeVersion = order.ScopeVersion, OnlyLook = onlyLook };
+        Again: false) { ScopeVersion = order.ScopeVersion, OnlyLook = onlyLook, SetAside = order.SetAsides.Select(s => s.RecordId).ToHashSet() };
 }
 
+/// <param name="Disposition"><c>Remove</c>: the record goes whole. <c>Obliterate</c>: it stays, and a person is taken out of it (D14).</param>
 /// <param name="Journaled">For a removal repeated: what the journal says went with the line.</param>
-internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid RecordId, CourtOrderJournaledLine? Journaled);
+internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid RecordId, string Disposition, CourtOrderJournaledLine? Journaled)
+{
+    public bool TakesPersonOut => Disposition == CourtOrders.Obliterate;
+
+    /// <summary>For a report a person is taken out of: which of their entries go. Again, the journal's rows say it.</summary>
+    public IReadOnlyList<Guid> Involvements { get; init; } = [];
+}
 
 /// <summary>What the journal says went with one line.</summary>
 /// <param name="EntryId">The entry that says so; the latest, of a line carried out twice with a restore in between.</param>

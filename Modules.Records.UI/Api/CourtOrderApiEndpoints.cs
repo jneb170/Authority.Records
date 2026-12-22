@@ -142,13 +142,17 @@ public static class CourtOrderApiEndpoints
                 + "disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing "
                 + "whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the "
                 + "person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line "
-                + "lacks one it needs. retainClosed says whether a retained record is closed. A record set aside before is taken "
+                + "lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the "
+                + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
+                + "the person's own (422 court-order.involvement). Taking out someone the name index does not match to the "
+                + "order's subject needs the instruction too. retainClosed says whether a retained record is closed. A record set aside before is taken "
                 + "out of the set-asides. Read the order for its new version.");
 
         orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change what is to happen to a record in the scope; 200 with the order")
             .WithDescription("Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). "
-                + "Replaces the line's disposition, person, note, instruction and retainClosed.");
+                + "Replaces the line's disposition, person, note, instruction, retainClosed and involvementIds, which follow the "
+                + "rules of adding a line.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")
@@ -281,7 +285,7 @@ public static class CourtOrderApiEndpoints
         {
             lineId = await sender.Send(new AddCourtOrderScopeLineCommand(
                 id, body.ExpectedVersion, body.RecordType ?? string.Empty, body.RecordId ?? Guid.Empty, body.Disposition ?? string.Empty,
-                body.PersonNameId, body.Note, body.RetainClosed, body.Instruction), ct);
+                body.PersonNameId, body.Note, body.RetainClosed, body.Instruction, body.InvolvementIds), ct);
         }
         catch (InvalidOperationException ex) when (ReferencedRecord(ex) is { } referenced)
         {
@@ -293,7 +297,7 @@ public static class CourtOrderApiEndpoints
     private static Task<IResult> ChangeScopeLineAsync(Guid id, Guid lineId, ChangeCourtOrderScopeLineBody body, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new ChangeCourtOrderScopeLineCommand(
             id, body.ExpectedVersion, lineId, body.Disposition ?? string.Empty, body.PersonNameId, body.Note, body.RetainClosed,
-            body.Instruction), sender, ct);
+            body.Instruction, body.InvolvementIds), sender, ct);
 
     private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new RemoveCourtOrderScopeLineCommand(id, expectedVersion, lineId), sender, ct);
@@ -452,15 +456,17 @@ public sealed record AddCourtOrderMatterBody(
 /// <param name="Note">For Retain the order's clause, for Exempt why, for Obliterate why removal is impracticable.</param>
 /// <param name="RetainClosed">For Retain: true when the retained record is closed to ordinary use.</param>
 /// <param name="Instruction">The adviser's instruction, where the line needs one whatever its disposition (the note does not stand for it).</param>
+/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role.</param>
 public sealed record AddCourtOrderScopeLineBody(
     string? RecordType, Guid? RecordId, string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null,
-    Guid? ExpectedVersion = null, string? Instruction = null);
+    Guid? ExpectedVersion = null, string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null);
 
 /// <summary>The body of <c>PUT /court-orders/{id}/scope/{lineId}</c>: the line's decision, replaced whole.</summary>
 /// <param name="Instruction">The adviser's instruction, as when adding the line.</param>
+/// <param name="InvolvementIds">The person's entries taken off the report, as when adding the line.</param>
 public sealed record ChangeCourtOrderScopeLineBody(
     string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null, Guid? ExpectedVersion = null,
-    string? Instruction = null);
+    string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null);
 
 /// <summary>A candidate or one of the person's other records, named in a body.</summary>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>

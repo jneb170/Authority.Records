@@ -63,10 +63,15 @@ public sealed record CourtOrderRemovalPlan(
 /// <param name="AlsoOn">
 /// The records the order removes that it belongs to as well, as a narrative they share: it was read there too, so their rules hold for it.
 /// </param>
+/// <param name="IsFile">
+/// A file on a report the person is taken out of: <paramref name="Text"/> is what it was called, and the order waits until somebody has opened it and
+/// said whether it goes.
+/// </param>
 /// <param name="Reviewed">Somebody has decided it, against this scope and as it is now. So is the description of a request that goes whole.</param>
 public sealed record CourtOrderText(
     Guid LineId, string Store, Guid RowId, string Field, string Text, string Digest, int? MaxLength, bool CanRedact, bool CanDeleteRequest,
-    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed)
+    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed,
+    bool IsFile = false)
 {
     /// <summary>Every record whose rules decide who may read it.</summary>
     public IEnumerable<(string Table, Guid Id)> Everywhere => Records.Concat(AlsoOn);

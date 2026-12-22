@@ -71,6 +71,7 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Note">The order's retention clause, why the record is exempt, or why removing it is impracticable.</param>
 /// <param name="Instruction">The adviser's instruction (D12, D14), apart from the note.</param>
 /// <param name="AllowedDispositions">What this order may do to this record, for the screen's choice.</param>
+/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Empty otherwise.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
@@ -84,7 +85,8 @@ public sealed record CourtOrderScopeLineDto(
     bool? RetainClosed,
     IReadOnlyList<string> AllowedDispositions,
     DateTime AddedAtUtc,
-    string? AddedByName);
+    string? AddedByName,
+    IReadOnlyList<Guid> InvolvementIds);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -419,10 +421,10 @@ public sealed class GetCourtOrderHandler(
                 ? new CourtOrderScopeLineDto(
                     l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId))
+                    names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList())
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId))).ToList(),
+                    names.GetValueOrDefault(l.AddedByUserId), [])).ToList(),
             order.SetAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
                 .Select(a => new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
                     names.GetValueOrDefault(a.SetAsideByUserId)))

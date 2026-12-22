@@ -13,7 +13,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// The evidence a removed record holds in custody (roadmap 1.11, D11, D26 and D28): an item it lists, wherever the item was taken
 /// in, and one held only because it is linked to another report, or because its case is open or filed. Such a hold would end with
 /// the record, with no release and no trace, on evidence that may be on a report that stays, so the order is refused: the item is dealt
-/// with first. Evidence taken in on the record itself, and a hold or a release that names it, refuse it by the store catalog.
+/// with first. So is an order that takes a person out of such a report (the specification, A2). Evidence taken in on the record itself, and a hold or a release that names it, refuse it by the store catalog.
 /// </summary>
 internal static class CourtOrderEvidence
 {
@@ -23,7 +23,7 @@ internal static class CourtOrderEvidence
         IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
         var obstacles = new List<CourtOrderObstacle>();
-        foreach (var line in lines.Where(l => l.Disposition == CourtOrders.Remove))
+        foreach (var line in lines.Where(l => CourtOrders.TakesAway(l.Disposition)))
             if (await HoldsAsync(db, line, cancellationToken))
                 obstacles.Add(new CourtOrderObstacle(line.Id, Held));
         return obstacles;

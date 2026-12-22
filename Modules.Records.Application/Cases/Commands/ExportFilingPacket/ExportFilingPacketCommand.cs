@@ -66,7 +66,7 @@ public sealed class ExportFilingPacketHandler(
                 .Where(p => p.FilingId == filing.Id && p.DisclosureNumber == number)
                 .Select(p => p.Content)
                 .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException("The packet for that disclosure was not stored.");
+                ?? throw new InvalidOperationException("The packet for that disclosure is no longer held.");
             // The stored packet is the record of what was disclosed to the prosecutor, so it is exported as stored to
             // anyone who may print this case's packets and see its incident, whatever else they can read now (roadmap 1.3,
             // decided in the spec).

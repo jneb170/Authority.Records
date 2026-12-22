@@ -247,6 +247,16 @@
               "string"
             ]
           },
+          "involvementIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "note": {
             "type": [
               "null",
@@ -5975,6 +5985,16 @@
               "string"
             ]
           },
+          "involvementIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "note": {
             "type": [
               "null",
@@ -8868,6 +8888,13 @@
               "string"
             ]
           },
+          "involvementIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "note": {
             "type": [
               "null",
@@ -8924,7 +8951,8 @@
           "retainClosed",
           "allowedDispositions",
           "addedAtUtc",
-          "addedByName"
+          "addedByName",
+          "involvementIds"
         ],
         "type": "object"
       },
@@ -57972,7 +58000,7 @@
     },
     "/api/v1/court-orders/{id}/scope": {
       "post": {
-        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
         "parameters": [
           {
             "in": "path",
@@ -58165,7 +58193,7 @@
         ]
       },
       "put": {
-        "description": "Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). Replaces the line's disposition, person, note, instruction and retainClosed.",
+        "description": "Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). Replaces the line's disposition, person, note, instruction, retainClosed and involvementIds, which follow the rules of adding a line.",
         "parameters": [
           {
             "in": "path",

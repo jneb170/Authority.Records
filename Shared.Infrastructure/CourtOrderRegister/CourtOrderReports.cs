@@ -44,7 +44,12 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task TakeBlottersAsync(CancellationToken cancellationToken)
     {
-        var records = CourtOrderGather.LinesInKeys(_taken);
+        // A report the person is taken out of was carried as it was with them on it: it goes from the blotter as a removed one does (A2), but
+        // what else names it by its number is left, since it stays.
+        var removed = CourtOrderGather.LinesInKeys(_taken);
+        var records = new Dictionary<Guid, Guid>(removed);
+        foreach (var report in _reportsCleared.Values)
+            records.TryAdd(report.Incident, report.Line);
         if (records.Count == 0)
             return;
 
@@ -72,7 +77,8 @@ internal sealed partial class CourtOrderRemoval
             }
             var content = PublicOutputContent.Deserialize<BlotterContent>(output.ContentJson);
             var gone = content.Rows.Where(r => records.ContainsKey(r.RecordId)).ToList();
-            var numbers = gone.Select(r => r.Printed.Number).Concat(gone.Select(r => r.Reference)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var numbers = gone.Where(r => removed.ContainsKey(r.RecordId)).SelectMany(r => new[] { r.Printed.Number, r.Reference }).OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
             var left = content with
             {
                 Rows = content.Rows.Except(gone)
@@ -98,7 +104,7 @@ internal sealed partial class CourtOrderRemoval
     {
         var removed = new[] { "Arrests", "Citations", "Incidents" }
             .SelectMany(t => _taken.Ids(t).Select(id => (Id: id, Line: _taken.LineOf(t, id)))).ToDictionary(x => x.Id, x => x.Line);
-        if (removed.Count == 0)
+        if (removed.Count == 0 && _reportsCleared.Count == 0)
             return;
         var ids = removed.Keys.ToList();
         var written = ids.Select(id => id.ToString("D")).ToList();
@@ -106,7 +112,7 @@ internal sealed partial class CourtOrderRemoval
         var submissions = db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == order.AgencyId);
 
         if (await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
-            foreach (var line in removed.Values.Distinct())
+            foreach (var line in removed.Values.Concat(_reportsCleared.Values.Select(r => r.Line)).Distinct())
                 Refuse(line, "A monthly report to the state is being prepared. Try again when it is done.");
 
         var items = await submissions
