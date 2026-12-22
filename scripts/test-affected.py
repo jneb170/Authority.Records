@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the .NET tests a change touches, not the whole suite.
+"""Run the .NET tests a change touches, not the whole suite (CI runs that on the pull request).
 
 Reads the files changed against a base (origin/master by default: the commits on this branch,
 plus whatever is uncommitted or untracked), maps them to test projects and, where the folder and
@@ -13,12 +13,14 @@ on only those. Build first (CLAUDE.md, "Build and test commands"), or pass --bui
     scripts/test-affected.py --full          # the whole solution, with the PostgreSQL tests
     scripts/test-affected.py -- --logger trx # arguments after -- go to every `dotnet test`
 
-The mapping is by name, so it is a guide for the loop between edits, not proof: a change to an
-aggregate can break a test whose name never mentions it. Run the full suite once before pushing
-(--full), as CLAUDE.md says.
+The mapping is by name, so it is not proof: a change to an aggregate can break a test whose name
+never mentions it. CI's run on the pull request is the full run (the ship skill, "Verify locally");
+--full is for diagnosing what only shows there.
 
 How a changed file is mapped:
 
+* Any change to a file of a .NET project also runs the tree-wide tests (TREE_WIDE: architecture,
+  coverage, catalog and baseline tests), which check a rule over everything.
 * A test file runs the classes declared in it (a partial class's other files with it). A test
   project's helper (no [Fact], [Theory] or attribute named like them in it) runs that whole
   project, and so does any test project that compiles the file as a link.
@@ -41,8 +43,9 @@ How a changed file is mapped:
 * A project file, or a file of a source project that is not code (a code table, seed data, a
   setting), runs the test projects that build on it whole; the solution, global.json or a
   Directory.*.props runs everything.
-* Anything else (documents, skills, workflows, the front end, deploy scripts) runs no .NET test;
-  what was left out is listed.
+* Anything else (documents, skills, workflows, the front end, deploy scripts) runs no .NET test
+  of its own; what was left out is listed. A script or web/e2e file runs PasswordLiteralsTests,
+  which scans them.
 
 A filter that selects no test fails the run: the mapping was wrong for that change, and saying
 "passed" for nothing would hide it.
@@ -105,6 +108,26 @@ CLASS_DECLARATION = re.compile(
     r"^[ \t]*(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*class\s+([A-Za-z_]\w*)", re.MULTILINE)
 LINKED_FILE = re.compile(r'<Compile\s+Include="\.\.[\\/]([^"]+)"')
 
+# Tests that hold the whole tree to a rule (reflection over every request or entity, or a scan of the source files),
+# so no file's name leads to them. Every code change runs them. A term ending "Tests" picks up new classes so named.
+TREE_WIDE = {
+    DOMAIN_TESTS: ["CatalogTests"],
+    APPLICATION_TESTS: ["CoverageTests", "CatalogTests", "BaselineTests"],
+    INTEGRATION_TESTS: ["CoverageTests", "CatalogTests", "GuardTests", ".MigrationSetModelTests",
+                        ".DomainEventRoundTripTests", ".PasswordLiteralsTests"],
+    UI_TESTS: [".Architecture.", "CoverageTests", ".PagePermissionBaselineTests", ".OpenApiSnapshotTests",
+               ".FormMarkupAccessibilityTests"],
+}
+
+# What the tests under scripts/ci read. CI runs them inside Build & unit tests, which a PR that changes only the other
+# workflows skips, so for those this run is the only one before the merge.
+SCRIPT_TESTED = ("scripts/ci/", "scripts/test-affected.py", "scripts/check-area-maps.py",
+                 "scripts/check-cjis-evidence.py", ".github/workflows/")
+
+# Files outside the .NET projects that PasswordLiteralsTests scans. CI skips Build & Test on a PR that changes only
+# web/ (web/openapi/ aside), so for web/e2e this run is the only one before the merge.
+SCANNED_FOR_PASSWORDS = re.compile(r"^(web/e2e/.+\.ts|scripts/.+\.(sh|js|mjs|ts|py))$")
+
 # What `dotnet test` prints when a filter selects nothing (it still exits 0).
 NOTHING_MATCHED = "No test matches the given testcase filter"
 
@@ -145,6 +168,8 @@ class Selection:
     whole: bool = False
     whole_reason: str = ""
     terms: list[str] = field(default_factory=list)
+    # The tree-wide terms among them: they are fixed, so they don't count toward MAX_TERMS.
+    fixed: int = 0
 
     def add_term(self, term: str) -> None:
         if term not in self.terms:
@@ -159,7 +184,7 @@ class Selection:
         return not self.whole and not self.terms
 
     def filter(self) -> str | None:
-        if self.whole or len(self.terms) > MAX_TERMS:
+        if self.whole or len(self.terms) - self.fixed > MAX_TERMS:
             return None
         return "|".join(f"FullyQualifiedName~{term}" for term in self.terms)
 
@@ -403,7 +428,7 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
         if raw == "web/openapi/v1.json":
             plan.selection(UI_TESTS).add_term("OpenApi")
             continue
-        if raw.startswith("scripts/ci/") or raw == "scripts/test-affected.py":
+        if raw.startswith(SCRIPT_TESTED):
             plan.script_tests = True
             continue
         readers = repository.readers(raw) if path.suffix.lower() in DATA_EXTENSIONS else []
@@ -430,6 +455,23 @@ def add_postgres(plan: Plan, repository: Repository) -> None:
             if term not in plan.selection(project).terms:
                 plan.selection(project).add_term(term)
                 plan.postgres_terms.setdefault(project, []).append(term)
+
+
+def add_tree_wide(plan: Plan, repository: Repository, changed: list[tuple[str, str]]) -> None:
+    """Adds the tree-wide tests when code changed, and the password scan when a script it reads did."""
+    code = any(
+        len(PurePosixPath(raw).parts) > 1 and PurePosixPath(raw).parts[0] in {*DEPENDENTS, *TEST_PROJECTS}
+        and PurePosixPath(raw).suffix not in PROSE_EXTENSIONS
+        for _, raw in changed
+    )
+    if code:
+        for project, terms in TREE_WIDE.items():
+            for term in terms:
+                if repository.holds(project, term.strip(".")) and term not in plan.selection(project).terms:
+                    plan.selection(project).add_term(term)
+                    plan.selection(project).fixed += 1
+    elif any(SCANNED_FOR_PASSWORDS.match(raw) for _, raw in changed):
+        plan.selection(INTEGRATION_TESTS).add_term(".PasswordLiteralsTests")
 
 
 def git(*args: str) -> str:
@@ -539,6 +581,7 @@ def main(argv: list[str]) -> int:
     changed = changed_files(args.base, args.head)
     repository = Repository(ROOT)
     plan = build_plan(changed, repository, lambda path: changed_lines(args.base, args.head, path))
+    add_tree_wide(plan, repository, changed)
     if args.full:
         plan.full, plan.full_reason, plan.postgres = True, "--full", True
         plan.postgres_reason = plan.postgres_reason or "--full"
