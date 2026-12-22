@@ -47,7 +47,19 @@ public sealed class RegionValuePagesTests : IDisposable
         Assert.Equal(["This agency", "The region Locked", "The region", "Product default"], page.FindAll("tbody tr").Select(r => Squeeze(r.Children[2].TextContent)));
         var locked = page.FindAll("tbody tr").Single(r => r.TextContent.Contains("Locked", StringComparison.Ordinal));
         Assert.Empty(locked.QuerySelectorAll("button"));
-        Assert.Contains("The region set this for every agency.", locked.TextContent, StringComparison.Ordinal);
+        Assert.Contains("The region set this for every agency. Your agency's own, Alt+Q, is kept", locked.TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll(".alert"));
+    }
+
+    /// <summary>The region may give one action keys the agency chose for another: nobody at the agency did it, so the page says so.</summary>
+    [Fact]
+    public void Two_actions_left_with_the_same_keys_are_pointed_out()
+    {
+        _sender.Hotkeys[0] = _sender.Hotkeys[0] with { InUse = "Alt+G", Source = SettingSource.Agency };
+
+        var page = _context.Render<HotkeySettings>();
+
+        Assert.Contains("Save and New Record both use Alt+G, so only one of them works.", page.Find(".alert-warning").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -73,7 +85,7 @@ public sealed class RegionValuePagesTests : IDisposable
 
         Assert.Contains("Every new name entry creates a record.", page.Markup, StringComparison.Ordinal);
         Assert.Empty(page.FindAll("input"));
-        Assert.Contains("only a region administrator can change this", page.Markup, StringComparison.Ordinal);
+        Assert.Contains("only a region administrator can change this. If yours has none", page.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Contains("Save", StringComparison.Ordinal));
     }
 
@@ -121,16 +133,18 @@ public sealed class RegionValuePagesTests : IDisposable
     {
         public List<object> Sent { get; } = [];
 
+        public List<AgencyHotkeyDto> Hotkeys { get; } =
+        [
+            new(HotkeyActions.New, "Alt+B", "Alt+B", SettingSource.Region, Locked: false),
+            new(HotkeyActions.Modify, "Alt+M", "Alt+E", SettingSource.Agency, Locked: false),
+            new(HotkeyActions.Save, "Alt+G", "Alt+G", SettingSource.Region, Locked: true, OwnKept: "Alt+Q"),
+            new(HotkeyActions.Release, "Escape", "Escape", SettingSource.Default, Locked: false),
+        ];
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(object)(request switch
             {
-                GetAgencyHotkeysQuery => new List<AgencyHotkeyDto>
-                {
-                    new(HotkeyActions.New, "Alt+B", "Alt+B", SettingSource.Region, Locked: false),
-                    new(HotkeyActions.Modify, "Alt+M", "Alt+E", SettingSource.Agency, Locked: false),
-                    new(HotkeyActions.Save, "Alt+G", "Alt+G", SettingSource.Region, Locked: true),
-                    new(HotkeyActions.Release, "Escape", "Escape", SettingSource.Default, Locked: false),
-                },
+                GetAgencyHotkeysQuery => Hotkeys,
                 GetNameIndexSettingsQuery => new NameIndexSettingsDto(false),
                 _ => throw new NotSupportedException(request.GetType().Name),
             }));

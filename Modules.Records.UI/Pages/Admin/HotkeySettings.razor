@@ -30,6 +30,12 @@
         <button type="button" class="btn-close" aria-label="Dismiss message" @onclick="() => _error = null"></button>
     </div>
 }
+@if (!HasChanges && SavedClash is { } clash)
+{
+    <div class="alert alert-warning" role="alert">
+        @clash.First.Label and @clash.Second.Label both use @clash.First.Saved.InUse, so only one of them works. Record another shortcut for one of them.
+    </div>
+}
 <div role="status" aria-live="polite">
     @if (_success)
     {
@@ -92,7 +98,9 @@ else
                             <td class="text-end pe-3">
                                 @if (row.Saved.Locked)
                                 {
-                                    <small class="text-muted">The region set this for every agency.</small>
+                                    <small class="text-muted">
+                                        The region set this for every agency.@(row.Saved.OwnKept is { } own ? $" Your agency's own, {own}, is kept and returns when the lock is lifted." : "")
+                                    </small>
                                 }
                                 else
                                 {
@@ -177,6 +185,13 @@ else
     private bool HasChanges => _rows.Any(r => r.Changed);
 
     private bool HasConflict => _rows.Any(r => _rows.Any(o => o != r && (o.Changed || r.Changed) && HotkeyRules.Same(o.Pending, r.Pending)));
+
+    /// <summary>Two actions with the same keys as saved: the region has since given one of them keys the agency chose for the other.</summary>
+    private (Row First, Row Second)? SavedClash =>
+        _rows.SelectMany((r, i) => _rows.Skip(i + 1).Select(o => (First: r, Second: o)))
+            .Where(p => HotkeyRules.Same(p.First.Saved.InUse, p.Second.Saved.InUse))
+            .Select(p => ((Row, Row)?)p)
+            .FirstOrDefault();
 
     private IJSObjectReference? _captureModule;
 

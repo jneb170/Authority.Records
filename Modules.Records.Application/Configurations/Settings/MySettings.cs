@@ -60,6 +60,10 @@ public sealed class MySettings
     internal bool IsLocked(SettingDefinition definition) =>
         _layers.Region(definition) is { Locked: true } region && Taken(definition, region.Value) is not null;
 
+    /// <summary>The agency's own value while the region's lock keeps it out of use, to return with the lock's end (D7); null when there is none.</summary>
+    internal string? OwnLockedOut(SettingDefinition definition) =>
+        IsLocked(definition) ? Taken(definition, _layers.Row(definition)?.Value) : null;
+
     /// <summary>
     /// The stored value as the setting's reader takes it, or null when there is none or the default would replace it. A
     /// value stored before the setting had rules is still taken where its reader takes it (<see cref="SettingDefinition.ResolveWith"/>):

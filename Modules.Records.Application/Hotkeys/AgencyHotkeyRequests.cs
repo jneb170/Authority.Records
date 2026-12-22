@@ -25,7 +25,8 @@ public sealed record GetAgencyHotkeysQuery : IRequest<IReadOnlyList<AgencyHotkey
 /// <param name="Inherited">What the agency has without a choice of its own, and what a reset goes back to.</param>
 /// <param name="Source">Whose <paramref name="InUse"/> is: the agency's, its region's or the product's.</param>
 /// <param name="Locked">The region locked its keys, so the agency cannot choose its own.</param>
-public sealed record AgencyHotkeyDto(string Action, string InUse, string Inherited, SettingSource Source, bool Locked);
+/// <param name="OwnKept">The agency's own keys while the lock keeps them out of use: they return when it is lifted. Null when it has none.</param>
+public sealed record AgencyHotkeyDto(string Action, string InUse, string Inherited, SettingSource Source, bool Locked, string? OwnKept = null);
 
 public sealed class GetAgencyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetAgencyHotkeysQuery, IReadOnlyList<AgencyHotkeyDto>>
@@ -38,7 +39,8 @@ public sealed class GetAgencyHotkeysHandler(IApplicationDbContext db, ITenantPro
             .. AgencyShortcuts.All.Select(s =>
             {
                 var inUse = settings.InUse(s.Setting);
-                return new AgencyHotkeyDto(s.Action, inUse.Value!, settings.Inherited(s.Setting).Value!, inUse.Source, settings.IsLocked(s.Setting));
+                return new AgencyHotkeyDto(s.Action, inUse.Value!, settings.Inherited(s.Setting).Value!, inUse.Source, settings.IsLocked(s.Setting),
+                    settings.OwnLockedOut(s.Setting));
             }),
         ];
     }

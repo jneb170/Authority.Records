@@ -75,13 +75,15 @@ internal sealed class RegionAgencies
 
     private static RegionValueUse Use(SettingDefinition definition, AgencySettings settings)
     {
-        if (settings.Row(definition) is null)
-            return RegionValueUse.Inherited;
-        var source = Experience(definition) ? MySettings.Over(settings).InUse(definition).Source : settings.InUse(definition).Source;
-        // A stored value that is out of use for another reason (the rules now refuse it) is no value the lock keeps out.
-        return source == SettingSource.Agency ? RegionValueUse.Own
-            : settings.Region(definition) is { Locked: true } ? RegionValueUse.OwnLockedOut
-            : RegionValueUse.Inherited;
+        if (Experience(definition))
+        {
+            var mine = MySettings.Over(settings);
+            return Of(mine.InUse(definition).Source, mine.OwnLockedOut(definition) is not null);
+        }
+        return Of(settings.InUse(definition).Source, settings.OwnIsLockedOut(definition));
+
+        static RegionValueUse Of(SettingSource source, bool lockedOut) =>
+            source == SettingSource.Agency ? RegionValueUse.Own : lockedOut ? RegionValueUse.OwnLockedOut : RegionValueUse.Inherited;
     }
 
     /// <summary>A shortcut is used as the region stored it, rules or no rules (PR 4a); every other value has to count (D8, D9).</summary>

@@ -244,6 +244,25 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         Assert.Equal(["Alder Police"], (await PreviewAsync(Idle, "5", true)).OwnValueStops);
     }
 
+    /// <summary>
+    /// A stored value the rules now refuse is out of use for that, not for the lock, and lifting the lock would not bring it
+    /// back: it is not counted among the values a lock keeps.
+    /// </summary>
+    [Fact]
+    public async Task A_stored_value_the_rules_refuse_is_not_one_the_lock_keeps_out()
+    {
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, Idle, "500"));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty((await PreviewAsync(Idle, "15", true)).OwnValueStops);
+        await SetAsync(Idle, "15", locked: true);
+        Assert.Equal((RegionValueUse.Inherited, RegionValueUse.Inherited), await UsesAsync(Idle));
+        Assert.Empty((await PreviewAsync(Idle, null, null)).OwnValueResumes);
+    }
+
     [Fact]
     public async Task A_shortcuts_preview_says_where_its_keys_are_taken()
     {
@@ -455,7 +474,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         await SetAsync(Save, "Alt+G", locked: true);
 
         var page = (await SendAsync(AgencyA, new GetAgencyHotkeysQuery())).Single(h => h.Action == HotkeyActions.Save);
-        Assert.Equal(new AgencyHotkeyDto(HotkeyActions.Save, "Alt+G", "Alt+G", SettingSource.Region, Locked: true), page);
+        Assert.Equal(new AgencyHotkeyDto(HotkeyActions.Save, "Alt+G", "Alt+G", SettingSource.Region, Locked: true, OwnKept: "Alt+J"), page);
         var refused = await Assert.ThrowsAsync<ValidationException>(() => SendAsync(AgencyA, new UpdateAgencyHotkeysCommand(null, null, "Alt+K", null)));
         Assert.Equal("Save", Assert.Single(refused.Errors).PropertyName);
 

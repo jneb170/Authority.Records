@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
@@ -134,6 +135,7 @@ internal static partial class ConfigurationImportPlan
                 if (PlanAbsent(stored, target, context, currentUser) is { } row)
                     rows.Add(row);
             }
+            LeaveOutSharedShortcuts(rows, target);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked
@@ -223,6 +225,25 @@ internal static partial class ConfigurationImportPlan
             }
         }
         return upgraded;
+    }
+
+    /// <summary>
+    /// Two actions never end up with the same keys (roadmap 3.11, D15): judged on all the rows together, because each is allowed
+    /// by itself and two may change places. The one left out is said with why, and the rest of the file is still imported.
+    /// </summary>
+    private static void LeaveOutSharedShortcuts(List<ImportRow> rows, AgencySettings target)
+    {
+        var changes = rows
+            .Where(r => r.Section == ConfigurationSections.Settings && SettingsCatalog.Find(r.Key)?.Kind == SettingKind.KeyCombination
+                        && r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault)
+            .ToDictionary(r => r.Key, r => r.Kind == ImportRowKind.ResetToDefault ? null : r.IncomingValue, StringComparer.Ordinal);
+        if (changes.Count == 0)
+            return;
+        foreach (var (key, why) in AgencyShortcuts.Clashes(target, changes))
+        {
+            var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == key);
+            rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is." };
+        }
     }
 
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>

@@ -101,6 +101,30 @@ public sealed class ConfigurationImportPlanTests
         Assert.True(preview.CanImport);
     }
 
+    /// <summary>Two actions never share their keys after an import: judged on the whole file, so two may still change places.</summary>
+    [Fact]
+    public void An_import_leaves_out_a_shortcut_whose_keys_another_action_would_have()
+    {
+        // Modify is on F2 by default, so New cannot have it; the rest of the file is still imported.
+        var taken = Plan(Document((ConfigurationKeys.HotkeyNew, "F2"), (ConfigurationKeys.CaseStalledAfterDays, "21")), Stored());
+        var left = Row(taken, ConfigurationKeys.HotkeyNew);
+        Assert.Equal(ImportRowKind.Skipped, left.Kind);
+        Assert.Contains("F2 is already used for Modify", left.Reason, StringComparison.Ordinal);
+        Assert.Contains("left as it is", left.Reason, StringComparison.Ordinal);
+        Assert.Equal(ImportRowKind.Add, Row(taken, ConfigurationKeys.CaseStalledAfterDays).Kind);
+        Assert.True(taken.CanImport);
+
+        // Two in the file that would share, and a reset onto keys the agency gave to another action.
+        var both = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+J"), (ConfigurationKeys.HotkeySave, "Alt+J")), Stored());
+        Assert.Equal([ImportRowKind.Add, ImportRowKind.Skipped], both.Rows.Select(r => r.Kind).Order());
+        var reset = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+S")), Stored((ConfigurationKeys.HotkeyNew, "Alt+S"), (ConfigurationKeys.HotkeySave, "Alt+J")));
+        Assert.Equal(ImportRowKind.Skipped, Row(reset, ConfigurationKeys.HotkeySave).Kind);
+
+        // Changing places is no clash.
+        var swapped = Plan(Document((ConfigurationKeys.HotkeyModify, "Alt+S"), (ConfigurationKeys.HotkeySave, "F2")), Stored());
+        Assert.All(swapped.Rows, r => Assert.Equal(ImportRowKind.Add, r.Kind));
+    }
+
     [Fact]
     public void An_agencys_own_shortcuts_and_close_rule_are_imported_and_reset_as_its_other_settings_are()
     {

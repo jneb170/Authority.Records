@@ -252,6 +252,16 @@ public sealed class AgencySettings
             : SettingWrites.LockRefusal(definition, Inherited(definition, context).Value);
 
     /// <summary>
+    /// Whether the agency has a value of its own that the region's lock keeps out of use (D7, D8). One the rules now refuse is
+    /// out of use for that, and would not return with the lock's end.
+    /// </summary>
+    internal bool OwnIsLockedOut(SettingDefinition definition, SettingContext context) =>
+        Row(definition)?.Value is { } own && definition.Validate(own, context) is null && LockRefusal(definition, own, context) is not null;
+
+    /// <summary><see cref="OwnIsLockedOut(SettingDefinition, SettingContext)"/>, judged by the agency's state alone.</summary>
+    internal bool OwnIsLockedOut(SettingDefinition definition) => OwnIsLockedOut(definition, StateOnly.Of(State));
+
+    /// <summary>
     /// The value in use and its layer, judged by the agency's state alone: for a setting the region may hold, whose agency
     /// check reads nothing else (D9), where the caller has no roles to give.
     /// </summary>
