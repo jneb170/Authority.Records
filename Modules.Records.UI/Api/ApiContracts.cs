@@ -873,6 +873,76 @@ public sealed record ReleaseEvidenceHoldRequest(
     string? Court = null, string? Reference = null, DateOnly? ProsecutionConcludedOn = null);
 
 /// <summary>
+/// Query string of <c>GET /api/v1/evidence-dispositions</c> (roadmap 1.11, D14): every filter optional; <c>sort</c> is <c>requested</c>
+/// (the default, newest first) or <c>number</c>.
+/// </summary>
+public sealed record EvidenceDispositionListParameters(
+    Modules.Records.Domain.Entities.Evidence.EvidenceDispositionStatus? Status = null,
+    Modules.Records.Domain.Evidence.EvidenceDispositionKind? Kind = null,
+    Guid? ItemId = null,
+    bool? AwaitingMySignOff = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null)
+{
+    public Modules.Records.Application.Evidence.Dispositions.GetEvidenceDispositionsPageQuery ToQuery() => new(
+        Status, Kind, ItemId, AwaitingMySignOff ?? false,
+        string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Dispositions.EvidenceDispositionSortFields.Requested : Sort.Trim(),
+        Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
+
+/// <summary>
+/// What a disposition request asks for besides its kind (roadmap 1.11, D14): why, who receives the items, how they are destroyed, when a
+/// kept item is reviewed again, and the order of the register that is the basis.
+/// </summary>
+public sealed record EvidenceDispositionTermsRequest(
+    string? Reason,
+    string? PartyCode = null,
+    string? PartyReference = null,
+    string? DestructionMethodCode = null,
+    DateOnly? ReviewOn = null,
+    Guid? CourtOrderId = null,
+    bool? OrderDirectsDisposition = null)
+{
+    public Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTerms ToTerms() => new(
+        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false);
+}
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions</c>: the kind, its terms, and up to 500 items by id, by tag or both.</summary>
+public sealed record RequestEvidenceDispositionRequest(
+    Modules.Records.Domain.Evidence.EvidenceDispositionKind? Kind, EvidenceDispositionTermsRequest? Terms,
+    IReadOnlyList<Guid>? ItemIds = null, IReadOnlyList<string>? Tags = null);
+
+/// <summary>
+/// Body of <c>PUT /api/v1/evidence-dispositions/{id}</c>: every term, the version of them that was read, and any items to add.
+/// </summary>
+public sealed record ChangeEvidenceDispositionRequest(
+    int TermsVersion, EvidenceDispositionTermsRequest? Terms, IReadOnlyList<Guid>? AddItemIds = null, IReadOnlyList<string>? AddTags = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/items/remove</c>: the items taken off the request.</summary>
+public sealed record RemoveEvidenceDispositionItemsRequest(IReadOnlyList<Guid>? ItemIds);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-dispositions/{id}/sign-offs</c> (roadmap 1.11, D15): <c>CaseOfficer</c>, your own sign-off of the items,
+/// or <c>Prosecutor</c>, the prosecutor's by the document they sent, with who signed, their office, the day and the document.
+/// </summary>
+public sealed record SignOffEvidenceDispositionRequest(
+    Modules.Records.Domain.Evidence.EvidenceSignOffKind? Kind,
+    int TermsVersion,
+    IReadOnlyList<Guid>? ItemIds,
+    string? ProsecutorName = null,
+    string? ProsecutorOffice = null,
+    DateOnly? SignedOn = null,
+    string? DocumentReference = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/decisions</c>: approve or deny the items; a denial says why.</summary>
+public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Approve, IReadOnlyList<Guid>? ItemIds, string? Note = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/cancel</c>: why.</summary>
+public sealed record CancelEvidenceDispositionRequest(string? Reason);
+
+/// <summary>
 /// Body of <c>POST /api/v1/incidents/{id}/digital-evidence</c> (roadmap 1.11, D22): the system that holds the recording and what it
 /// shows (values of the agency's <c>DigitalEvidenceSystem</c> and <c>DigitalEvidenceCategory</c> picklists), the system's id for it,
 /// when it was captured (<c>capturedAt</c>, with its offset) and, for an exported copy, its SHA-256. There is no field for an address.

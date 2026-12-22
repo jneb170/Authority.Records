@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Common.Audit;
 
@@ -43,19 +44,26 @@ public static partial class RequestExceptionClassifier
             Errors = validation.Errors.Select(e => new { e.PropertyName, e.ErrorCode }).Take(20).ToArray(),
         },
         // A refused batch of custody acts (roadmap 1.11, D9): the batch's code and each rule's code, never a message or a tag.
-        Evidence.Items.EvidenceBatchRefusedException batch => new
-        {
-            Error = exception.GetType().Name,
-            batch.Code,
-            Codes = batch.Refusals.Select(r => r.Code).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
-        },
+        Evidence.Items.EvidenceBatchRefusedException batch => RefusedBatch(batch.Refusals.Select(r => r.Code)),
+        DomainException { Code: EvidenceDispositionCodes.Order } => RefusedBatch([EvidenceDispositionCodes.Order]),
         DomainException domain => new { Error = exception.GetType().Name, domain.Code },
         // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
         Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },
         _ => new { Error = exception.GetType().Name },
     };
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found.", "Evidence item record not found.", "Evidence inventory record not found.", "Evidence hold record not found.", "Digital evidence reference not found." and "Field contact not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
+    /// <summary>
+    /// A refused batch of evidence. The trail names the items beside it, and never says that an order of the register is, or was thought to be,
+    /// the basis of their disposition (3.3, D21): that is kept as the refusal of an item on hold, which many a disposition ends in.
+    /// </summary>
+    private static object RefusedBatch(IEnumerable<string> codes) => new
+    {
+        Error = nameof(Evidence.Items.EvidenceBatchRefusedException),
+        Code = Evidence.Items.EvidenceBatchRefusedException.RefusedCode,
+        Codes = codes.Select(c => c == EvidenceDispositionCodes.Order ? EvidenceDispositionCodes.OnHold : c).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
+    };
+
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found.", "Evidence item record not found.", "Evidence inventory record not found.", "Evidence hold record not found.", "Evidence disposition record not found.", "Digital evidence reference not found." and "Field contact not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     public static bool IsNotFound(string message) => NotFoundMessage().IsMatch(message);
 
@@ -67,6 +75,6 @@ public static partial class RequestExceptionClassifier
     public static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
-    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Digital evidence reference|Field contact|Separation rule|Picklist item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Evidence disposition|Digital evidence reference|Field contact|Separation rule|Picklist item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
     private static partial Regex NotFoundMessage();
 }

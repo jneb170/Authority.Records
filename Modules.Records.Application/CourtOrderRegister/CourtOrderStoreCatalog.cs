@@ -417,6 +417,18 @@ public static class CourtOrderStoreCatalog
             .Stops("OwnerId", Reports).GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceHoldReleases", CourtOrderStoreClass.OtherRecord, null, "Reason", "Reference")
             .Stops("OwnerId", Reports).GoesWith("EvidenceHoldId", "EvidenceHolds").GoesWith("EvidenceItemId", "EvidenceItems"),
+        // A request to dispose of evidence (roadmap 1.11, D14) names no report: its items name evidence items by id, which keep their report
+        // from being removed, and its typed words can name a person. Its terms can name the court order that is their basis, which the
+        // register never deletes. Insert-only or never deleted, as the chain of custody is: the exemption that takes the chain takes them (PR 4d).
+        new("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
+        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Reason", "PartyReference")
+            .GoesWith("EvidenceDispositionRequestId"),
+        Row("EvidenceDispositionItems", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
+            .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
+        Row("EvidenceSignOffs", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "DocumentReference")
+            .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
+        Row("EvidenceDispositionDecisions", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Note")
+            .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         Row("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason")

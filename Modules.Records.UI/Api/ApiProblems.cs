@@ -442,6 +442,10 @@ public static class ApiProblems
         DomainException { Code: Modules.Records.Application.Evidence.Inventories.EvidenceInventoryCodes.AlreadyOpen } counted =>
             Problem(StatusCodes.Status409Conflict, counted.Code, "Count already open", counted.Message),
 
+        // A disposition's terms changed since the caller read them (roadmap 1.11, D14): read it again before signing off or deciding.
+        DomainException { Code: Modules.Records.Domain.Evidence.EvidenceDispositionCodes.TermsChanged } changed =>
+            Problem(StatusCodes.Status409Conflict, changed.Code, "Changed meanwhile", changed.Message),
+
         // A suggestion somebody else answered, is accepting now, or that nothing waits for any more (roadmap 1G.0, D15): read it again.
         DomainException { Code: InterfaceSuggestion.AnsweredCode or InterfaceSuggestion.BeingAcceptedCode or InterfaceSuggestion.SettledCode } answered =>
             Problem(StatusCodes.Status409Conflict, answered.Code, "Answered meanwhile", answered.Message),

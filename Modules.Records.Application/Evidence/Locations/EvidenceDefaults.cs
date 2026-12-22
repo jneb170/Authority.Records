@@ -20,7 +20,8 @@ public static class EvidenceDefaults
     public static readonly IReadOnlyList<string> Picklists =
     [
         PicklistTypes.EvidenceCategory, PicklistTypes.EvidencePackaging, PicklistTypes.EvidenceExternalParty,
-        PicklistTypes.EvidenceCheckoutPurpose, PicklistTypes.DigitalEvidenceSystem, PicklistTypes.DigitalEvidenceCategory,
+        PicklistTypes.EvidenceCheckoutPurpose, PicklistTypes.EvidenceDestructionMethod, PicklistTypes.DigitalEvidenceSystem,
+        PicklistTypes.DigitalEvidenceCategory,
     ];
 
     /// <summary>One starter location: its code, name and kind, whether it is temporary, and its parent's code (null: the top).</summary>

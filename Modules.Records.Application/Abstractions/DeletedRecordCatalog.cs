@@ -136,6 +136,8 @@ public static class DeletedRecordCatalog
             "A hold on evidence (1.11, D11): never edited, deleted or soft deleted, the save and the database refuse it; a lift ends it and both are kept."),
         new("EvidenceHoldRelease", Kind.NotARecord, null, null, null,
             "The lift or release of a hold on evidence (1.11, D11): insert-only, like the hold."),
+        new("EvidenceDispositionRequest", Kind.NotARecord, null, null, null,
+            "A request to dispose of evidence (1.11, D14): cancelled or decided, never deleted or soft deleted, the save and the database refuse it."),
         new("Personnel", Kind.NotARecord, null, null, null, "Dated assignments: ended or cancelled, never deleted (1.3)."),
         new("NameNickname", Kind.NotARecord, null, null, null, "The jurisdiction's nickname table (William and Bill), not a name's own: pairs are switched off, never deleted."),
         new("RecordOutput", Kind.NotARecord, null, null, null, "The print and export log (1.7): never deleted."),

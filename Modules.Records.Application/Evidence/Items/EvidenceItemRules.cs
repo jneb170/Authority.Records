@@ -5,6 +5,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Evidence.Items;
 
@@ -50,6 +51,36 @@ internal static class EvidenceItemRules
     public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
         => await Visible(db, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
            ?? throw new InvalidOperationException(NotFoundMessage);
+
+    /// <summary>
+    /// The items a request names, tracked, in its order (ids, then tags), each once, and a refusal for each it does not find among those
+    /// the caller sees (another agency's, an unseen one and an unknown one read alike) or names twice.
+    /// </summary>
+    public static async Task<(List<EvidenceItem> Items, List<EvidenceBatchRefusal> Refusals)> NamedAsync(IApplicationDbContext db,
+        Guid agencyId, IReadOnlyList<Guid>? itemIds, IReadOnlyList<string>? itemTags, CancellationToken cancellationToken)
+    {
+        var ids = (itemIds ?? []).ToList();
+        var tags = (itemTags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t) ?? t.Trim()).ToList();
+        var visible = Visible(db, agencyId);
+        var found = await visible.Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
+        var byId = found.ToDictionary(i => i.Id);
+        var byTag = found.ToDictionary(i => i.TagNumber, StringComparer.Ordinal);
+
+        var items = new List<EvidenceItem>();
+        var refusals = new List<EvidenceBatchRefusal>();
+        var seen = new HashSet<Guid>();
+        foreach (var (label, item) in ids.Select(id => (id.ToString(), byId.GetValueOrDefault(id)))
+                     .Concat(tags.Select(tag => (tag, byTag.GetValueOrDefault(tag)))))
+        {
+            if (item is null)
+                refusals.Add(new EvidenceBatchRefusal(label, NotFoundCode, NotFoundMessage));
+            else if (!seen.Add(item.Id))
+                refusals.Add(new EvidenceBatchRefusal(item.TagNumber, "evidence.batch.twice", "The item is named more than once."));
+            else
+                items.Add(item);
+        }
+        return (items, refusals);
+    }
 
     /// <summary>The item's whole chain, in sequence (for a correction's replay, or the chain read).</summary>
     public static Task<List<EvidenceCustodyEvent>> ChainAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
