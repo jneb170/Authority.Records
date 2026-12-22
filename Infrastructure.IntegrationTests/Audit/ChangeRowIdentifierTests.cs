@@ -154,13 +154,16 @@ public sealed class ChangeRowIdentifierTests
     }
 
     [Fact]
-    public void A_citations_description_a_narratives_title_and_a_photos_file_name_are_typed_text()
+    public void A_citations_description_a_narratives_title_a_photos_file_name_and_a_places_name_are_typed_text()
     {
         Assert.Contains("Description", AuditLogEntryFactory.TypedTextProperties(typeof(CitationCreatedDomainEvent)));
         Assert.Contains("Description", AuditLogEntryFactory.TypedTextProperties(typeof(CitationDetailsUpdatedDomainEvent)));
         Assert.Contains("Title", AuditLogEntryFactory.TypedTextProperties(typeof(NarrativeCreatedDomainEvent)));
         Assert.Contains("Title", AuditLogEntryFactory.TypedTextProperties(typeof(NarrativeContentUpdatedDomainEvent)));
         Assert.Contains("FileName", AuditLogEntryFactory.TypedTextProperties(typeof(MugshotCreatedDomainEvent)));
+        Assert.Contains("CommonPlaceName", AuditLogEntryFactory.TypedTextProperties(typeof(LocationCreatedDomainEvent)));
+        Assert.Contains("CommonPlaceName", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
+        Assert.Contains("AptSuite", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
     }
 
     /// <summary>
