@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -31,10 +32,16 @@ public sealed class AgencySettings
     /// </summary>
     private readonly IReadOnlyDictionary<string, RegionSetting>? _region;
 
+    /// <summary>The changes that have not taken effect yet, by setting (roadmap 1.11, D27).</summary>
+    private readonly IReadOnlyDictionary<string, WaitingChange> _waiting;
+
     private AgencySettings(
-        IReadOnlyDictionary<string, StoredSetting> stored, IReadOnlyDictionary<string, RegionSetting>? region, IReadOnlySet<string>? read = null)
+        IReadOnlyDictionary<string, StoredSetting> stored, IReadOnlyDictionary<string, RegionSetting>? region, IReadOnlySet<string>? read = null,
+        DateTime? nowUtc = null)
     {
-        _stored = stored;
+        ReadAtUtc = nowUtc ?? DateTime.UtcNow;
+        // A change that waited and whose time has come is the stored value from here on, for every reader alike.
+        (_stored, _waiting) = SettingWaits.Read(stored, ReadAtUtc);
         _region = region;
         _read = read;
         State = StateProfile.FromConfigValue(StoredValue(ConfigurationKeys.AgencyState));
@@ -42,6 +49,38 @@ public sealed class AgencySettings
 
     /// <summary>The agency's state, which some defaults and legal floors follow.</summary>
     public StateProfile State { get; }
+
+    /// <summary>When the settings were read, which decides what waiting change has taken effect.</summary>
+    internal DateTime ReadAtUtc { get; }
+
+    /// <summary>
+    /// The states whose evidence rules bind the agency (roadmap 1.11, D18 and D27): its own, and for 30 days each state it left while it
+    /// held evidence.
+    /// </summary>
+    public IReadOnlyList<StateProfile> EvidenceStates =>
+        [State, .. FormerStates.Where(s => s.Code != State.Code).Select(s => new StateProfile(s.Code))];
+
+    /// <summary>The least the law has each class of evidence kept in any of <see cref="EvidenceStates"/>.</summary>
+    public IReadOnlyList<EvidenceRetentionFloor> EvidenceFloors =>
+        EvidenceStates.SelectMany(s => s.EvidenceRetentionFloors).Distinct().ToList();
+
+    /// <summary>
+    /// The class each evidence category gives an item, with none taken out from under the law (<see cref="EvidenceCategoryClasses.AtLeast"/>):
+    /// a mapping stored before the agency came to the state is no way round it.
+    /// </summary>
+    internal IReadOnlyList<(string Category, string Class)> EvidenceCategoryMapping => EvidenceCategoryClasses.AtLeast(
+        EvidenceCategoryClasses.FromSetting(Effective(ConfigurationKeys.EvidenceCategoryClasses)), EvidenceFloors);
+
+    /// <summary>The states the agency left whose evidence rules still apply.</summary>
+    internal IReadOnlyList<FormerState> FormerStates =>
+        FormerState.Read(StoredValue(ConfigurationKeys.EvidenceFormerStates)).Where(s => s.UntilUtc > ReadAtUtc).ToList();
+
+    /// <summary>The change of the setting that has not taken effect yet, or null.</summary>
+    internal WaitingChange? Waiting(string key)
+    {
+        _ = Row(SettingsCatalog.Get(key)); // refused where a bulk read did not name the setting
+        return _waiting.GetValueOrDefault(key);
+    }
 
     /// <summary>
     /// Every row the agency stores, the keys the catalog does not declare included (of a bulk read, the rows of the keys it
@@ -123,6 +162,8 @@ public sealed class AgencySettings
         // The state always comes with them: some defaults and floors follow it, and without its row it would read as the
         // default state.
         var read = keys.Append(ConfigurationKeys.AgencyState).ToHashSet(StringComparer.Ordinal);
+        // So does the change that waits for a setting: without it, one whose time has come would be missed.
+        read.UnionWith(SettingWaits.Delayed.Where(d => read.Contains(d.Key)).Select(d => d.Loosening!.WaitingKey).ToList());
         // An experience setting is refused for one agency when it is asked for (Rule); its rows are read here all the same,
         // for MySettings, which is laid over the answer.
         var regional = read.Where(k => SettingsCatalog.Get(k).Layers.HasFlag(SettingLayers.Region)).ToList();
@@ -168,7 +209,24 @@ public sealed class AgencySettings
             .Where(r => r.Key != key).ToDictionary(StringComparer.Ordinal);
         if (region is not null)
             values[key] = region;
-        return new AgencySettings(_stored, values, _read);
+        return new AgencySettings(_stored, values, _read, ReadAtUtc);
+    }
+
+    /// <summary>The same agency once <paramref name="move"/> is saved: what a setting judged beside it in one import is judged by.</summary>
+    internal AgencySettings With(SettingDefinition definition, SettingWaits.Move move)
+    {
+        var rows = new Dictionary<string, StoredSetting>(_stored, StringComparer.Ordinal);
+        Put(definition.Key, move.Own);
+        Put(definition.Loosening!.WaitingKey, move.Waiting?.ToString());
+        return new AgencySettings(rows, _region, _read, ReadAtUtc);
+
+        void Put(string key, string? value)
+        {
+            if (value is null)
+                rows.Remove(key);
+            else
+                rows[key] = new StoredSetting(key, value, ReadAtUtc);
+        }
     }
 
     private static readonly Dictionary<string, StoredSetting> NothingStored = [];
@@ -202,9 +260,12 @@ public sealed class AgencySettings
         return anyJurisdiction ? rows.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]) : rows;
     }
 
-    /// <summary>For tests and callers that already hold the rows: the agency's, and its region's when it has any.</summary>
-    public static AgencySettings From(IEnumerable<StoredSetting> rows, IEnumerable<RegionSetting>? region = null) =>
-        new(ByKey(rows), ByKey(region ?? []));
+    /// <summary>
+    /// For tests and callers that already hold the rows: the agency's, and its region's when it has any; as they stand at
+    /// <paramref name="nowUtc"/>, now unless said.
+    /// </summary>
+    public static AgencySettings From(IEnumerable<StoredSetting> rows, IEnumerable<RegionSetting>? region = null, DateTime? nowUtc = null) =>
+        new(ByKey(rows), ByKey(region ?? []), nowUtc: nowUtc);
 
     private static Dictionary<string, StoredSetting> ByKey(IEnumerable<StoredSetting> rows) =>
         rows.GroupBy(r => r.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);

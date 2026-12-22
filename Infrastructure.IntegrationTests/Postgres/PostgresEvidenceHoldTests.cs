@@ -184,4 +184,56 @@ public sealed class PostgresEvidenceHoldTests : IDisposable
         reading.TouchConcurrencyToken(item);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => reading.SaveChangesAsync());
     }
+
+    /// <summary>Roadmap 1.11 PR 4b: the one query of the eligible items, over reports, cases, prosecutions and holds, and the new close dates.</summary>
+    [PostgresFact]
+    public async Task The_items_kept_long_enough_are_found_and_one_whose_arrest_is_not_closed_or_concluded_is_not()
+    {
+        var (incident, itemId) = await TakenInAsync();
+        var closed = new DateTime(2026, 6, 1, 17, 0, 0, DateTimeKind.Utc);
+        Guid arrest;
+        await using (var db = Context())
+        {
+            var record = new Arrest(Jurisdiction, Agency, null, new DateTime(2026, 3, 1, 9, 0, 0), "AR-1", null);
+            db.Arrests.Add(record);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(Jurisdiction, incident, record.Id, Commander.UserId));
+            await db.SaveChangesAsync();
+            arrest = record.Id;
+            var (property, role) = (await db.EvidenceItems.Where(i => i.Id == itemId).Select(i => i.PropertyItemId).SingleAsync(), await db.PicklistItems.Select(p => p.Id).SingleAsync());
+            db.PropertyInvolvements.Add(new PropertyInvolvement(Jurisdiction, Agency, InvolvementOwnerTypes.Arrest, arrest,
+                await db.PropertyItems.SingleAsync(p => p.Id == property), role, null, 1, 1, Commander.UserId));
+            await db.SaveChangesAsync();
+            await db.EvidenceItems.ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage));
+            await db.Incidents.ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, RecordStatus.Closed).SetProperty(i => i.ClosedAtUtc, closed));
+        }
+        Assert.Equal((0, null), await EligibleAsync());
+
+        await using (var db = Context())
+            await db.Arrests.ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Closed).SetProperty(a => a.ClosedAtUtc, closed.AddDays(1)));
+        Assert.Equal((0, new DateOnly(2026, 8, 31)), await EligibleAsync()); // its prosecution holds it
+
+        await using (var db = Context())
+        {
+            db.EvidenceHoldReleases.Add(EvidenceHoldRelease.OfProsecution(Jurisdiction, Agency, InvolvementOwnerTypes.Arrest, arrest, "County Court", "12-1",
+                new DateOnly(2026, 6, 10), null, Commander, Now, new DateOnly(2026, 12, 20), Now.AddHours(12)));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((1, new DateOnly(2026, 9, 8)), await EligibleAsync());
+
+        await PlaceAsync(itemId);
+        Assert.Equal((0, new DateOnly(2026, 9, 8)), await EligibleAsync());
+
+        async Task<(int Listed, DateOnly? On)> EligibleAsync()
+        {
+            await using var db = Context();
+            var eligibility = await EvidenceEligibility.ReadAsync(db, new Utc(), Agency, CancellationToken.None);
+            var item = await db.EvidenceItems.AsNoTracking().SingleAsync(i => i.Id == itemId);
+            return (await eligibility.WhereEligible(db.EvidenceItems).CountAsync(), (await eligibility.ForItemsAsync([item], CancellationToken.None))[itemId].EligibleOn);
+        }
+    }
+
+    private sealed class Utc : Modules.Records.Domain.Abstractions.IAgencyTimeZoneProvider
+    {
+        public TimeZoneInfo GetTimeZone(Guid agencyId) => TimeZoneInfo.Utc;
+    }
 }

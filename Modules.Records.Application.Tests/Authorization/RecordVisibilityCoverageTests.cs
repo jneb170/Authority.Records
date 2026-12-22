@@ -202,6 +202,9 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard.
         ["Evidence/Holds/EvidenceHoldFacts.cs"] = 2,
+        // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
+        // well. Yes or no, of no item in particular.
+        ["Evidence/EvidenceStateChange.cs"] = 1,
         // The incident, arrest, citation and field contact read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.

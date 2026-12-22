@@ -115,6 +115,9 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
                 "The records that hold evidence (roadmap 1.11, D11), kept as queries and reduced in Derived's union to property item and "
                 + "record ids with a hold's code, or to Any; which of those ids a reader is told is EvidenceHoldViews' (D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = ([Open, Open, Open, Open],
+                "The reports, conclusions and arrests that end an item's days (roadmap 1.11, D12), kept as queries and reduced to property item "
+                + "ids with a report's id and its end, or to Any; the day goes out only where the reports the reader sees give the same one (D24)."),
         };
 
     [Fact]
@@ -193,6 +196,9 @@ public sealed class ReadToDecideCoverageTests
                 "Which reports, cases, prosecutions and court orders hold an item (roadmap 1.11, D11): whether a disposition is refused, the "
                 + "list's on-hold filter and a hold's code. A record's id goes out only when the reader sees that record, and an order's only "
                 + "with court-order.read (EvidenceHoldViews, D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
+                "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
+                + "withheld from a reader who does not see a report that decides it (D24)."),
 
             // Incidents.
             ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,

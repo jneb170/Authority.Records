@@ -166,13 +166,23 @@ public static class EvidenceApiEndpoints
             + "no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the "
             + "list are holds the records give, and are refused (400). ";
 
+        items.MapGet("/eligible", (int? page, int? pageSize, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetEligibleEvidenceQuery(page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))
+            .WithSummary("The evidence eligible for review: in storage, on no hold, and kept as long as the rules and the law ask")
+            .WithDescription("Needs evidence.read; it lists what GET /evidence lists you, the oldest intake first. retention says why: rules are the agency's "
+                + "(EvidenceRetentionRules: Intake:n counts from the intake, ReportClosed:n from the day the last of the item's reports, their cases and their "
+                + "prosecutions ended, OnSignOff never comes by time), law what the state asks for the item's class besides, and eligibleOn the first day, on the "
+                + "agency's calendar, null where a report you may not see decides it. Worked out on each read, so a report reopened or a hold placed takes an item off. Nothing is disposed of by being listed.");
+
         items.MapGet("/{id:guid}/holds", async (Guid id, bool? includeLifted, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceHoldsQuery(id, includeLifted ?? false), ct) is { } holds ? Results.Ok(holds) : ApiProblems.NotFound("evidence item"))
             .Produces<EvidenceItemHoldsDto>()
-            .WithSummary("The holds over one evidence item: those placed on it or on its reports, and those the records give")
+            .WithSummary("What keeps one evidence item: the holds placed on it or on its reports, those the records give, and how long it is kept")
             .WithDescription("Needs evidence.read and the item (404 otherwise). The records hold an item while an incident it is on is open (ReportOpen), a report it is "
                 + "on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded "
-                + "(ProsecutionPending). " + whatIsShown + " includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold.");
+                + "(ProsecutionPending). " + whatIsShown + " includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold. retention "
+                + "is as GET /evidence/eligible gives it, null once the item's custody has ended: its eligibleOn is null while something that keeps the item has not "
+                + "ended, when time alone never ends it or when a report you may not see decides it (a case and a prosecution count as their report), and a hold keeps the item whatever it says.");
         items.MapPost("/{id:guid}/holds", async (Guid id, PlaceEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
             {
                 var holdId = await sender.Send(new PlaceEvidenceHoldCommand(
@@ -310,7 +320,8 @@ public static class EvidenceApiEndpoints
         items.MapGet("/", ([AsParameters] EvidenceListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
             .WithSummary("One page of the agency's evidence items, filtered and sorted")
             .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
-                + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), and a report (ownerType Incident, "
+                + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), eligible (in storage, on no hold, kept long enough: as GET "
+                + "/evidence/eligible), and a report (ownerType Incident, "
                 + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. It lists what your "
                 + "evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only "

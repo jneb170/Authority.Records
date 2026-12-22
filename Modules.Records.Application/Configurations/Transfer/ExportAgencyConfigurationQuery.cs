@@ -66,9 +66,9 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 if (settings.Effective(definition.Key) is { } effective)
                     exported.Add(new ExportedSetting(definition.Key, effective));
             }
-            else if (stored is not null && definition.Validate(stored, context) is null)
+            else if (stored is not null && Accepted(definition, stored, context) is { } own)
             {
-                exported.Add(new ExportedSetting(definition.Key, definition.Canonical(stored)));
+                exported.Add(new ExportedSetting(definition.Key, own));
             }
         }
 
@@ -124,6 +124,22 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };
+    }
+
+    /// <summary>
+    /// The agency's own value as an import accepts it, or null for one no rule does. One the law of its state no longer lets stand, stored
+    /// before the agency came to the state, goes in as that law raises it, which is how the agency uses it: left out of the file, the rest
+    /// of the value would be reset by an import.
+    /// </summary>
+    private static string? Accepted(SettingDefinition definition, string stored, SettingContext context)
+    {
+        if (definition.Validate(stored, context) is null)
+            return definition.Canonical(stored);
+        return definition.Loosening is not null && definition.Check(definition.Canonical(stored)) is null
+               && definition.Resolve(stored, context.State) is { Length: <= ConfigurationKeys.MaxValueLength } raised
+               && definition.Validate(raised, context) is null
+            ? raised
+            : null;
     }
 
     private bool May(string section) =>

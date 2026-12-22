@@ -38,18 +38,18 @@ internal static class CourtOrderEvidence
                 return await ListsAsync(db, InvolvementOwnerTypes.Arrest, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
                            await db.IncidentArrestLinks.Where(l => l.ArrestId == id).Select(l => l.IncidentId).ToListAsync(cancellationToken),
-                           cancellationToken)).Count > 0
+                           orCounted: false, cancellationToken)).Count > 0
                        || await FiledAsync(db, id, cancellationToken);
             case CourtOrders.CitationRecord:
                 return await ListsAsync(db, InvolvementOwnerTypes.Citation, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
                            await db.IncidentCitationLinks.Where(l => l.CitationId == id).Select(l => l.IncidentId).ToListAsync(cancellationToken),
-                           cancellationToken)).Count > 0;
+                           orCounted: false, cancellationToken)).Count > 0;
             case CourtOrders.IncidentRecord:
                 var linked = await db.IncidentArrestLinks.Where(l => l.IncidentId == id).Select(l => l.ArrestId)
                     .Concat(db.IncidentCitationLinks.Where(l => l.IncidentId == id).Select(l => l.CitationId)).ToListAsync(cancellationToken);
                 return await ListsAsync(db, InvolvementOwnerTypes.Incident, id, cancellationToken)
-                       || (await EvidenceHoldFacts.ThroughLinksAsync(db, linked, [id], cancellationToken)).Count > 0;
+                       || (await EvidenceHoldFacts.ThroughLinksAsync(db, linked, [id], orCounted: false, cancellationToken)).Count > 0;
             case CourtOrders.CaseRecord:
                 // What an open case, or its filing, holds: the evidence of its incident and of what is linked to it.
                 var incident = await db.Cases.ReadToDecide(db.Access).Where(c => c.Id == id).Select(c => c.IncidentId).FirstOrDefaultAsync(cancellationToken);
