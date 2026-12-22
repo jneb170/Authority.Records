@@ -149,7 +149,7 @@ public sealed class PostgresStandardReportTests : IDisposable
         var context = new Editor(Guid.NewGuid());
         await using (var app = Database.CreateAppContext())
         {
-            var location = new Location(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
+            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
             app.Locations.Add(location);
             app.Entry(location).Property(l => l.Coordinates).CurrentValue = "30.27,-97.74";
 

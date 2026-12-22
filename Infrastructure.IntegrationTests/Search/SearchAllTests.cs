@@ -80,7 +80,7 @@ public sealed class SearchAllTests : MasterIndexHarness
         string street, string city, string? number = null, string? zip = null, string? place = null,
         Guid? preDirection = null, Guid? streetType = null, Guid? jurisdictionId = null)
     {
-        var location = new Location(jurisdictionId ?? JurisdictionId, street, city, streetNumber: number, preDirectionId: preDirection,
+        var location = new LocationFactory().Create(jurisdictionId ?? JurisdictionId, street, city, streetNumber: number, preDirectionId: preDirection,
             streetTypeId: streetType, zip: zip, commonPlaceName: place);
         await using var db = CreateDb();
         db.Locations.Add(location);
