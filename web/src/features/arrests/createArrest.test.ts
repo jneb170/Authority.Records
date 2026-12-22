@@ -113,6 +113,7 @@ describe('a new arrest', () => {
       officers: null,
       // Null keeps the answer (1.17, A5).
       fromMotorVehicleStop: null,
+      charges: null,
     });
   });
 

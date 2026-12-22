@@ -93,24 +93,26 @@ Governed by CCP Chapter 66 (formerly Chapter 60) and DPS Crime Records procedure
 | The arresting agency passes the tracking number and suffix to the prosecutor, who passes them to the court. A disposition that cannot be matched by those numbers goes to a holding file awaiting the arrest report | SC (DPS CCH guide) |
 | DPS monitors each county's reporting completeness | SC (art. 66.353 named in DPS material; DPS publishes compliance reports) |
 | Before a county receives state or federal criminal justice grant money, the granting agency must certify the county is providing its criminal history records to DPS | V (CCP art. 66.402). A specific completeness percentage is R |
-| Each person in the file has a state identification number (SID) established by fingerprints | R |
+| Each person in the file has a state identification number (SID), eight digits padded on the left with zeros, issued on the first reported arrest and established by fingerprints | V 2026-12-22 (DPS CCH Data Dictionary 1.8; Adult Training Manual) |
 | Electronic disposition reporting has its own DPS specification (CR-50B and related forms) | SC (DPS forms listing) |
 
 ## TRN and TRS
 
 | Fact | Tag |
 |---|---|
-| The incident tracking number (TRN) is assigned at arrest and identifies one arrest event of one person | SC (DPS guide) |
-| The tracking number suffix (TRS) distinguishes each charge within that arrest. DPS material shows values such as A001 for the first charge and A002 for the next | SC (DPS decks) |
-| The TRN is ten digits for adults | SC (DPS adult deck). A juvenile-focused deck described a different length; check the current forms |
-| Additional charges added later by the prosecutor use other suffix series | R |
+| The TRN (Tracking Incident Number) is assigned at the time of arrest, pre-printed on form CR-43 or assigned by DPS for electronic (Livescan) reporting, and identifies one arrest event of one person | V 2026-12-22 (DPS Adult Training Manual, 07/2024) |
+| It is ten characters: nine digits and a check digit, 0 to 9 or X. The digits are weighted 10 down to 2 and added; that sum plus the check digit (X is ten) divides by 11. A juvenile's, on CR-43J, is the same | V 2026-12-22 (DPS CCH Data Dictionary 1.8; "TRN Generation"; Juvenile Training Manual, 12/2023) |
+| The TRS (Tracking Incident Suffix) is a letter and three digits, 001 to 999. An arrest's charges are A001, A002 and on, the greatest penalty first; it tracks "multiple charges and/or counts per arrest" | V 2026-12-22 (DPS CCH Data Dictionary 1.8; Adult Training Manual) |
+| Charges a county or district attorney adds later take the C and D series | V 2026-12-22 (DPS CCH Data Dictionary 1.8) |
+| Whether several counts of one charge are reported with one TRS each or one for all | Not found; the manual shows one per charge |
 
 Design:
 
-- Store the TRN on the arrest and the TRS on each arrest charge. Both are assigned by the
-  Livescan device or printed on the form, not invented by the RMS. Provide typed entry
-  with format validation taken from the current DPS specification, and an import path
-  when a Livescan interface exists (`rms-interfaces`).
+- The TRN is on the arrest and the TRS on each arrest charge (built 2026-12-22:
+  `Documents/specs/arrest-to-court.md`). Both are assigned by the Livescan device or printed
+  on the form, not invented by the RMS. They are typed, with the format and the check digit
+  above enforced for a Texas agency (`ArrestTrackingRules`). Still to come: an import path when
+  a Livescan interface exists (`rms-interfaces`).
 - The pair TRN plus TRS is the key the prosecutor and court need. Print both on the
   arrest report and the filing packet cover sheet.
 - An arrest can be finalised without them only with a recorded reason (person released

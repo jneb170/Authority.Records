@@ -27,6 +27,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly Officers.OfficersOfRecordWriter? _officers;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SaveArrestPageHandler(
         IApplicationDbContext dbContext,
@@ -35,8 +36,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
         Officers.OfficersOfRecordWriter? officers = null,
-        EvidenceLinkHolds? linkHolds = null)
+        EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
+        _currentUser = currentUser;
         _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
@@ -51,6 +54,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
+
+        // The whole list of charges takes away what it does not name, so it is only for a user who can read what is there.
+        if (request.Charges is not null && _currentUser?.HasPermission(Permissions.ChargeRead) == false)
+            throw new UnauthorizedAccessException("Changing the arrest's list of charges needs permission to look up charges.");
 
         var incidentIdsToAdd = NormalizeAdds(request.IncidentIdsToAdd, request.IncidentIdsToRemove);
         var incidentIdsToRemove = NormalizeRemoves(request.IncidentIdsToAdd, request.IncidentIdsToRemove);
@@ -266,60 +273,27 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
         }
 
-        if (chargeIdsToRemove.Count > 0)
+        // Post-MVP item 5: the whole ordered list, or the charges to add and remove. The charge picker offers the agency's
+        // own active charges in effect on the offense's date; a charge already on the arrest is kept, even one since retired.
+        var charges = ArrestChargeLines.Change.None;
+        var arrestDayMoved = arrestDayBefore != arrest.ArrestedAt.Date;
+        if (request.Charges is not null || chargeIdsToAdd.Count > 0 || chargeIdsToRemove.Count > 0 || arrestDayMoved)
         {
-            var linksToRemove = await _dbContext.ArrestChargeLinks
-                .Where(l => l.ArrestId == request.ArrestId && chargeIdsToRemove.Contains(l.ChargeId))
-                .ToListAsync(cancellationToken);
-
-            foreach (var link in linksToRemove)
+            var lines = await ArrestChargeLines.LoadAsync(_dbContext, arrest, _tenantProvider.GetAgencyId(), userId, cancellationToken);
+            if (request.Charges is not null)
             {
-                link.Unlink(userId);
+                charges = await lines.SetAsync(request.Charges, cancellationToken);
             }
-
-            _dbContext.ArrestChargeLinks.RemoveRange(linksToRemove);
-            besideChanged |= linksToRemove.Count > 0;
+            else
+            {
+                charges = await lines.AddAndRemoveAsync(chargeIdsToAdd, chargeIdsToRemove, cancellationToken);
+                if (arrestDayMoved)
+                    lines.EnsureOffensesNotAfterArrest();
+            }
+            besideChanged |= charges.Any;
         }
 
-        if (chargeIdsToAdd.Count > 0)
-        {
-            // The agency's own catalog only (roadmap 1.3, D32): another agency's charge counts as not found.
-            var chargeAgencyId = _tenantProvider.GetAgencyId();
-            var charges = await _dbContext.Charges
-                .Where(c => chargeIdsToAdd.Contains(c.Id) && c.AgencyId == chargeAgencyId)
-                .ToListAsync(cancellationToken);
-
-            if (charges.Count != chargeIdsToAdd.Count)
-                throw new InvalidOperationException("One or more charges were not found.");
-
-            var existingChargeIds = await _dbContext.ArrestChargeLinks
-                .Where(l => l.ArrestId == request.ArrestId && chargeIdsToAdd.Contains(l.ChargeId))
-                .Select(l => l.ChargeId)
-                .ToListAsync(cancellationToken);
-
-            // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
-            // to an active charge that follows the agency's state, from the agency's own catalog (the one the page's
-            // charge search offers, D32).
-            var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
-            if (newCharges.Any(c => c.AgencyId != _tenantProvider.GetAgencyId()))
-                throw new InvalidOperationException("One or more charges were not found.");
-            if (newCharges.Any(c => !c.IsActive))
-                throw new InvalidOperationException("Only active charges can be linked.");
-
-            await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
-            // In effect on the arrest's date, as the page's charge picker offers them (and as the create checks).
-            await ChargeAvailability.EnsureInEffectAsync(
-                _dbContext, _tenantProvider.GetAgencyId(), newCharges, DateOnly.FromDateTime(arrest.ArrestedAt), "arrest", cancellationToken);
-
-            foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
-            {
-                _dbContext.ArrestChargeLinks.Add(
-                    new ArrestChargeLink(jurisdictionId, request.ArrestId, chargeId, userId));
-                besideChanged = true;
-            }
-        }
-
-        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
+        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, charges.Added, charges.Removed);
 
         // Post-MVP item 1, PR 2: the officers of record, under the same lock and version as the rest of the page.
         if (request.Officers is { } officers)
@@ -327,15 +301,15 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             if (_officers is null)
                 throw new InvalidOperationException("Naming officers of record needs the officers service.");
             // What the juvenile rule reads (the arrest's day, its arrestee, the copy's date of birth, the linked reports'
-            // occurrences) can make the arrest Juvenile once saved, so the officers are checked as if it might be. A copy
+            // occurrences, the charges' offense dates) can make the arrest Juvenile once saved, so the officers are checked as if it might be. A copy
             // made now of the same arrestee adds a date of birth only when it differs from the name's, which the rule reads
             // already (an arrest with no copy yet, saved with officers alone, is not refused for it: round 2 review). Asked
             // only for a user who may read the name, so the answer tells no one else what the name's date of birth is.
             var copiedBirthChanged = createdSnapshot is { DateOfBirth: { } copied }
                 ? !canReadNames || copied != name.DateOfBirth
                 : birthBefore != snapshot?.DateOfBirth;
-            var juvenileFactsChanged = arrestDayBefore != arrest.ArrestedAt.Date || nameChanged || linksChanged
-                                       || copiedBirthChanged;
+            var juvenileFactsChanged = arrestDayMoved || nameChanged || linksChanged
+                                       || charges.EarliestOffenseMoved || copiedBirthChanged;
             await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
         }
 

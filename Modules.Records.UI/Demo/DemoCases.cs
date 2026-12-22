@@ -262,7 +262,7 @@ internal static class DemoCases
         if (arrest is null || office is null)
             return false;
 
-        var chargeIds = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.ChargeId).ToListAsync();
+        var chargeIds = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.ChargeId).Distinct().ToListAsync();
         if (chargeIds.Count == 0)
             return false;
 

@@ -305,6 +305,8 @@ internal static partial class AuditLogEntryFactory
         EvidenceDispositionChanges.CaseOfficerSignedOff => "signed off by the case officer",
         EvidenceDispositionChanges.SupervisorSignedOff => "signed off by a supervisor for a case officer who has left",
         EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
+        EvidenceDispositionChanges.WitnessAwaited => "destruction recorded, waiting for its witness",
+        EvidenceDispositionChanges.CarriedOut => "carried out",
         _ => change.ToLowerInvariant(),
     };
 
@@ -793,6 +795,7 @@ internal static partial class AuditLogEntryFactory
         {
             var severity = custody.Kind is nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.Corrected) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReportedMissing)
                 or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.MissingConfirmed) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReclassifyConfirmed) || custody.IsLateEntry
+                || (Enum.TryParse<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind>(custody.Kind, out var custodyKind) && Modules.Records.Domain.Evidence.EvidenceDisposals.EndsCustody(custodyKind))
                 ? "Warning"
                 : "Information";
             var late = custody.IsLateEntry ? ", a late entry" : "";
@@ -864,6 +867,7 @@ internal static partial class AuditLogEntryFactory
         {
             return new AuditLogMetadata(
                 disposing.Change is EvidenceDispositionChanges.Approved or EvidenceDispositionChanges.Denied or EvidenceDispositionChanges.Cancelled
+                    or EvidenceDispositionChanges.WitnessAwaited or EvidenceDispositionChanges.CarriedOut
                     ? "Warning" : "Information",
                 "EvidenceDisposition", disposing.Change,
                 Truncate($"Evidence disposition ({disposing.Kind}): {DispositionAct(disposing.Change)}, {disposing.EvidenceItemIds.Count} item(s).", AuditMessageMaxLength));
@@ -1176,6 +1180,8 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Citation", "MotorVehicleStopAnswered", StopAnswer("Citation", citationStop.FromMotorVehicleStop, citationStop.Previous));
             case ArrestMotorVehicleStopAnsweredDomainEvent arrestStop:
                 return new AuditLogMetadata("Information", "Arrest", "MotorVehicleStopAnswered", StopAnswer("Arrest", arrestStop.FromMotorVehicleStop, arrestStop.Previous));
+            case ArrestTrackingUpdatedDomainEvent tracking:
+                return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."

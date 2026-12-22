@@ -269,13 +269,16 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
 
     /// <summary>
     /// Whether an act explains why no scan found an expected item: it was moved since the count opened, by an act
-    /// (<see cref="MovedBy"/>) or by a correction that left it in another location. Never of an item the system itself has as missing,
-    /// whatever moved it first.
+    /// (<see cref="MovedBy"/>) or by a correction that left it in another location, or its custody ended. Never of an item the system itself has
+    /// as missing, whatever moved it first, nor of one written off as missing since.
     /// </summary>
     public static bool MovedMeanwhile(EvidenceCountedItem now, IEnumerable<EvidenceCustodyEvent> since, Guid? expectedIn)
     {
         ArgumentNullException.ThrowIfNull(now);
-        return now.Status != EvidenceStatus.Missing && (MovedBy(since, expectedIn) || now.Location?.Id != expectedIn);
+        var acts = since.ToList();
+        // Nothing follows a write-off but the find of the item, or a correction of an earlier act.
+        var writtenOff = acts.Where(e => e.Kind != EvidenceCustodyKind.Corrected).MaxBy(e => e.Sequence)?.Kind == EvidenceCustodyKind.WrittenOff;
+        return now.Status != EvidenceStatus.Missing && !writtenOff && (MovedBy(acts, expectedIn) || now.Location?.Id != expectedIn);
     }
 
     /// <summary>

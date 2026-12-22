@@ -28,7 +28,9 @@ internal sealed class EvidenceDispositionAccess
 
     internal const string UnseenCode = "evidence.disposition.unseen";
 
-    private const string UnseenMessage = "Part of this request is out of your sight, so someone who may see all of it does this.";
+    internal const string AwaitsWitnessCode = "evidence.disposition.awaits-witness";
+
+    internal const string UnseenMessage = "Part of this request is out of your sight, so someone who may see all of it does this.";
 
     public required EvidenceDispositionRequest Request { get; init; }
 
@@ -37,6 +39,9 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>The items still on it whose case officer the caller is, by id, whether or not they see them otherwise.</summary>
     public required IReadOnlyDictionary<Guid, EvidenceItem> OwnCases { get; init; }
+
+    /// <summary>The items still on it whose destruction is recorded and waits for its witness, whether or not the caller sees them.</summary>
+    public required IReadOnlySet<Guid> AwaitingWitness { get; init; }
 
     /// <summary>Its terms name an order, and the caller may not open the register.</summary>
     public required bool OrderUnseen { get; init; }
@@ -60,6 +65,21 @@ internal sealed class EvidenceDispositionAccess
     }
 
     /// <summary>
+    /// An item whose destruction waits for its witness neither leaves the request nor has its terms changed: the chain already says that it was
+    /// destroyed on them. The witness confirms it, or a correction sets it aside, first.
+    /// </summary>
+    /// <remarks>That one they do not see waits is told no further than that it stops them (D24).</remarks>
+    /// <param name="itemIds">The items the act is on, or null for all of them.</param>
+    public void RequireNoneAwaitWitness(IEnumerable<Guid>? itemIds = null)
+    {
+        if (itemIds is null && AwaitingWitness.Count > 0 && !AwaitingWitness.Any(id => Seen.ContainsKey(id) || OwnCases.ContainsKey(id)))
+            throw new DomainException(UnseenCode, UnseenMessage);
+        if (itemIds is null ? AwaitingWitness.Count > 0 : itemIds.Any(AwaitingWitness.Contains))
+            throw new DomainException(AwaitsWitnessCode,
+                "A destruction on this request waits for its witness. It must be confirmed, or set aside by a correction, first.");
+    }
+
+    /// <summary>
     /// The terms as a reader is shown them, and what a read judges its items by: so nothing it says tells of an order they may not know of. To
     /// them, the order's hold blocks.
     /// </summary>
@@ -74,17 +94,8 @@ internal sealed class EvidenceDispositionAccess
     public static async Task<EvidenceDispositionAccess?> FindOrDefaultAsync(
         IApplicationDbContext db, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken)
     {
-        if (agencyId == Guid.Empty)
+        if (await LoadAsync(db, agencyId, requestId, cancellationToken) is not { } request)
             return null;
-        var request = await db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
-            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.Id == requestId, cancellationToken);
-        if (request is null)
-            return null;
-        // Read one after another, not joined: up to 500 items, each with its sign-offs and decisions. The context puts them on the request.
-        await db.EvidenceDispositionItems.Where(i => i.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
-        await db.EvidenceSignOffs.Where(s => s.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
-        await db.EvidenceDispositionDecisions.Where(d => d.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
-
         var ids = request.Items.Select(i => i.EvidenceItemId).Distinct().ToList();
         var seen = await EvidenceItemRules.Visible(db, agencyId).Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, cancellationToken);
         var openIds = request.OpenItemIds;
@@ -96,8 +107,26 @@ internal sealed class EvidenceDispositionAccess
             : new EvidenceDispositionAccess
             {
                 Request = request, Seen = seen, OwnCases = own,
+                AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
                 OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
             };
+    }
+
+    /// <summary>The request, tracked with everything on it, past the caller's sight: to decide with, not to show.</summary>
+    public static async Task<EvidenceDispositionRequest?> LoadAsync(IApplicationDbContext db, Guid agencyId, Guid requestId, CancellationToken cancellationToken)
+    {
+        if (agencyId == Guid.Empty)
+            return null;
+        var request = await db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
+            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.Id == requestId, cancellationToken);
+        if (request is null)
+            return null;
+        // Read one after another, not joined: up to 500 items, each with its sign-offs and decisions. The context puts them on the request.
+        await db.EvidenceDispositionItems.Where(i => i.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        await db.EvidenceSignOffs.Where(s => s.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        await db.EvidenceDispositionDecisions.Where(d => d.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        await db.EvidenceDispositionOutcomes.Where(o => o.EvidenceDispositionRequestId == requestId).LoadAsync(cancellationToken);
+        return request;
     }
 
     /// <summary>

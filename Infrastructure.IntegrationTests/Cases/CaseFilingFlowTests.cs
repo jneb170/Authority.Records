@@ -159,6 +159,93 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task The_packet_gives_the_prosecutor_the_arrests_numbers_and_the_officers_of_record()
+    {
+        // Post-MVP item 5, D10. The arrest names no arresting officer yet, so the packet says so, not who typed it in.
+        var s = await FilingSetupAsync();
+        ArrestChargeLink first, second;
+        await using (var db = CreateDb())
+        {
+            first = new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 1, 98, new DateOnly(2026, 11, 2), true);
+            second = new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 2, 2);
+            var numbers = new ArrestTracking(JurisdictionId, AgencyA, s.ArrestId);
+            numbers.Set("B-118", "123456789X", "5123456", [first, second], [(first.Id, ["A001"])], StateProfile.FromConfigValue("TX").ArrestTracking, DetectiveA);
+            db.AddRange(first, second, numbers);
+            await db.SaveChangesAsync();
+        }
+
+        // The form lists the charge once, with the counts of both its lines, up to the most a filing takes.
+        var option = Assert.Single(Assert.Single((await FilingsAsync(s.CaseId)).Arrests!).Charges);
+        Assert.Equal((s.ChargeId, CaseFiling.MaxCounts), (option.ChargeId, option.Counts));
+
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+
+        FilingPacket packet;
+        await using (var db = CreateDb())
+            packet = FilingPacket.Deserialize((await db.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.Equal([new("Booking number", "B-118"), new("Tracking number (TRN)", "123456789X"), new("State ID number (SID)", "05123456")], packet.Arrest!.Numbers!);
+        Assert.Null(packet.Arrest.ArrestingOfficer);
+        Assert.Contains(new FilingPacketOfficer("Arresting officer", "Not named"), packet.Officers);
+        Assert.Equal(["Arrested for 98 counts, offense date 11/02/2026, TRS A001, family violence"], Assert.Single(packet.Charges).ArrestLines!);
+    }
+
+    private static string? DefendantCell(RecordReport report) => Assert.Single(Assert.IsType<ReportTable>(Assert.Single(
+        report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
+
+    [Fact]
+    public async Task A_defendant_who_was_a_child_on_a_charges_offense_date_is_marked_on_the_packet_and_the_case_report()
+    {
+        // Born 2 April 1990: an adult on the incident's date and at the arrest, sixteen on the charge's.
+        var s = await FilingSetupAsync();
+        var filingId = await StartFilingAsync(s);
+        Task<RecordReport> ReportAsync() => Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]));
+        Assert.DoesNotContain("(JUVENILE)", DefendantCell(await ReportAsync()));
+        await using (var db = CreateDb())
+        {
+            db.Add(new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 1, 1, new DateOnly(2006, 6, 1)));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await ReportAsync();
+        Assert.EndsWith("(JUVENILE)", DefendantCell(report));
+        Assert.True(report.Header.ContainsJuvenile);
+
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+        await using var read = CreateDb();
+        var packet = FilingPacket.Deserialize((await read.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.True(packet.Defendant.IsJuvenile);
+        Assert.Contains(packet.Notices, n => n.StartsWith("Contains information about a person under", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_packet_names_each_reports_answering_officer_and_not_the_others()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            var arrest = OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == s.ArrestId));
+            var incident = OfficerOwner.Of(await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id));
+            await db.OfficersOfRecord.Where(o => o.OwnerId == arrest.Id || o.OwnerId == incident.Id).ExecuteDeleteAsync();
+            OfficerOfRecord Named(OfficerOwner owner, string role, string name, string badge, int position) =>
+                OfficerOfRecord.ForUser(owner, role, Guid.NewGuid(), name, badge, position, DetectiveA, DateTime.UtcNow);
+            db.OfficersOfRecord.AddRange(
+                Named(incident, OfficerOfRecordRoles.Assisting, "Ann Assisting", "11", 0), Named(incident, OfficerOfRecordRoles.Reporting, "Rae Reporting", "12", 1),
+                Named(arrest, OfficerOfRecordRoles.Transporting, "Tom Transporting", "13", 0), Named(arrest, OfficerOfRecordRoles.Arresting, "Ari Arresting", "14", 1));
+            await db.SaveChangesAsync();
+        }
+
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+
+        await using var read = CreateDb();
+        var packet = FilingPacket.Deserialize((await read.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.Equal("Ari Arresting (#14)", packet.Arrest!.ArrestingOfficer);
+        Assert.Contains(new FilingPacketOfficer("Reporting officer", "Rae Reporting (#12)"), packet.Officers);
+        Assert.Contains(new FilingPacketOfficer("Arresting officer", "Ari Arresting (#14)"), packet.Officers);
+    }
+
+    [Fact]
     public async Task A_reader_who_cannot_read_names_gets_the_case_report_with_the_defendant_Not_shown()
     {
         var s = await FilingSetupAsync();
@@ -166,8 +253,6 @@ public sealed partial class CaseManagementFlowTests
         await StartFilingAsync(s);
 
         // A withheld value is not printed as none (the rule book): the defendant cell says it is not shown.
-        string? DefendantCell(RecordReport report) => Assert.Single(Assert.IsType<ReportTable>(Assert.Single(
-            report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
         _actor.Withheld = [Permissions.NameRead];
         Assert.StartsWith("Not shown", DefendantCell(await Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]))));
         _actor.Withheld = [];

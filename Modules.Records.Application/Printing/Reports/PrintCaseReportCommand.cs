@@ -185,13 +185,18 @@ internal sealed class CaseReportBuilder(
         if (sections.Contains(PrintSections.Filings))
         {
             var filings = await sender.Send(new GetCaseFilingsQuery(s.Id), cancellationToken);
-            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening).
+            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
+            // what the arrest the filing names is for happened. That arrest is read to decide: the list leaves out one the
+            // printer may not see.
+            var arrestOf = await db.CaseFilings.AsNoTracking().Where(f => f.CaseId == s.Id && f.ArrestId != null)
+                .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
             var facts = new Export.LinkedRecordFacts(db);
-            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken);
+            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
             var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
                 ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
-            bool IsJuvenile(Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)], [conduct], p.AdultCriminalAge);
-            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.DefendantNameId));
+            bool IsJuvenile(Guid filingId, Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)],
+                [conduct, arrestOf.TryGetValue(filingId, out var arrestId) ? facts.ConductOfArrest(arrestId, p.Zone) : null], p.AdultCriminalAge);
+            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.Id, f.DefendantNameId));
             built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
                 new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],
                     (filings?.Filings ?? []).OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
@@ -199,7 +204,7 @@ internal sealed class CaseReportBuilder(
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
                         (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId)) ?? f.DefendantName ?? "Not shown")
-                            + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
+                            + (IsJuvenile(f.Id, f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),
             ]));

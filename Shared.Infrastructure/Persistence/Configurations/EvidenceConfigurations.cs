@@ -118,7 +118,7 @@ internal sealed class EvidenceItemConfiguration : IEntityTypeConfiguration<Evide
 /// <summary>
 /// An evidence item's chain of custody (roadmap 1.11, D6): insert-only rows, one sequence per item, flat columns (no owned types,
 /// so a row reads back exactly as written). Not an aggregate: the jurisdiction and agency filters are added by hand in the
-/// context. <c>DispositionRequestId</c> has no foreign key until PR 5a makes its table.
+/// context.
 /// </summary>
 internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfiguration<EvidenceCustodyEvent>
 {
@@ -169,6 +169,7 @@ internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.WitnessName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
         builder.Property(x => x.WitnessNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
         builder.Property(x => x.Reason).HasMaxLength(EvidenceCustodyEvent.ReasonMaxLength);
+        builder.Property(x => x.DestructionMethodCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
 
         builder.Ignore(x => x.From);
         builder.Ignore(x => x.To);
@@ -180,6 +181,7 @@ internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfigurati
         builder.Ignore(x => x.RecordedBy);
 
         builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceDispositionRequest>().WithMany().HasForeignKey(x => x.DispositionRequestId).OnDelete(DeleteBehavior.Restrict);
 
         // D9: one event per sequence number of an item, so of two acts at once one fails.
         builder.HasIndex(x => new { x.EvidenceItemId, x.Sequence }).IsUnique();
@@ -376,10 +378,12 @@ internal sealed class EvidenceDispositionRequestConfiguration : IEntityTypeConfi
         builder.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.SignOffs).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.Decisions).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(x => x.Outcomes).WithOne().HasForeignKey(x => x.EvidenceDispositionRequestId).OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(x => x.TermsVersions).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.SignOffs).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Decisions).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(x => x.Outcomes).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(x => new { x.AgencyId, x.Status });
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.RequestedAtUtc });
@@ -470,6 +474,27 @@ internal sealed class EvidenceDispositionDecisionConfiguration : IEntityTypeConf
         builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion });
+        builder.HasIndex(x => x.EvidenceItemId);
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>What was carried out on a disposition request (roadmap 1.11, D14, D15): insert-only, once for each item, and once for each event.</summary>
+internal sealed class EvidenceDispositionOutcomeConfiguration : IEntityTypeConfiguration<EvidenceDispositionOutcome>
+{
+    public void Configure(EntityTypeBuilder<EvidenceDispositionOutcome> builder)
+    {
+        builder.ToTable("EvidenceDispositionOutcomes");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.CarriedOutByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.WitnessName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceCustodyEvent>().WithMany().HasForeignKey(x => x.EvidenceCustodyEventId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId }).IsUnique();
+        builder.HasIndex(x => x.EvidenceCustodyEventId).IsUnique();
         builder.HasIndex(x => x.EvidenceItemId);
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
