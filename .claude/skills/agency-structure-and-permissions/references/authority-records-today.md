@@ -95,7 +95,8 @@ comes with 1.17 PR 4a, but for `.write`, asked with `records.route` to move a co
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
 only by default, not Command), `super.audit-read`, `super.audit-manage` (the same for the Super log)
 and `super.jurisdictions` for the Super role, and
-`jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
+`jurisdiction.agency-setup` (1.26) and `jurisdiction.settings` (3.11: the region's own setting values and locks, name
+auto-linking and the Google Maps key) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,

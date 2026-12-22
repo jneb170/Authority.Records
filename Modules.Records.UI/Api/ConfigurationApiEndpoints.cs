@@ -27,9 +27,12 @@ public static class ConfigurationApiEndpoints
             .WithSummary("Every setting the agency can change, by area, with its default, the agency's value and whether it changed it")
             .WithDescription("status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused "
                 + "(a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: "
-                + "Agency (the agency's stored value), State (the default or floor of the agency's state) or Default (the product's); "
+                + "Agency (the agency's stored value), Region (its region's), State (the default or floor of the agency's state) or Default (the product's); "
                 + "atStateMinimum is true when effectiveValue is the state's floor, whoever set it. changedBy is the name of the account that last changed the stored value, "
                 + "null when it has no name of its own, is not one of the agency's users, or the caller holds neither admin.config nor audit.read. "
+                + "inheritedValue and inheritedSource are what the agency has with no value of its own, which a reset goes back to. regionLock is None, Fixed (the region's value is "
+                + "used whatever the agency stores) or Limit (the agency may be stricter than the region, never looser); storedValueLockedOut is true when the "
+                + "agency's own value is kept but not used because of it. "
                 + "canChange says whether the caller may change it. "
                 + "unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} "
                 + "refuses a key that is not a setting); an administrator removes them on the Agency Settings page.");
@@ -38,12 +41,13 @@ public static class ConfigurationApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change one setting")
             .WithDescription("The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 "
-                + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.");
+                + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused "
+                + "the same way. The change is audited with the old and new value.");
 
         configuration.MapDelete("/settings/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Reset one setting to its recommended default")
-            .WithDescription("Removes the agency's value, so the recommended default applies from then on. A required setting "
+            .WithSummary("Take the agency's own value of one setting away")
+            .WithDescription("Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting "
                 + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
 
         configuration.MapGet("/export", ExportAsync)

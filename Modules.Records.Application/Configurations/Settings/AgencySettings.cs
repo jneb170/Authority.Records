@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -84,15 +85,15 @@ public sealed class AgencySettings
     public static AgencySettings ReadOf(IApplicationDbContext db, Guid jurisdictionId, Guid agencyId) =>
         new(
             ByKey(Stored(Table(db, anyJurisdiction: true).Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)).ToList()),
-            ByKey(Regional(db.JurisdictionSettings.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.Jurisdiction])
-                .Where(s => s.JurisdictionId == jurisdictionId)).ToList()));
+            ByKey(Regional(RegionTable(db, anyJurisdiction: true).Where(s => s.JurisdictionId == jurisdictionId)).ToList()));
 
     /// <summary>
-    /// The settings named by <paramref name="keys"/> of every agency, in one query: the bulk form, for what asks about many
+    /// The settings named by <paramref name="keys"/> of every agency, in one read: the bulk form, for what asks about many
     /// agencies at once (the sign-in limits, the lock sweep, the notices between agencies). See
     /// <see cref="AgencySettingsByAgency"/> for what it answers and refuses. <paramref name="anyJurisdiction"/> decides
     /// whose agencies: false for those of the signed-in user's jurisdiction, true for every jurisdiction's, which only an
-    /// answer that names no agency to a user may ask for.
+    /// answer that names no agency to a user may ask for. The regions' values come with it when a named setting may be held
+    /// by a region.
     /// </summary>
     public static Task<AgencySettingsByAgency> ReadEveryAgencyAsync(
         IApplicationDbContext db, IReadOnlyCollection<string> keys, bool anyJurisdiction, CancellationToken cancellationToken) =>
@@ -112,33 +113,54 @@ public sealed class AgencySettings
     {
         // The state always comes with them: some defaults and floors follow it, and without its row it would read as the
         // default state.
-        var read = keys.Select(k => NotTheRegions(Rule(SettingsCatalog.Get(k))).Key).Append(ConfigurationKeys.AgencyState).ToHashSet(StringComparer.Ordinal);
-        if (agencyIds is { Count: 0 })
-            return new AgencySettingsByAgency(new Dictionary<Guid, AgencySettings>(), new AgencySettings(NothingStored, region: null, read), agencyIds);
+        var read = keys.Append(ConfigurationKeys.AgencyState).ToHashSet(StringComparer.Ordinal);
+        // An experience setting is refused for one agency when it is asked for (Rule); its rows are read here all the same,
+        // for MySettings, which is laid over the answer.
+        var regional = read.Where(k => SettingsCatalog.Get(k).Layers.HasFlag(SettingLayers.Region)).ToList();
 
-        var query = Table(db, anyJurisdiction).Where(c => read.Contains(c.Key));
-        if (agencyIds is not null)
-            query = query.Where(c => agencyIds.Contains(c.AgencyId));
-        var rows = await query
-            .Select(c => new { c.AgencyId, Setting = new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy) })
-            .ToListAsync(cancellationToken);
+        var rows = new List<BulkRow>();
+        if (agencyIds is not { Count: 0 })
+        {
+            var query = Table(db, anyJurisdiction).Where(c => read.Contains(c.Key));
+            if (agencyIds is not null)
+                query = query.Where(c => agencyIds.Contains(c.AgencyId));
+            rows = await query
+                .Select(c => new BulkRow(c.JurisdictionId, c.AgencyId, new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy)))
+                .ToListAsync(cancellationToken);
+        }
+
+        var regions = regional.Count == 0
+            ? []
+            : (await RegionTable(db, anyJurisdiction).Where(s => regional.Contains(s.Key))
+                .Select(s => new { s.JurisdictionId, Setting = new RegionSetting(s.Key, s.Value, s.Locked) })
+                .ToListAsync(cancellationToken))
+                .GroupBy(s => s.JurisdictionId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, RegionSetting>)ByKey(g.Select(s => s.Setting)));
+
         return new AgencySettingsByAgency(
-            rows.GroupBy(r => r.AgencyId).ToDictionary(g => g.Key, g => new AgencySettings(ByKey(g.Select(r => r.Setting)), region: null, read)),
-            new AgencySettings(NothingStored, region: null, read),
-            agencyIds);
+            rows.GroupBy(r => (r.JurisdictionId, r.AgencyId)).ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, StoredSetting>)ByKey(g.Select(r => r.Setting))),
+            regions, read, agencyIds, oneJurisdiction: !anyJurisdiction);
     }
 
+    private sealed record BulkRow(Guid JurisdictionId, Guid AgencyId, StoredSetting Setting);
+
+    /// <summary>One agency's settings out of a bulk read: <paramref name="region"/> is null where its region is not known.</summary>
+    internal static AgencySettings OfBulk(
+        IReadOnlyDictionary<string, StoredSetting>? stored, IReadOnlyDictionary<string, RegionSetting>? region, IReadOnlySet<string> read) =>
+        new(stored ?? NothingStored, region, read);
+
     /// <summary>
-    /// A bulk read names agencies and not their regions, and one with nothing stored has no row to tell its region by, so a
-    /// setting the region may hold is refused here rather than answered without the region's value. The first such setting
-    /// (the session limits, PR 5) has to pass each agency's jurisdiction.
+    /// The same agency with another value of its region's for one setting, or none: what a region's change would do to it,
+    /// asked before it is saved (D7, D16).
     /// </summary>
-    private static SettingDefinition NotTheRegions(SettingDefinition definition) =>
-        !definition.Layers.HasFlag(SettingLayers.Region)
-            ? definition
-            : throw new InvalidOperationException(
-                $"\"{definition.Key}\" may be held by the region, and a read of many agencies does not know which region each is in: read it for " +
-                "one agency, or have the read take each agency's jurisdiction first (roadmap 3.11, D10).");
+    internal AgencySettings WithRegion(string key, RegionSetting? region)
+    {
+        var values = (_region ?? throw new InvalidOperationException("This read did not know which region the agency is in."))
+            .Where(r => r.Key != key).ToDictionary(StringComparer.Ordinal);
+        if (region is not null)
+            values[key] = region;
+        return new AgencySettings(_stored, values, _read);
+    }
 
     private static readonly Dictionary<string, StoredSetting> NothingStored = [];
 
@@ -149,7 +171,14 @@ public sealed class AgencySettings
         rows.Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy));
 
     /// <summary>The values of the signed-in user's own region: the jurisdiction filter stays on, so never another's.</summary>
-    private static IQueryable<RegionSetting> RegionRows(IApplicationDbContext db) => Regional(db.JurisdictionSettings.AsNoTracking());
+    private static IQueryable<RegionSetting> RegionRows(IApplicationDbContext db) => Regional(RegionTable(db, anyJurisdiction: false));
+
+    /// <summary>The one place a region's value is read from its table, as <see cref="Table"/> is for an agency's.</summary>
+    private static IQueryable<JurisdictionSetting> RegionTable(IApplicationDbContext db, bool anyJurisdiction)
+    {
+        var rows = db.JurisdictionSettings.AsNoTracking();
+        return anyJurisdiction ? rows.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]) : rows;
+    }
 
     private static IQueryable<RegionSetting> Regional(IQueryable<JurisdictionSetting> rows) =>
         rows.Select(s => new RegionSetting(s.Key, s.Value, s.Locked));
@@ -196,6 +225,50 @@ public sealed class AgencySettings
 
     internal SettingInUse InUse(SettingDefinition definition, SettingContext context) =>
         Rule(definition).InUse(Row(definition)?.Value, Region(definition), context);
+
+    /// <summary>
+    /// What the agency uses without a value of its own (roadmap 3.11, D29): its region's, its state's or the product's. What
+    /// a reset goes back to.
+    /// </summary>
+    internal SettingInUse Inherited(SettingDefinition definition, SettingContext context) =>
+        Rule(definition).InUse(null, Region(definition), context);
+
+    /// <summary>
+    /// What the region's lock on the setting means for this agency (D7 to D9): <see cref="RegionLock.None"/> too where the
+    /// region's value does not count for it, since its lock goes with it.
+    /// </summary>
+    internal RegionLock LockOn(SettingDefinition definition, SettingContext context) =>
+        Region(definition) is { Locked: true } region && definition.RegionCounts(region.Value, context)
+            ? definition.LockMeans
+            : RegionLock.None;
+
+    /// <summary>
+    /// Why the region's lock would keep <paramref name="value"/> out of use, or null when it would be used: a save of it is
+    /// refused rather than stored where nobody would see it work (D7, D8). The agency's rules are the caller's to have asked.
+    /// </summary>
+    internal string? LockRefusal(SettingDefinition definition, string value, SettingContext context) =>
+        LockOn(definition, context) == RegionLock.None || !definition.LocksOut(Region(definition)!, value, context.State)
+            ? null
+            : SettingWrites.LockRefusal(definition, Inherited(definition, context).Value);
+
+    /// <summary>
+    /// Whether the agency has a value of its own that the region's lock keeps out of use (D7, D8). One the rules now refuse is
+    /// out of use for that, and would not return with the lock's end.
+    /// </summary>
+    internal bool OwnIsLockedOut(SettingDefinition definition, SettingContext context) =>
+        Row(definition)?.Value is { } own && definition.Validate(own, context) is null && LockRefusal(definition, own, context) is not null;
+
+    /// <summary><see cref="OwnIsLockedOut(SettingDefinition, SettingContext)"/>, judged by the agency's state alone.</summary>
+    internal bool OwnIsLockedOut(SettingDefinition definition) => OwnIsLockedOut(definition, StateOnly.Of(State));
+
+    /// <summary>
+    /// The value in use and its layer, judged by the agency's state alone: for a setting the region may hold, whose agency
+    /// check reads nothing else (D9), where the caller has no roles to give.
+    /// </summary>
+    internal SettingInUse InUse(SettingDefinition definition) => InUse(definition, StateOnly.Of(State));
+
+    /// <summary>As <see cref="SettingDefinition.RegionCounts"/>, for this agency's state.</summary>
+    internal bool RegionCounts(SettingDefinition definition, string value) => definition.RegionCounts(value, StateOnly.Of(State));
 
     /// <summary><see cref="Effective"/> as a whole number, for a <see cref="SettingKind.WholeNumber"/> setting.</summary>
     public int EffectiveInt(string key) =>

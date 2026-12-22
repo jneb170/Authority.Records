@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetClientSettings;
 
 /// <summary>
 /// The settings a client needs to behave as the agency is configured: how to show and enter times, how long a
-/// record lock lasts, which incident fields the agency requires, and the jurisdiction's keyboard shortcuts. Each
+/// record lock lasts, which incident fields the agency requires, and the keyboard shortcuts. Each
 /// is the agency's value when set and valid, otherwise its code default. Read by the React front end
 /// (<c>GET /api/v1/agency/settings</c>); later modules add their client-facing settings here.
 /// </summary>
@@ -37,7 +37,7 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="LockTimeoutSeconds">How long a record lock lasts without renewal.</param>
 /// <param name="NarrativeLockTimeoutSeconds">How long a narrative lock lasts without renewal.</param>
 /// <param name="IncidentRequiredFields">The incident fields the agency requires before a report opens or closes.</param>
-/// <param name="Hotkeys">The keyboard shortcuts that apply to the caller: the jurisdiction's, or the caller's own where they set one (roadmap 5.3).</param>
+/// <param name="Hotkeys">The keyboard shortcuts that apply to the caller: the agency's, its region's or the product's, or the caller's own where they set one (roadmaps 3.11 and 5.3).</param>
 /// <param name="HasStateCitationForm">Whether the agency's state has its own printed citation form, and the fields only
 /// that form has (in Texas, the Uniform Traffic Citation's docket and page number). From the state profile, so a
 /// client never tests for a state's code.</param>

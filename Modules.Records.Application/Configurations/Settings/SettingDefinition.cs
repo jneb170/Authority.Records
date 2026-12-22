@@ -257,19 +257,42 @@ public sealed record SettingDefinition
 
     /// <summary>
     /// The value an agency uses and its layer, with the region's value between the agency's and the state's (roadmap 3.11,
-    /// D6, D7 and D9), for a rule setting. The agency's stored value when every rule accepts it and the region has not
-    /// locked its own; else the region's. A region's value the agency's own rules refuse (its state's floor, D9) is skipped
-    /// for that agency, and its lock with it: the answer is then the one with no region value, so a region never takes an
-    /// agency's stricter value away with a value the agency may not use.
+    /// D6 to D9), for a rule setting. The agency's stored value when every rule accepts it and the region's lock does not
+    /// stop it (<see cref="LocksOut"/>); else the region's. A region's value that does not count for this agency
+    /// (<see cref="RegionCounts"/>) is skipped, and its lock with it: the answer is then the one with no region value, so a
+    /// region never takes an agency's stricter value away with a value the agency may not use.
     /// </summary>
     public SettingInUse InUse(string? stored, RegionSetting? region, SettingContext context)
     {
-        if (region is null || Validate(region.Value, context) is not null)
+        if (region is null || !RegionCounts(region.Value, context))
             return InUse(stored, context);
-        return !region.Locked && stored is not null && Validate(stored, context) is null
+        return stored is not null && Validate(stored, context) is null && !LocksOut(region, stored, context.State)
             ? new SettingInUse(Resolve(stored, context.State), SettingSource.Agency)
             : new SettingInUse(Resolve(region.Value, context.State), SettingSource.Region);
     }
+
+    /// <summary>
+    /// Whether a region's value is one this agency may use (roadmap 3.11, D8 and D9): every rule accepts it, the agency's
+    /// state's floor included, and, where the setting is bounded, it is no looser than what the agency would have without
+    /// its region. So a region tightens a bounded setting and never loosens it.
+    /// </summary>
+    public bool RegionCounts(string value, SettingContext context) =>
+        Validate(value, context) is null
+        && (StricterIs is null || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
+
+    /// <summary>
+    /// Whether the region's lock stops <paramref name="own"/>, an agency's value the rules accept (roadmap 3.11, D7 and D8):
+    /// any value, or on a bounded setting only a looser one. Asked only where the region's value counts for the agency.
+    /// </summary>
+    public bool LocksOut(RegionSetting region, string own, StateProfile state) =>
+        region.Locked && (StricterIs is null || !IsAtLeastAsStrict(Whole(own, state), Whole(region.Value, state)));
+
+    /// <summary>What a region's lock on this setting means for an agency's own value (D7 and D8).</summary>
+    public RegionLock LockMeans => StricterIs is null ? RegionLock.Fixed : RegionLock.Limit;
+
+    /// <summary>A bounded setting's value as its reader takes it, to compare with another (D8): bounded settings are whole numbers.</summary>
+    private int Whole(string? stored, StateProfile state) =>
+        int.Parse(Resolve(stored, state)!, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Where the value comes from when the agency stores none, or stores one the reader replaces: the state when its default

@@ -42,7 +42,7 @@ public sealed class UpdateJurisdictionGoogleMapsApiKeyHandler(
         if (change is not null)
         {
             dbContext.AuditLogReadModels.Add(JurisdictionSettingChangeRows.Create(
-                config, tenantProvider,
+                jurisdictionId, config.Id, tenantProvider,
                 eventType: "JurisdictionGoogleMapsKeyChanged",
                 // A credential the whole jurisdiction's maps use.
                 severity: "Warning",
