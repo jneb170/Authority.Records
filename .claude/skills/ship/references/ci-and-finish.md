@@ -105,6 +105,15 @@ To stack PR B on PR A:
 
 While stacked, any further review reads `origin/<A's branch>...HEAD`.
 
+**Making your migration again.** `scripts/redo-migration.py --onto origin/<A's branch>` (no `--onto` when you are
+making it again on `master`) does the runbook's steps for both contexts. Merge first and commit; on a model snapshot
+conflict keep either side, the script replaces it. It keeps your migration file's text, so SQL, data copies, helpers
+and a custom `Down` survive, under a new timestamp that sorts last; renames the old id wherever it is written; checks
+both snapshots against the model; and regenerates `web/openapi/v1.json` if your branch changed it. It commits
+nothing. Exit 2 means a statement EF writes now and your file differ: settle each one it lists before you commit. It
+touches only a migration your branch added, and refuses a dirty tree, two of your own in one context, or a base that
+lacks a migration of `master`'s. It does not edit `RequestRolesBaseline.tsv`, which is written by hand.
+
 Merge from the front, one at a time. B may merge without another run only when all of these
 hold, with `HEAD` being the pushed head that passed:
 

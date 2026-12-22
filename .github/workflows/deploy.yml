@@ -313,8 +313,8 @@ jobs:
 
       # Runs whenever the Changes job sets dotnet (a scripts/ change does, and so does a change to the
       # solution or test folders, which test-affected's own tests read), so it needs no gate of its own.
-      - name: Test the master-skip rule, the draft check, test-affected and the citation checks (scripts/ci)
-        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py scripts/ci/test_check_area_maps.py scripts/ci/test_check_cjis_evidence.py
+      - name: Test the master-skip rule, the draft check, test-affected, the citation checks and redo-migration (scripts/ci)
+        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py scripts/ci/test_check_area_maps.py scripts/ci/test_check_cjis_evidence.py scripts/ci/test_redo_migration.py
 
       # The area maps and the core files digest cite paths, line ranges, members and routes: fail when one no longer exists.
       - name: Check the area maps and the core files digest

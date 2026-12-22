@@ -403,7 +403,7 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
         if raw == "web/openapi/v1.json":
             plan.selection(UI_TESTS).add_term("OpenApi")
             continue
-        if raw.startswith("scripts/ci/") or raw == "scripts/test-affected.py":
+        if raw.startswith("scripts/ci/") or raw in ("scripts/test-affected.py", "scripts/redo-migration.py"):
             plan.script_tests = True
             continue
         readers = repository.readers(raw) if path.suffix.lower() in DATA_EXTENSIONS else []
