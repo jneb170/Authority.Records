@@ -111,6 +111,8 @@ public static class InterfaceApiEndpoints
 
         // A connection's mappings, crosswalks and sample (PR 4).
         connections.MapInterfaceMappingApi();
+        // Files uploaded to a connection, and what became of them (PR 5a).
+        interfaces.MapInterfaceFileApi(connections);
 
         return interfaces;
     }
@@ -123,6 +125,7 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceDirection>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSystemKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceTransport>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceMessageOutcome>());
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }
 

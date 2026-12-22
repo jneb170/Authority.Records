@@ -36,6 +36,12 @@ public enum InterfaceMessageOutcome
     /// "other": only an answer a person chose skips a message.
     /// </summary>
     Skipped,
+
+    /// <summary>
+    /// Received in test (D4), read, mapped and found ready to apply (PR 5a): it added nothing, and is deleted with the other
+    /// test messages. Never "stored", so nobody takes a test for a call that is in the list.
+    /// </summary>
+    Tested,
 }
 
 /// <summary>Why a message is held (D9), so the monitor can group held messages by cause (PR 9).</summary>
@@ -71,8 +77,8 @@ public enum InterfaceHeldCause
     ValueNotRead,
 
     /// <summary>
-    /// It was read (and mapped, where its connector is mapped), and nothing applies its message type in this release: the
-    /// call-for-service message is applied from PR 5a, a suggestion made from PR 5b (PR 4).
+    /// It was read (and mapped, where its connector is mapped), and nothing applies its message type in this release: a call
+    /// for service is applied (PR 5a), the test bench's items and the loopback's text never are (PR 4).
     /// </summary>
     NotApplied,
 }
@@ -94,6 +100,9 @@ public enum InterfaceAttemptResult
 
     /// <summary>A crosswalk answer said to skip the message (PR 4).</summary>
     Skipped,
+
+    /// <summary>A test message that would have been applied (PR 5a).</summary>
+    Tested,
 }
 
 /// <summary>
@@ -166,6 +175,24 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The keyed digest of its content (D8): how a repeat from a source with no identifier is told apart. Null for none (D39).</summary>
     public string? ContentDigest { get; private set; }
 
+    /// <summary>
+    /// The file it came in, when a file held several (PR 5a, "a file of many calls is one message per call under one batch"):
+    /// the same for every message of one upload. Null for a message handed in on its own.
+    /// </summary>
+    public Guid? BatchId { get; private set; }
+
+    /// <summary>Its place in the file, from 1, which orders the messages of one batch: they were all received at one moment.</summary>
+    public int? BatchPosition { get; private set; }
+
+    /// <summary>
+    /// When the file it came in was first uploaded to the connection, when this is the same file again; otherwise null. A file
+    /// uploaded again says what it said then, so what it carries is as old as that (<see cref="OrderedAtUtc"/>).
+    /// </summary>
+    public DateTime? FileFirstReceivedUtc { get; private set; }
+
+    /// <summary>When what it says came to us, for the order of two messages about one record (D10).</summary>
+    public DateTime OrderedAtUtc => FileFirstReceivedUtc ?? ReceivedUtc;
+
     /// <summary>When its content was deleted (its period passed, D32); null while it is kept, and for a message that had none.</summary>
     public DateTime? ContentClearedUtc { get; private set; }
 
@@ -216,7 +243,8 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         string? sourceMessageId,
         string contentDigest,
         Guid? byKeyId,
-        Guid? byUserId)
+        Guid? byUserId,
+        InterfaceBatchPlace? batch = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty || connectionId == Guid.Empty)
             throw new ArgumentException("A message belongs to an agency's connection.");
@@ -226,6 +254,8 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new ArgumentException("A message is handed in by a key or by a person, exactly one.");
         if (contentDigest is not { Length: DigestLength } || !contentDigest.All(Uri.IsHexDigit))
             throw new ArgumentException("A received message carries the digest of its content.", nameof(contentDigest));
+        if (batch is { } place && (place.BatchId == Guid.Empty || place.Position < 1))
+            throw new ArgumentException("A message of a batch has a place in it, from 1.", nameof(batch));
 
         return new InterfaceMessage
         {
@@ -242,6 +272,9 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             ReceivedByUserId = byUserId,
             SourceMessageId = CheckedSourceMessageId(sourceMessageId),
             ContentDigest = contentDigest.ToLowerInvariant(),
+            BatchId = batch?.BatchId,
+            BatchPosition = batch?.Position,
+            FileFirstReceivedUtc = batch?.FileFirstReceivedUtc,
             Outcome = InterfaceMessageOutcome.Waiting,
         };
     }
@@ -352,8 +385,9 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// The try ends with a call stored, a suggestion made, or the message older than what is held (PR 4, PR 5a, PR 5b), with
-    /// the mapping version it used (D9).
+    /// The try ends with a call stored, a suggestion made, the message older than what is held, or, in test, found ready to
+    /// apply (PR 4, PR 5a, PR 5b), with the mapping version it used (D9). A test message ends only as tested, and a live one
+    /// never does (D4).
     /// </summary>
     public void Complete(InterfaceMessageOutcome outcome, string? summary, int? mappingVersion, DateTime nowUtc)
     {
@@ -363,8 +397,11 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             InterfaceMessageOutcome.Stored => InterfaceAttemptResult.Stored,
             InterfaceMessageOutcome.Suggested => InterfaceAttemptResult.Suggested,
             InterfaceMessageOutcome.Superseded => InterfaceAttemptResult.Superseded,
-            _ => throw new ArgumentException("A completed message was stored, suggested or superseded.", nameof(outcome)),
+            InterfaceMessageOutcome.Tested => InterfaceAttemptResult.Tested,
+            _ => throw new ArgumentException("A completed message was stored, suggested, superseded or tested.", nameof(outcome)),
         };
+        if (TestMode != (outcome == InterfaceMessageOutcome.Tested))
+            throw new InvalidOperationException("A message received in test ends as tested and changes nothing (D4); a live one never does.");
         End(outcome, result, InterfaceHeldCause.None, null, summary, mappingVersion, nowUtc);
     }
 
@@ -460,6 +497,12 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
 }
 
 /// <summary>
+/// A message's place in the file it came in (PR 5a): the batch, its position from 1, and, when the same file was uploaded
+/// before, when it first was (<see cref="InterfaceMessage.FileFirstReceivedUtc"/>).
+/// </summary>
+public readonly record struct InterfaceBatchPlace(Guid BatchId, int Position, DateTime? FileFirstReceivedUtc = null);
+
+/// <summary>
 /// One try at a message (D9): when it ran, how it ended, why, and the mapping version it used (from PR 4). Written by the
 /// message's own methods, never changed. It holds nothing of the content.
 /// </summary>
@@ -535,6 +578,50 @@ public sealed class InterfaceMessageContent
             AgencyId = message.AgencyId,
             Protected = protectedContent,
             StoredUtc = nowUtc,
+        };
+    }
+}
+
+/// <summary>
+/// A record a message names (roadmap 1G.0, D36; PR 5a): the call a <c>call-for-service</c> message added, updated or arrived
+/// too late for. It lets an expunction or a hold find every message, and so every stored content, that is about a record.
+/// Written with the message's outcome, never changed.
+/// </summary>
+/// <remarks>
+/// It names a record without being part of what it says, so the engine's save guard lets a worker write it
+/// (<c>InterfaceEngineSaveGuard.NotRecordContent</c>). A test message names none: it moved no record (D4).
+/// </remarks>
+public sealed class InterfaceMessageRecord
+{
+    public const int RecordTypeMaxLength = 32;
+
+    /// <summary>The record type of a call for service, as the audit trail names it.</summary>
+    public const string CallForServiceType = "CallForService";
+
+    public Guid Id { get; private set; }
+    public Guid MessageId { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+    public string RecordType { get; private set; } = string.Empty;
+    public Guid RecordId { get; private set; }
+
+    private InterfaceMessageRecord() { } // EF Core materialization.
+
+    public static InterfaceMessageRecord For(InterfaceMessage message, string recordType, Guid recordId)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (string.IsNullOrWhiteSpace(recordType) || recordType.Length > RecordTypeMaxLength || recordId == Guid.Empty)
+            throw new ArgumentException("A message names a record by its type and id.");
+        if (message.TestMode)
+            throw new InvalidOperationException("A test message names no record: it moved none (D4).");
+        return new InterfaceMessageRecord
+        {
+            Id = Guid.NewGuid(),
+            MessageId = message.Id,
+            JurisdictionId = message.JurisdictionId,
+            AgencyId = message.AgencyId,
+            RecordType = recordType,
+            RecordId = recordId,
         };
     }
 }

@@ -54,6 +54,7 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         services.AddScoped<ITenantProvider>(_ => new TestTenantProvider(_database.TenantId, _database.AgencyId));
         services.AddInterfaceConnectors();
         services.AddSingleton(_keys.Protector);
+        services.AddSingleton<IUserDirectory>(new EmptyUserDirectory());
         _services = services.BuildServiceProvider();
     }
 
