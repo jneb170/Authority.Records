@@ -22,7 +22,13 @@ public static class AuditAlertKinds
     /// <summary>The verifier has not completed a run in <see cref="AuditAlertThresholds.VerifierOverdue"/>.</summary>
     public const string VerifierOverdue = "VerifierOverdue";
 
-    public static readonly IReadOnlyList<string> All = [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue];
+    /// <summary>
+    /// Records that a court order had removed are back, as after a restored backup, and somebody has to deal with them, or with
+    /// the journal of carried-out orders (roadmap 1.20, D29).
+    /// </summary>
+    public const string RestoredRecords = "RestoredRecords";
+
+    public static readonly IReadOnlyList<string> All = [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue, RestoredRecords];
 
     /// <summary>The kind as a reader sees it.</summary>
     public static string Describe(string kind) => kind switch
@@ -32,6 +38,7 @@ public static class AuditAlertKinds
         Break => "A break in an audit log",
         KeyUnavailable => "An audit key cannot be read",
         VerifierOverdue => "The audit verification is overdue",
+        RestoredRecords => "Records a court order removed are back",
         _ => kind,
     };
 }

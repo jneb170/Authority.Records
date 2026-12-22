@@ -126,7 +126,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await OpenAsync(later);
         await RestrictAsync(sealedOne, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
         await RestrictAsync(internalOne, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
-        await RestrictAsync(later, RestrictableRecordTypes.Incident, (RecordRestrictions)16); // a mark 3.3 has not classified
+        var held = await IncidentAsync("26-300005", null, ("220", Plain()));
+        await OpenAsync(held);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, held); // roadmap 1.20, D29
+        await RestrictAsync(later, RestrictableRecordTypes.Incident, (RecordRestrictions)(1 << 20)); // a mark 3.3 has not classified
 
         // The preparer authored them, so their grants let the preparer open them: the public rules drop them anyway.
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(plain));
@@ -287,6 +290,13 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.DoesNotContain(blotter.Rows, r => r.RecordId == never);
         Assert.DoesNotContain("26-410003", PrintedText(blotter));
         Assert.Equal(3, blotter.LeftOut);
+
+        // The arrest held for a court order (roadmap 1.20, D29) decides nothing about its incident, as if it were gone.
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, youngOnIncident);
+        var without = await PrepareBlotterAsync(await ApprovedDateAsync(childVictim));
+        Assert.Equal(BlotterTreatment.Full, Row(without, burglary).Treatment);
+        Assert.DoesNotContain(without.Rows, r => r.RecordId == youngOnIncident);
+        Assert.Equal(1, without.LeftOut);
     }
 
     [Fact]
@@ -1229,7 +1239,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var (start, occurred) = LastMonth();
         var incident = await IncidentAsync("26-930001", null, occurred, ("220", Plain()));
         await OpenAsync(incident);
-        await RestrictAsync(incident, RestrictableRecordTypes.Incident, (RecordRestrictions)16);
+        await RestrictAsync(incident, RestrictableRecordTypes.Incident, (RecordRestrictions)(1 << 20));
 
         await Assert.ThrowsAsync<UnclassifiedRestrictionException>(() => PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start));
     }

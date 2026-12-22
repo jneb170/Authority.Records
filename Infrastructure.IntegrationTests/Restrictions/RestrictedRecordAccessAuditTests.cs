@@ -421,7 +421,7 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         await Assert.ThrowsAsync<AuditUnavailableException>(() =>
             log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None));
         // An open of no record it could restrict asks nothing, and so cannot fail.
-        await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], CancellationToken.None);
+        await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid())], CancellationToken.None);
 
         // A refused attempt's check reads nothing while the request answers, so it is made even with the database gone;
         // deciding it later throws, so the drain keeps it and tries again.
@@ -440,20 +440,20 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
             nameof(GetIncidentByIdQuery), AuditKind.View, JurisdictionId, AgencyA, Outsider, AuditSources.Web, "203.0.113.9", "s-1", Guid.NewGuid());
         var log = new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),
             user: new HeldPermissions(Officer, (Permissions.IncidentRead, PermissionScope.Unit)), tenant: new FixedActor(AgencyA, Outsider));
-        var asked = new[] { AuditSubject.ById(AuditSubjects.Incident, incidentId), AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid()) };
+        var asked = new[] { AuditSubject.ById(AuditSubjects.Incident, incidentId), AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()) };
         var at = DateTime.UtcNow;
 
         var check = log.RefusalCheck(attempt, asked, at)!;
         Assert.Equal((JurisdictionId, AgencyA, Outsider, at), (check.JurisdictionId, check.AgencyId, check.UserId, check.OccurredOnUtc));
         Assert.Equal((nameof(GetIncidentByIdQuery), nameof(AuditKind.View), AuditSources.Web, "203.0.113.9", "s-1", attempt.CorrelationId),
             (check.RequestName, check.Kind, check.Source, check.ClientAddress, check.SessionId, check.CorrelationId));
-        // Only the restrictable records are kept; every permission held, at its scope.
+        // Only the records that can carry a restriction are kept (a name record can, held for a court order); every permission held, at its scope.
         Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, incidentId)], check.ReadSubjects());
         Assert.Contains("incident.read@unit", check.ReadGrants());
         Assert.Equal(Officer.Count, check.ReadGrants().Count);
 
         // No row can be due: a record that cannot be restricted, no user, or a signed-in user who is not the actor.
-        Assert.Null(log.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], at));
+        Assert.Null(log.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid())], at));
         Assert.Null(log.RefusalCheck(attempt with { UserId = null }, asked, at));
         Assert.Null(log.RefusalCheck(attempt with { JurisdictionId = null }, asked, at));
         Assert.Null(new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),

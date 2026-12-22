@@ -129,12 +129,13 @@ internal sealed partial class CourtOrderRemoval
             if (!i.Held)
                 reached.TryAdd(i.SubmissionId, line);
             if (!i.Held && i.Status == NibrsSubmissionStatus.Prepared)
-                Refuse(line, "It is in a monthly report to the state that was made and not sent. Send or discard that one first.");
+                Refuse(line, $"It is in a monthly report to the state that was made and not sent. {(order.Again ? "Discard" : "Send or discard")} that one first.");
 
             if (own || i.SourceKind != NibrsReportSourceKind.Incident)
             {
-                // The record's own report, or another record's of the same apprehension that this one is part of.
-                if (i.Outcome == NibrsSubmissionOutcome.Pending)
+                // The record's own report, or another record's of the same apprehension that this one is part of. What the state
+                // held of its own was settled before the order was carried out the first time.
+                if (i.Outcome == NibrsSubmissionOutcome.Pending && !(own && order.Again))
                     Refuse(line, "It was reported to the state, which has not answered. Record the answer first.");
                 else if (!own && i.Outcome is NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings)
                     Refuse(line, HeldByState);
@@ -211,7 +212,7 @@ internal sealed partial class CourtOrderRemoval
             if (removed.TryGetValue(s.SourceId, out var own))
             {
                 // Its row went by the catalog's key. Once the state has deleted its copy nothing waits on the keys.
-                if (s.DeletedOn is null)
+                if (s.DeletedOn is null && !order.Again)
                     Refuse(own, HeldByState);
                 continue;
             }

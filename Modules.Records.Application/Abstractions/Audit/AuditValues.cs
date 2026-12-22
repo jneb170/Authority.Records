@@ -94,6 +94,15 @@ public static class IntegrityActions
     /// from the file store or could not be read, when it was to be served: it was not served, and the request failed.
     /// </summary>
     public const string RecordFileMismatch = "RecordFileMismatch";
+
+    /// <summary>
+    /// Records that a court order had removed were back, as after a restored backup, and the system removed them again (roadmap
+    /// 1.20 PR 4c, D29). The row names the order and counts, never a record (D21).
+    /// </summary>
+    public const string RestoredRecordsRemoved = "RestoredRecordsRemoved";
+
+    /// <summary>Such records could not be removed again exactly, and are hidden until somebody has dealt with them (D29).</summary>
+    public const string RestoredRecordsHeld = "RestoredRecordsHeld";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

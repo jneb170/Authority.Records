@@ -522,6 +522,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The restriction bits the current user does not qualify for.</summary>
     public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
 
+    /// <summary>The mark that hides a record from the user whatever their part in it (<see cref="RecordAccess.HiddenWhateverTheirPart"/>); 0 for none.</summary>
+    public int VisibilityHeld => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().HiddenWhateverTheirPart;
+
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
 
@@ -809,12 +812,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // committed visible when it should be restricted. A save that touches none of their inputs needs no transaction
         // of its own; one inside the caller's transaction joins it.
         var restrictionsTouched = RecordRestrictionStamper.Collect(this, TryGetCurrentUserId() is not null);
-        var ownTransaction = restrictionsTouched.Any && Database.CurrentTransaction is null
+        // Roadmap 1.20 (D31): what is added about evidence holds the report it names, in the same transaction.
+        var evidenceReports = EvidenceReportLock.Collect(this);
+        var ownTransaction = (restrictionsTouched.Any || evidenceReports.Count > 0) && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken)
             : null;
         int result;
         try
         {
+            await ReportRowLock.HoldAsync(this, evidenceReports, cancellationToken);
             result = await WriteAsync(cancellationToken);
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.

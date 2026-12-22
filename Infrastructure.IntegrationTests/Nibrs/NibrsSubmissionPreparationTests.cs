@@ -62,6 +62,35 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         Assert.StartsWith("26-M0001", lines[ItemOf(submission, inMonth).FirstLine!.Value - 1].Substring(25).TrimStart());
     }
 
+    /// <summary>
+    /// Roadmap 1.20, D29 (PR 4c): a record a court order removed and a restored backup brought back is told to nobody, the state
+    /// included, while it waits for somebody to deal with it.
+    /// </summary>
+    [Fact]
+    public async Task A_record_held_for_a_court_order_is_neither_due_nor_sent()
+    {
+        await SetUpAgencyAsync(startMonth: Month);
+        var incident = await RobberyAsync(At(Day(10)), "26-M0001");
+        var changed = await RobberyAsync(At(Day(11)), "26-C0001");
+        await AcceptIncidentAsync(changed);
+        await SetVictimAgeAsync(changed, "44");
+        var arrest = await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-0012");
+        var before = await PrepareAsync();
+        Assert.All([incident, changed, arrest], id => Assert.True(Carries(before, id)));
+        await DiscardAsync(before.Id);
+        var dueBefore = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal((1, 1), (dueBefore.NewGroupA, dueBefore.NewGroupB));
+
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, incident);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, changed);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, arrest);
+
+        var due = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal((0, 0, 0), (due.NewGroupA, due.NewGroupB, due.Changed));
+        var submission = await PrepareAsync();
+        Assert.Empty(submission.Items);
+    }
+
     [Fact]
     public async Task Group_B_reports_are_taken_in_their_window_and_Group_A_reports_whatever_their_age()
     {

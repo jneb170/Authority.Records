@@ -20,6 +20,14 @@ public enum RecordRestrictions
 
     /// <summary>Applied by a person, or the owning unit's default at creation (PR 4c).</summary>
     Internal = 8,
+
+    /// <summary>
+    /// Held for a court order (roadmap 1.20, D29): a restored backup brought back a record the order had taken away, and the
+    /// system could not take it away again by itself. Set and lifted by the restore check alone. Beside whatever else the record
+    /// carries, it hides the record from everyone but a holder of <c>court-order.carry-out</c>, its writer and those on its access
+    /// list included. The one mark a case or a name record can carry as well.
+    /// </summary>
+    HeldForCourtOrder = 16,
 }
 
 /// <summary>Why a user qualifies to see a restricted record through their part in it (roadmap 1.3, D20, D21).</summary>
