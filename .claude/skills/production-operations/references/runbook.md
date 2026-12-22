@@ -513,7 +513,7 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    `Healthy`: nothing is back, or what was back is removed again. `Degraded` (the answer is still 200, so it never
    undoes a deploy): something waits for a person, or the check did not end.
    `docker compose logs app | grep -i "court order"` says what was done and what is left, by the order's id and in counts,
-   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`). The audit
+   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`, and `RestoredRecordsShown` for a report that stays and was hidden until a person was taken out of it again). The audit
    alert "Records a court order removed are back" is raised for every order the check removed records for again, also when
    nothing is left to do (records the system deletes by itself are something a person should know of), and once for
    each order something is left of. If you restored nothing, an alert means that somebody changed the database, the files or

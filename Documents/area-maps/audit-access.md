@@ -37,7 +37,7 @@ Two handlers open an `AuditScope` of their own, through `Modules.Records.Applica
 
 One command saves inside a transaction of its own: carrying out a court order (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
 
-One background check writes integrity rows of its own: `Shared.Infrastructure/CourtOrderRegister/CourtOrderRestoreCheck.cs` (`AuditRow`, 1.20 PR 4c), in the transaction that removes or hides what a restored backup brought back; they name the order and counts, never the record. Its alert is `AuditAlertKinds.RestoredRecords`, on the jurisdiction's records chain.
+One background check writes integrity rows of its own: `Shared.Infrastructure/CourtOrderRegister/CourtOrderRestoreCheck.cs` (`AuditRow`, 1.20 PR 4c), in the transaction that removes, hides or shows again what a restored backup brought back; they name the order and counts, never the record. Its alert is `AuditAlertKinds.RestoredRecords`, on the jurisdiction's records chain.
 
 Under `Shared.Infrastructure/`:
 
