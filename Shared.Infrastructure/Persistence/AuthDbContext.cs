@@ -38,6 +38,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     // Roadmap 1.20 PR 4b (3.3 D29): which rows each carried-out order removed, kept apart from the database they went from.
     public DbSet<CourtOrderRegister.CourtOrderJournalEntry> CourtOrderJournalEntries => Set<CourtOrderRegister.CourtOrderJournalEntry>();
 
+    /// <summary>The maintenance notice for every agency (roadmap 1.6, D32): one row at most.</summary>
+    public DbSet<Identity.InstallationNotice> InstallationNotices => Set<Identity.InstallationNotice>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -81,6 +84,16 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.HasIndex(x => x.OrderId);
             // The entries not yet marked complete: few, and asked for every pass of the after-commit service.
             e.HasIndex(x => x.CompletedAtUtc).HasFilter("\"CompletedAtUtc\" IS NULL");
+        });
+
+        builder.Entity<Identity.InstallationNotice>(e =>
+        {
+            e.ToTable("InstallationNotices", t => t.HasCheckConstraint(
+                "CK_InstallationNotices_One", $"\"Id\" = {Identity.InstallationNotice.OnlyId}"));
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).ValueGeneratedNever();
+            e.Property(n => n.Message).IsRequired().HasMaxLength(Modules.Records.Domain.Common.ConfigurationKeys.MaxMaintenanceNoticeLength);
+            e.Property(n => n.ConcurrencyStamp).IsConcurrencyToken();
         });
 
         builder.Entity<AuditKey>(e =>
