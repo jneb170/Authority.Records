@@ -896,7 +896,10 @@ public sealed class SettingsCatalogTests
                 break;
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
-                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+                // As its reader does (AgencySettings.EvidenceCategoryMapping).
+                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.AtLeast(
+                    EvidenceCategoryClasses.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
+                break;
             case ConfigurationKeys.EvidenceRetentionRules:
                 // Its reader (EvidenceRetention.RulesFor) raises it to the floors of every state that binds the agency.
                 Assert.Equal(EvidenceRetentionRules.Write(EvidenceRetentionRules.AtLeast(

@@ -848,9 +848,9 @@ public static class SettingsCatalog
             Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
                           "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. A category that " +
-                          "leaves a class, or joins one that could free its items sooner, does so 30 days after the change; any other " +
-                          "change applies at once. Where the state's law keeps a class, the starter categories in it stay there. " +
-                          "Needs evidence.manage as well.",
+                          "leaves a class, or joins one that could free its items sooner or take some in without the second person, does " +
+                          "so 30 days after the change; any other change applies at once. Where the state's law keeps a class, the starter " +
+                          "categories in it stay there. Needs evidence.manage as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
@@ -865,7 +865,9 @@ public static class SettingsCatalog
             LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
                 ? null
                 : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",
-            ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
+            // As for the rules below; a former state's floors are added to both while they last (AgencySettings.EvidenceFloors).
+            ResolveWith = (stored, state) => EvidenceCategoryClasses.Write(
+                EvidenceCategoryClasses.AtLeast(EvidenceCategoryClasses.FromSetting(stored), state.EvidenceRetentionFloors)),
             Loosening = new(ConfigurationKeys.EvidenceCategoryClassesPending, (from, to, settings) => EvidenceCategoryClasses.Write(
                 EvidenceCategoryClasses.WhileLooseningWaits(
                     EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to),

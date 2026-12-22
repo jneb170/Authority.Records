@@ -265,6 +265,27 @@ public sealed class EvidenceRetentionTests
             Mapping("None", "Bike=Weapon", EvidenceRetentionRules.Default, [.. witnessed, EvidenceRetentionClasses.Weapon]));
     }
 
+    [Theory]
+    // While the category is General its firearms and drugs have the class of those, by their own facts: with the default rules, drugs
+    // called contraband or a firearm lose the second person.
+    [InlineData("Contraband", "", false)]
+    [InlineData("Firearm", "", false)]
+    [InlineData("Weapon", "", true)] // gives way to the facts, as General does
+    [InlineData("Drugs", "", true)]
+    // A swab of a new category is not left General for the sake of one with drug facts.
+    [InlineData("Biological", "", true)]
+    [InlineData("SexualAssaultKit", "", true)]
+    // The rules of the two classes are asked too, and not General's alone.
+    [InlineData("Drugs", "Firearm=OnSignOff", false)]
+    [InlineData("Drugs", "Firearm=ReportClosed:91", false)]
+    [InlineData("Weapon", "Firearm=OnSignOff,Drugs=OnSignOff", true)]
+    public void A_category_joins_a_class_at_once_only_where_its_firearms_and_drugs_lose_nothing_by_it(string becomes, string rules, bool atOnce)
+    {
+        var to = $"Bag={becomes}";
+        Assert.Equal(EvidenceCategoryClasses.FromSetting(atOnce ? to : "None"),
+            Mapping("None", to, rules.Length == 0 ? EvidenceRetentionRules.Default : Rules(rules), EvidenceIntakeWitness.Default));
+    }
+
     [Fact]
     public void A_category_waits_for_a_class_that_a_waiting_change_is_to_loosen()
     {

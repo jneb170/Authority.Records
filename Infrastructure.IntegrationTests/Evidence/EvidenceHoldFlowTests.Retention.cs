@@ -209,6 +209,34 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
+    public async Task A_link_to_a_report_closed_before_the_time_was_kept_is_ended_only_by_who_may_release_a_hold_too()
+    {
+        var held = await StoredItemAsync(await DropLockerAsync(), takenInDaysAgo: 900, closedDaysAgo: 800);
+        var linked = await CreateIncidentAsync();
+        var arrest = await ArrestAsync(linked);
+        await EntryAsync(InvolvementOwnerTypes.Arrest, arrest, held.Property);
+        await BackdateArrestAsync(arrest);
+        await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest, Today().AddDays(-790));
+        await Send(new AcquireArrestLockCommand(arrest));
+        var closed = DaysAgo(780);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrest).ExecuteUpdateAsync(s => s.SetProperty(a => a.ClosedAtUtc, closed));
+        await SetStatusAsync<Arrest>(arrest, RecordStatus.Closed);
+        await ClosedAsync(linked, null);
+        Assert.Null(await EligibleInAsync(held)); // no hold, and no day, for the linked incident's sake alone
+
+        AsCommander(Permissions.EvidenceHold);
+        Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new UnlinkArrestFromIncidentCommand(arrest, linked)))).Code);
+        AsCommander();
+        await Send(new UnlinkArrestFromIncidentCommand(arrest, linked));
+        Assert.Equal(-690, await EligibleInAsync(held));
+        await using var read = CreateDb();
+        var ended = Assert.Single(await read.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
+        Assert.Equal((held.Item, linked, Commander), (ended.EvidenceItemId!.Value, ended.OwnerId!.Value, ended.RecordedByUserId));
+    }
+
+    [Fact]
     public async Task The_day_a_report_closed_on_is_the_agencys_not_the_servers()
     {
         var held = await StoredItemAsync(await DropLockerAsync(), takenInDaysAgo: 400, closedDaysAgo: 90);

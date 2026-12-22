@@ -4,7 +4,8 @@ namespace Modules.Records.Domain.Common.Primitives;
 
 /// <summary>
 /// The time a report was last closed, kept by the reports evidence can come from (incidents, arrests and citations; roadmap 1.11, PR 4b).
-/// Null on a report closed before the time was kept, whose evidence no count of days releases until it is closed again.
+/// Null on a report closed before the time was kept, whose evidence no count of days releases: nobody knows how long ago that was. Only a
+/// closed incident can be reopened, and so closed again with the time; an arrest, a citation or an archived report never can.
 /// </summary>
 public static class ReportClosing
 {

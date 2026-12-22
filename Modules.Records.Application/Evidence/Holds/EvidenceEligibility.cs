@@ -161,12 +161,13 @@ internal sealed class EvidenceEligibility
 
     /// <summary>
     /// The property items of <paramref name="listed"/> whose days count from an end of a report of <paramref name="reportIds"/>, with that
-    /// report: what a link that ends would leave out of the count (<see cref="EvidenceHoldFacts.ThroughLinksAsync"/>).
+    /// report: what a link that ends would leave out of the count (<see cref="EvidenceHoldFacts.ThroughLinksAsync"/>). An end whose time
+    /// nobody kept is one too: it gives no day, so without it there would be one.
     /// </summary>
     internal static async Task<IEnumerable<(Guid PropertyItemId, string ReportType, Guid ReportId)>> CountedAsync(IApplicationDbContext db,
         IQueryable<PropertyInvolvement> listed, IReadOnlyCollection<Guid> reportIds, CancellationToken cancellationToken)
     {
-        var ended = await Ended(db, listed).Where(e => reportIds.Contains(e.ReportId) && e.AtUtc != null).ToListAsync(cancellationToken);
+        var ended = await Ended(db, listed).Where(e => reportIds.Contains(e.ReportId)).ToListAsync(cancellationToken);
         var concluded = await Concluded(db, listed).Where(c => reportIds.Contains(c.ReportId)).ToListAsync(cancellationToken);
         return ended.Concat<OfReport>(concluded).Select(r => (r.PropertyItemId, r.ReportType, r.ReportId));
     }

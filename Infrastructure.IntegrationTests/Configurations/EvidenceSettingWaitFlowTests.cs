@@ -220,6 +220,33 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
         await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Rules, "SexualAssaultKit=Intake:365"));
     }
 
+    [Fact]
+    public async Task Values_stored_before_the_agency_came_to_the_state_are_shown_and_exported_as_the_law_raises_them()
+    {
+        const string categories = ConfigurationKeys.EvidenceCategoryClasses;
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(categories, "BiologicalSample=General,Bike=Weapon");
+        await SetAsync(Rules, "General=ReportClosed:400,SexualAssaultKit=Intake:365");
+        string[] pending = [ConfigurationKeys.EvidenceCategoryClassesPending, ConfigurationKeys.EvidenceRetentionRulesPending];
+        await using (var db = CreateDb())
+            foreach (var row in await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && pending.Contains(c.Key)).ToListAsync())
+            {
+                var due = "2026-01-01T00:00:00Z" + row.Value[20..]; // their 30 days ran out there
+                Assert.Equal(1, await db.AgencyConfigurations.Where(c => c.Id == row.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Value, due)));
+            }
+        Assert.Contains("SexualAssaultKit=Intake:365", (await ShownAsync(Rules)).EffectiveValue!);
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+
+        var file = (await Send(new ExportAgencyConfigurationQuery())).Settings.ToDictionary(s => s.Key, s => s.Value);
+        foreach (var (key, part) in new[] { (categories, "BiologicalSample=Biological"), (categories, "Bike=Weapon"),
+                     (Rules, "General=ReportClosed:400"), (Rules, "SexualAssaultKit=Intake:14610") })
+        {
+            Assert.Contains(part, file[key].Split(','));
+            Assert.Contains(part, (await ShownAsync(key)).EffectiveValue!.Split(','));
+            await SetAsync(key, file[key]); // no rule refuses it
+        }
+    }
+
     // ---- Leaving the state ----
 
     [Fact]

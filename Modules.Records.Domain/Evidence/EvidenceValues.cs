@@ -64,16 +64,16 @@ public static class EvidenceRetentionClasses
     /// </summary>
     public static string AtIntake(string? mappedClass, string? propertyDescriptionCode, bool hasFirearmFields, bool hasDrugLines)
     {
-        var mapped = Find(mappedClass) ?? General;
-        if (!RaisedByFacts.Contains(mapped))
-            return mapped;
         var code = propertyDescriptionCode?.Trim();
-        if (code == FirearmDescriptionCode || hasFirearmFields)
-            return Firearm;
-        if (code == DrugDescriptionCode || hasDrugLines)
-            return Drugs;
-        return mapped;
+        return Raised(Find(mappedClass) ?? General,
+            code == FirearmDescriptionCode || hasFirearmFields ? Firearm : code == DrugDescriptionCode || hasDrugLines ? Drugs : null);
     }
+
+    /// <summary>What an item's own facts can raise a class to (<see cref="AtIntake"/>): nothing (null) where it has none.</summary>
+    internal static readonly IReadOnlyList<string?> ByFacts = [null, Firearm, Drugs];
+
+    /// <summary><paramref name="mapped"/>, or for a class in <see cref="RaisedByFacts"/> the class of <see cref="ByFacts"/> the item's facts ask for.</summary>
+    internal static string Raised(string mapped, string? byFacts) => byFacts is not null && RaisedByFacts.Contains(mapped) ? byFacts : mapped;
 
     /// <summary>
     /// Parses a comma-separated list of classes, or <see cref="None"/>, matched without regard to case; the classes come back in
@@ -387,8 +387,10 @@ public static class EvidenceCategoryClasses
     /// The mapping in use while a change <paramref name="from"/> one <paramref name="to"/> another waits (D27). A category leaves a class
     /// only when the change takes effect, whichever class it goes to, because each class carries rules of its own (a kit's 40 years, a
     /// firearm's checks). One that was General, which carries none, takes its class at once, unless the rule of that class may not take
-    /// General's new items (<see cref="EvidenceRetentionRule.MayTakeTheNewItemsOf"/>) or it loses the second person at intake.
-    /// <paramref name="to"/> itself where nothing waits, and <paramref name="from"/> where everything does.
+    /// General's new items (<see cref="EvidenceRetentionRule.MayTakeTheNewItemsOf"/>) or it loses the second person at intake. The same is
+    /// asked for the items whose own facts made them a firearm or drugs while the category was General, where they do not in the new class
+    /// (<see cref="EvidenceRetentionClasses.AtIntake"/>). <paramref name="to"/> itself where nothing waits, and <paramref name="from"/>
+    /// where everything does.
     /// </summary>
     /// <param name="rules">The agency's rules: those in use, and those that wait to be, so that neither change shortens the other's wait.</param>
     /// <param name="witnessed">The classes witnessed at intake, likewise.</param>
@@ -398,10 +400,14 @@ public static class EvidenceCategoryClasses
     {
         const string general = EvidenceRetentionClasses.General;
         bool Waits(string was, string becomes) =>
+            was != becomes && (was != general || EvidenceRetentionClasses.ByFacts.Any(fact =>
+                Loses(EvidenceRetentionClasses.Raised(general, fact), EvidenceRetentionClasses.Raised(becomes, fact), fact is not null)));
+        // An item with such facts may lose the second person for a class that outlasts every report: the wait would leave the category's
+        // other items, a swab of a new one, meanwhile in a class kept less.
+        bool Loses(string was, string becomes, bool byFacts) =>
             was != becomes
-            && (was != general
-                || rules.Any(r => !r[becomes].MayTakeTheNewItemsOf(r[general]))
-                || witnessed.Any(w => w.Contains(general) && !w.Contains(becomes)));
+            && (rules.Any(r => !r[becomes].MayTakeTheNewItemsOf(r[was]))
+                || (witnessed.Any(w => w.Contains(was) && !w.Contains(becomes)) && !(byFacts && rules.All(r => r[becomes].OutlastsEveryReport))));
 
         var kept = new List<(string Category, string Class)>();
         foreach (var category in to.Concat(from).Select(p => p.Category).Distinct(StringComparer.OrdinalIgnoreCase))

@@ -59,14 +59,17 @@ public sealed record EvidenceRetentionRule
 
     /// <summary>
     /// Whether new items may come under this rule instead of <paramref name="than"/> at once (<see cref="EvidenceCategoryClasses"/>): it
-    /// frees none sooner; or it asks for a sign-off, as the class of biological evidence does; or it counts the 40 years of a kit, which
-    /// outlast any report. A shorter count from the intake is not one, however many days it names: it can run out while a report is
-    /// still open. The last two are let through because the wait would leave the items meanwhile in a class kept less.
+    /// frees none sooner, or it <see cref="OutlastsEveryReport"/>, which is let through because the wait would leave the items meanwhile in
+    /// a class kept less.
     /// </summary>
-    public bool MayTakeTheNewItemsOf(EvidenceRetentionRule than) =>
-        IsAtLeastAsStrictAs(than)
-        || Trigger == EvidenceRetentionTrigger.OnSignOff
-        || (Trigger == EvidenceRetentionTrigger.Intake && Days >= FortyYears);
+    public bool MayTakeTheNewItemsOf(EvidenceRetentionRule than) => IsAtLeastAsStrictAs(than) || OutlastsEveryReport;
+
+    /// <summary>
+    /// Whether the rule asks for a sign-off, as the class of biological evidence does, or counts the 40 years of a kit. A shorter count
+    /// from the intake is not one, however many days it names: it can run out while a report is still open.
+    /// </summary>
+    public bool OutlastsEveryReport =>
+        Trigger == EvidenceRetentionTrigger.OnSignOff || (Trigger == EvidenceRetentionTrigger.Intake && Days >= FortyYears);
 
     /// <summary>The rule <paramref name="value"/> writes, in any letter case, or null.</summary>
     public static EvidenceRetentionRule? Find(string? value)
