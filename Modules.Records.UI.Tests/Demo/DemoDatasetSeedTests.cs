@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Configurations.Commands;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -382,6 +384,55 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var restricted = await db.RestrictedRecords.IgnoreQueryFilters().AsNoTracking().Where(r => r.RecordType == RestrictableRecordTypes.FieldContact).ToListAsync();
         Assert.Equal(RecordRestrictions.Juvenile, Assert.Single(restricted).Flags);
         Assert.Equal(15, contacts.Single(c => c.Id == restricted[0].RecordId).Persons.Single().EstimatedAgeHigh);
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 6: the demo region has one default and one lock, which its agency then has, each change in the log
+    /// every agency of the region reads. A second start changes nothing, and a value taken away since stays away.
+    /// </summary>
+    [Fact]
+    public async Task The_region_has_a_default_and_a_lock_set_once()
+    {
+        const string limit = ConfigurationKeys.SessionAbsoluteLimitHours, closeRule = ConfigurationKeys.MustCloseAllArrests;
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var region = (await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Jurisdictions.AsNoTracking()
+            .SingleAsync(j => j.Code == DemoUserDefaults.JurisdictionCode)).Id;
+
+        var rows = await Held(db);
+        Assert.Equal(("10", false), (rows.Current(limit)!.Value, rows.Current(limit)!.Locked));
+        Assert.Equal(("Off", true), (rows.Current(closeRule)!.Value, rows.Current(closeRule)!.Locked));
+        Assert.All(DemoRegion.Settings, s => Assert.Null(SettingsCatalog.Get(s.Key).Validate(s.Value)));
+
+        var agencyId = await db.Incidents.IgnoreQueryFilters().Where(i => i.JurisdictionId == region).Select(i => i.AgencyId).FirstAsync();
+        var agency = (await AgencySettings.ReadAgenciesAsync(db, [agencyId], [limit, closeRule], anyJurisdiction: true, CancellationToken.None))
+            .For(region, agencyId);
+        Assert.Equal(new SettingInUse("10", SettingSource.Region), agency.InUse(SettingsCatalog.Get(limit)));
+        Assert.Equal(new SettingInUse("Off", SettingSource.Region), agency.InUse(SettingsCatalog.Get(closeRule)));
+        Assert.Equal(2, await ChangeRows());
+
+        rows.Set(limit, null, locked: false, Guid.NewGuid());
+        await rows.SaveAsync(CancellationToken.None);
+        try
+        {
+            await DemoSeeder.SeedAsync(_host.Services, scope.ServiceProvider.GetRequiredService<ILogger<DemoDatasetSeedTests>>());
+
+            using var after = _host.Services.CreateScope();
+            var kept = await Held(after.ServiceProvider.GetRequiredService<AppDbContext>());
+            Assert.Null(kept.Current(limit));
+            Assert.True(kept.Current(closeRule)!.Locked);
+            Assert.Equal(2, await ChangeRows());
+        }
+        finally
+        {
+            rows.Set(limit, "10", locked: false, Guid.NewGuid());
+            await rows.SaveAsync(CancellationToken.None);
+        }
+
+        Task<RegionSettingRows> Held(AppDbContext context) =>
+            RegionSettingRows.LoadAsync(context, region, [limit, closeRule], CancellationToken.None);
+        Task<int> ChangeRows() => db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(a => a.JurisdictionId == region && a.AgencyId == null && a.EventType == "RegionSettingChanged");
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
