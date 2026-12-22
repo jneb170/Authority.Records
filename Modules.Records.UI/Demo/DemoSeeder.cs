@@ -181,6 +181,15 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "Demo: the defaults of the other agencies could not be applied.");
             }
 
+            try
+            {
+                await DemoRegion.EnsureSettingsAsync(sp, jurisdiction.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: the region's settings could not be applied.");
+            }
+
             logger.LogInformation(
                 "Demo account ready: user={Email}, admin={AdminEmail}, agency={Agency}, jurisdiction={Jurisdiction}.",
                 DemoUserDefaults.Email, DemoUserDefaults.AdminEmail, agency.Name, jurisdiction.Name);
