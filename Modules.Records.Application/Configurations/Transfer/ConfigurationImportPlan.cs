@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Evidence;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
@@ -138,17 +139,25 @@ internal static partial class ConfigurationImportPlan
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
             var layers = new AgencyLayers(target, context);
+            // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
+            var delayed = SettingWaits.PlanTogether(
+                target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key)));
+                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, convertedFrom.GetValueOrDefault(setting.Key),
+                    configuration.HoldsEvidence));
 
             // Stored but absent from the file: the file means none of the agency's own.
             foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
             {
                 if (incoming.ContainsKey(stored.Key))
                     continue;
-                if (PlanAbsent(stored, target, context, currentUser) is { } row)
+                if (PlanAbsent(stored, target, context, currentUser, delayed) is { } row)
                     rows.Add(KeptWhereTheRegionsDiffer(row, document, layers));
             }
+            // At its default with a change waiting (roadmap 1.11, D27): the file means the default, so the change is withdrawn.
+            foreach (var definition in SettingWaits.Delayed.Where(d =>
+                         !incoming.ContainsKey(d.Key) && target.StoredValue(d.Key) is null && target.Waiting(d.Key) is not null))
+                rows.Add(PlanAbsent(definition, null, target, context, currentUser, delayed)!);
             LeaveOutSharedShortcuts(rows, target);
             CompareLayers(rows, document, incoming, layers, context.State, currentUser);
         }
@@ -271,7 +280,7 @@ internal static partial class ConfigurationImportPlan
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
         ExportedSetting setting, AgencySettings target, AgencyLayers layers, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
-        ExportedSetting? convertedFrom = null)
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed, ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
     {
         var definition = SettingsCatalog.Find(setting.Key);
         var current = target.StoredRows.FirstOrDefault(s => s.Key == setting.Key)?.Value;
@@ -322,6 +331,10 @@ internal static partial class ConfigurationImportPlan
                 ? Row(ImportRowKind.Unchanged, value)
                 : Row(ImportRowKind.Skipped, value, "The agency keeps its own. Choose to change the state and time zone to import it.");
         }
+        // As the set command asks (roadmap 1.11, D27): a change of state takes the state's evidence floors with it.
+        if (definition.Key == ConfigurationKeys.AgencyState && holdsEvidence && context.State.Code != target.State.Code
+            && currentUser?.HasPermission(Permissions.EvidenceManage) != true)
+            return Row(ImportRowKind.Refused, value, EvidenceStateChange.Refusal);
         if (definition.NotApplicable(context.State) is not null)
             return Row(ImportRowKind.Skipped, value, $"Not used by an agency in {context.State.Name}.");
         if (definition.Validate(setting.Value, context) is { } error)
@@ -339,6 +352,12 @@ internal static partial class ConfigurationImportPlan
                     : layers.OwnIsLockedOut(definition) ? $"{locked} It is not imported; the value your agency has is kept and not used, as now."
                     : $"{locked} It is not imported; your agency keeps the value it has.");
 
+        // What the import loosens of these waits, as it does when it is saved by hand (roadmap 1.11, D27).
+        if (delayed.TryGetValue(definition.Key, out var move))
+            return SettingWaits.Refusal(definition, move) is { } tooLong
+                ? Row(ImportRowKind.Refused, value, tooLong)
+                : Row(!move.ChangesAnything ? ImportRowKind.Unchanged : current is null ? ImportRowKind.Add : ImportRowKind.Change, value, WaitReason(move));
+
         if (current is null)
             return Row(ImportRowKind.Add, value);
         return SameStored(definition, current, value)
@@ -346,14 +365,30 @@ internal static partial class ConfigurationImportPlan
             : Row(ImportRowKind.Change, value);
     }
 
-    private static ImportRow? PlanAbsent(StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser)
-    {
-        var definition = SettingsCatalog.Find(stored.Key);
-        ImportRow Row(ImportRowKind kind, string? reason = null) =>
-            new(ConfigurationSections.Settings, stored.Key, definition?.Title, kind, stored.Value, null, reason);
+    /// <summary>What a change does to a setting whose loosening waits (roadmap 1.11, D27), or null when it takes effect at once.</summary>
+    private static string? WaitReason(SettingWaits.Move move) =>
+        move.Waiting is { } waiting
+            ? move.StartsAWait
+                ? $"What it loosens takes effect {SettingWaits.Wait.Days} days after the import; what it tightens, at once."
+                : $"A change to this value waits already and takes effect on {waiting.TakesEffectAtUtc:yyyy-MM-dd} (UTC)."
+            : move.WithdrawsAWait ? "It also withdraws the change that waits." : null;
 
-        if (definition is null)
-            return Row(ImportRowKind.Skipped, "Not a setting; left as it is. Delete it on the settings page.");
+    private static ImportRow? PlanAbsent(
+        StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed) =>
+        SettingsCatalog.Find(stored.Key) is { } definition
+            ? PlanAbsent(definition, stored.Value, target, context, currentUser, delayed)
+            : new ImportRow(ConfigurationSections.Settings, stored.Key, null, ImportRowKind.Skipped, stored.Value, null,
+                "Not a setting; left as it is. Delete it on the settings page.");
+
+    /// <param name="stored">The agency's own value; null for one at its default whose change waits.</param>
+    private static ImportRow? PlanAbsent(
+        SettingDefinition definition, string? stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed)
+    {
+        ImportRow Row(ImportRowKind kind, string? reason = null) =>
+            new(ConfigurationSections.Settings, definition.Key, definition.Title, kind, stored, null, reason);
+
         // Written by the application; an export never holds it, so its absence means nothing.
         if (definition.Scope == SettingScope.System)
             return null;
@@ -370,14 +405,16 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Skipped, "A required setting the file does not hold; kept.");
 
         if (!MayChange(definition, currentUser))
-            return KeptWithoutPermission(definition, stored.Value, target, context) is { } refusal
+            return KeptWithoutPermission(definition, stored, target, context) is { } refusal
                 ? Row(ImportRowKind.Refused, refusal)
                 : Row(ImportRowKind.Skipped, $"Changing it needs the {definition.Permission} permission.");
 
         if (MissingToMove(definition, target, null, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
 
-        return Row(ImportRowKind.ResetToDefault);
+        return delayed.TryGetValue(definition.Key, out var move)
+            ? Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move))
+            : Row(ImportRowKind.ResetToDefault);
     }
 
     /// <summary>

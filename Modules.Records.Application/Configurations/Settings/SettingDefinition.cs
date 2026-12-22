@@ -55,6 +55,14 @@ public sealed record SettingChoice(string Code, string Label);
 /// </param>
 public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles, bool NibrsCargoTheftLocked = false);
 
+/// <summary>How the loosening of a setting waits (roadmap 1.11, D27; <see cref="SettingWaits"/>).</summary>
+/// <param name="WaitingKey">The setting, the application's own, that holds the change until it takes effect.</param>
+/// <param name="KeptMeanwhile">
+/// The value in use while a change from the first value to the second waits, each as <see cref="SettingDefinition.Resolve"/> gives it:
+/// the second itself when the change loosens nothing, the first when it only loosens, and otherwise what it tightens alone.
+/// </param>
+public sealed record LooseningWait(string WaitingKey, Func<string, string, AgencySettings, string> KeptMeanwhile);
+
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
 /// shown, what it accepts, its recommended default and what the application uses for a stored value.
@@ -126,6 +134,12 @@ public sealed record SettingDefinition
 
     /// <summary>Can be changed but never unset: an unset value would silently fall back to Texas or Central time (#125).</summary>
     public bool Required { get; init; }
+
+    /// <summary>
+    /// For a setting whose loosening waits before it takes effect (roadmap 1.11, D27): what stays in use meanwhile. Null for every other
+    /// setting, whose changes take effect at once. Every path that writes one goes through <see cref="SettingWaits"/>.
+    /// </summary>
+    public LooseningWait? Loosening { get; init; }
 
     /// <summary>The law or CJIS Security Policy section that bounds the value in the state, shown beside the input; null if none.</summary>
     public Func<StateProfile, string?>? LegalBasisFor { get; init; }

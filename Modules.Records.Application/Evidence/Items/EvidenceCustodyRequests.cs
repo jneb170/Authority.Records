@@ -630,10 +630,9 @@ public sealed class RequestReclassificationHandler(
         CancellationToken cancellationToken)
     {
         var copy = item.IntakeCopy;
-        var mapping = EvidenceCategoryClasses.FromSetting(settings.Effective(ConfigurationKeys.EvidenceCategoryClasses));
         var hasDrugLines = await db.PropertyInvolvements.AnyAsync(x => x.OwnerType == item.OwnerType && x.OwnerId == item.OwnerId
             && x.PropertyItemId == item.PropertyItemId && x.DrugLines.Any(), cancellationToken);
-        return EvidenceRetentionClasses.AtIntake(named ?? EvidenceCategoryClasses.ClassOf(mapping, category), copy.PropertyDescriptionCode,
+        return EvidenceRetentionClasses.AtIntake(named ?? EvidenceCategoryClasses.ClassOf(settings.EvidenceCategoryMapping, category), copy.PropertyDescriptionCode,
             hasFirearmFields: copy.GunTypeCode is not null || copy.GunMakeCode is not null || copy.Caliber is not null || copy.BarrelLength is not null,
             hasDrugLines);
     }

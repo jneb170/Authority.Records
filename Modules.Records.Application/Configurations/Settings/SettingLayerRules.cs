@@ -123,6 +123,8 @@ public static class SettingLayerRules
             marks.Add("its rules read more of the agency than its state");
         if (d.Permission != Permissions.AdminConfig)
             marks.Add($"it is changed with {d.Permission}");
+        if (d.Loosening is not null)
+            marks.Add("its loosening waits, and a change of the region's value would reach the agency at once");
         if (MarkedByName.TryGetValue(d.Key, out var why))
             marks.Add(why);
         return marks;

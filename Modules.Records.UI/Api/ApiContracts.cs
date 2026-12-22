@@ -718,6 +718,7 @@ public sealed record EvidenceListParameters(
     bool? HeldByMe = null,
     bool? Overdue = null,
     bool? OnHold = null,
+    bool? Eligible = null,
     string? OwnerType = null,
     Guid? OwnerId = null,
     string? Sort = null,
@@ -727,7 +728,7 @@ public sealed record EvidenceListParameters(
 {
     public Modules.Records.Application.Evidence.Items.GetEvidenceItemsPageQuery ToQuery() => new(
         Status, LocationId, CustodyReason, string.IsNullOrWhiteSpace(RetentionClass) ? null : RetentionClass.Trim(), HeldByMe ?? false,
-        Overdue ?? false, OnHold ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
+        Overdue ?? false, OnHold ?? false, Eligible ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
         string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Items.EvidenceListSortFields.Intake : Sort.Trim(),
         Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
 }

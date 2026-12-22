@@ -120,7 +120,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 4b (PRs 3c, 4a, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+  (4a) and PR 7a, 1.11 PR 5a (PRs 3c, 4a, 4b, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 5 (PRs 2, 3, 4a and 4b are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
@@ -201,10 +201,10 @@ No unbuilt dependency at `b3c335b`:
   after 3a**, and its column drop one deploy after that. A PR of another item that adds a column holding a Social
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
 
-- **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 also wants 1.11 PR 4b
-  (the delayed loosening), PR 4 wants 1.11 PR 4b (`ClosedAtUtc`) and 1.6I PR 2 (the prepare list), and PR 6 needs 1.20
+- **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 uses
+  the delayed loosening and PR 4 the `ClosedAtUtc` that 1.11 PR 4b built; PR 4 also wants 1.6I PR 2 (the prepare list), and PR 6 needs 1.20
   PR 4 (4b, 4c), PR 9 and PR 10; evidence rows in PR 6 also need 1.20 PR 4d (a proposal with no packet yet) and the
-  owner's answer. It asks 1.17 PR 6 and 1.11 PR 4b and 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
+  owner's answer. It asks 1.17 PR 6 and 1.11 PR 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
   to let the `Remove` walk take its authority as a value and to give the journal entry a kind, and 1.20 PR 10 to let
   the reach suite take the act that removes as a parameter (the 1.20R specification, "Asked of other tracks"); if they
   are built otherwise, 1.20R PR 6 makes the change.
@@ -413,9 +413,9 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b |
+| [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b (built) |
 | [1.20R-pr3](1.20R-pr3.md) | the Texas schedule's floors and defaults | S to M | Opus `xhigh` |  | 1.20R PR 2; owner question 2 |
-| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b; 1.6I PR 2 |
+| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b (built); 1.6I PR 2 |
 | [1.20R-pr5](1.20R-pr5.md) | the destruction batch and its log | L | Opus `xhigh` |  | 1.20R PR 4 |
 | [1.20R-pr6](1.20R-pr6.md) | carrying a batch out | XL | Opus `xhigh` | 6a, 6b, 6c | 1.20R PR 5; 1.20 PR 4 (4b, 4c), 9 and 10; question 3 |
 | [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
@@ -424,15 +424,14 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 ### 1.11 Property and evidence custody
 
-Spec `Documents/specs/1.11-evidence-custody.md`. PR 4b is next (4a, 6, 7a, 8 and 9 are built).
+Spec `Documents/specs/1.11-evidence-custody.md`. PR 5a is next (4a, 4b, 6, 7a, 8 and 9 are built).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.11-pr4b](1.11-pr4b.md) | retention | M | Opus `xhigh` |  | 1.11 PR 4a (built); 3.11 PR 5 |
-| [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4b |
+| [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4b (built) |
 | [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |
 | [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b |
-| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4b, 5b and 7b |
+| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 5b and 7b |
 
 Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 

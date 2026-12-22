@@ -8,6 +8,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Evidence;
 using Modules.Records.Application.Hotkeys;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -55,7 +56,15 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         await EnsureRegionAllowsAsync(definition, value, agencyId, cancellationToken);
         // Saving the state the agency already has changes no floor.
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)
+        {
             await EnsureStoredValuesAllowedInAsync(StateProfile.FromConfigValue(value), agencyId, cancellationToken);
+            await KeepFormerStateAsync(StateProfile.FromConfigValue(value), jurisdictionId, agencyId, cancellationToken);
+        }
+
+        // Roadmap 1.11, D27: what a change of these settings loosens waits.
+        if (definition.Loosening is not null)
+            return await SettingWaits.SaveAsync(
+                _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), definition, value, cancellationToken);
 
         return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken);
     }
@@ -84,6 +93,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken)
     {
         EnsureHeldByAgency(SettingsCatalog.Get(key));
+        if (SettingsCatalog.Get(key).Loosening is not null)
+            throw new InvalidOperationException($"{key} is stored through {nameof(SettingWaits)}, so that what it loosens waits (roadmap 1.11, D27).");
 
         // A reset soft-deletes the row, and the unique index on (JurisdictionId, AgencyId, Key) still holds it,
         // so a deleted row is restored rather than a second one added.
@@ -112,7 +123,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     /// <summary>
     /// The legal floors follow the agency's state, so a change of state must not leave a stored value under the
     /// new state's floor (an adult age of 16 set in another state, then a move to Texas). Refused until that
-    /// setting is changed or reset first.
+    /// setting is changed or reset first. The evidence retention rules are not asked: a rule under a floor is read as the floor's,
+    /// and putting it right could take the 30 days a change of it waits (roadmap 1.11, D18 and D27).
     /// </summary>
     private async Task EnsureStoredValuesAllowedInAsync(StateProfile newState, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -132,17 +144,35 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     }
 
     /// <summary>
+    /// What a change of state asks and leaves while the agency holds evidence (roadmap 1.11, D27; <see cref="EvidenceStateChange"/>).
+    /// Saved with the state itself.
+    /// </summary>
+    private async Task KeepFormerStateAsync(StateProfile newState, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (!await EvidenceStateChange.HoldsEvidenceAsync(_dbContext, agencyId, cancellationToken))
+            return;
+        if (_currentUser?.HasPermission(Permissions.EvidenceManage) != true)
+            throw new UnauthorizedAccessException(EvidenceStateChange.Refusal);
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        await EvidenceStateChange.KeepAsync(
+            _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), settings, newState, imported: false, cancellationToken);
+    }
+
+    /// <summary>
     /// A setting may need a stricter permission than the command's <see cref="Permissions.AdminConfig"/>
     /// (<see cref="SettingDefinition.Permission"/>). Without a user context to ask, such a setting is refused. An audit
     /// setting is refused whatever the caller holds: only <c>SetAuditSettingsCommand</c> writes it (roadmap 1.4, D20), and so
-    /// is one the agency may not hold (roadmap 3.11, D4). The commands' validators refuse both first; this stops a path that
-    /// skips them.
+    /// is one the agency may not hold (roadmap 3.11, D4) and one the application keeps. The commands' validators refuse all three
+    /// first; this stops a path that skips them.
     /// </summary>
     internal static void EnsureMayChange(SettingDefinition definition, ICurrentUserContext? currentUser)
     {
         if (definition.Scope == SettingScope.Audit)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
                 SettingWrites.AuditSettingRefusal(definition.Key))]);
+        if (definition.Scope == SettingScope.System)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
+                SettingWrites.SystemSettingRefusal(definition.Key))]);
         EnsureHeldByAgency(definition);
         if (definition.Permission == Permissions.AdminConfig)
             return;

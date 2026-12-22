@@ -39,7 +39,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
             .When(x => !string.IsNullOrEmpty(x.Key))
-            .WithMessage(x => $"{x.Key} is kept by the application and can't be set by hand.");
+            .WithMessage(x => SettingWrites.SystemSettingRefusal(x.Key));
 
         // The audit log's settings are changed only through SetAuditSettingsCommand, under audit.manage (roadmap 1.4, D20).
         RuleFor(x => x.Key)
@@ -79,6 +79,10 @@ public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidato
             .WithMessage(x => $"{x.Key} is a required setting and can't be deleted. Change its value instead.");
 
         RuleFor(x => x.Key)
+            .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
+            .WithMessage(x => SettingWrites.SystemSettingRefusal(x.Key));
+
+        RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
@@ -97,6 +101,12 @@ public static class SettingWrites
     /// </summary>
     public static string AuditSettingRefusal(string key) =>
         $"{key} is an audit setting: an audit manager changes it with the audit settings, not with the agency's settings.";
+
+    /// <summary>
+    /// Why an agency settings command (set, reset, delete) does not write a setting the application keeps
+    /// (<see cref="SettingScope.System"/>): deleting one that holds a waiting change or a former state would undo what it is for.
+    /// </summary>
+    public static string SystemSettingRefusal(string key) => $"{key} is kept by the application and can't be changed by hand.";
 
     /// <summary>Whether the setting is one an agency may not hold a value of (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
     public static bool IsNotTheAgencys(string? key) =>

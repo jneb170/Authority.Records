@@ -30,7 +30,7 @@ public sealed class ResetAgencySettingCommandValidator : AbstractValidator<Reset
 
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
-            .WithMessage(x => $"{x.Key} is kept by the application and can't be reset by hand.");
+            .WithMessage(x => SettingWrites.SystemSettingRefusal(x.Key));
 
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
@@ -65,6 +65,14 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
 
         var agencyId = _tenantProvider.GetAgencyId();
         await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, SettingsCatalog.Get(request.Key), _currentUser, agencyId, cancellationToken);
+        // Roadmap 1.11, D27: going back to a looser default waits like any other loosening.
+        if (SettingsCatalog.Get(request.Key) is { Loosening: not null } delayed)
+        {
+            await SettingWaits.SaveAsync(
+                _dbContext, _tenantProvider.GetJurisdictionId(), agencyId, _tenantProvider.GetUserId(), delayed, value: null, cancellationToken);
+            return;
+        }
+
         var config = await _dbContext.AgencyConfigurations
             .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == request.Key, cancellationToken);
 

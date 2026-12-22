@@ -66,7 +66,14 @@ public sealed record AgencySettingDto(
     string? InheritedValue,
     SettingSource InheritedSource,
     RegionLock RegionLock,
-    bool StoredValueLockedOut);
+    bool StoredValueLockedOut,
+    WaitingSettingDto? Waiting = null);
+
+/// <summary>
+/// A change that has not taken effect yet (roadmap 1.11, D27): the value the application will use (its default after a reset), and
+/// from when. Saving the value in use again withdraws it.
+/// </summary>
+public sealed record WaitingSettingDto(string? Value, DateTime TakesEffectAtUtc);
 
 public sealed record UnrecognisedSettingDto(string Key, string Value);
 
@@ -194,6 +201,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
             inUse.Source, d.IsStateFloor(inUse.Value, state), changedBy,
-            inherited.Value, inherited.Source, regionLock, settings.OwnIsLockedOut(d, context));
+            inherited.Value, inherited.Source, regionLock, settings.OwnIsLockedOut(d, context),
+            settings.Waiting(d.Key) is { } waiting ? new WaitingSettingDto(d.Resolve(waiting.Value, state), waiting.TakesEffectAtUtc) : null);
     }
 }
