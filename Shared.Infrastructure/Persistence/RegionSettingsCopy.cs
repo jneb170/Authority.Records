@@ -20,7 +20,8 @@ namespace Shared.Infrastructure.Persistence;
 /// Unlike the other one-time steps, a failure stops the start (<see cref="OneTimeDataStep"/>, <c>required</c>). Every reader
 /// has moved to the rows, so starting without them would switch a region's close rules and name linking off with nobody told.
 /// A deploy then rolls back by itself, and nothing of the step is kept. What it cannot see is a change made on the previous
-/// image after it ran (a rollback, then a new deploy): that change is in the column alone, and is made again on its page.
+/// image after it ran: that change is in the column alone, and is made again on its page. It takes an image put back by hand
+/// on the newer database; <c>deploy.sh rollback</c> restores the database too, so the copy runs again with the next deploy.
 /// </para>
 /// <para>No change row: nothing changes for anyone, and the changes themselves were recorded when they were made.</para>
 /// </summary>

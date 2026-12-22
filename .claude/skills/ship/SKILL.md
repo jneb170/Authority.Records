@@ -78,9 +78,12 @@ grep -E '^(Passed!|Failed!)|^\s+Failed |Error Message:|error |Aborted|No test ma
 That prints per project the `Passed!` or `Failed!` line with its counts, and per failing test its name and first error
 lines. Read the log itself, by range, only for a failure.
 
-**Before every push**, the first one and every fix, run `python3 scripts/check-area-maps.py` and fix what it
-reports. It takes seconds; in CI its failure stops `Build & unit tests`, and every .NET test shard with it, so one
-moved line costs a whole run.
+**Before every push**, the first one and every fix, run `python3 scripts/check-area-maps.py` and
+`python3 scripts/check-cjis-evidence.py`, and fix what they report. They take seconds; in CI a failure of either stops
+`Build & unit tests`, and every .NET test shard with it, so one moved line costs a whole run. The second fails when a
+test, file or heading that the CJIS control matrix cites is renamed, and when this PR's Progress line is ticked while
+a row still waits for it: update the row in `Documents/cjis-evidence/controls.yml` for what the PR built
+(`Documents/cjis-evidence/README.md` says what a status may claim).
 
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
