@@ -31,7 +31,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Form } from '../../components/form';
 import { FieldLink } from '../../components/ReadinessChecklist';
-import { formatWallClock, formatWallDate } from '../../time/wallClock';
+import { formatWallClock, formatWallDate, wallClockParts } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   citationByNumberQuery,
@@ -52,6 +52,7 @@ import { citationNarrativeOwner } from './citationNarratives';
 import { CitationActions, type IssueProblem } from './CitationActions';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { issueTargets } from './issueTargets';
+import { StopOnRecord } from '../field-contacts/StopOnRecord';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
@@ -564,6 +565,42 @@ function CitationRecord({
               </Card>
             )}
           </Form>
+
+          {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}
+          {notDeleted() && (
+            <StopOnRecord
+              record={{
+                type: 'Citation',
+                id: citation.id,
+                fromMotorVehicleStop: citation.fromMotorVehicleStop ?? null,
+                stopDataMissing: citation.stopDataMissing ?? false,
+                needs: {
+                  time: citation.issuedAtTimeUnknown,
+                  place: !citation.locationId,
+                  // As the server reads a citation's vehicle (StopSource.VehicleAsync): a plate or a description.
+                  vehicle: ![
+                    vehicle?.plateNumber,
+                    vehicle?.modelYear,
+                    vehicle?.make,
+                    vehicle?.style,
+                    vehicle?.color,
+                  ].some(Boolean),
+                },
+                day: wallClockParts(citation.issueDate)?.date,
+                hasCharges: false,
+                officer: officer?.officerName || undefined,
+                blocked:
+                  snapshot?.nameType === 'Business'
+                    ? 'The citation names a business, which cannot be the driver of a stop.'
+                    : !snapshot && !citation.defendantNameId
+                      ? 'Add the defendant first: they are the stop’s driver.'
+                      : undefined,
+              }}
+              settings={settings}
+              isEditing={edit.editing}
+              onRecorded={() => void queryClient.invalidateQueries({ queryKey: citationKeys.all })}
+            />
+          )}
 
           {/* A citation not yet issued is edited, not corrected, so it has none. */}
           {citation.isIssued && (

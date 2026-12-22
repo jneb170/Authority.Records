@@ -108,7 +108,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             w.IssuedOn.ToDateTime(TimeOnly.MinValue))));
 
         // Field contacts (roadmap 1.17, D22): those of the reader's agency they can see, each line by what this person was to it and
-        // nobody else on it (D9). No address until the contact's screen is built (PR 8a). A contact linked to an incident on which
+        // nobody else on it (D9). A contact linked to an incident on which
         // the person has a pseudonym is withheld as a report is, since its own view shows them by it.
         var onContacts = await _db.FieldContacts
             .AsNoTracking()
@@ -131,7 +131,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         links.AddRange(onContacts.Select(c => new NameLinkDto(
             NameLinkRecordTypes.FieldContactPerson, c.Id,
             $"{c.Role} on field contact {c.RecordNumber}",
-            string.Empty,
+            $"/app/field-contacts/by-number/{c.RecordNumber}",
             DateTime.SpecifyKind(c.ContactedAtUtc.AddMinutes(c.ContactedAtOffsetMinutes), DateTimeKind.Unspecified))));
 
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an

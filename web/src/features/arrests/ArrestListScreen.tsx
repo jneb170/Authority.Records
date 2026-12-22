@@ -19,7 +19,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
-import { SelectField, TextField } from '../../components/fields';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { sameBurst, typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
@@ -35,6 +35,7 @@ import { restoreArrest } from './lifecycle';
 import { readArrestTyped, statusOptions, typedArrestList as typedList } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
+import { useAsksOfStops } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { answeringOf, describeOfficer, fromRecord } from '../incidents/officers';
 
@@ -131,6 +132,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
         <>
           <StatusBadge status={a.status} />
           {a.isFinalized && <span className={styles.final}> Final</span>}
+          {a.stopDataMissing && <span className={styles.tag}>Stop data missing</span>}
         </>
       ),
     },
@@ -194,7 +196,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the suspect text
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.status, params.from, params.to])}
+        key={JSON.stringify([params.status, params.from, params.to, params.stopDataMissing])}
         params={params}
         onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
       />
@@ -234,10 +236,10 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
 }
 
 function hasFilters(p: ArrestListParams) {
-  return Boolean(p.q || p.status || p.from || p.to);
+  return Boolean(p.q || p.status || p.from || p.to || p.stopDataMissing);
 }
 
-type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to'>;
+type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to' | 'stopDataMissing'>;
 
 /**
  * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
@@ -251,11 +253,14 @@ function Filters({
   /** `replace`: the history entry is replaced rather than pushed (a later pause in the same burst of typing). */
   onApply: (f: FilterValues, replace: boolean) => void;
 }) {
+  // Offered only where the agency's state asks for a stop's data.
+  const asksOfStops = useAsksOfStops();
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
     from: params.from,
     to: params.to,
+    stopDataMissing: params.stopDataMissing,
   });
   // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
   // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -290,7 +295,10 @@ function Filters({
     const timer = window.setTimeout(() => {
       const now = Date.now();
       setAsked({ q, byPause: true, at: now });
-      onApply({ q, status: params.status, from: params.from, to: params.to }, sameBurst(asked, now));
+      onApply(
+        { q, status: params.status, from: params.from, to: params.to, stopDataMissing: params.stopDataMissing },
+        sameBurst(asked, now),
+      );
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -302,7 +310,7 @@ function Filters({
     apply(values);
   };
   const clear = () => {
-    const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
+    const empty = { q: undefined, status: undefined, from: undefined, to: undefined, stopDataMissing: undefined };
     setValues(empty);
     setAsked({ q: undefined, byPause: false, at: 0 });
     onApply(empty, false);
@@ -336,6 +344,13 @@ function Filters({
         selectedKey={values.status ?? ''}
         onSelectionChange={(status) => setValues((v) => ({ ...v, status: status || undefined }))}
       />
+      {(asksOfStops || values.stopDataMissing) && (
+        <CheckboxField
+          label="Stop data missing"
+          isSelected={values.stopDataMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, stopDataMissing: on || undefined }))}
+        />
+      )}
       <div className={styles.filterActions}>
         <Button type="submit" variant="secondary">
           <Search aria-hidden="true" />

@@ -121,7 +121,7 @@ describe('the citation save body', () => {
       // Null with the same defendant keeps the snapshot; the SSN mask is never sent.
       atTimeOfName: null,
       refreshAtTimeOfName: false,
-      // Null keeps the answer (1.17 PR 5); the form asks it from PR 8a on.
+      // Null keeps the answer (1.17, A5).
       fromMotorVehicleStop: null,
       // Null keeps the flags.
       violationFlags: null,

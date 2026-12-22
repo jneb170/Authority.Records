@@ -84,7 +84,13 @@ import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { OfficersSection } from '../incidents/OfficersSection';
-import { arrestOfficerParts, fromRecord, toOfficersRequest, type StagedOfficer } from '../incidents/officers';
+import {
+  answeringOf,
+  arrestOfficerParts,
+  fromRecord,
+  toOfficersRequest,
+  type StagedOfficer,
+} from '../incidents/officers';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
@@ -98,6 +104,8 @@ import { photosQuery } from '../photos/photosApi';
 import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { arrestNibrsOwner } from './arrestNibrs';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
+import { StopOnRecord } from '../field-contacts/StopOnRecord';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
@@ -1043,6 +1051,7 @@ function ArrestEditor({
                   }
                 />
               </div>
+              <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" isReadOnly={!changeable} />
               {/* A record type the user cannot read is not shown at all, not as "None": that would be a false
                   statement about the arrest (the rule for every screen, 2026-11-26). */}
               <dl className={styles.facts}>
@@ -1174,6 +1183,25 @@ function ArrestEditor({
               onStage={stageLinks}
               arrestedOn={wallClockParts(typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt)?.date}
               onActivity={lock.noteActivity}
+            />
+          )}
+          {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <StopOnRecord
+              record={{
+                type: 'Arrest',
+                id: arrest.id,
+                fromMotorVehicleStop: arrest.fromMotorVehicleStop ?? null,
+                stopDataMissing: arrest.stopDataMissing ?? false,
+                // An arrest holds no vehicle.
+                needs: { time: arrest.arrestedAtTimeUnknown, place: !arrest.locationId, vehicle: true },
+                day: wallClockParts(arrest.arrestedAt)?.date,
+                hasCharges: (linkedCharges.data?.length ?? 0) > 0,
+                officer: answeringOf(fromRecord(arrest.officers))?.name,
+              }}
+              settings={settings}
+              isEditing={editing}
+              onRecorded={() => void queryClient.invalidateQueries({ queryKey: arrestKeys.all })}
             />
           )}
           {can.incidents && (

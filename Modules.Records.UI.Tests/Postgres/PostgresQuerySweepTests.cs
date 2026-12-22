@@ -1068,8 +1068,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// <summary>
     /// Field contacts (roadmap 1.17, PR 4b): the list with each filter and each date window, the deleted ones, the review queue,
     /// every seeded contact read by id and number, the contacts on each report they are linked to, a name's links and the
-    /// merge preview's count. The module is off for the demo agency until its screens merge (PR 8a), so it is switched on for
-    /// this test and back after it.
+    /// merge preview's count. The module is switched on for this test, and back after it, where the demo agency has it off.
     /// </summary>
     [PostgresFact]
     public async Task TheFieldContactQueries_RunEachFilter_TheReviewQueue_AndTheSectionsOfReports()

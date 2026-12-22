@@ -79,6 +79,7 @@ describe('a new arrest', () => {
       incidentRecordNumbers: [10011, 10022],
       primaryIncidentId: 'ia',
       locationId: null,
+      fromMotorVehicleStop: null,
     });
     expect(
       toCreateRequest(values({ timeUnknown: true, arrestedAt: '2026-11-20' }), picks(), zone, modes),
@@ -110,7 +111,7 @@ describe('a new arrest', () => {
       arrestedAtTimeUnknown: null,
       refreshAtTimeOfName: false,
       officers: null,
-      // Null keeps the answer (1.17 PR 5); the form asks it from PR 8a on.
+      // Null keeps the answer (1.17, A5).
       fromMotorVehicleStop: null,
     });
   });
@@ -144,6 +145,7 @@ describe('the form for the next arrest', () => {
       locationId: 'loc-1',
       arrestedAt: '2026-11-20T14:05',
       arrestedAtChoice: 'later' as const,
+      fromMotorVehicleStop: 'yes',
     };
     expect(nextArrestDefaults(zone, previous, Date.UTC(2026, 10, 21, 1, 0))).toEqual({
       nameId: '',
@@ -153,6 +155,8 @@ describe('the form for the next arrest', () => {
       timeUnknown: false,
       arrestedAt: '2026-11-20T14:05',
       arrestedAtChoice: 'later',
+      // The next arrest is usually from the same stop.
+      fromMotorVehicleStop: 'yes',
     });
   });
 });

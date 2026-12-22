@@ -21,6 +21,8 @@ export interface ArrestListParams {
   from?: string | undefined;
   to?: string | undefined;
   status?: string | undefined;
+  /** From a motor vehicle stop whose stop data is missing (1.17, A5). */
+  stopDataMissing?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -95,6 +97,7 @@ export const arrestListQuery = (params: ArrestListParams) =>
             arrestedFrom: params.from || undefined,
             arrestedTo: params.to || undefined,
             status: params.status || undefined,
+            stopDataMissing: params.stopDataMissing || undefined,
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -274,6 +277,7 @@ export const exportArrestList = (params: ArrestListParams) => () =>
       arrestedFrom: params.from || undefined,
       arrestedTo: params.to || undefined,
       status: params.status || undefined,
+      stopDataMissing: params.stopDataMissing || undefined,
       sort: params.sort,
       descending: params.desc,
     },
