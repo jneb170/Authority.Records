@@ -63,6 +63,7 @@ public sealed record InterfaceMessageGroupDto(
 
 /// <summary>One message in the monitor's list.</summary>
 /// <param name="BatchPosition">Its place in the file it came in; null when it came by itself.</param>
+/// <param name="Retrying">It waits because its last try met a problem on our side, and is tried again at <paramref name="NextAttemptUtc"/>.</param>
 /// <param name="CallId">The call it added, updated or came too late for, when the reader may see that call.</param>
 /// <param name="RecordWithheld">It names a record the reader may not see.</param>
 public sealed record InterfaceMessageListItemDto(
@@ -78,6 +79,7 @@ public sealed record InterfaceMessageListItemDto(
     string? Reason,
     int Tries,
     DateTime? NextAttemptUtc,
+    bool Retrying,
     Guid? CallId,
     string? CallNumber,
     bool RecordWithheld) : IAuditSubjects
@@ -240,10 +242,19 @@ internal static class InterfaceMessageReading
         (await query.Where(m => m.OutcomeReason != null).Select(m => m.OutcomeReason!).Distinct().ToListAsync(cancellationToken))
         .FirstOrDefault(r => ReasonKeyOf(r) == key);
 
-    /// <summary>A waiting message that should have been processed by <paramref name="byUtc"/>: due since then, and no try runs.</summary>
-    public static IQueryable<InterfaceMessage> LateSince(this IQueryable<InterfaceMessage> waiting, DateTime byUtc) =>
-        waiting.Where(m => m.Outcome == InterfaceMessageOutcome.Waiting && m.ProcessingStartedUtc == null
-                           && (m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc) <= byUtc);
+    /// <summary>
+    /// A waiting message that should have been processed by <paramref name="byUtc"/>: due since then, or in a try begun by then that
+    /// has not ended. None of a connection that was turned on (or put in test) later: what waited for that is only now being taken.
+    /// </summary>
+    public static IQueryable<InterfaceMessage> LateSince(this IQueryable<InterfaceMessage> waiting, IApplicationDbContext db, DateTime byUtc) =>
+        waiting.Where(m => m.Outcome == InterfaceMessageOutcome.Waiting
+                           && (m.ProcessingStartedUtc ?? m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc) <= byUtc
+                           && !db.InterfaceConnectionChanges.Any(c => c.AgencyId == m.AgencyId && c.ConnectionId == m.ConnectionId
+                                                                      && c.Kind == InterfaceConnectionChangeKinds.StatusChanged && c.ChangedAtUtc > byUtc));
+
+    /// <summary>How far back the messages of <paramref name="connections"/> are kept whole: as long as content is, test ones a week.</summary>
+    public static int DaysKept(IReadOnlyCollection<Connection> connections, int contentDays) =>
+        connections.Count > 0 && connections.All(c => c.Testing) ? Math.Min(contentDays, InterfaceMessage.TestMessagesKept.Days) : contentDays;
 
     /// <summary>
     /// The rows as the list shows them. A call is named only while the reader may see it (D11); otherwise the row says that it
@@ -270,7 +281,7 @@ internal static class InterfaceMessageReading
                 m.Id, m.ConnectionId, connections.GetValueOrDefault(m.ConnectionId)?.Name ?? string.Empty,
                 InterfaceMessageTypes.Find(m.MessageTypeKey, m.MessageTypeVersion)?.Name ?? m.MessageTypeKey, m.TestMode,
                 m.ReceivedUtc, m.BatchPosition, m.Outcome, m.HeldCause == InterfaceHeldCause.None ? null : m.HeldCause, m.OutcomeReason,
-                m.Attempts, m.NextAttemptUtc, seen, seen is { } callId ? calls[callId] : null,
+                m.Attempts, m.NextAttemptUtc, m.Outcome == InterfaceMessageOutcome.Waiting && m.Attempts > m.EarlierAttempts && m.ProcessingStartedUtc is null, seen, seen is { } callId ? calls[callId] : null,
                 RecordWithheld: records[m.Id].Any(id => !calls.ContainsKey(id)));
         }).ToList();
     }
@@ -314,7 +325,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
                 SentBack = g.Count(m => m.ProcessAgainUtc != null && (m.Attempts == m.EarlierAttempts || m.ProcessingStartedUtc != null)),
             })
             .ToListAsync(cancellationToken);
-        var late = await messages.LateSince(now.AddMinutes(-settings.NoAnswerAlertMinutes))
+        var late = await messages.LateSince(db, now.AddMinutes(-settings.NoAnswerAlertMinutes))
             .GroupBy(m => m.ConnectionId)
             .Select(g => new { ConnectionId = g.Key, Messages = g.Count() })
             .ToDictionaryAsync(g => g.ConnectionId, g => g.Messages, cancellationToken);
@@ -352,10 +363,12 @@ public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, IT
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var days = InterfaceSettings.From(settings).ContentDays;
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
-        var query = InterfaceMessageReading.Current(db, agencyId,
-            connections.Values.Where(c => request.ConnectionId is { } id ? c.Id == id : c.Status != InterfaceConnectionStatus.Retired), clock.GetUtcNow().UtcDateTime.AddDays(-days));
+        var asked = connections.Values
+            .Where(c => request.ConnectionId is { } id ? c.Id == id : c.Status != InterfaceConnectionStatus.Retired).ToList();
+        var days = InterfaceMessageReading.DaysKept(asked, InterfaceSettings.From(settings).ContentDays);
+        var query = InterfaceMessageReading.Current(db, agencyId, asked,
+            clock.GetUtcNow().UtcDateTime.AddDays(-days));
 
         query = request.View switch
         {
@@ -460,14 +473,14 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
             })
             .Where(g => g.Since <= by)
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
-        var late = await messages.LateSince(by)
+        var late = await messages.LateSince(db, by)
             .GroupBy(m => m.ConnectionId)
             .Select(g => new
             {
                 ConnectionId = g.Key,
                 Messages = g.Count(),
-                Since = g.Min(m => m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
-                Latest = g.Max(m => m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
+                Since = g.Min(m => m.ProcessingStartedUtc ?? m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
+                Latest = g.Max(m => m.ProcessingStartedUtc ?? m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
 

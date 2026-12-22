@@ -20,7 +20,7 @@ public static class InterfaceMessageApiEndpoints
             .Produces<InterfaceAlertDto>()
             .WithSummary("The live connections with a problem")
             .WithDescription("Needs interface.read. One entry per live connection with messages held, failed or not processed for longer than "
-                + "the agency's minutes before an alert, and not for more than seven days: for the menu's count and the banner. Counts only.");
+                + "the agency's minutes before an alert, and not longer than its days in the alert: for the menu's count and the banner. Counts only.");
 
         connections.MapGet("/{id:guid}/traffic", (Guid id, DateOnly from, DateOnly to, bool? byHour, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceTrafficQuery(id, from, to, byHour ?? false), ct))
@@ -85,7 +85,7 @@ public static class InterfaceMessageApiEndpoints
             .ProducesValidationProblem()
             .WithSummary("Process every message of one cause again")
             .WithDescription("Needs interface.replay. The group is one of GET /interfaces/messages/groups, by its connectionId, outcome, heldCause and "
-                + "reasonKey. The oldest go first, 5,000 at most: left says how many are still to send. Those whose content is no longer kept stay "
+                + "reasonKey. Those never sent back go first, then the oldest, 5,000 at most: left says how many are still to send. Those whose content is no longer kept stay "
                 + "as they are. Refused for a connection that is not receiving (interface.message.connection).");
     }
 

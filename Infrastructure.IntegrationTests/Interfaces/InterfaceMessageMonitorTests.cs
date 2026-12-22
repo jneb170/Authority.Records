@@ -88,7 +88,11 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         Assert.All(listed.Items, i => Assert.Equal((codes.Reason, false, (Guid?)null), (i.Reason, i.RecordWithheld, i.CallId)));
 
         // Not mended: each goes round once and is held for the same cause, with its history kept.
+        var version = await VersionAsync(connection.Id);
         Assert.Equal(new InterfaceProcessAgainDto(2, 0), await Send(Again(codes)));
+        // The connection is as it was: whoever has its page open may still pause it.
+        Assert.Equal(version, await VersionAsync(connection.Id));
+        Assert.Null((await Send(new GetInterfaceMessageQuery(listed.Items[0].Id)))!.Summary);
         var waiting = Assert.Single(await GroupsAsync(), g => g.Outcome == InterfaceMessageOutcome.Waiting);
         Assert.Equal((2, 0, 0, 2, (string?)null), (waiting.Messages, waiting.Retrying, waiting.Late, waiting.SentBack, waiting.ReasonKey));
         await using (var db = CreateDb())
@@ -121,6 +125,52 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         // Asked again by someone who had not seen it clear: nothing to do, and no error.
         Assert.Equal(new InterfaceProcessAgainDto(0, 0), await Send(Again(codes)));
         Assert.Equal(0, (await Send(new GetInterfaceMessagesPageQuery(ReasonKey: codes.ReasonKey))).TotalCount);
+    }
+
+    private async Task<long> VersionAsync(Guid connectionId)
+    {
+        await using var db = CreateDb();
+        return await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.Id == connectionId).Select(c => c.Version).SingleAsync();
+    }
+
+    /// <summary>
+    /// A message first held for something else counts on the list of codes when it is held for one after "process again", and the
+    /// value stays on the list for as long as what the message carried is kept.
+    /// </summary>
+    [Fact]
+    public async Task A_code_first_met_when_processed_again_is_listed_with_every_message_it_holds_up()
+    {
+        async Task<(int TimesHeld, DateTime? LastHeldUtc)> ListedAsync()
+        {
+            await using var db = CreateDb();
+            var entry = await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().AsNoTracking().SingleAsync(e => e.TheirValue == "777");
+            return (entry.TimesHeld, entry.LastHeldUtc);
+        }
+
+        var connection = await DispatchAsync();
+        await PutLiveAsync(connection.Id, Lines.Where(l => l.To != CallForServiceMessage.Officer).ToList());
+        await ImportAsync(connection, new Row("L-1") { Badge = "777", Received = "yesterday" });
+        var first = Now;
+        await ImportAsync(connection, new Row("L-2") { Badge = "777", Received = "yesterday" });
+        var second = Now;
+        AsAdmin();
+        await PutLiveAsync(connection.Id, Lines);
+        Time.Advance(TimeSpan.FromDays(1));
+        var held = (await PageAsync(InterfaceMessageView.NeedsPerson)).Items.OrderBy(i => i.ReceivedUtc).ToList();
+        Assert.Equal([first, second], held.Select(h => h.ReceivedUtc));
+        await Send(new ProcessInterfaceMessageAgainCommand(held[0].Id));
+        await WorkAsync();
+        Assert.Equal((1, (DateTime?)first), await ListedAsync());
+        AsAdmin();
+        await Send(new ProcessInterfaceMessageAgainCommand(held[1].Id));
+        await WorkAsync();
+        Assert.Equal((2, (DateTime?)second), await ListedAsync());
+
+        // And once more for the same: neither counts again.
+        AsAdmin();
+        Assert.Equal(2, (await Send(Again(Assert.Single(await GroupsAsync())))).Messages);
+        await WorkAsync();
+        Assert.Equal((2, (DateTime?)second), await ListedAsync());
     }
 
     private static ProcessInterfaceMessageGroupAgainCommand Again(InterfaceMessageGroupDto group) =>
@@ -188,7 +238,12 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         AsAdmin();
         var group = Assert.Single(await GroupsAsync());
         Assert.True(group.TestMode);
-        var held = Assert.Single((await PageAsync()).Items);
+        var page = await PageAsync();
+        var held = Assert.Single(page.Items);
+        // Not the agency's 90 days: the page and the days say so.
+        Assert.Equal(7, page.Days);
+        var today = DateOnly.FromDateTime(Now);
+        Assert.InRange(today.DayNumber - (await Send(new GetInterfaceTrafficQuery(connection.Id, today, today))).ListedFrom.DayNumber, 6, 7);
         var detail = (await Send(new GetInterfaceMessageQuery(held.Id)))!;
         // Test messages are deleted after seven days, whatever the agency keeps.
         Assert.Equal(held.ReceivedUtc.AddDays(7), detail.ContentKeptUntilUtc);
@@ -225,6 +280,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         AsAdmin();
         var retrying = Assert.Single(await GroupsAsync());
         Assert.Equal((InterfaceMessageOutcome.Waiting, 1, 1), (retrying.Outcome, retrying.Messages, retrying.Retrying));
+        Assert.True(Assert.Single((await PageAsync()).Items).Retrying);
         for (var i = 0; i < 2; i++)
         {
             Time.Advance(TimeSpan.FromHours(1));
@@ -525,6 +581,38 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         await ChangeAsync(connection, c => c.Pause(UserA, Now));
         Assert.Equal((0, "The connection is paused. Turn it on first."), (Assert.Single(await GroupsAsync()).Late, Assert.Single(await GroupsAsync()).WhyNot));
         Assert.Empty((await Send(new GetInterfaceAlertQuery())).Problems);
+
+        // On again, long after: it is only now being taken, so nothing has stopped until the minutes are over again.
+        Time.Advance(TimeSpan.FromHours(5));
+        await ChangeAsync(connection, c => c.Activate(
+            new InterfaceActivation(false, InterfaceDestinationKind.OwnSystem, false, false, false, UserA, DateOnly.FromDateTime(Now), Now)));
+        Assert.Equal(0, Assert.Single(await GroupsAsync()).Late);
+        Assert.Empty((await Send(new GetInterfaceAlertQuery())).Problems);
+        Time.Advance(TimeSpan.FromMinutes(31));
+        Assert.Equal(1, Assert.Single(await GroupsAsync()).Late);
+        Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems);
+    }
+
+    /// <summary>A server that stops while it tries a message leaves it taken: that is no message on its way.</summary>
+    [Fact]
+    public async Task A_try_that_never_ends_is_late_too()
+    {
+        AsAdmin();
+        await SetAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "30");
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live);
+        var receipt = await ReceiveAsync(connection);
+        Time.Advance(TimeSpan.FromHours(1));
+        await using (var db = CreateDb())
+        {
+            (await db.InterfaceMessages.SingleAsync(m => m.Id == receipt.MessageId)).Claim(Now, 10);
+            using var engine = InterfaceEngineWork.Begin();
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(0, Assert.Single(await GroupsAsync()).Late);
+        Assert.False(Assert.Single((await PageAsync()).Items).Retrying);
+        Time.Advance(TimeSpan.FromMinutes(30));
+        Assert.Equal(1, Assert.Single(await GroupsAsync()).Late);
+        Assert.Equal(1, Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems).NotProcessed);
     }
 
     /// <summary>Counted on the agency's calendar, which is hours behind the UTC one the messages are stored in.</summary>

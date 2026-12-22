@@ -71,8 +71,11 @@ internal static class InterfaceMessagesAgain
     {
         var connection = (await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken)).GetValueOrDefault(connectionId)
                          ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
-        return connection.WhyNotAgain is { } why ? throw new DomainException("interface.message.connection", why) : connection;
+        return Receiving(connection);
     }
+
+    public static InterfaceMessageReading.Connection Receiving(InterfaceMessageReading.Connection connection) =>
+        connection.WhyNotAgain is { } why ? throw new DomainException("interface.message.connection", why) : connection;
 }
 
 public sealed class ProcessInterfaceMessageAgainHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
@@ -97,7 +100,10 @@ public sealed class ProcessInterfaceMessageGroupAgainHandler(IApplicationDbConte
     public async Task<InterfaceProcessAgainDto> Handle(ProcessInterfaceMessageGroupAgainCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var connection = await InterfaceMessagesAgain.ReceivingAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        // Read to be changed before anything else is, so whatever happens to it from here on (a pause) is a conflict.
+        var row = await db.InterfaceConnections.FirstOrDefaultAsync(c => c.Id == request.ConnectionId && c.AgencyId == agencyId, cancellationToken)
+                  ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
+        var connection = InterfaceMessagesAgain.Receiving(new InterfaceMessageReading.Connection(row.Id, row.Name, row.Status));
         var testing = connection.Testing;
         var cause = request.HeldCause ?? InterfaceHeldCause.None;
         var group = db.InterfaceMessages.Where(m =>
@@ -113,11 +119,12 @@ public sealed class ProcessInterfaceMessageGroupAgainHandler(IApplicationDbConte
             .OrderBy(m => m.ProcessAgainUtc != null).ThenBy(m => m.ProcessAgainUtc)
             .ThenBy(m => m.ReceivedUtc).ThenBy(m => m.BatchPosition ?? 0).ThenBy(m => m.Id)
             .Take(InterfaceMessagesAgain.MostAtOnce).ToListAsync(cancellationToken);
+        if (messages.Count == 0)
+            return new InterfaceProcessAgainDto(0, 0); // Gone since the reason was read.
         var (userId, now) = (tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         foreach (var message in messages)
             message.ProcessAgain(userId, now);
         // Its audit row: the connection, the cause and how many, which the request's own row cannot say. Each message keeps who and when.
-        var row = await db.InterfaceConnections.FirstAsync(c => c.Id == connection.Id && c.AgencyId == agencyId, cancellationToken);
         row.MessagesSentBack(testing, request.Outcome, cause, messages.Count);
         db.TouchConcurrencyToken(row);
         await db.SaveChangesAsync(cancellationToken);

@@ -482,6 +482,7 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         Outcome = InterfaceMessageOutcome.Waiting;
         HeldCause = InterfaceHeldCause.None;
         OutcomeReason = null;
+        Summary = null; // It says what the last try made of it.
         ProcessedUtc = null;
         NextAttemptUtc = null;
         EarlierAttempts = Attempts;

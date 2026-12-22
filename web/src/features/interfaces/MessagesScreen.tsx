@@ -33,6 +33,7 @@ import {
   groupKey,
   groupTitle,
   messageCount,
+  mostAtOnce,
   messageGroupsQuery,
   messageListQuery,
   messageQuery,
@@ -165,7 +166,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
   /** One message: its own page follows with this one, since both show the same read. */
   const lookAtMessage = (id: string) => async (): Promise<Notice | undefined> => {
     const { message } = await queryClient.fetchQuery({ ...messageQuery(id), staleTime: 0 });
-    if (message.outcome === 'Waiting' && !message.nextAttemptUtc) return undefined;
+    if (message.outcome === 'Waiting' && !message.retrying) return undefined;
     return {
       title: message.outcome === 'Waiting' ? 'The message has been tried.' : 'The message has been worked through.',
       text: whatHappened(message),
@@ -205,6 +206,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
   };
 
   const chosen = connections.data?.find((c) => c.id === search.connection);
+  const shown = chosen ? [chosen] : (connections.data ?? []).filter((c) => c.status !== 'Retired');
+  const isTesting = shown.length > 0 && shown.every((c) => inTestMode(c.status));
   const shownGroups = groups.data ?? [];
   const cause = shownGroups.find((g) => g.reasonKey === search.reason && g.heldCause === (search.cause ?? null));
   const narrowed = [
@@ -436,7 +439,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           )}
           {list.data && (
             <p className={styles.note}>
-              Messages of the last {list.data.days} days: as long as your agency keeps what they carried.
+              Messages of the last {list.data.days} days: as long as{' '}
+              {isTesting ? 'test messages are kept' : 'your agency keeps what they carried'}.
             </p>
           )}
         </Tabs>
@@ -444,7 +448,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
 
       <ConfirmDialog
         isOpen={asking !== undefined}
-        title={asking ? `Process ${messageCount(asking.canProcessAgain)} again?` : ''}
+        title={asking ? `Process ${messageCount(Math.min(asking.canProcessAgain, mostAtOnce))} again?` : ''}
         confirmLabel="Process again"
         cancelLabel="Not now"
         confirmVariant="primary"
@@ -455,6 +459,12 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           They go through with the fields and codes as they are matched now. What still cannot be used is held again,
           and nothing is added twice.
         </p>
+        {asking && asking.canProcessAgain > mostAtOnce && (
+          <p>
+            {count(mostAtOnce)} go at once. The other {count(asking.canProcessAgain - mostAtOnce)} are left for the next
+            time.
+          </p>
+        )}
         {asking && asking.canProcessAgain < asking.messages && (
           <p>
             {messageCount(asking.messages - asking.canProcessAgain)} cannot go: what they carried is no longer kept.
@@ -551,7 +561,7 @@ function GroupCard({
           {!isWaiting && mayReplay && g.canProcessAgain > 0 && (
             <Button isPending={isSending} isDisabled={isBusy && !isSending} onPress={onAsk}>
               <RotateCcw aria-hidden="true" />
-              Process {count(g.canProcessAgain)} again
+              Process {count(Math.min(g.canProcessAgain, mostAtOnce))} again
             </Button>
           )}
           {isWaiting && !g.whyNot && (

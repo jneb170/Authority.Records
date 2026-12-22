@@ -338,12 +338,13 @@ public sealed class InterfaceConnectionTests
             connection.MessagesSentBack(true, InterfaceMessageOutcome.Held, InterfaceHeldCause.UnmatchedCode, 0));
         Assert.Empty(connection.DomainEvents);
 
-        var changes = connection.Changes.Count;
+        var (changes, version) = (connection.Changes.Count, connection.Version);
         connection.MessagesSentBack(true, InterfaceMessageOutcome.Held, InterfaceHeldCause.UnmatchedCode, 23);
         var sent = Assert.IsType<InterfaceMessagesSentBackDomainEvent>(Assert.Single(connection.DomainEvents));
         Assert.Equal((connection.Id, connection.AgencyId, true, InterfaceHeldCause.UnmatchedCode, 23),
             (sent.ConnectionId, sent.AgencyId, sent.TestMode, sent.HeldCause, sent.Messages));
-        Assert.Equal(changes, connection.Changes.Count);
+        Assert.Equal((changes, version), (connection.Changes.Count, connection.Version));
+        Assert.Equal((connection.Id, version), (sent.AggregateId, sent.AggregateVersion));
     }
 
     [Fact]

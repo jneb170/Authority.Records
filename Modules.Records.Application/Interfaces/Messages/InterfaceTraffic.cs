@@ -23,7 +23,7 @@ public sealed record InterfaceTrafficRowDto(
 
 /// <summary>What a connection received over some days. Days and hours with no message are left out.</summary>
 /// <param name="TestMode">The counts are of test messages: the connection is in set-up or test.</param>
-/// <param name="ListedFrom">The first day whose messages the monitor still lists, all of them; earlier days are counts only.</param>
+/// <param name="ListedFrom">The first day whose messages the monitor still lists, all of them; earlier days are counts only, and in test not even that.</param>
 public sealed record InterfaceTrafficDto(bool TestMode, DateOnly From, DateOnly To, DateOnly ListedFrom, IReadOnlyList<InterfaceTrafficRowDto> Rows);
 
 /// <summary>
@@ -91,7 +91,7 @@ public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenant
                     Of(InterfaceMessageOutcome.Held), Of(InterfaceMessageOutcome.Failed), Of(InterfaceMessageOutcome.Waiting));
             })
             .ToList();
-        var listedSince = clock.GetUtcNow().UtcDateTime.AddDays(-InterfaceSettings.From(settings).ContentDays);
+        var listedSince = clock.GetUtcNow().UtcDateTime.AddDays(-InterfaceMessageReading.DaysKept([connection], InterfaceSettings.From(settings).ContentDays));
         return new InterfaceTrafficDto(connection.Testing, request.From, request.To,
             DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(listedSince, zone)).AddDays(1), rows);
     }

@@ -63,10 +63,13 @@ function Traffic({
   const go = (next: TrafficSearch) => void navigate({ search: next, resetScroll: false });
   const hourOf = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
   const lines = query.data ? (byHour ? query.data.rows : everyDay(query.data.rows, from, to, today)) : [];
+  /** Test messages are deleted after some days: such a day has no count, which is not none. */
+  const isGone = (l: TrafficLine) =>
+    l.received === 0 && query.data !== undefined && query.data.testMode && l.day < query.data.listedFrom;
   const number = (id: string, header: string, value: (l: TrafficLine) => number): DataColumn<TrafficLine> => ({
     id,
     header,
-    cell: (l) => count(value(l)),
+    cell: (l) => (isGone(l) ? '–' : count(value(l))),
     align: 'end',
     width: 6,
   });
@@ -96,7 +99,8 @@ function Traffic({
     {
       id: 'type',
       header: 'Kind',
-      cell: (l) => l.messageType ?? <span className={styles.none}>None received</span>,
+      cell: (l) =>
+        l.messageType ?? <span className={styles.none}>{isGone(l) ? 'No longer kept' : 'None received'}</span>,
       width: 10,
     },
     number('received', 'Received', (l) => l.received),

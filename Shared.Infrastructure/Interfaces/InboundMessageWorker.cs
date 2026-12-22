@@ -457,14 +457,14 @@ public sealed class InboundMessageWorker(
     /// </summary>
     /// <param name="message">
     /// The message that was held. One that repeats a message held for the same values is not counted twice: each value stays listed,
-    /// or is listed again. One processed again and held again (1G.0 PR 9) counted when it was first held, so a value already listed
-    /// stays as it is: kept no longer than the content of the messages that carried it (D32).
+    /// or is listed again. One processed again (1G.0 PR 9) counts unless a try before held it for the same: that is, with the same
+    /// mapping version or for the same reason. It lists the value as of the day it was received, so that the value is kept as long as
+    /// what the message carried, and no longer (D32).
     /// </param>
     private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, InterfaceMessage message,
         CancellationToken cancellationToken)
     {
         var repeat = message.Outcome == InterfaceMessageOutcome.Duplicate;
-        var again = message.ProcessAgainUtc is not null;
         try
         {
             using var scope = services.CreateScope();
@@ -475,7 +475,17 @@ public sealed class InboundMessageWorker(
 
             var lists = unmatched.Select(v => v.ListKey).Distinct(StringComparer.Ordinal).ToList();
             var entries = await CrosswalkEntries(db, connection, lists).ToListAsync(cancellationToken);
-            var now = time.GetUtcNow().UtcDateTime;
+            var heldAt = time.GetUtcNow().UtcDateTime;
+            var counted = repeat;
+            if (message.ProcessAgainUtc is not null)
+            {
+                heldAt = message.ReceivedUtc;
+                var held = await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == message.Id).SelectMany(m => m.AttemptHistory)
+                    .Where(a => a.Result == InterfaceAttemptResult.Held)
+                    .Select(a => new { a.Number, a.MappingVersion, a.Reason }).ToListAsync(cancellationToken);
+                counted |= held.Find(a => a.Number == message.Attempts) is { } last
+                           && held.Exists(a => a.Number < last.Number && (a.MappingVersion == last.MappingVersion || a.Reason == last.Reason));
+            }
             var seen = new HashSet<(string, string)>();
             foreach (var value in unmatched)
             {
@@ -483,8 +493,8 @@ public sealed class InboundMessageWorker(
                     continue;
                 if (entries.FirstOrDefault(e => e.ListKey == value.ListKey && e.MatchKey == match) is { } entry)
                 {
-                    if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet && !again)
-                        entry.Held(now, repeat);
+                    if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet)
+                        entry.Held(heldAt, counted);
                     continue;
                 }
                 if (entries.Count(e => e.ListKey == value.ListKey && e.Disposition == InterfaceCrosswalkDisposition.NoneYet) >= UnmatchedListCap)
@@ -495,7 +505,7 @@ public sealed class InboundMessageWorker(
                     continue;
                 }
                 var added = InterfaceCrosswalkEntry.Unmatched(connection.JurisdictionId, connection.AgencyId, InterfaceCrosswalkOwnerKind.Connection,
-                    connection.Id, value.ListKey, value.TheirValue, now);
+                    connection.Id, value.ListKey, value.TheirValue, heldAt);
                 entries.Add(added);
                 db.InterfaceCrosswalkEntries.Add(added);
             }

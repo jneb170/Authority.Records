@@ -215,12 +215,15 @@ export const viewLabels: Record<MessageView, string> = {
   All: 'All',
 };
 
+/** The most messages of one cause the server sends back at once (`MostAtOnce`); its answer says how many are left. */
+export const mostAtOnce = 5_000;
+
 /** What became of one message, in a word or two for the list. */
 export const outcomeLabels: Record<Outcome, string> = {
   Waiting: 'Waiting',
   Duplicate: 'Repeat',
   Stored: 'Added or updated',
-  Suggested: 'To review',
+  Suggested: 'Sent to review',
   Superseded: 'Older than ours',
   Held: 'Held',
   Failed: 'Failed',
@@ -229,20 +232,21 @@ export const outcomeLabels: Record<Outcome, string> = {
 };
 
 /** What became of one message, in a sentence; the server's own reason follows it where there is one. */
-export function whatHappened(m: Pick<MessageItem, 'outcome' | 'heldCause' | 'tries' | 'nextAttemptUtc'>): string {
+export function whatHappened(m: Pick<MessageItem, 'outcome' | 'heldCause' | 'retrying' | 'nextAttemptUtc'>): string {
   switch (m.outcome) {
     case 'Held':
       return `It is held: ${causeText(m.heldCause)}.`;
     case 'Failed':
       return 'It failed because of a problem on our side.';
     case 'Waiting':
+      if (m.retrying) return 'A problem on our side stopped the last try. It is tried again by itself.';
       return m.nextAttemptUtc
-        ? 'A problem on our side stopped the last try. It is tried again by itself.'
+        ? 'It waits for an earlier message that carries the same.'
         : 'It waits to be worked through.';
     case 'Stored':
       return 'It added a call, or brought one up to date.';
     case 'Suggested':
-      return 'It was stored, and something in it waits for review.';
+      return 'It was stored, and something in it was sent to the review queue.';
     case 'Superseded':
       return 'It is older than what the other system has sent since, so it changed nothing.';
     case 'Duplicate':

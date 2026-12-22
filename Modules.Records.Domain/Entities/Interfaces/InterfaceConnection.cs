@@ -295,13 +295,13 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
 
     /// <summary>
     /// Says that a person had <paramref name="messages"/> of its held or failed messages processed again together (PR 9): one audit
-    /// row with the cause and how many. It changes nothing of the connection: the caller marks its row changed, so that the row is
-    /// saved, and a pause at the same moment is a conflict.
+    /// row with the cause and how many. It changes nothing of the connection, its version neither: the caller marks its row changed, so
+    /// that the event is saved, and a pause at the same moment is a conflict.
     /// </summary>
     public void MessagesSentBack(bool testMode, InterfaceMessageOutcome outcome, InterfaceHeldCause cause, int messages)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(messages, 1);
-        AddDomainEvent(new InterfaceMessagesSentBackDomainEvent(Id, AgencyId, Name, testMode, outcome, cause, messages));
+        AddEventWithoutChange(new InterfaceMessagesSentBackDomainEvent(Id, AgencyId, Name, testMode, outcome, cause, messages));
     }
 
     /// <summary>A connection is never deleted (D2): retire it instead.</summary>

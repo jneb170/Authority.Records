@@ -95,6 +95,7 @@ const item = (change: Partial<MessageItem> = {}): MessageItem => ({
   reason: 'Officer: a code has no answer yet.',
   tries: 1,
   nextAttemptUtc: null,
+  retrying: false,
   callId: null,
   callNumber: null,
   recordWithheld: false,
@@ -417,6 +418,25 @@ it('follows one message to its own end, whatever else waits', async () => {
   expect(screen.getByText('It added a call, or brought one up to date.')).toBeInTheDocument();
 });
 
+it('tells a message that waits for its twin from one that met a problem on our side', async () => {
+  const waits = { outcome: 'Waiting', heldCause: null, reason: null, nextAttemptUtc: '2026-12-21T18:05:00' } as const;
+  opened = message({}, { ...waits, tries: 0 });
+  const first = monitor({ item: item().id });
+  expect(await screen.findByText('It waits for an earlier message that carries the same.')).toBeInTheDocument();
+  first.unmount();
+  opened = message({}, { ...waits, retrying: true });
+  monitor({ item: item().id });
+  expect(await screen.findByText(/^A problem on our side stopped the last try\./)).toBeInTheDocument();
+});
+
+it('asks for no more than go at once, and says how many are left', async () => {
+  groups = [[group({ messages: 7_000, canProcessAgain: 7_000 })]];
+  monitor();
+  await userEvent.click(await screen.findByRole('button', { name: 'Process 5,000 again' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Process 5,000 messages again?' });
+  expect(dialog).toHaveTextContent('5,000 go at once. The other 2,000 are left for the next time.');
+});
+
 it('reads a message again when processing it was refused, so the button does not stay', async () => {
   monitor({ item: item().id });
   const drawer = await screen.findByRole('dialog');
@@ -505,6 +525,14 @@ describe('messages by day', () => {
     expect(await screen.findByText('6 test messages received')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See the messages of Jan 5, 2026' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'See the messages of Jan 4, 2026' })).toBeNull();
+    expect(screen.queryByText('No longer kept')).toBeNull();
+  });
+
+  it('does not say that none came on a day whose test messages are deleted', async () => {
+    traffic.mockReturnValue({ testMode: true, from: '', to: '', listedFrom: '2026-01-05', rows: [] });
+    days({ from: '2026-01-04', to: '2026-01-05' });
+    expect(await screen.findByText('No longer kept')).toBeInTheDocument();
+    expect(screen.getAllByText('None received')).toHaveLength(1);
   });
 
   it('shows one day by the hour', async () => {
