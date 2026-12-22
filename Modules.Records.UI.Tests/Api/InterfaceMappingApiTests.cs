@@ -62,6 +62,9 @@ public sealed class InterfaceMappingApiTests(ApiTestHost host) : IClassFixture<A
         var mappingId = draft.GetProperty("version").GetProperty("id").GetGuid();
         Assert.Equal($"{Connections}/{id}/mappings/{mappingId}", draftResponse.Headers.Location?.OriginalString);
         Assert.Equal("Draft", draft.GetProperty("version").GetProperty("status").GetString());
+        Assert.Equal(2, draft.GetProperty("sample").GetProperty("itemCount").GetInt32());
+        var occurred = draft.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("key").GetString() == "occurred");
+        Assert.Equal(("Instant", "DateTime"), (occurred.GetProperty("kind").GetString(), Assert.Single(occurred.GetProperty("changes").EnumerateArray()).GetString()));
 
         // The suggested lines, as the editor would take them.
         var lines = suggested.Select(l => JsonSerializer.Deserialize<JsonElement>(l.GetRawText())).ToList();
@@ -76,6 +79,7 @@ public sealed class InterfaceMappingApiTests(ApiTestHost host) : IClassFixture<A
         var preview = await JsonAsync(await admin.GetAsync($"{Connections}/{id}/mappings/{mappingId}/preview"));
         Assert.Equal(("Held", "UnmatchedCode", 2), (preview.GetProperty("outcome").GetString(), preview.GetProperty("heldCause").GetString(),
             preview.GetProperty("itemCount").GetInt32()));
+        Assert.Equal("P7", Assert.Single(preview.GetProperty("unmatchedCodes").EnumerateArray()).GetProperty("theirValue").GetString());
         var kind = preview.GetProperty("items")[0].GetProperty("values").EnumerateArray().Single(v => v.GetProperty("field").GetString() == "kind");
         Assert.Equal(("urgent", "Given"), (kind.GetProperty("value").GetString(), kind.GetProperty("state").GetString()));
 

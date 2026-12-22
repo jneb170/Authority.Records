@@ -90,6 +90,24 @@ public sealed record InterfaceMappingLineDto(
         _ => throw new InvalidOperationException("A change outside the fixed list."),
     };
 
+    /// <summary>The changes that can make <paramref name="field"/>, in the list's order, as <see cref="InterfaceMappingRunner.KindProblem"/> decides.</summary>
+    public static IReadOnlyList<InterfaceMappingChangeKind> KindsFor(InterfaceMessageField field) =>
+        OneOfEach.Where(c => InterfaceMappingRunner.KindProblem(field, c.Change) is null).Select(c => c.Kind).ToList();
+
+    /// <summary>A change of each kind, for asking which fields it suits; what it reads does not matter.</summary>
+    private static readonly IReadOnlyList<(InterfaceMappingChangeKind Kind, InterfaceMappingChange Change)> OneOfEach =
+        new InterfaceMappingChange[]
+        {
+            new InterfaceCopyChange("a"),
+            new InterfaceCombineChange(["a", "b"], " "),
+            new InterfaceSplitChange("a", ",", 1, null, null),
+            new InterfaceDateTimeChange("a", InterfaceDatePattern.Iso8601, null),
+            new InterfaceUnitsChange("a", InterfaceUnitConversion.FeetAndInchesToInches),
+            new InterfaceCaseAndSpacingChange("a", InterfaceLetterCase.Upper, false, false),
+            new InterfaceConstantChange(null, "a"),
+            new InterfaceCrosswalkChange("a"),
+        }.Select(c => (Of(new InterfaceMappingLine("a", c)).Change, c)).ToList();
+
     private static DomainException Refused(string message) => new("interface.mapping.lines", message + ".");
 }
 
@@ -110,14 +128,37 @@ public sealed record InterfaceMappingSummaryDto(
     long Revision);
 
 /// <summary>
+/// One of our fields in a mapping's message type, as the field mapper shows it (PR 7). <paramref name="RequiredWith"/> is the key
+/// of the field that needs this one. A code's list is named by <paramref name="CodeListKey"/>, its crosswalk's key;
+/// <paramref name="Codes"/> holds a fixed list's codes (what a constant may be) and is empty for an agency's own list.
+/// <paramref name="Changes"/> are the changes of the fixed list that can make it.
+/// </summary>
+public sealed record InterfaceMappingFieldDto(
+    string Key,
+    string Name,
+    InterfaceFieldKind Kind,
+    bool Required,
+    string? RequiredWith,
+    int MaxLength,
+    int? Minimum,
+    int? Maximum,
+    string? CodeListKey,
+    IReadOnlyList<InterfaceCodeDto> Codes,
+    IReadOnlyList<InterfaceMappingChangeKind> Changes);
+
+/// <summary>
 /// One version with its lines. <paramref name="BeforeLive"/> lists, in plain words, what stands between a draft and going
-/// live (empty for a version that is not a draft, or a draft ready to go).
+/// live (empty for a version that is not a draft, or a draft ready to go). <paramref name="Fields"/> are our fields in its
+/// message type (empty when this release no longer has the type). <paramref name="Sample"/> is the message type's stored sample
+/// by size and count, null when none is stored: nothing of what it holds.
 /// </summary>
 public sealed record InterfaceMappingDto(
     InterfaceMappingSummaryDto Version,
     IReadOnlyList<InterfaceMappingLineDto> Lines,
     IReadOnlyList<string> BeforeLive,
-    bool SecondPersonRequired);
+    bool SecondPersonRequired,
+    IReadOnlyList<InterfaceMappingFieldDto> Fields,
+    InterfaceMappingSampleSummaryDto? Sample);
 
 /// <summary>The versions of the connection's mappings, newest first in each message type.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
@@ -331,19 +372,29 @@ public sealed class GetInterfaceMappingHandler(
         var summary = (await InterfaceMappingRules.SummariesAsync([mapping], users, cancellationToken))[0];
         var lines = mapping.Lines;
 
+        var type = InterfaceMessageTypes.Find(mapping.MessageTypeKey, mapping.MessageTypeVersion);
         IReadOnlyList<string> beforeLive = [];
         if (mapping.Status == InterfaceMappingStatus.Draft)
         {
-            var type = InterfaceMessageTypes.Find(mapping.MessageTypeKey, mapping.MessageTypeVersion);
             var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State);
             beforeLive = connection.Status == InterfaceConnectionStatus.Retired ? ["the connection is retired"]
                 : type is null || connector is null || !InterfaceMappingRules.MappedTypes(connector).Contains(type)
                     ? ["its connector no longer receives this message type"]
                     : InterfaceMappingRunner.Problems(type, lines, toGoLive: true);
         }
+        // The size, the count and who uploaded it, never the content: opening that takes interface.content.
+        var sample = await db.InterfaceMappingSamples.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId
+                                      && s.MessageTypeKey == mapping.MessageTypeKey && s.MessageTypeVersion == mapping.MessageTypeVersion, cancellationToken);
         return new InterfaceMappingDto(summary, lines.Select(InterfaceMappingLineDto.Of).ToList(), beforeLive,
-            InterfaceConnectionRules.SecondPersonRequired(settings));
+            InterfaceConnectionRules.SecondPersonRequired(settings), type?.Fields.Select(FieldOf).ToList() ?? [],
+            sample is null ? null : await InterfaceMappingSampleRules.SummaryAsync(sample, users, cancellationToken));
     }
+
+    private static InterfaceMappingFieldDto FieldOf(InterfaceMessageField f) => new(
+        f.Key, f.Name, f.Kind, f.Required, f.RequiredWith, f.MaxLength, f.Minimum, f.Maximum, f.CodeList?.Key,
+        f.CodeList?.Codes.Select(c => new InterfaceCodeDto(c.Value, c.Label)).ToList() ?? [],
+        InterfaceMappingLineDto.KindsFor(f));
 }
 
 public sealed class CreateInterfaceMappingDraftHandler(
