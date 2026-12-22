@@ -130,8 +130,11 @@ public sealed partial class EvidenceCustodyFlowTests
         var mine = (await TakeInAsync(Intake((await IncidentItemAsync()) is var (incident, entry) ? incident : default, entry, locations["MAIN-DROP"]), Detective)).Id;
         ActAs(Detective, AgencyA);
         ActWith(RolePermissions.For(RoleNames.Investigator), new Dictionary<string, PermissionScope> { [Permissions.RecordsPrint] = PermissionScope.Own });
+        var tag = (await ItemOfAsync(item)).TagNumber;
         Assert.NotNull(await Send(new GetEvidenceItemQuery(item)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintEvidenceLabelsCommand([mine, item])));
+        // The refusal's audit row names the items, though the request named one by its tag, which the row does not hold.
+        var beyond = await Assert.ThrowsAsync<EvidencePrintScopeException>(() => Send(new PrintEvidenceLabelsCommand([mine], [tag])));
+        Assert.Equal(new[] { mine, item }.Order(), beyond.GetAuditSubjects().Select(s => s.RecordId!.Value).Order());
         Assert.Empty(await OutputsAsync());
         Assert.Single((await Send(new PrintEvidenceLabelsCommand([mine]))).Labels);
     }
@@ -245,6 +248,24 @@ public sealed partial class EvidenceCustodyFlowTests
         var later = await HandedOffAsync(Tech2, ToLab(third));
         Assert.Equal("evidence.receipt.several", (await Assert.ThrowsAsync<DomainException>(() => ReceiptAsync(Tech, handOffs[0], (third, later)))).Code);
         Assert.Single(await OutputsAsync());
+    }
+
+    [Fact]
+    public async Task A_typed_name_or_reference_writes_no_line_of_its_own_on_a_receipt()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        var handOff = await HandedOffAsync(Tech, ToLab(item) with
+        {
+            Party = new EvidenceOutsidePartyInput("CrimeLaboratory", "Analyst\nKim\u202E\r\n\tSeal intact: yes", "L\n55"),
+            ExternalReference = "LAB\u2028-1",
+        });
+
+        var receipt = await ReceiptAsync(Tech, (item, handOff));
+        Assert.Equal("Analyst Kim Seal intact: yes (L 55), Crime laboratory", Field(receipt, "To"));
+        Assert.Equal("LAB -1", Field(receipt, "Receiver's reference"));
+        Assert.Equal("Analyst Kim Seal intact: yes (L 55)",
+            Assert.Single(receipt.Sections.SelectMany(s => s.Blocks).OfType<ReportSignatures>()).Signatures[1].Name);
     }
 
     [Fact]

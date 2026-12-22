@@ -679,6 +679,29 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Equal((1, 1), (done.Totals.Found, done.Totals.Missing));
     }
 
+    public async Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time()
+    {
+        var room = await RoomAsync();
+        async Task RecodeAsync(Guid location, string code, Func<Task>? justBeforeSaving = null)
+        {
+            await using var db = Context(Tech, justBeforeSaving);
+            var now = await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == location);
+            await new UpdateEvidenceLocationHandler(db, Tech).Handle(new UpdateEvidenceLocationCommand(
+                location, code, now.Name, now.Kind, now.IsTemporary, now.Address, now.SortOrder, now.Version), CancellationToken.None);
+        }
+        var count = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main)).Id;
+
+        // The scan saved first: the change of the code, which found it unused, is told that something changed, and then that it is used.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RecodeAsync(room.Shelf, "SHELF-9",
+            justBeforeSaving: () => ScanAsync(Tech2, count, room.Shelf, ["STRAY-1"])));
+        Assert.Equal(EvidenceStorageLocation.CodeUsedCode, await RefusedAsync(() => RecodeAsync(room.Shelf, "SHELF-9")));
+
+        // The change saved first: the scan is recorded again, under the new code.
+        await ScanAsync(Tech, count, room.Bulk, ["STRAY-2"], justBeforeSaving: () => RecodeAsync(room.Bulk, "BULK-9"));
+        await using var read = Context(Tech);
+        Assert.Contains("BULK-9", (await read.EvidenceInventoryLines.SingleAsync(l => l.TagNumber == "STRAY-2")).ScannedLocationPath);
+    }
+
     public async Task A_location_being_counted_does_not_move()
     {
         var room = await RoomAsync();
@@ -918,6 +941,7 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
     [Fact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
     [Fact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
+    [Fact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [Fact] public Task A_location_being_counted_does_not_move() => _scenarios.A_location_being_counted_does_not_move();
     [Fact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios.A_line_a_closed_count_and_what_a_count_is_never_change();
     [Fact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios.Each_change_row_names_the_count_and_holds_no_tag_or_reason();
@@ -968,6 +992,7 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios!.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
     [PostgresFact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios!.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
     [PostgresFact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios!.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
+    [PostgresFact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios!.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [PostgresFact] public Task A_location_being_counted_does_not_move() => _scenarios!.A_location_being_counted_does_not_move();
     [PostgresFact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios!.A_line_a_closed_count_and_what_a_count_is_never_change();
     [PostgresFact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios!.Each_change_row_names_the_count_and_holds_no_tag_or_reason();

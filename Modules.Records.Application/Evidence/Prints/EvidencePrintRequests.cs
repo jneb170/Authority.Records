@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -204,8 +205,42 @@ internal static class EvidencePrintRules
         var covered = await EvidenceItemRules.Visible(db, agencyId).WhereScopeCovers(db.Access, Permissions.RecordsPrint)
             .CountAsync(i => ids.Contains(i.Id), cancellationToken);
         if (covered != ids.Count)
-            throw new UnauthorizedAccessException($"Your {Permissions.RecordsPrint} reaches only some records, and not every one of these items.");
+            throw new EvidencePrintScopeException(itemIds);
     }
+
+    /// <summary>
+    /// A typed text on one line, as a label or a signed paper says it: a line break or another control character in it reads as a
+    /// space, and an invisible or direction-changing one is left out, so nobody's name writes a line of its own on a receipt.
+    /// </summary>
+    public static string OneLine(string text)
+    {
+        var line = new StringBuilder(text.Length);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            switch (Rune.GetUnicodeCategory(rune))
+            {
+                case UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator:
+                    line.Append(' ');
+                    break;
+                case UnicodeCategory.Format:
+                    break;
+                default:
+                    line.Append(rune.ToString());
+                    break;
+            }
+        }
+        return string.Join(' ', line.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+}
+
+/// <summary>
+/// The items are the caller's to see, but not every one is within the scope at which they may print. The refusal's audit row names
+/// them, however the request did: labels are asked for by tag as well, which the row does not hold.
+/// </summary>
+public sealed class EvidencePrintScopeException(IReadOnlyCollection<Guid> itemIds)
+    : UnauthorizedAccessException($"Your {Permissions.RecordsPrint} reaches only some records, and not every one of these items."), IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.EvidenceItem, itemIds);
 }
 
 public sealed class PrintEvidenceLabelsHandler(
@@ -292,7 +327,7 @@ public sealed class PrintEvidenceLocationLabelsHandler(
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return EvidenceLabelPrints.Of(settings, reservation, "Location-labels",
-            locations.Select(l => new EvidenceLabel(null, l.Code, l.LabelBarcode, [l.Name])).ToList(),
+            locations.Select(l => new EvidenceLabel(null, l.Code, l.LabelBarcode, [EvidencePrintRules.OneLine(l.Name)])).ToList(),
             ids.Select(id => AuditSubject.ById(AuditSubjects.EvidenceLocation, id)));
     }
 }
@@ -376,7 +411,7 @@ public sealed class PrintEvidenceReceiptHandler(
     {
         var giver = Person(handOff.GivenBy);
         var (receiver, organisation) = handOff.To.Party is { } party
-            ? ($"{party.PersonName}{(party.PersonNumber is { } number ? $" ({number})" : "")}", words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
+            ? (Named(party.PersonName, party.PersonNumber), words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
             : (Person(handOff.To.User!), printer.Settings.HeaderText);
         var late = handOff.Event.IsLateEntry ? $" (entered late, {printer.Time(handOff.Event.RecordedAtUtc)})" : "";
 
@@ -393,7 +428,7 @@ public sealed class PrintEvidenceReceiptHandler(
                     new("To", $"{receiver}, {organisation}"),
                     new("Purpose", handOff.PurposeCode is { } purpose ? words(PicklistTypes.EvidenceCheckoutPurpose, purpose) : null),
                     new("Due back", handOff.DueOn?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)),
-                    new("Receiver's reference", handOff.Event.ExternalReference),
+                    new("Receiver's reference", handOff.Event.ExternalReference is { } reference ? EvidencePrintRules.OneLine(reference) : null),
                 ]),
                 .. handOff.IsCorrected ? [new ReportNote("Printed as a later correction recorded it.")] : Array.Empty<ReportBlock>(),
             ]),
@@ -407,7 +442,7 @@ public sealed class PrintEvidenceReceiptHandler(
                         words(PicklistTypes.EvidenceCategory, i.HandOff.Classification.CategoryCode),
                         i.HandOff.Package.Quantity.ToString(CultureInfo.InvariantCulture),
                         i.HandOff.Package.PackagingCode is { } packaging ? words(PicklistTypes.EvidencePackaging, packaging) : null,
-                        i.HandOff.Package.SealNumber,
+                        i.HandOff.Package.SealNumber is { } seal ? EvidencePrintRules.OneLine(seal) : null,
                         Measured(i.HandOff.Package),
                     ]).ToList(),
                     Widths: [3, 3, 2.5f, 1.2f, 2, 2, 2]),
@@ -423,7 +458,9 @@ public sealed class PrintEvidenceReceiptHandler(
         ];
     }
 
-    private static string Person(EvidencePerson person) => person.Number is { } number ? $"{person.Name} ({number})" : person.Name;
+    private static string Person(EvidencePerson person) => Named(person.Name, person.Number);
+
+    private static string Named(string name, string? number) => EvidencePrintRules.OneLine(number is null ? name : $"{name} ({number})");
 
     private static string? Measured(EvidencePackage package) =>
         package.CurrencyAmount is { } amount ? amount.ToString("$#,##0.00", CultureInfo.InvariantCulture)
