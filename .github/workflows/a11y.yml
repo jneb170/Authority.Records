@@ -55,6 +55,13 @@ concurrency:
 env:
   DOTNET_VERSION: '10.0.x'
 
+# Runner: the jobs here run on the repository variable CI_RUNNER when it is set (the label of the
+# self-hosted runners, for example `authority-ci`), else on GitHub's `ubuntu-latest`. Deleting the variable
+# sends the next runs back to GitHub's runners. Several runners on one machine each need their own
+# DEMO_PORT and E2E_BASE (http://127.0.0.1:<DEMO_PORT>) in the runner's .env file, so parallel jobs don't
+# share the demo app's port or its databases, plus TEST_REGISTRY_PORT for deploy-script.yml and a
+# DOTNET_INSTALL_DIR the runner's user can write to. Set CI_RUNNER only while the repository is private: on
+# a public one, a pull request from a fork would run its code on the self-hosted machine.
 jobs:
   # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review; draft or ready
   # is read from the PR itself, not the event payload, which can be stale) and on
@@ -63,7 +70,7 @@ jobs:
   # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
   changes:
     name: Changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -184,7 +191,7 @@ jobs:
     name: Publish demo app
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.run != 'false' || needs.changes.outputs.server != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     outputs:
       playwright_version: ${{ steps.pw-version.outputs.version }}
@@ -239,7 +246,7 @@ jobs:
     needs: [changes, publish]
     # `!= 'false'`, not `== 'true'`: a failed Changes job leaves the output empty, and the smoke then runs.
     if: ${{ !cancelled() && needs.changes.outputs.server != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -319,7 +326,7 @@ jobs:
     name: Accessibility (${{ matrix.viewport }})
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -404,7 +411,7 @@ jobs:
     name: Layout (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -495,7 +502,7 @@ jobs:
     name: Front-end end-to-end tests (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     # Two shards, split by spec file (Playwright's --shard), each with its own app and databases.
     strategy:
@@ -595,7 +602,7 @@ jobs:
     name: Accessibility crawl
     needs: [changes, publish, a11y, layout, e2e]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Verify all accessibility and e2e jobs passed
