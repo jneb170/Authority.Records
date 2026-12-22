@@ -1,6 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Names.Organizations.People;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Audit;
@@ -66,6 +70,24 @@ public sealed class NameRowTests
             "AttachmentMovedDomainEvent.PreviousOwnerId", "NameMergedDomainEvent.RetiredNameId", "MugshotUnlinkedFromOwnerDomainEvent.OwnerId",
             "RecordOutputRecordedDomainEvent.SubjectId", "NameLinkMovedDomainEvent.FromNameId", "NameDuplicateDismissedDomainEvent.SecondNameId",
         }, carrying.ToHashSet());
+    }
+
+    [Fact]
+    public void Every_search_and_list_of_the_name_index_is_a_row_about_names()
+    {
+        // Those in the names' own folder and the search box's, and any other request that takes one of theirs or their criteria.
+        AuditKind[] lookups = [AuditKind.Search, AuditKind.List, AuditKind.Export];
+        var requests = typeof(GetNamesPageQuery).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<AuditedAttribute>() is { } audited && lookups.Contains(audited.Kind))
+            .Where(t => t.Namespace!.StartsWith("Modules.Records.Application.Names", StringComparison.Ordinal)
+                || t.Namespace.StartsWith("Modules.Records.Application.Search", StringComparison.Ordinal)
+                || t.GetProperties().Any(p => p.PropertyType == typeof(GetNamesPageQuery) || p.PropertyType == typeof(NameSearchCriteria)))
+            .Select(t => t.Name);
+
+        // Asked for by a record's id, not by a typed name: the first names the organization, so it is typed as a name; the
+        // second is its location's.
+        string[] byId = [nameof(GetOrganizationPeopleQuery), nameof(GetLocationOrganizationsQuery)];
+        Assert.Equal(AuditLogNameRows.NameLookups.Concat(byId).Order(), requests.Order());
     }
 
     /// <summary>

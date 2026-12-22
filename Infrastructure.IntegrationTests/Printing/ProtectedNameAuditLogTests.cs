@@ -10,7 +10,10 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
+using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
+using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
@@ -30,9 +33,11 @@ using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Shared.Infrastructure.Attachments;
@@ -63,6 +68,16 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     {
         services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+        services.AddSingleton<IAuditIdentifierTokenLookup, OneToken>();
+    }
+
+    /// <summary>Every identifier looked up has this token: a test writes it into the rows a lookup should or should not find.</summary>
+    private sealed class OneToken : IAuditIdentifierTokenLookup
+    {
+        public const string Token = "tok:every-identifier";
+
+        public Task<IReadOnlyList<string>> TokensForAsync(AuditIdentifier identifier, string value, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>([Token]);
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -103,6 +118,12 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     {
         var upload = await _uploads.BufferAsync(TestUploads.Jpeg());
         return (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Name, nameId, upload, "ScenePhotograph", title))).Id;
+    }
+
+    private async Task<long> FileVersionAsync(Guid attachmentId)
+    {
+        await using var db = CreateDb();
+        return await db.Attachments.IgnoreQueryFilters().Where(a => a.Id == attachmentId).Select(a => a.Version).SingleAsync();
     }
 
     // ---- How it is read ----
@@ -155,14 +176,18 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     }
 
     /// <summary>
-    /// What a records clerk does with a name, the same for each: read, printed, searched for, compared, merged with a second
-    /// record of the person, taken off the duplicate queue from a third, given a file and a photo, locked. The ids it involves.
+    /// What a records clerk does with a name, the same for each: read, printed, searched for, given a file (renamed, downloaded)
+    /// and a photo, compared, merged with a second record of the person that has a file too, taken off the duplicate queue from a
+    /// third, locked. The ids it involves.
     /// </summary>
     private async Task<Guid[]> WorkOnAsync(Guid nameId, string surname, string first)
     {
         var number = await NumberAsync(nameId);
         var merged = await CreateNameAsync(surname, first + "h", Adult);
         var similar = await CreateNameAsync(surname, first, Adult);
+        var own = await FileOnAsync(nameId, "Driver license");
+        await Send(new UpdateAttachmentDetailsCommand(own, "ScenePhotograph", "Driver license, front", null, null, await FileVersionAsync(own)));
+        await Send(new DownloadAttachmentCommand(own));
         var file = await FileOnAsync(merged, "Injury photo");
         var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, nameId, "front.png", "image/png", Png, MakePrimary: true));
         await Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Name, nameId));
@@ -179,7 +204,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         await Send(new DownloadAttachmentCommand(file)); // from the record it moved to
         await Send(new AcquireNameLockCommand(nameId));
         await Send(new ReleaseNameLockCommand(nameId));
-        return [nameId, merged, similar, file, photo, pair, merge.MergeId];
+        return [nameId, merged, similar, own, file, photo, pair, merge.MergeId];
     }
 
     // ---- The rule ----
@@ -207,8 +232,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             or nameof(PrintNameReportCommand)), r => r.Id)];
         Assert.Equal(3, about.Select(r => r.EventType).Intersect([nameof(GetNameByRecordNumberQuery), nameof(GetNameMergePreviewQuery), nameof(PrintNameReportCommand)]).Count());
 
+        // A holder's change to the victim's own file showed them the true name, so it has a second row, which no other name's has.
+        var onlyHers = about.Where(r => r.Category == AuditCategories.Command && r.Outcome == AuditOutcomes.Succeeded).ToList();
+        Assert.Equal([nameof(AddAttachmentCommand), nameof(UpdateAttachmentDetailsCommand)], onlyHers.Select(r => r.EventType).Order());
+
         AsCommand();
         var shown = await RowsAsync();
+        Assert.DoesNotContain(onlyHers, r => shown.ContainsKey(r.Id));
+        var theirRequests = onlyHers.Select(r => r.CorrelationId).ToHashSet();
+        about = [.. about.Except(onlyHers).Select(r => theirRequests.Contains(r.CorrelationId) ? r with { AccessOutcome = null } : r)];
         Assert.All(about, r => AssertDetailsWithheld(r, shown[r.Id]));
         Assert.DoesNotContain(Surname, JsonSerializer.Serialize(shown.Values), StringComparison.OrdinalIgnoreCase);
         await AssertNotFoundByWhatTheySayAsync(about);
@@ -226,6 +258,10 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(number: NextIncidentNumber("26-PNW")), bystander, witness));
         var victims = await WorkOnAsync(victim, Surname, "Alma");
+        // What nobody asks of a file no pseudonym withholds: that it be cleared (refused for the victim's own), or no longer be.
+        var version = await FileVersionAsync(victims[3]);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new ClearAttachmentOfProtectedNamesCommand(victims[3], DateTime.UtcNow, version)));
+        await Assert.ThrowsAsync<DomainException>(() => Send(new UnclearAttachmentOfProtectedNamesCommand(victims[3], "Cleared by mistake")));
         var bystanders = await WorkOnAsync(bystander, "Bystanderson", "Lee");
         await CreateNameAsync("Afterward", "Ann", Adult);
         // One search that returned both, whichever it lists first.
@@ -256,10 +292,85 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         Assert.True(ofVictim.Count > 40, $"{ofVictim.Count} rows");
         Assert.Equal(await AboutAsync(bystanders), ofVictim);
 
+        // Nor do the counts, or the lists the filters offer.
+        Assert.DoesNotContain(shown.Values, r => r.EventType.Contains("OfProtectedNames"));
+        Assert.Equal(0, (await Send(new GetJurisdictionAuditLogsQuery(Search() with
+        {
+            Category = AuditCategories.Command, Outcome = AuditOutcomes.Succeeded, RecordType = "Name",
+        }))).TotalCount);
+
         // No number is missing among the names the log says were created.
         var created = shown.Values.Where(r => r.RecordType == "Name" && r.ActionType == "Created").Select(r => r.RecordNumber!.Value).Order().ToList();
         Assert.Contains(await NumberAsync(victim), created);
         Assert.Equal(Enumerable.Range(0, created.Count).Select(i => created[0] + i), created);
+    }
+
+    [Fact]
+    public async Task A_name_search_says_nothing_of_what_was_typed_whatever_it_found()
+    {
+        // A non-holder's search for the victim leaves them out, so it finds nothing where a search for anyone else finds them.
+        await VictimAsync();
+        await CreateNameAsync("Bystanderson", "Lee", Adult);
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        foreach (var name in new[] { "Alma Pseudovictim", "Lee Bystanderson", "Nobody Atall" })
+        {
+            await Send(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name)));
+            await Send(new SearchNamesQuery(NameContains: name));
+            await Send(new SearchAllQuery(name));
+            await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name))));
+        }
+
+        string[] lookups = [nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(ExportNameListCommand)];
+        var searches = (await InFullAsync()).Values
+            .Where(r => lookups.Contains(r.EventType) || r.Payload.Contains("\"OutputType\":\"NameList\"")).ToList();
+        Assert.Equal(15, searches.Count); // each export has its output's row as well
+        Assert.Contains(searches, r => r.RecordType == string.Empty && r.Payload.Contains("Alma Pseudovictim"));
+        Assert.Contains(searches, r => r.RecordType == "Export" && r.Message.Contains("Alma Pseudovictim"));
+
+        AsCommand();
+        var shown = await RowsAsync();
+        Assert.All(searches, r => AssertDetailsWithheld(r, shown[r.Id]));
+        await AssertNotFoundByWhatTheySayAsync(searches);
+    }
+
+    [Fact]
+    public async Task Who_searched_a_plate_is_still_found_and_who_searched_a_person_is_not()
+    {
+        await VictimAsync();
+        AuditLogReadModel Searched(string recordType, string request = nameof(SearchAllQuery)) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Of(AuditKind.Search), ActionType = "Search", EventType = request, RequestName = request,
+            Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId,
+            AgencyId = AgencyA, UserId = UserA, Source = "Web", Message = "Searched.", Payload = $$"""{"Token":"{{OneToken.Token}}"}""",
+            Subjects = recordType == string.Empty ? [] : [AuditSubject.ById(recordType, Guid.NewGuid())],
+        }, "User A");
+        AuditLogReadModel[] rows =
+        [
+            Searched(string.Empty), Searched(AuditSubjects.Vehicle), Searched(AuditSubjects.Name), Searched(string.Empty, nameof(GetNamesPageQuery)),
+        ];
+        var ids = rows.Select(r => r.Id).ToArray();
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange(rows);
+            await db.SaveChangesAsync();
+        }
+        async Task<List<AuditLogEntryDto>> LookUpAsync(AuditIdentifier kind) =>
+            [.. (await RowsAsync(Search() with { IdentifierKind = kind.ToString(), Identifier = "4085551234" })).Values.Where(r => ids.Contains(r.Id))];
+
+        AsCommand();
+        foreach (var kind in new[] { AuditIdentifier.PlateNumber, AuditIdentifier.SerialNumber })
+        {
+            var found = await LookUpAsync(kind);
+            Assert.Equal(ids[..2].Order(), found.Select(r => r.Id).Order());
+            Assert.All(found, r => Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty), (r.Message, r.Payload)));
+        }
+        Assert.Empty(await LookUpAsync(AuditIdentifier.Phone));
+        Assert.Empty(await LookUpAsync(AuditIdentifier.SearchTerm));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        Assert.Equal(4, (await LookUpAsync(AuditIdentifier.Phone)).Count);
     }
 
     [Fact]

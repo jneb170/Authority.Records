@@ -9,10 +9,11 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// PR 4c): its time, user, record type, action and number are shown; its message, payload and link are withheld.</param>
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
-/// <param name="NameDetailsWithheld">True when the row is about a name record, or a file, photo, merge, possible duplicate or
-/// proposed update of one, and the reader may not see every protected victim's true name (the owner's ruling of 22 December
-/// 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; its number and link stay. The same for every
-/// name, so it does not say that this one is protected.</param>
+/// <param name="NameDetailsWithheld">True when the row is about a name record, a file, photo, merge, possible duplicate or
+/// proposed update of one, or a search of the name index, and the reader may not see every protected victim's true name (the
+/// owner's ruling of 22 December 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; its number and
+/// link stay. The same for every name, so it does not say that this one is protected; a row that only a protected name gets
+/// is not listed to such a reader at all.</param>
 /// <param name="Category">What kind of row it is: <c>Change</c> for a change to a record, an access kind (<c>View</c>,
 /// <c>Search</c>, <c>Print</c>, ...), <c>Command</c> for a refused or failed change, or <c>Authentication</c>, <c>Account</c>,
 /// <c>AuditRead</c> or <c>Integrity</c> (roadmap 1.4).</param>
