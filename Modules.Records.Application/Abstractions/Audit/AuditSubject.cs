@@ -99,6 +99,9 @@ public static class AuditSubjects
     /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
     public const string EvidenceItem = "EvidenceItem";
 
+    /// <summary>An inventory or audit of the agency's evidence (roadmap 1.11, D19), by its id: the record type its change rows carry.</summary>
+    public const string EvidenceInventory = "EvidenceInventory";
+
     /// <summary>
     /// A file on a record (roadmap 1.8, D21), by its id: what a request on the attachment alone is about, and the record type
     /// its change rows carry. <c>AuditRecordStamp</c> and the audit viewer resolve it to the record it is on (D34), a case's to
@@ -120,7 +123,7 @@ public static class AuditSubjects
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem, PicklistItem, NameNickname, Attachment, CallForService,
+        NibrsSubmission, EvidenceItem, EvidenceInventory, PicklistItem, NameNickname, Attachment, CallForService,
     };
 
     /// <summary>

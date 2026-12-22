@@ -55,11 +55,14 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         await StartAgainAsync();
         Assert.Equal(events, await InScopeAsync(db => db.EvidenceCustodyEvents.IgnoreQueryFilters().CountAsync(e => e.AgencyId == agencyId)));
         Assert.Equal(3, await InScopeAsync(db => db.EvidenceItems.IgnoreQueryFilters().CountAsync(i => i.AgencyId == agencyId)));
+        Assert.Equal(1, await InScopeAsync(db => db.EvidenceInventories.IgnoreQueryFilters().CountAsync(c => c.AgencyId == agencyId)));
 
         // A database seeded before evidence: no item, a Supervisor row DemoRelease wrote without the evidence permissions, and the
         // module switched off, as every demo database deployed before the screens has it.
         await InScopeAsync(async db =>
         {
+            await db.EvidenceInventoryLines.IgnoreQueryFilters().Where(l => l.AgencyId == agencyId).ExecuteDeleteAsync();
+            await db.EvidenceInventories.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.AgencyId == agencyId).ExecuteDeleteAsync();
             var withoutEvidence = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
@@ -102,7 +105,8 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         Assert.Superset(DemoEvidence.SupervisorGains.ToHashSet(), (await SupervisorPermissionsAsync(agencyId)).ToHashSet());
         await AssertSeededAsync(agencyId);
         Assert.Equal(warned, host.Logs.Warnings.Count(w => w.Contains(offWarning, StringComparison.Ordinal)));
-        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not add the seeded evidence", StringComparison.Ordinal));
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not add the seeded evidence", StringComparison.Ordinal)
+                                                        || w.Contains("could not count the seeded evidence", StringComparison.Ordinal));
     }
 
     private async Task AssertSeededAsync(Guid agencyId)
@@ -143,6 +147,20 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         Assert.Equal(EvidenceRetentionClasses.Drugs, drugs.RetentionClass);
         Assert.NotNull(drugs.IntakeWitnessConfirmedAtUtc);
         Assert.Null(drugs.HolderPartyCode);
+
+        // The technician's one count of the property room (PR 6): all three expected, the bag alone not where the system has it.
+        var (count, last) = await InScopeAsync(async db =>
+        {
+            var count = Assert.Single(await db.EvidenceInventories.IgnoreQueryFilters().AsNoTracking().Where(c => c.AgencyId == agencyId).ToListAsync());
+            var lines = await db.EvidenceInventoryLines.IgnoreQueryFilters().AsNoTracking().Where(l => l.EvidenceInventoryId == count.Id).ToListAsync();
+            return (count, lines.GroupBy(l => l.EvidenceItemId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(l => l.Sequence)!));
+        });
+        Assert.Equal((EvidenceInventoryStatus.Completed, EvidenceInventoryKind.Inventory, 3, 1, "MAIN"),
+            (count.Status, count.Kind, count.ExpectedCount, count.DiscrepancyCount, codes[count.LocationId]));
+        Assert.Contains("Holloway", count.ConductorName, StringComparison.Ordinal);
+        Assert.Equal((EvidenceInventoryResult.Found, EvidenceInventoryResult.Found), (last[cash.Id].Result, last[drugs.Id].Result));
+        var bag = last[items.Single(i => codes[i.LocationId!.Value] == "MAIN-BULK").Id];
+        Assert.Equal((EvidenceInventoryResult.FoundElsewhere, "MAIN-GEN"), (bag.Result, codes[bag.ScannedLocationId!.Value]));
     }
 
     private Task StartAgainAsync() =>
