@@ -130,10 +130,10 @@ public sealed record EvidenceDispositionTermsDto(
 /// </param>
 /// <param name="MayGoOn">
 /// The first day the state's law lets it go, counted from its notices, which may be still to come: it can be approved before that, and not
-/// carried out. Null where the law counts none.
+/// carried out. Null where the law counts none, and where the words are withheld.
 /// </param>
 /// <param name="ProsecutorMustAttest">What the prosecutor's document must say, where the state's law asks it; null where the words are withheld.</param>
-/// <param name="AttestationsNeeded">What whoever carries it out confirms, where the state's law asks it.</param>
+/// <param name="AttestationsNeeded">What whoever carries it out confirms, where the state's law asks it; none where the words are withheld.</param>
 /// <param name="IsCaseOfficer">The caller is its case officer, who signs it off (not said of an item that has left the request).</param>
 /// <param name="CallerMaySignAsCaseOfficer">
 /// It still needs the case officer's sign-off, and the caller may give it: as its case officer, or as a supervisor in place of one who left.
@@ -188,10 +188,10 @@ public sealed record EvidenceDispositionOutcomeDto(
 /// <summary>A sign-off of an item.</summary>
 /// <param name="Stands">
 /// It still counts. Changed terms set it aside, and so does what happened to the item since: a hold that began, though it ended again, another
-/// class or custody reason, or that it was found after it was missing. It is then given again.
+/// class, custody reason or seizure basis, or that it was found after it was missing. It is then given again.
 /// </param>
 /// <param name="ForOfficerWhoLeft">A supervisor gave it because the case officer had left the agency.</param>
-/// <param name="AttestsGround">The prosecutor's document says what the state's law asks of it.</param>
+/// <param name="AttestsGround">The prosecutor's document says what the state's law asks of it; null where the words are withheld.</param>
 public sealed record EvidenceDispositionSignOffDto(
     EvidenceSignOffKind Kind,
     int TermsVersion,
@@ -201,7 +201,7 @@ public sealed record EvidenceDispositionSignOffDto(
     string? ProsecutorOffice,
     DateOnly? SignedOn,
     string? DocumentReference,
-    bool AttestsGround,
+    bool? AttestsGround,
     Guid RecordedByUserId,
     string RecordedByName,
     DateTime RecordedAtUtc);
@@ -286,7 +286,8 @@ public sealed class GetEvidenceDispositionHandler(
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code])
                     .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
                     .Distinct().ToList(),
-                verdict?.NotBefore, seesWords ? verdict?.ProsecutorAttests : null, verdict is null ? [] : verdict.Attestations.Order().ToList(),
+                // Each of the three tells the ground or a notice's day.
+                seesWords ? verdict?.NotBefore : null, seesWords ? verdict?.ProsecutorAttests : null, seesWords && verdict is not null ? verdict.Attestations.Order().ToList() : [],
                 isOpen && access.OwnCases.ContainsKey(item.Id),
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
@@ -296,7 +297,7 @@ public sealed class GetEvidenceDispositionHandler(
                 outcomes.GetValueOrDefault(item.Id),
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(
                     s.Kind, s.TermsVersion, disposition.Stands(s), s.ForOfficerWhoLeft,
-                    seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null, s.AttestsGround,
+                    seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null, seesWords ? s.AttestsGround : null,
                     s.RecordedByUserId, s.RecordedByName, s.RecordedAtUtc)).ToList(),
                 disposition.Decisions.Where(d => d.EvidenceItemId == item.Id).OrderBy(d => d.DecidedAtUtc).Select(d => new EvidenceDispositionDecisionDto(
                     disposition.Id, disposition.RecordNumber, disposition.Kind, d.TermsVersion, disposition.Stands(d), d.Approved,

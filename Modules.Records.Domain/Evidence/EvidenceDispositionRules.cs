@@ -196,7 +196,7 @@ public static class EvidenceDispositionRules
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn <= item.Today)
             Refuse(EvidenceDispositionCodes.ReviewDay, "The day to look at the item again has come. Give a later one.");
 
-        var laws = item.Laws.Select(law => EvidenceLawCheck.Run(law, kind, terms, item, orderDirects)).ToList();
+        var laws = item.Laws.Select(law => EvidenceLawCheck.Run(law, kind, terms, item, byOrder, orderDirects)).ToList();
         // The law of the state it is in, and of one it left lately, may say the same in the same words.
         problems.AddRange(laws.SelectMany(l => l.Problems).Except(problems));
         var attests = laws.Select(l => l.ProsecutorAttests).FirstOrDefault(a => a is not null);

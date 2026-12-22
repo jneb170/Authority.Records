@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Domain.Evidence;
@@ -9,10 +10,16 @@ namespace Modules.Records.Domain.Evidence;
 /// </summary>
 public enum EvidenceReleaseGround
 {
-    /// <summary>Nobody was caught for the offense, the years the law names have passed, and the limitation period has run (art. 38.43(c)(1)).</summary>
+    /// <summary>
+    /// The years the law names have passed and the limitation period has run: for an offense someone was never caught for (art. 38.43(c)(1)), and
+    /// for a sexual assault kit whether or not anyone was (art. 38.43(c-1)), but for a conviction, whose notices the next ground asks for.
+    /// </summary>
     LimitationExpired = 0,
 
-    /// <summary>The sentence, supervision or commitment is over, and the defendant, their last attorney and the court had notice (art. 38.43(c)(2), (d)).</summary>
+    /// <summary>
+    /// Every sentence, supervision or commitment is over and nobody is still sought, and the defendant, their last attorney and the court had
+    /// notice (art. 38.43(c)(2), (d)).
+    /// </summary>
     SentenceServed = 1,
 
     /// <summary>Blood or urine of an intoxication case with no charge, or one dismissed without prejudice (art. 38.50(c)(1)).</summary>
@@ -40,7 +47,10 @@ public enum EvidenceOwnerNotice
     /// <summary>Posted once on the agency's website and its social media.</summary>
     AgencyWebsites = 2,
 
-    /// <summary>Given to a person arrested for a fine-only offense, on their release.</summary>
+    /// <summary>
+    /// Given to a person arrested for a fine-only offense, about what was seized from them then. Its day is that of their release, from which the
+    /// law counts.
+    /// </summary>
     AtRelease = 3,
 
     /// <summary>None: the owner or their address is unknown, and the property is worth less than the law asks a notice for.</summary>
@@ -90,7 +100,7 @@ public static class EvidenceAttestations
 /// state has such rules.
 /// </summary>
 /// <param name="Ground">The ground on which kept evidence may go.</param>
-/// <param name="DefendantNoticeProvedOn">When proof came that the defendant had the notice of the destruction.</param>
+/// <param name="DefendantNoticeProvedOn">When proof came that the defendant had the notice of the destruction; of several defendants, the last.</param>
 /// <param name="AttorneyNoticeMailedOn">When the notice was mailed to their last attorney of record.</param>
 /// <param name="CourtNoticeMailedOn">When it was mailed to the convicting court.</param>
 /// <param name="RetentionNoticeOn">When the person a specimen was taken from had notice of how long it is kept.</param>
@@ -119,6 +129,7 @@ public sealed record EvidenceStateTerms(
     private static readonly EvidenceStateTerms Nothing = new();
 
     /// <summary>Nothing is recorded.</summary>
+    [JsonIgnore]
     public bool IsEmpty => this == Nothing;
 
     /// <summary>The first thing wrong with these for a disposition of this kind, with the term it is about, or null.</summary>
@@ -173,11 +184,14 @@ public sealed record EvidenceStateTerms(
             return OwnerNoticeOn is null ? null : (nameof(OwnerNotice), "Say how the owner was told.");
         if (!Enum.IsDefined(OwnerNotice.Value))
             return (nameof(OwnerNotice), "Say how the owner was told.");
-        // The city's or county's officer tells the owner of what is delivered to them, but for the notice given at a release.
-        var takes = kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse
-            || (kind == EvidenceDispositionKind.DeliverForDisposition && OwnerNotice == EvidenceOwnerNotice.AtRelease);
-        if (!takes)
-            return (nameof(OwnerNotice), "A notice to the owner goes with property the agency sells, destroys or keeps; one given at a release, with a delivery too.");
+        // The city's or county's officer tells the owner of what is delivered to them, but for the notice given at a release. After that one the
+        // law has the property delivered, and sold, given away or kept: it says nothing of destroying it.
+        var atRelease = OwnerNotice == EvidenceOwnerNotice.AtRelease;
+        if (kind is not (EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse)
+                && kind != (atRelease ? EvidenceDispositionKind.DeliverForDisposition : EvidenceDispositionKind.Destroy))
+            return (nameof(OwnerNotice), atRelease
+                ? "A notice given at a release goes with property the agency delivers for disposition, sells or keeps."
+                : "A notice to the owner goes with property the agency sells, destroys or keeps.");
         var dated = OwnerNotice != EvidenceOwnerNotice.OwnerUnknownLowValue;
         if (dated != (OwnerNoticeOn is not null))
             return (nameof(OwnerNoticeOn), dated ? "Give the day the owner was told." : "No notice was given, so it has no day.");

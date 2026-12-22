@@ -100,8 +100,18 @@ public sealed class EvidenceDispositionLawTests
     [MemberData(nameof(Governed))]
     public void A_weapon_goes_nowhere_until_why_it_was_seized_is_recorded(EvidenceDispositionKind kind)
     {
-        Refused(null, Check(kind, Ordered, Of(EvidenceRetentionClasses.Firearm)));
-        Refused(null, Check(kind, Ordered, Of(EvidenceRetentionClasses.Weapon)));
+        Refused("Reclassify", Check(kind, Ordered, Of(EvidenceRetentionClasses.Firearm)));
+        Refused("Reclassify", Check(kind, Ordered, Of(EvidenceRetentionClasses.Weapon)));
+        // An agency that left the state cannot record it any more.
+        Refused("30 days", Check(kind, Ordered, Of(EvidenceRetentionClasses.Firearm) with { Laws = [new(EvidenceDispositionLaw.Texas, IsCited: false)] }));
+    }
+
+    [Fact]
+    public void A_weapon_an_order_of_the_register_has_destroyed_is_whyever_it_was_seized()
+    {
+        var held = Of(EvidenceRetentionClasses.Firearm) with { Holds = [new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: true, Order)] };
+        GoesFrom(null, Check(Destroy, Plain with { CourtOrderId = Order, OrderDirectsDisposition = true }, held));
+        Refused("Reclassify", Check(Destroy, Plain with { CourtOrderId = Order }, held));
     }
 
     // ---- A firearm taken in an emergency detention (art. 18.191) ----
@@ -153,8 +163,9 @@ public sealed class EvidenceDispositionLawTests
     {
         GoesFrom(new DateOnly(2026, 2, 4), Check(Deliver, Plain, Item));
         // One told on their release has 31 days from it, whichever is later.
-        GoesFrom(new DateOnly(2026, 2, 4), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = TakenIn.AddDays(-1) }), Item));
-        GoesFrom(new DateOnly(2026, 4, 1), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = new DateOnly(2026, 3, 1) }), Item));
+        var theirs = Item with { CustodyReason = EvidenceCustodyReason.Safekeeping };
+        GoesFrom(new DateOnly(2026, 2, 4), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = TakenIn.AddDays(-1) }), theirs));
+        GoesFrom(new DateOnly(2026, 4, 1), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = new DateOnly(2026, 3, 1) }), theirs));
     }
 
     [Theory]
@@ -197,9 +208,12 @@ public sealed class EvidenceDispositionLawTests
         Assert.Empty(small.Attestations);
         Refused("$500", Check(Destroy, Unknown(500m), Item));
 
+        // At a release, for what was taken from its owner when they were arrested.
         var atRelease = With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = new DateOnly(2026, 3, 1) });
-        GoesFrom(new DateOnly(2026, 4, 1), Check(Convert, atRelease, Item));
-        Refused("money", Check(Convert, atRelease, Of(EvidenceRetentionClasses.Currency, reason: EvidenceCustodyReason.FoundProperty)));
+        var theirs = Item with { CustodyReason = EvidenceCustodyReason.Safekeeping };
+        GoesFrom(new DateOnly(2026, 4, 1), Check(Convert, atRelease, theirs));
+        Refused("found property", Check(Convert, atRelease, Item));
+        Refused("money", Check(Convert, atRelease, Of(EvidenceRetentionClasses.Currency, reason: EvidenceCustodyReason.Safekeeping)));
     }
 
     [Fact]
@@ -212,7 +226,8 @@ public sealed class EvidenceDispositionLawTests
         GoesFrom(new DateOnly(2026, 5, 30), Check(Sale, With(told with { FairMarketValue = 500m, SaleNoticeOn = new DateOnly(2026, 5, 16) }), Item));
         GoesFrom(new DateOnly(2026, 5, 31), Check(Sale, With(told with { FairMarketValue = 500m, SaleNoticeOn = new DateOnly(2026, 5, 17) }), Item));
         // Whoever was told on their release is told of no sale.
-        GoesFrom(new DateOnly(2026, 4, 1), Check(Sale, With(told with { OwnerNotice = EvidenceOwnerNotice.AtRelease, FairMarketValue = 5000m }), Item));
+        GoesFrom(new DateOnly(2026, 4, 1), Check(Sale, With(told with { OwnerNotice = EvidenceOwnerNotice.AtRelease, FairMarketValue = 5000m }),
+            Item with { CustodyReason = EvidenceCustodyReason.Safekeeping }));
     }
 
     [Fact]
@@ -220,7 +235,9 @@ public sealed class EvidenceDispositionLawTests
     {
         var item = Item with { CustodyReason = EvidenceCustodyReason.Evidence };
         GoesFrom(null, Check(Destroy, Plain, item));
-        GoesFrom(null, Check(Transfer, Plain, item));
+        // A notice recorded all the same is kept to.
+        var told = With(new() { OwnerNotice = EvidenceOwnerNotice.CertifiedMail, OwnerNoticeOn = new DateOnly(2026, 3, 1) });
+        GoesFrom(new DateOnly(2026, 5, 30), Check(Destroy, told, item));
         Refused("art. 18.17", Check(Convert, Plain, item));
         Refused("art. 18.17", Check(Sale, With(new() { FairMarketValue = 5m }), item));
         // What its owner gave up to be destroyed is destroyed, a weapon too.
@@ -230,11 +247,39 @@ public sealed class EvidenceDispositionLawTests
     }
 
     [Fact]
-    public void Unclaimed_property_is_transferred_only_to_a_public_office()
+    public void Property_is_transferred_only_to_a_public_office_what_was_evidence_too()
     {
-        foreach (var party in new[] { "CrimeLaboratory", "StateCrimeLaboratory", "Court", "ProsecutorsOffice", "OtherAgency" })
-            GoesFrom(null, Check(Transfer, Plain with { PartyCode = party }, Item));
-        Refused("art. 18.17", Check(Transfer, Plain with { PartyCode = "GoodwillStore" }, Item));
+        foreach (var item in new[] { Item, Item with { CustodyReason = EvidenceCustodyReason.Evidence } })
+        {
+            foreach (var party in new[] { "CrimeLaboratory", "StateCrimeLaboratory", "Court", "ProsecutorsOffice", "OtherAgency" })
+                GoesFrom(null, Check(Transfer, Plain with { PartyCode = party }, item));
+            Refused("art. 18.17", Check(Transfer, Plain with { PartyCode = "GoodwillStore" }, item));
+            GoesFrom(null, Check(Transfer, Ordered with { PartyCode = "GoodwillStore" }, item));
+        }
+    }
+
+    [Fact]
+    public void An_order_of_the_register_the_request_rests_on_is_a_courts_order_but_directs_no_destruction_unless_it_says_so()
+    {
+        var terms = Plain with { CourtOrderId = Order };
+        foreach (var item in new[] { Of(EvidenceRetentionClasses.Contraband), Of(EvidenceRetentionClasses.Firearm, EvidenceSeizureBasis.WeaponOffense) })
+        {
+            var held = item with { Holds = [new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: true, Order)] };
+            foreach (var kind in new[] { Convert, Deliver, Transfer })
+                Assert.DoesNotContain(Check(kind, terms, held).Problems, p => p.Code == EvidenceDispositionCodes.State);
+            Refused("court's order", Check(Destroy, terms, held));
+            GoesFrom(null, Check(Destroy, terms with { OrderDirectsDisposition = true }, held));
+        }
+    }
+
+    /// <summary>A notice the request gives for its other items holds up what a named order would let go at once.</summary>
+    [Fact]
+    public void A_notice_recorded_beside_an_order_is_kept_to()
+    {
+        var told = new EvidenceStateTerms { OwnerNotice = EvidenceOwnerNotice.CertifiedMail, OwnerNoticeOn = new DateOnly(2026, 3, 1) };
+        GoesFrom(null, Check(Destroy, Ordered, Item));
+        GoesFrom(new DateOnly(2026, 5, 30), Check(Destroy, Ordered with { State = told }, Item));
+        GoesFrom(null, Check(Destroy, Ordered with { State = told }, Of(EvidenceRetentionClasses.Drugs)));
     }
 
     // ---- Biological evidence (arts. 38.43 and 38.50) ----
@@ -290,6 +335,10 @@ public sealed class EvidenceDispositionLawTests
         GoesFrom(new DateOnly(2026, 6, 10).AddDays(91), verdict);
         Assert.Equal([EvidenceAttestation.NoObjectionReceived], verdict.Attestations);
         GoesFrom(new DateOnly(2026, 7, 1).AddDays(91), Check(Destroy, With(Notices with { DefendantNoticeProvedOn = new DateOnly(2026, 7, 1) }), swab));
+        // Each is about evidence the agency holds.
+        foreach (var early in new[] { Notices with { DefendantNoticeProvedOn = TakenIn.AddDays(-1) }, Notices with { AttorneyNoticeMailedOn = TakenIn.AddDays(-1) }, Notices with { CourtNoticeMailedOn = TakenIn.AddDays(-1) } })
+            Refused("before the item was taken in", Check(Destroy, With(early), swab));
+        Assert.Contains("nobody is still sought", verdict.ProsecutorAttests, StringComparison.Ordinal);
         // The court's own notice starts no days.
         GoesFrom(new DateOnly(2026, 6, 10).AddDays(91), Check(Destroy, With(Notices with { CourtNoticeMailedOn = new DateOnly(2026, 12, 1) }), swab));
     }
@@ -314,6 +363,11 @@ public sealed class EvidenceDispositionLawTests
         var old = Check(Destroy, With(Notices), kit with { TakenInOn = Today.AddYears(-40).AddDays(-1) });
         Assert.Empty(old.Problems);
         Assert.Contains("limitation period", old.ProsecutorAttests, StringComparison.Ordinal);
+        // Kept for its years whether or not anyone was caught, charged or acquitted: only a conviction is asked about.
+        var unconvicted = Check(Destroy, With(new() { Ground = EvidenceReleaseGround.LimitationExpired }), kit with { TakenInOn = Today.AddYears(-40).AddDays(-1) });
+        GoesFrom(null, unconvicted);
+        Assert.Contains("nobody was convicted of the offense, and the limitation period", unconvicted.ProsecutorAttests, StringComparison.Ordinal);
+        Assert.DoesNotContain("caught", unconvicted.ProsecutorAttests, StringComparison.Ordinal);
     }
 
     // ---- Where the law is not asked ----
@@ -419,7 +473,10 @@ public sealed class EvidenceDispositionLawTests
         Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Destroy, mailed with { OwnerNotice = (EvidenceOwnerNotice)99 }));
         Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Transfer, mailed));
         Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Deliver, mailed));
-        Assert.Null(Problem(Deliver, mailed with { OwnerNotice = EvidenceOwnerNotice.AtRelease }));
+        // After a notice at a release the law has the property delivered, sold or kept, and says nothing of destroying it.
+        foreach (var kind in new[] { Deliver, Sale, Convert })
+            Assert.Null(Problem(kind, mailed with { OwnerNotice = EvidenceOwnerNotice.AtRelease }));
+        Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Destroy, mailed with { OwnerNotice = EvidenceOwnerNotice.AtRelease }));
         Assert.Equal(nameof(EvidenceStateTerms.OwnerNoticeOn), Problem(Destroy, mailed with { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue, FairMarketValue = 5 }));
         Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(Destroy, new() { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue }));
 

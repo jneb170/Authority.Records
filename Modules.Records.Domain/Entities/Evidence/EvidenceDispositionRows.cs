@@ -16,7 +16,8 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// </param>
 /// <param name="OrderCourt">
 /// The court of an order the request names without the register (<see cref="EvidenceHoldReason.CourtOrder"/>'s, or a magistrate's own): what
-/// the law asks an order for may go on it. It lifts no hold and no floor.
+/// the law asks an order for may go on it. It is said of every item of the request, as nothing here holds which it covers, and lifts no hold and
+/// no floor.
 /// </param>
 /// <param name="OrderNumber">That order's or its cause's number.</param>
 /// <param name="State">What the law of the agency's state asks for, or null where it asks for nothing.</param>

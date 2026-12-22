@@ -58,6 +58,7 @@ public sealed record EvidenceDispositionLaw
 /// <param name="NoticeValue">From this value in dollars a sale needs its notice, and an unknown owner a published one.</param>
 /// <param name="WebsiteNoticeSince">
 /// Property seized since this day may have its notices on the agency's websites, and its owner claims it before the last day rather than on it.
+/// Asked of the day it was taken in, the only one an item records.
 /// </param>
 public sealed record EvidenceUnclaimedPropertyLaw(
     string Authority, int DaysUnclaimed, int DaysToClaim, int DaysToClaimAfterRelease, int SaleNoticeDays, decimal NoticeValue, DateOnly WebsiteNoticeSince);
@@ -103,9 +104,10 @@ internal sealed class EvidenceLawCheck
 
     private EvidenceDispositionLaw Law => _applied.Law;
 
-    /// <param name="orderDirects">An order of the register covers the item and says itself to destroy it.</param>
+    /// <param name="byOrder">The request rests on an order of the register that covers the item.</param>
+    /// <param name="orderDirects">That order says itself to destroy it.</param>
     public static EvidenceLawCheck Run(EvidenceAppliedLaw applied, EvidenceDispositionKind kind, EvidenceDispositionTerms terms,
-        EvidenceDispositionFacts item, bool orderDirects)
+        EvidenceDispositionFacts item, bool byOrder, bool orderDirects)
     {
         var check = new EvidenceLawCheck(applied, kind, terms, item);
         // Kept, missing, or gone to a court or a laboratory, where the law has evidence go: nothing here is asked.
@@ -113,7 +115,8 @@ internal sealed class EvidenceLawCheck
                 or EvidenceDispositionKind.ConvertToAgencyUse
             || (kind == EvidenceDispositionKind.TransferPermanently && !EvidenceParties.IsCourtOrLaboratory(terms.PartyCode));
         if (asks)
-            check.Judge(orderDirects, ordered: orderDirects || terms.NamesAnOrder);
+            // Whether an order of the register directs a destruction is said apart; for any other kind, resting the request on it says so.
+            check.Judge(orderDirects, ordered: orderDirects || terms.NamesAnOrder || (byOrder && kind != EvidenceDispositionKind.Destroy));
         return check;
     }
 
@@ -132,8 +135,11 @@ internal sealed class EvidenceLawCheck
             case EvidenceRetentionClasses.Drugs:
                 RequireOrder(ordered, "Drugs go", Law.DrugAuthority);
                 return;
-            case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis is null:
-                Refuse("Why the weapon was seized is not recorded, and the law depends on it. Reclassify the item first, to record it.");
+            case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis is null && !orderDirects:
+                // An agency that left the state can no longer record it, and its law ends soon.
+                Refuse(_applied.IsCited
+                    ? "Why the weapon was seized is not recorded, and the law depends on it. Reclassify the item first, to record it."
+                    : "Why the weapon was seized is not recorded, and the law of the state the agency left depends on it. That law applies for 30 days after the change.");
                 return;
             case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis == EvidenceSeizureBasis.WeaponOffense:
                 RequireOrder(ordered, "A weapon seized with an offense goes", Law.OffenseWeaponAuthority);
@@ -145,8 +151,8 @@ internal sealed class EvidenceLawCheck
                 DetentionFirearm(orderDirects, ordered);
                 return;
         }
-        // An order says itself what becomes of the property.
-        if (!ordered)
+        // An order says itself what becomes of the property. A notice the request records all the same is kept to.
+        if (!ordered || _given.OwnerNotice is not null)
             UnclaimedProperty();
     }
 
@@ -179,9 +185,10 @@ internal sealed class EvidenceLawCheck
             || (_item.SeizureBasis is not null && _item.CustodyReason != EvidenceCustodyReason.ForDestruction);
         switch (_kind)
         {
+            // Another agency or the prosecutor takes it for a case of theirs. Anyone else would have someone's property with no notice to them.
             case EvidenceDispositionKind.TransferPermanently:
-                if (heldForItsOwner && !EvidenceParties.IsPublicOffice(_terms.PartyCode))
-                    Refuse("Property nobody claimed goes to the officer the city or county named for it: ask for a delivery for disposition", law.Authority);
+                if (!EvidenceParties.IsPublicOffice(_terms.PartyCode))
+                    Refuse("Property goes to someone who is no court, laboratory, prosecutor or agency only as unclaimed: ask for a delivery for disposition, or a sale", law.Authority);
                 return;
             // That officer gives the owner their notice, but for one given at a release, whose days run here.
             case EvidenceDispositionKind.DeliverForDisposition:
@@ -189,7 +196,7 @@ internal sealed class EvidenceLawCheck
                     OwnerNotice();
                 break;
             // Destroying what was evidence rests on its sign-offs; selling or keeping it takes someone's property for the agency.
-            case EvidenceDispositionKind.Destroy when !heldForItsOwner:
+            case EvidenceDispositionKind.Destroy when !heldForItsOwner && _given.OwnerNotice is null:
                 return;
             default:
                 OwnerNotice();
@@ -214,6 +221,9 @@ internal sealed class EvidenceLawCheck
                 return;
             case EvidenceOwnerNotice.AtRelease when _item.RetentionClass == EvidenceRetentionClasses.Currency:
                 Refuse("A notice given at a release does not count for money", law.Authority);
+                return;
+            case EvidenceOwnerNotice.AtRelease when _item.CustodyReason == EvidenceCustodyReason.FoundProperty:
+                Refuse("A notice given at a release is for what was taken from its owner at their arrest, not for found property", law.Authority);
                 return;
             case EvidenceOwnerNotice.AgencyWebsites when _item.TakenInOn < law.WebsiteNoticeSince:
                 Refuse("Property taken in before the law allowed a notice on the agency's websites has it mailed or published", law.Authority);
@@ -269,8 +279,11 @@ internal sealed class EvidenceLawCheck
         const string specimen = "the item is the blood or urine of an intoxication case";
         ProsecutorAttests = ground switch
         {
-            EvidenceReleaseGround.LimitationExpired => $"nobody was caught for the offense, and {limitation}",
-            EvidenceReleaseGround.SentenceServed => "the sentence, supervision or commitment is over" + (kit ? $", and {limitation}" : string.Empty),
+            // A kit is kept for its years whether or not anyone was caught or charged; a conviction asks for the notices besides.
+            EvidenceReleaseGround.LimitationExpired when kit => $"nobody was convicted of the offense, and {limitation}",
+            EvidenceReleaseGround.LimitationExpired => $"someone was never caught for the offense, and {limitation}",
+            EvidenceReleaseGround.SentenceServed when kit => $"every sentence, supervision or commitment for the offense is over, and {limitation}",
+            EvidenceReleaseGround.SentenceServed => "every sentence, supervision or commitment for the offense is over, and nobody is still sought for it",
             EvidenceReleaseGround.SpecimenNoCharge => $"{specimen}, no charge was filed or it was dismissed without prejudice, and {limitation}",
             EvidenceReleaseGround.SpecimenSentenceServed => $"{specimen}, the sentence or supervision is over, and the office approves its destruction",
             _ => $"{specimen}, the case ended in an acquittal or a dismissal with prejudice, and the office approves its destruction",
@@ -290,7 +303,8 @@ internal sealed class EvidenceLawCheck
         if (ground != EvidenceReleaseGround.SentenceServed)
             return;
         _attestations.Add(EvidenceAttestation.NoObjectionReceived);
-        if (_given is { DefendantNoticeProvedOn: { } proved, AttorneyNoticeMailedOn: { } mailed })
+        if (_given is { DefendantNoticeProvedOn: { } proved, AttorneyNoticeMailedOn: { } mailed, CourtNoticeMailedOn: { } sent }
+                && IsSinceIntake(new[] { proved, mailed, sent }.Min()))
             Wait((proved > mailed ? proved : mailed).AddDays(law.DaysToObject));
     }
 

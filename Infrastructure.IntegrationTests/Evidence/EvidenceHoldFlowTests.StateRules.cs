@@ -71,7 +71,7 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(AfterSentence(100), read.Terms.State);
         var item = Assert.Single(read.Items);
         Assert.Equal((Today().AddDays(-9), EvidenceAttestation.NoObjectionReceived), (item.MayGoOn!.Value, item.AttestationsNeeded.Single()));
-        Assert.Contains("the sentence, supervision or commitment is over (Code of Criminal Procedure art. 38.43)", item.ProsecutorMustAttest, StringComparison.Ordinal);
+        Assert.Contains("nobody is still sought for it (Code of Criminal Procedure art. 38.43)", item.ProsecutorMustAttest, StringComparison.Ordinal);
         Assert.Empty(item.Blockers);
 
         await BothSignAsync(asked.Id, swab);
@@ -93,7 +93,7 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsCustodian();
         read = await ReadAsync(asked.Id);
-        Assert.Equal((EvidenceDispositionStatus.Completed, 2, 1), (read.Status, read.Items.Single().SignOffs.Count(s => s.Kind == EvidenceSignOffKind.Prosecutor), read.Items.Single().SignOffs.Count(s => s.AttestsGround)));
+        Assert.Equal((EvidenceDispositionStatus.Completed, 2, 1), (read.Status, read.Items.Single().SignOffs.Count(s => s.Kind == EvidenceSignOffKind.Prosecutor), read.Items.Single().SignOffs.Count(s => s.AttestsGround == true)));
         var chain = (await Send(new GetEvidenceChainQuery(swab.Item)))!.Events;
         Assert.Equal([EvidenceAttestation.NoObjectionReceived], chain.Single(e => e.Kind == EvidenceCustodyKind.Destroyed).Attestations);
         Assert.All(chain.Where(e => e.Kind != EvidenceCustodyKind.Destroyed), e => Assert.Empty(e.Attestations));
@@ -150,6 +150,31 @@ public sealed partial class EvidenceHoldFlowTests
 
     private async Task<EvidenceDispositionListItemDto> PendingAsync(Held held) =>
         Assert.Single((await Send(new GetEvidenceDispositionsPageQuery(ItemId: held.Item))).Items);
+
+    /// <summary>Why a weapon was seized decides which law it is under, so what was signed for one reason does not count for another.</summary>
+    [Fact]
+    public async Task A_weapon_seized_for_another_reason_than_recorded_is_signed_off_and_approved_again()
+    {
+        var gun = await ShelvedItemAsync(await TexasRoomAsync());
+        async Task ReclassifyAsync(EvidenceSeizureBasis basis)
+        {
+            AsCustodian();
+            var proposed = await Send(new RequestReclassificationCommand(gun.Item, EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, "Per the report.", SeizureBasis: basis));
+            AsApprover(Approver2);
+            await Send(new ConfirmReclassificationCommand(gun.Item, proposed.EventId, Confirm: true));
+        }
+        await ReclassifyAsync(EvidenceSeizureBasis.Other);
+        var asked = await AskAsync(EvidenceDispositionKind.TransferPermanently, new EvidenceDispositionTerms("The court keeps it.", PartyCode: EvidenceParties.Court), gun.Item);
+        await BothSignAsync(asked.Id, gun);
+        AsApprover();
+        Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(asked.Id, gun)).Status);
+
+        await ReclassifyAsync(EvidenceSeizureBasis.WeaponOffense);
+        AsCustodian();
+        var item = (await ReadAsync(asked.Id)).Items.Single();
+        Assert.Equal(EvidenceDispositionSignOffs.Default, item.SignOffsNeeded);
+        Assert.False(item.SignOffs.Any(s => s.Stands) || item.Decisions.Single().Stands || item.CallerMayCarryOut);
+    }
 
     /// <summary>What only a state's law asks is a stranger to an agency elsewhere (3.1): it is refused, never shown, and no statute is named.</summary>
     [Fact]
@@ -220,11 +245,16 @@ public sealed partial class EvidenceHoldFlowTests
     {
         var swab = await ShelvedAsync(await TexasRoomAsync(), EvidenceRetentionClasses.Biological);
         var asked = await AskAsync(Destroy, Incinerate with { State = AfterSentence(100), OrderCourt = "296th District Court", OrderNumber = "Zebra-114" }, swab.Item);
+        AsCommander();
+        await OfficerSignsAsync(asked.Id, swab);
+        await ProsecutorSignsAsync(asked.Id, Reyes with { SignedOn = Today(), AttestsGround = true }, swab);
         As(Reader, RoleNames.Records);
         var read = await ReadAsync(asked.Id);
         Assert.True(read.WordsWithheld);
         Assert.Equal((null, null, null, null), (read.Terms.State, read.Terms.OrderCourt, read.Terms.OrderNumber, read.Items.Single().ProsecutorMustAttest));
-        Assert.Equal([EvidenceSignOffKind.CaseOfficer, EvidenceSignOffKind.Prosecutor], read.Items.Single().SignOffsNeeded);
+        // Nor what tells the ground, or a notice's day by counting back from it.
+        Assert.Equal((null, 0), (read.Items.Single().MayGoOn, read.Items.Single().AttestationsNeeded.Count));
+        Assert.Equal([null, null], read.Items.Single().SignOffs.Select(s => s.AttestsGround));
         // The trail holds no ground, notice or order either.
         await using var db = CreateDb();
         var trail = await db.Set<Shared.Infrastructure.Outbox.OutboxMessage>().Select(m => m.Content).ToListAsync();
