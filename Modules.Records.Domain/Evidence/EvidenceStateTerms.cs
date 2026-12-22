@@ -63,11 +63,14 @@ public enum EvidenceAttestation
     /// <summary>No written objection to the destruction came within the time the law gives for one.</summary>
     NoObjectionReceived = 0,
 
-    /// <summary>A federally licensed firearms dealer bought the weapon, or sold it for the agency, as the law has it.</summary>
-    LicensedDealer = 1,
+    /// <summary>The weapon was seized with an offense, and a federally licensed firearms dealer bought it: nobody else may.</summary>
+    SoldToLicensedDealer = 1,
+
+    /// <summary>The firearm was taken in an emergency detention, and a federally licensed firearms dealer sold it, to whoever bought it.</summary>
+    SoldByLicensedDealer = 2,
 
     /// <summary>Nobody claimed the property in the time the notice to its owner gave.</summary>
-    NotClaimed = 2,
+    NotClaimed = 3,
 }
 
 /// <summary>How the custodian is asked for an attestation, and how an event keeps those given.</summary>
@@ -80,7 +83,8 @@ public static class EvidenceAttestations
     public static string Asks(EvidenceAttestation attestation) => attestation switch
     {
         EvidenceAttestation.NoObjectionReceived => "Confirm that no written objection to the destruction came in the time the law gives for one.",
-        EvidenceAttestation.LicensedDealer => "Confirm that the sale was to or through a federally licensed firearms dealer, as the law asks.",
+        EvidenceAttestation.SoldToLicensedDealer => "Confirm that a federally licensed firearms dealer bought the weapon: the law lets nobody else buy it.",
+        EvidenceAttestation.SoldByLicensedDealer => "Confirm that a federally licensed firearms dealer sold the firearm, as the law asks.",
         EvidenceAttestation.NotClaimed => "Confirm that nobody claimed the property in the time the notice to its owner gave.",
         _ => throw new ArgumentOutOfRangeException(nameof(attestation), attestation, null),
     };
@@ -184,14 +188,22 @@ public sealed record EvidenceStateTerms(
             return OwnerNoticeOn is null ? null : (nameof(OwnerNotice), "Say how the owner was told.");
         if (!Enum.IsDefined(OwnerNotice.Value))
             return (nameof(OwnerNotice), "Say how the owner was told.");
-        // The city's or county's officer tells the owner of what is delivered to them, but for the notice given at a release. After that one the
-        // law has the property delivered, and sold, given away or kept: it says nothing of destroying it.
-        var atRelease = OwnerNotice == EvidenceOwnerNotice.AtRelease;
-        if (kind is not (EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse)
-                && kind != (atRelease ? EvidenceDispositionKind.DeliverForDisposition : EvidenceDispositionKind.Destroy))
-            return (nameof(OwnerNotice), atRelease
-                ? "A notice given at a release goes with property the agency delivers for disposition, sells or keeps."
-                : "A notice to the owner goes with property the agency sells, destroys or keeps.");
+        // The city's or county's officer tells the owner of what is delivered to them, but for the notice given at a release. After that one, and
+        // where nobody knows the owner of little, the law has the property sold, given away or kept: it says nothing of destroying it.
+        var goes = kind switch
+        {
+            EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse => true,
+            EvidenceDispositionKind.DeliverForDisposition => OwnerNotice == EvidenceOwnerNotice.AtRelease,
+            EvidenceDispositionKind.Destroy => OwnerNotice is not (EvidenceOwnerNotice.AtRelease or EvidenceOwnerNotice.OwnerUnknownLowValue),
+            _ => false,
+        };
+        if (!goes)
+            return (nameof(OwnerNotice), OwnerNotice switch
+            {
+                EvidenceOwnerNotice.AtRelease => "A notice given at a release goes with property the agency delivers for disposition, sells or keeps.",
+                EvidenceOwnerNotice.OwnerUnknownLowValue => "Property of an unknown owner goes with no notice only when the agency sells or keeps it. To destroy it, publish one first.",
+                _ => "A notice to the owner goes with property the agency sells, destroys or keeps.",
+            });
         var dated = OwnerNotice != EvidenceOwnerNotice.OwnerUnknownLowValue;
         if (dated != (OwnerNoticeOn is not null))
             return (nameof(OwnerNoticeOn), dated ? "Give the day the owner was told." : "No notice was given, so it has no day.");
@@ -204,8 +216,8 @@ public sealed record EvidenceStateTerms(
     {
         if (FairMarketValue is { } value)
         {
-            if (kind is not (EvidenceDispositionKind.Sale or EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ConvertToAgencyUse))
-                return (nameof(FairMarketValue), "A value goes with property the agency sells, destroys or keeps.");
+            if (kind is not (EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse))
+                return (nameof(FairMarketValue), "A value goes with property the agency sells or keeps.");
             if (value is < 0 or > MaxFairMarketValue || decimal.Round(value, FairMarketValueScale) != value)
                 return (nameof(FairMarketValue), "Give the value in dollars and cents.");
         }

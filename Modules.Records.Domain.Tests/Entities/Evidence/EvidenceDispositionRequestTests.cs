@@ -580,7 +580,7 @@ public sealed class EvidenceDispositionRequestTests
 
         Assert.Equal([EvidenceDispositionCodes.State, EvidenceDispositionCodes.AttestationRequired], CarryOutProblems(request, _coat, Custodian, verdict: waits));
         Assert.Equal([EvidenceDispositionCodes.State], CarryOutProblems(request, _coat, Custodian, verdict: waits, attested: [EvidenceAttestation.NotClaimed]));
-        Assert.Equal([EvidenceDispositionCodes.AttestationRequired], CarryOutProblems(request, _coat, Custodian, verdict: law, attested: [EvidenceAttestation.LicensedDealer]));
+        Assert.Equal([EvidenceDispositionCodes.AttestationRequired], CarryOutProblems(request, _coat, Custodian, verdict: law, attested: [EvidenceAttestation.SoldToLicensedDealer]));
         Assert.Empty(CarryOutProblems(request, _coat, Custodian, verdict: law, attested: [EvidenceAttestation.NotClaimed]));
 
         // The event itself is asked, not only its caller: by the agency's date of the act, and by what it says was attested.
@@ -627,7 +627,7 @@ public sealed class EvidenceDispositionRequestTests
     public void Every_term_is_kept_as_it_was_given()
     {
         var state = new EvidenceStateTerms(EvidenceReleaseGround.SentenceServed, Today.AddDays(-9), Today.AddDays(-8), Today.AddDays(-7), null,
-            EvidenceOwnerNotice.Newspaper, Today.AddDays(-6), 12.5m, null, null);
+            EvidenceOwnerNotice.Newspaper, Today.AddDays(-6));
         var specimen = new EvidenceStateTerms(EvidenceReleaseGround.SpecimenAcquitted, RetentionNoticeOn: Today.AddDays(-5));
         var request = Open();
         request.ChangeTerms(1, Terms with { OrderCourt = " County Court 2 ", OrderNumber = " 26-114 ", State = state }, Custodian, Now, Today);
@@ -639,7 +639,7 @@ public sealed class EvidenceDispositionRequestTests
         // Nothing is still nothing: no new version.
         Assert.False(request.ChangeTerms(4, Terms with { State = new EvidenceStateTerms() }, Custodian, Now, Today));
 
-        var sale = new EvidenceStateTerms(FairMarketValue: 750m, SaleNoticeOn: Today.AddDays(-4), ReturnNoticeOn: Today.AddDays(-3));
+        var sale = new EvidenceStateTerms(FairMarketValue: 750.5m, SaleNoticeOn: Today.AddDays(-4), ReturnNoticeOn: Today.AddDays(-3));
         var sold = EvidenceDispositionRequest.Open(Jurisdiction, Agency, EvidenceDispositionKind.Sale, [_knife], new("Never claimed.", State: sale), Custodian, Now, Today);
         Assert.Equal(sale, sold.Terms.State);
         // Every one of them was used above, so a term added later and not kept fails here.

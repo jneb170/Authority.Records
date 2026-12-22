@@ -122,7 +122,10 @@ public sealed record EvidenceDispositionTermsDto(
 
 /// <summary>An item on a disposition request.</summary>
 /// <param name="State">Where it stands on the request: open, or how it left it.</param>
-/// <param name="SignOffsNeeded">The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request.</param>
+/// <param name="SignOffsNeeded">
+/// The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request. That the prosecutor's stands
+/// but does not say the ground is told only to whom the words are.
+/// </param>
 /// <param name="Blockers">
 /// The codes of the rules an approval, or carrying it out, would be refused by now, the sign-offs aside; for a destruction that waits for its
 /// witness, their confirmation, an approval set aside since included: that destruction is corrected before the item is approved again. None once
@@ -275,6 +278,11 @@ public sealed class GetEvidenceDispositionHandler(
         var standsInFor = await new EvidenceCaseOfficerStandIn(db, currentUser, directory, agencyId)
             .ReportsAsync(shown.Where(i => NeedsCaseOfficer(i) && !access.OwnCases.ContainsKey(i.Id)).Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
 
+        // A prosecutor's sign-off that stands and is asked for again does not say the ground: for who may not know that, it is one that stands.
+        IReadOnlyList<EvidenceSignOffKind> Needed(Guid itemId) => missing.GetValueOrDefault(itemId) is not { } kinds ? []
+            : seesWords || !disposition.SignOffs.Any(s => s.EvidenceItemId == itemId && s.Kind == EvidenceSignOffKind.Prosecutor && disposition.Stands(s)) ? kinds
+            : kinds.Where(k => k != EvidenceSignOffKind.Prosecutor).ToList();
+
         EvidenceDispositionItemDto Item(EvidenceDispositionItem row, EvidenceItem item)
         {
             var isOpen = row.State == EvidenceDispositionItemState.Open;
@@ -282,7 +290,7 @@ public sealed class GetEvidenceDispositionHandler(
             var verdict = verdicts.GetValueOrDefault(item.Id);
             return new EvidenceDispositionItemDto(
                 item.Id, item.TagNumber, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
-                missing.GetValueOrDefault(item.Id) ?? [],
+                Needed(item.Id),
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code])
                     .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
                     .Distinct().ToList(),

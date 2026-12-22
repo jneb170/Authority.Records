@@ -84,7 +84,7 @@ public sealed class EvidenceDispositionLawTests
     public void Only_a_licensed_dealer_buys_an_offenses_weapon()
     {
         var gun = Of(EvidenceRetentionClasses.Firearm, EvidenceSeizureBasis.WeaponOffense);
-        Assert.Equal([EvidenceAttestation.LicensedDealer], Check(Sale, Ordered, gun).Attestations);
+        Assert.Equal([EvidenceAttestation.SoldToLicensedDealer], Check(Sale, Ordered, gun).Attestations);
         Assert.Empty(Check(Destroy, Ordered, gun).Attestations);
     }
 
@@ -144,8 +144,9 @@ public sealed class EvidenceDispositionLawTests
         var sold = Check(Sale, With(new() { ReturnNoticeOn = new DateOnly(2026, 2, 1) }), gun);
         GoesFrom(new DateOnly(2026, 6, 2), sold);
         Assert.Equal(new DateOnly(2026, 2, 1).AddDays(121), sold.NotBefore);
-        Assert.Equal([EvidenceAttestation.LicensedDealer, EvidenceAttestation.NotClaimed], sold.Attestations.Order());
-        Refused(null, Check(Sale, With(new() { ReturnNoticeOn = TakenIn.AddDays(-1) }), gun));
+        Assert.Equal([EvidenceAttestation.SoldByLicensedDealer, EvidenceAttestation.NotClaimed], sold.Attestations.Order());
+        Refused("before the item was taken in", Check(Sale, With(new() { ReturnNoticeOn = TakenIn.AddDays(-1) }), gun));
+        GoesFrom(TakenIn.AddDays(121), Check(Sale, With(new() { ReturnNoticeOn = TakenIn }), gun));
     }
 
     [Fact]
@@ -153,18 +154,19 @@ public sealed class EvidenceDispositionLawTests
     {
         var knife = Of(EvidenceRetentionClasses.Weapon, EvidenceSeizureBasis.EmergencyDetention, EvidenceCustodyReason.Safekeeping);
         Refused("art. 18.17", Check(Destroy, Plain, knife));
-        GoesFrom(TakenIn.AddDays(30), Check(Deliver, Plain, knife));
+        GoesFrom(TakenIn.AddDays(31), Check(Deliver, Plain, knife));
     }
 
     // ---- Unclaimed property (art. 18.17) ----
 
     [Fact]
-    public void Unclaimed_property_is_delivered_to_the_citys_officer_after_30_days()
+    public void Unclaimed_property_is_delivered_to_the_citys_officer_once_30_days_are_whole()
     {
-        GoesFrom(new DateOnly(2026, 2, 4), Check(Deliver, Plain, Item));
+        // Taken in on 5 January: the 30th day after is 4 February, and it may still be claimed then.
+        GoesFrom(new DateOnly(2026, 2, 5), Check(Deliver, Plain, Item));
         // One told on their release has 31 days from it, whichever is later.
         var theirs = Item with { CustodyReason = EvidenceCustodyReason.Safekeeping };
-        GoesFrom(new DateOnly(2026, 2, 4), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = TakenIn.AddDays(-1) }), theirs));
+        GoesFrom(new DateOnly(2026, 2, 5), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = TakenIn.AddDays(-1) }), theirs));
         GoesFrom(new DateOnly(2026, 4, 1), Check(Deliver, With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = new DateOnly(2026, 3, 1) }), theirs));
     }
 
@@ -182,6 +184,9 @@ public sealed class EvidenceDispositionLawTests
         }
         // A letter about property the agency did not hold yet says nothing of it.
         Refused(null, Check(kind, With(new() { OwnerNotice = EvidenceOwnerNotice.CertifiedMail, OwnerNoticeOn = TakenIn.AddDays(-1) }), Item));
+        GoesFrom(TakenIn.AddDays(90), Check(kind, With(new() { OwnerNotice = EvidenceOwnerNotice.CertifiedMail, OwnerNoticeOn = TakenIn }), Item));
+        // What was kept safe for its owner, and was never evidence, is theirs as much as what was found.
+        Refused("art. 18.17", Check(kind, Plain, Item with { CustodyReason = EvidenceCustodyReason.Safekeeping }));
         // On an order it goes at once, whoever was told.
         GoesFrom(null, Check(kind, Ordered, Item));
     }
@@ -203,10 +208,13 @@ public sealed class EvidenceDispositionLawTests
     public void An_unknown_owner_of_little_needs_no_notice_and_a_release_notice_does_not_count_for_money()
     {
         EvidenceDispositionTerms Unknown(decimal value) => With(new() { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue, FairMarketValue = value });
-        var small = Check(Destroy, Unknown(499.99m), Item);
-        GoesFrom(TakenIn.AddDays(30), small);
-        Assert.Empty(small.Attestations);
-        Refused("$500", Check(Destroy, Unknown(500m), Item));
+        foreach (var kind in new[] { Convert, Sale })
+        {
+            var small = Check(kind, Unknown(499.99m), Item);
+            GoesFrom(TakenIn.AddDays(31), small);
+            Assert.Empty(small.Attestations);
+        }
+        Refused("$500", Check(Convert, Unknown(500m), Item));
 
         // At a release, for what was taken from its owner when they were arrested.
         var atRelease = With(new() { OwnerNotice = EvidenceOwnerNotice.AtRelease, OwnerNoticeOn = new DateOnly(2026, 3, 1) });
@@ -225,6 +233,7 @@ public sealed class EvidenceDispositionLawTests
         Refused("14 days", Check(Sale, With(told with { FairMarketValue = 500m }), Item));
         GoesFrom(new DateOnly(2026, 5, 30), Check(Sale, With(told with { FairMarketValue = 500m, SaleNoticeOn = new DateOnly(2026, 5, 16) }), Item));
         GoesFrom(new DateOnly(2026, 5, 31), Check(Sale, With(told with { FairMarketValue = 500m, SaleNoticeOn = new DateOnly(2026, 5, 17) }), Item));
+        Refused("before the item was taken in", Check(Sale, With(told with { FairMarketValue = 500m, SaleNoticeOn = TakenIn.AddDays(-1) }), Item));
         // Whoever was told on their release is told of no sale.
         GoesFrom(new DateOnly(2026, 4, 1), Check(Sale, With(told with { OwnerNotice = EvidenceOwnerNotice.AtRelease, FairMarketValue = 5000m }),
             Item with { CustodyReason = EvidenceCustodyReason.Safekeeping }));
@@ -303,8 +312,7 @@ public sealed class EvidenceDispositionLawTests
         var verdict = Check(kind, Ordered with { State = new() { Ground = EvidenceReleaseGround.LimitationExpired } }, swab);
         GoesFrom(null, verdict);
         Assert.Contains(EvidenceSignOffKind.Prosecutor, verdict.SignOffs);
-        Assert.Contains("limitation period", verdict.ProsecutorAttests, StringComparison.Ordinal);
-        Assert.Contains("art. 38.43", verdict.ProsecutorAttests, StringComparison.Ordinal);
+        Assert.Equal("someone was never caught for the offense, and the limitation period for the offense has run (Code of Criminal Procedure art. 38.43)", verdict.ProsecutorAttests);
     }
 
     [Fact]
@@ -338,7 +346,8 @@ public sealed class EvidenceDispositionLawTests
         // Each is about evidence the agency holds.
         foreach (var early in new[] { Notices with { DefendantNoticeProvedOn = TakenIn.AddDays(-1) }, Notices with { AttorneyNoticeMailedOn = TakenIn.AddDays(-1) }, Notices with { CourtNoticeMailedOn = TakenIn.AddDays(-1) } })
             Refused("before the item was taken in", Check(Destroy, With(early), swab));
-        Assert.Contains("nobody is still sought", verdict.ProsecutorAttests, StringComparison.Ordinal);
+        Assert.Equal("everyone convicted, supervised or committed for the offense has died, completed it, or been released on parole, mandatory supervision or juvenile probation, "
+            + "and nobody is still sought for it (Code of Criminal Procedure art. 38.43)", verdict.ProsecutorAttests);
         // The court's own notice starts no days.
         GoesFrom(new DateOnly(2026, 6, 10).AddDays(91), Check(Destroy, With(Notices with { CourtNoticeMailedOn = new DateOnly(2026, 12, 1) }), swab));
     }
@@ -346,13 +355,17 @@ public sealed class EvidenceDispositionLawTests
     [Fact]
     public void An_intoxication_specimen_has_grounds_of_its_own_and_a_sexual_assault_kit_none_of_them_and_40_years()
     {
-        foreach (var ground in new[] { EvidenceReleaseGround.SpecimenNoCharge, EvidenceReleaseGround.SpecimenSentenceServed, EvidenceReleaseGround.SpecimenAcquitted })
+        foreach (var (ground, says) in new[]
+                 {
+                     (EvidenceReleaseGround.SpecimenNoCharge, "no charge was filed or it was dismissed without prejudice, and the limitation period for the offense has run"),
+                     (EvidenceReleaseGround.SpecimenSentenceServed, "the sentence or supervision is over, and the office approves its destruction"),
+                     (EvidenceReleaseGround.SpecimenAcquitted, "the case ended in an acquittal or a dismissal with prejudice, and the office approves its destruction"),
+                 })
         {
             var terms = With(new() { Ground = ground, RetentionNoticeOn = ground == EvidenceReleaseGround.SpecimenNoCharge ? null : TakenIn });
             var blood = Check(Destroy, terms, Of(EvidenceRetentionClasses.Biological) with { TakenInOn = new DateOnly(2024, 1, 5) });
             GoesFrom(null, blood);
-            Assert.Contains("art. 38.50", blood.ProsecutorAttests, StringComparison.Ordinal);
-            Assert.Contains("intoxication", blood.ProsecutorAttests, StringComparison.Ordinal);
+            Assert.Equal($"the item is the blood or urine of an intoxication case, {says} (Code of Criminal Procedure art. 38.50)", blood.ProsecutorAttests);
             Assert.Contains(EvidenceSignOffKind.Prosecutor, blood.SignOffs);
             Refused("art. 38.50", Check(Destroy, terms, Of(EvidenceRetentionClasses.SexualAssaultKit) with { TakenInOn = new DateOnly(1980, 1, 5) }));
         }
@@ -362,7 +375,7 @@ public sealed class EvidenceDispositionLawTests
         Assert.Equal([EvidenceDispositionCodes.NotEligible], Check(Destroy, With(Notices), kit).Problems.Select(p => p.Code));
         var old = Check(Destroy, With(Notices), kit with { TakenInOn = Today.AddYears(-40).AddDays(-1) });
         Assert.Empty(old.Problems);
-        Assert.Contains("limitation period", old.ProsecutorAttests, StringComparison.Ordinal);
+        Assert.EndsWith("juvenile probation, and the limitation period for the offense has run (Code of Criminal Procedure art. 38.43)", old.ProsecutorAttests, StringComparison.Ordinal);
         // Kept for its years whether or not anyone was caught, charged or acquitted: only a conviction is asked about.
         var unconvicted = Check(Destroy, With(new() { Ground = EvidenceReleaseGround.LimitationExpired }), kit with { TakenInOn = Today.AddYears(-40).AddDays(-1) });
         GoesFrom(null, unconvicted);
@@ -442,7 +455,7 @@ public sealed class EvidenceDispositionLawTests
         }
         // Were it both, what they say alike is said once, and their longer time counts.
         var both = Check(Deliver, Plain, Item with { Laws = [.. Texas, .. left] });
-        GoesFrom(TakenIn.AddDays(30), both);
+        GoesFrom(TakenIn.AddDays(31), both);
     }
 
     // ---- What a request records ----
@@ -477,13 +490,19 @@ public sealed class EvidenceDispositionLawTests
         foreach (var kind in new[] { Deliver, Sale, Convert })
             Assert.Null(Problem(kind, mailed with { OwnerNotice = EvidenceOwnerNotice.AtRelease }));
         Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Destroy, mailed with { OwnerNotice = EvidenceOwnerNotice.AtRelease }));
-        Assert.Equal(nameof(EvidenceStateTerms.OwnerNoticeOn), Problem(Destroy, mailed with { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue, FairMarketValue = 5 }));
-        Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(Destroy, new() { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue }));
+        // Nor of property whose owner nobody knows: it is sold or given away.
+        var unknown = new EvidenceStateTerms { OwnerNotice = EvidenceOwnerNotice.OwnerUnknownLowValue, FairMarketValue = 5 };
+        Assert.Null(Problem(Sale, unknown));
+        Assert.Null(Problem(Convert, unknown));
+        Assert.Equal(nameof(EvidenceStateTerms.OwnerNotice), Problem(Destroy, unknown));
+        Assert.Equal(nameof(EvidenceStateTerms.OwnerNoticeOn), Problem(Sale, unknown with { OwnerNoticeOn = Today }));
+        Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(Sale, unknown with { FairMarketValue = null }));
 
         foreach (var value in new[] { -1m, 1.005m, 100_000_000m })
             Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(Sale, new() { FairMarketValue = value }));
         Assert.Null(Problem(Sale, new() { FairMarketValue = EvidenceStateTerms.MaxFairMarketValue, SaleNoticeOn = Today, ReturnNoticeOn = Today }));
-        Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(Deliver, new() { FairMarketValue = 5 }));
+        foreach (var kind in new[] { Deliver, Destroy })
+            Assert.Equal(nameof(EvidenceStateTerms.FairMarketValue), Problem(kind, new() { FairMarketValue = 5 }));
         Assert.Equal(nameof(EvidenceStateTerms.SaleNoticeOn), Problem(Destroy, new() { SaleNoticeOn = Today }));
         Assert.Equal(nameof(EvidenceStateTerms.ReturnNoticeOn), Problem(Destroy, new() { ReturnNoticeOn = Today }));
     }
@@ -503,8 +522,8 @@ public sealed class EvidenceDispositionLawTests
     public void An_events_attestations_are_kept_by_name_in_one_order()
     {
         Assert.Null(EvidenceAttestations.Write([]));
-        Assert.Equal("LicensedDealer,NotClaimed", EvidenceAttestations.Write([EvidenceAttestation.NotClaimed, EvidenceAttestation.LicensedDealer, EvidenceAttestation.NotClaimed]));
-        Assert.Equal([EvidenceAttestation.LicensedDealer, EvidenceAttestation.NotClaimed], EvidenceAttestations.Read("LicensedDealer,NotClaimed"));
+        Assert.Equal("SoldByLicensedDealer,NotClaimed", EvidenceAttestations.Write([EvidenceAttestation.NotClaimed, EvidenceAttestation.SoldByLicensedDealer, EvidenceAttestation.NotClaimed]));
+        Assert.Equal([EvidenceAttestation.SoldByLicensedDealer, EvidenceAttestation.NotClaimed], EvidenceAttestations.Read("SoldByLicensedDealer,NotClaimed"));
         Assert.Empty(EvidenceAttestations.Read(null));
         // One a later version of the application wrote is passed over, not an error on the item's page.
         Assert.Equal([EvidenceAttestation.NotClaimed], EvidenceAttestations.Read("NotClaimed,SomethingNew"));

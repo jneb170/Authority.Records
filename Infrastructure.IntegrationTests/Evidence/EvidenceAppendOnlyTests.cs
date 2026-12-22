@@ -479,7 +479,7 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         // An event digested before the review day, the method of destruction or the attestations were columns is checked under its own
         // version, and one of them set on it since, which that version does not cover, is no less a change.
         var (review, method, attested) = ((nameof(EvidenceCustodyEvent.ReviewOn), (object)new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), (object)"Shredding"),
-            (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.LicensedDealer)));
+            (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.SoldToLicensedDealer)));
         foreach (var (version, uncovered) in new[] { (1, new[] { review, method, attested }), (2, [attested]) })
         {
             newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, version)), key.Id, version)));

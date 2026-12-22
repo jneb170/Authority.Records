@@ -687,9 +687,19 @@ public sealed class CarryOutEvidenceDispositionHandler(
 /// The witness's confirmation of a destruction (D15), on the request it carries out: everything is checked again as it is when they confirm, for
 /// the days since it was recorded, and only then has the item been disposed of.
 /// </summary>
-/// <remarks>The witness may see little of the request, and needs none of it: they confirm what was done, not why.</remarks>
+/// <remarks>
+/// The witness may see little of the request, and needs none of it: they confirm what was done, not why. So what would tell them the ground
+/// the evidence goes on, or the day of a notice, is not said when it is refused, as the request does not show them either.
+/// </remarks>
 internal sealed class EvidenceDestructionConfirmation
 {
+    private const string SeeTheRequest = "What the request rests on does not allow it now: whoever recorded the destruction can see why.";
+
+    private static readonly IReadOnlySet<string> _tellTheGround = new HashSet<string>(StringComparer.Ordinal)
+    {
+        EvidenceDispositionCodes.State, EvidenceDispositionCodes.NotEligible, EvidenceDispositionCodes.SignOffRequired, EvidenceDispositionCodes.AttestationRequired,
+    };
+
     private readonly EvidenceDispositionRequest _request;
     private readonly EvidenceDispositionVerdict _verdict;
     private readonly EvidenceItemPeople _people;
@@ -726,7 +736,7 @@ internal sealed class EvidenceDestructionConfirmation
         if (_orderUnseen && problems.Any(p => p.Code == EvidenceDispositionCodes.Order))
             throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         if (problems.Count > 0)
-            throw new DomainException(problems[0].Code, string.Join(" ", problems.Select(p => p.Message)));
+            throw new DomainException(problems[0].Code, string.Join(" ", problems.Select(p => _tellTheGround.Contains(p.Code) ? SeeTheRequest : p.Message).Distinct()));
         _request.CarryOut(null, [carriedOut], nowUtc);
     }
 }

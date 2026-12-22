@@ -146,7 +146,7 @@ public class StateProfileTests
         Assert.Equal(("Code of Criminal Procedure art. 18.18", "Health and Safety Code sec. 481.159", "Code of Criminal Procedure art. 18.19"),
             (law.ContrabandAuthority, law.DrugAuthority, law.OffenseWeaponAuthority));
         Assert.Equal(("Code of Criminal Procedure art. 18.191(h)", 121), (law.DetentionFirearmAuthority, law.DetentionFirearmSaleDays));
-        Assert.Equal(new EvidenceUnclaimedPropertyLaw("Code of Criminal Procedure art. 18.17", 30, 90, 31, 14, 500m, new DateOnly(2025, 9, 1)), law.Unclaimed);
+        Assert.Equal(new EvidenceUnclaimedPropertyLaw("Code of Criminal Procedure art. 18.17", 31, 90, 31, 14, 500m, new DateOnly(2025, 9, 1)), law.Unclaimed);
         Assert.Equal(new EvidenceBiologicalLaw("Code of Criminal Procedure art. 38.43", 40, 91, "Code of Criminal Procedure art. 38.50", 2), law.Biological);
 
         foreach (var other in new[] { StateProfile.FromConfigValue("OK"), StateProfile.Unknown })

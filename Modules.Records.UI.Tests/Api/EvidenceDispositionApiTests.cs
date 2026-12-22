@@ -298,7 +298,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
         await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)));
         await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true)));
         var witness = await host.CreateUserAsync(RoleNames.Officer, agency.Id);
-        await FieldRefusedAsync("Attestations", await agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, witness.UserId, attestations: ["LicensedDealer"])));
+        await FieldRefusedAsync("Attestations", await agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, witness.UserId, attestations: ["SoldToLicensedDealer"])));
     }
 
     private async Task ReclassAsync(Agency agency, string retentionClass)

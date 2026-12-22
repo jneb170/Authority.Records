@@ -41,7 +41,7 @@ public sealed record EvidenceDispositionLaw
         DetentionFirearmAuthority = "Code of Criminal Procedure art. 18.191(h)",
         DetentionFirearmSaleDays = 121,
         Unclaimed = new EvidenceUnclaimedPropertyLaw(
-            "Code of Criminal Procedure art. 18.17", DaysUnclaimed: 30, DaysToClaim: 90, DaysToClaimAfterRelease: 31, SaleNoticeDays: 14, NoticeValue: 500m,
+            "Code of Criminal Procedure art. 18.17", DaysUnclaimed: 31, DaysToClaim: 90, DaysToClaimAfterRelease: 31, SaleNoticeDays: 14, NoticeValue: 500m,
             // HB 1261 (89th Leg.): for property seized on or after this day.
             WebsiteNoticeSince: new DateOnly(2025, 9, 1)),
         Biological = new EvidenceBiologicalLaw(
@@ -51,7 +51,7 @@ public sealed record EvidenceDispositionLaw
 }
 
 /// <summary>The law on property nobody claims, once it is no evidence of a pending case (in Texas, Code of Criminal Procedure art. 18.17).</summary>
-/// <param name="DaysUnclaimed">How long it is unclaimed before it goes anywhere, from the day it was taken in.</param>
+/// <param name="DaysUnclaimed">The first day it goes anywhere, counted from the one it was taken in: Texas has it unclaimed for 30 whole days before.</param>
 /// <param name="DaysToClaim">The first day after the owner's notice that the property may go.</param>
 /// <param name="DaysToClaimAfterRelease">The same after a notice given on the owner's release.</param>
 /// <param name="SaleNoticeDays">How long before a sale its notice is published.</param>
@@ -144,7 +144,7 @@ internal sealed class EvidenceLawCheck
             case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis == EvidenceSeizureBasis.WeaponOffense:
                 RequireOrder(ordered, "A weapon seized with an offense goes", Law.OffenseWeaponAuthority);
                 if (_kind == EvidenceDispositionKind.Sale)
-                    _attestations.Add(EvidenceAttestation.LicensedDealer);
+                    _attestations.Add(EvidenceAttestation.SoldToLicensedDealer);
                 return;
             // That law is about firearms: another weapon taken then is property like any other.
             case EvidenceRetentionClasses.Firearm when _item.SeizureBasis == EvidenceSeizureBasis.EmergencyDetention:
@@ -165,7 +165,7 @@ internal sealed class EvidenceLawCheck
                     Refuse("A firearm taken in an emergency detention is not destroyed or kept by the agency: it is returned, or sold by a licensed dealer", Law.DetentionFirearmAuthority);
                 return;
             case EvidenceDispositionKind.Sale:
-                _attestations.UnionWith([EvidenceAttestation.LicensedDealer, EvidenceAttestation.NotClaimed]);
+                _attestations.UnionWith([EvidenceAttestation.SoldByLicensedDealer, EvidenceAttestation.NotClaimed]);
                 if (_given.ReturnNoticeOn is not { } notice)
                     Refuse("Give the day of the agency's written notice of how the firearm is returned", Law.DetentionFirearmAuthority);
                 else if (IsSinceIntake(notice))
@@ -277,13 +277,15 @@ internal sealed class EvidenceLawCheck
 
         const string limitation = "the limitation period for the offense has run";
         const string specimen = "the item is the blood or urine of an intoxication case";
+        // What ends the time it is kept is a release on parole or mandatory supervision too, not only a sentence served to its end.
+        const string served = "everyone convicted, supervised or committed for the offense has died, completed it, or been released on parole, mandatory supervision or juvenile probation";
         ProsecutorAttests = ground switch
         {
             // A kit is kept for its years whether or not anyone was caught or charged; a conviction asks for the notices besides.
             EvidenceReleaseGround.LimitationExpired when kit => $"nobody was convicted of the offense, and {limitation}",
             EvidenceReleaseGround.LimitationExpired => $"someone was never caught for the offense, and {limitation}",
-            EvidenceReleaseGround.SentenceServed when kit => $"every sentence, supervision or commitment for the offense is over, and {limitation}",
-            EvidenceReleaseGround.SentenceServed => "every sentence, supervision or commitment for the offense is over, and nobody is still sought for it",
+            EvidenceReleaseGround.SentenceServed when kit => $"{served}, and {limitation}",
+            EvidenceReleaseGround.SentenceServed => $"{served}, and nobody is still sought for it",
             EvidenceReleaseGround.SpecimenNoCharge => $"{specimen}, no charge was filed or it was dismissed without prejudice, and {limitation}",
             EvidenceReleaseGround.SpecimenSentenceServed => $"{specimen}, the sentence or supervision is over, and the office approves its destruction",
             _ => $"{specimen}, the case ended in an acquittal or a dismissal with prejudice, and the office approves its destruction",
