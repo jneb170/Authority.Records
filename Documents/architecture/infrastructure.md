@@ -75,7 +75,7 @@ Permanently failed outbox messages are moved to `DeadLetterMessages` for inspect
 
 #### `OutboxCleanupProcessor` / `OutboxCleanupService`
 
-Background service that periodically deletes processed outbox messages older than a configurable retention period (`OutboxCleanupOptions`). `AddInfrastructure` registers the processor and the options only: nothing starts the service, so no host deletes them yet (1.6 specification, "Gaps that no item plans").
+Background service that deletes processed outbox messages older than a configurable retention period, and dead letters queued again longer ago than it (`OutboxCleanupOptions`: 7 days, a pass at the start and every 6 hours), in batches that each commit. A message that was not delivered, and a dead letter not queued again, is never deleted by age.
 
 ### Domain Event Dispatching (`DomainEvents/`)
 
@@ -85,7 +85,7 @@ Background service that periodically deletes processed outbox messages older tha
 
 `JurisdictionRulesService` — the two close rules, asked with a record's own jurisdiction and agency and read through the settings' layers (`AgencySettings.ReadOf`, roadmap 3.11 PR 4a), whoever is signed in:
 - `MustCloseAllArrests` — an arrest closes only when it is final, and an incident only when its arrests are closed
-- `MustCloseAllCitations` — as it stands, refuses to close any citation; nothing can switch it on (`Documents/specs/3.11-customization-layers.md`, "Left for PR 5")
+- `MustCloseAllCitations` — as it stands, refuses to close any citation; nothing can switch it on (`Documents/specs/3.11-customization-layers.md`, "The citation close rule waits for closing citations")
 
 `JurisdictionConfigurationRepository` — EF Core repository for `JurisdictionConfiguration`, read for the Google Maps key alone: seven of its other columns moved to `JurisdictionSettings` rows (roadmap 3.11 PR 4a) and are only written, for the previous image, until PR 4b drops them.
 
@@ -107,7 +107,7 @@ Background service that periodically deletes processed outbox messages older tha
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
 | `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
 | `IDomainEventDispatcher` | Scoped | `MediatRDomainEventDispatcher` |
-| `OutboxProcessor` | Hosted Service | Background loop |
+| `OutboxProcessor`, `OutboxCleanupService` | Hosted Service | Background loops |
 | `ILifecyclePolicy<T>` | Scoped | One per aggregate type, wraps `IClosePolicy<T>` |
 | `IClosePolicy<T>` | Scoped | `CompositeClosePolicy` wrapping aggregate-specific policies |
 | `IModificationContext` | Scoped | `UserModificationContext` (userId from `ITenantProvider`) |
