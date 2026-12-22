@@ -245,7 +245,7 @@ public sealed class RegionSettingsCopyTests
     }
 
     /// <summary>The migration before PR 4b-1's.</summary>
-    private const string BeforeRelease = "MotorVehicleStopData";
+    private const string BeforeRelease = "CourtOrderRemovalAwaited";
 
     /// <summary>The columns PR 4b-2 drops.</summary>
     private static readonly string[] OldColumns =
