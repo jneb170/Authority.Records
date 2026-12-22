@@ -83,7 +83,12 @@ records supervisor, and given once to edited records roles holding `nibrs.report
 read connections and what left; Records, the records supervisor and the patrol supervisor work the review queue; most
 roles read calls; `call.remarks`, a call's remarks and its caller, is restricted access, held by Records, the records
 supervisor, the patrol supervisor and the investigator; edited roles get what nobody could otherwise give them from the
-start-up step `EditedRoleInterfaceGrant`), `case.read`,
+start-up step `EditedRoleInterfaceGrant`), the field contacts' `fieldcontact.read`, `.write`, `.review`, `.delete` and
+`.manage` (1.17 PR 2, module `field-contacts`, switchable: officers and investigators read and write; the patrol supervisor
+reviews and deletes as well; Records and the records supervisor hold contacts past their retention and dispose of them;
+Command and the analyst read; Admin holds all five; the dispatcher, the evidence technician, internal affairs and the auditor
+hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; no request asks
+for one before 1.17 PR 4a), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
@@ -166,7 +171,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged; empty since warrants and reports gained their screens) are off whatever it says. A new permission area must join a module:
+have not merged: `interfaces` and `field-contacts` now) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.

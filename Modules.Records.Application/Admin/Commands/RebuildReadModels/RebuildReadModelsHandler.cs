@@ -109,6 +109,10 @@ public sealed class RebuildReadModelsHandler
             .Where(r => r.JurisdictionId == jid)
             .ExecuteDeleteAsync(cancellationToken);
 
+        await _db.FieldContactReadModels
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+
         await _db.IncidentArrestLinkReadModels
             .Where(r => r.JurisdictionId == jid)
             .ExecuteDeleteAsync(cancellationToken);
@@ -468,6 +472,15 @@ public sealed class RebuildReadModelsHandler
             .Where(r => r.JurisdictionId == jid && deletedVehicles.Contains(r.Id))
             .ExecuteDeleteAsync(cancellationToken);
 
+        // ── 12a. Rebuild field contacts (every agency's) ─────────────────────
+        // Deleted ones included, as for the incidents: their row stays, flagged IsDeleted (roadmap 1.17, D17, D19).
+        var fieldContacts = await _db.FieldContacts
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(c => c.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.FieldContactReadModels, fieldContacts.Select(FieldContactReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
+
         // ── 13. The match keys of names saved while the rebuild ran ──────────
         // Unlike a row, a set of keys is not told by one key: a projection that wrote a name's keys between step 2a's
         // check of which names have keys and its save, for a name renamed meanwhile, did not collide with the
@@ -534,6 +547,7 @@ public sealed class RebuildReadModelsHandler
             NameMatchKeysRebuilt:  nameMatchKeys.Count,
             PropertyItemsRebuilt:  propertyItems.Count,
             VehiclesRebuilt:       vehicles.Count,
+            FieldContactsRebuilt:  fieldContacts.Count,
             Elapsed:               sw.Elapsed);
     }
 

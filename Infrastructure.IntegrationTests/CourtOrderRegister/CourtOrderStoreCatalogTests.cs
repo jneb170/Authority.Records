@@ -86,6 +86,7 @@ public sealed class CourtOrderStoreCatalogTests
             "ArrestNameSnapshots.PrimaryLocationAddress", "ArrestNameSnapshots.SecondaryLocationAddress", // structured: deleted or replaced with the snapshot
             "CitationNameSnapshots.PrimaryLocationAddress", "CitationNameSnapshots.SecondaryLocationAddress",
             "NameInvolvements.Address",          // the report's copy of the person: deleted with the involvement
+            "FieldContactPersons.Address",       // the contact's copy of the person: removed with the person
             "Incidents.IncidentNum",             // a number
             "Incidents.PreviousIncidentNum",     // the number a correction replaced
             "Mugshots.PublicUrl", "Mugshots.StoragePath", // file locations: deleted with the file

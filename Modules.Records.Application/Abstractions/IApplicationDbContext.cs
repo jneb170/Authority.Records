@@ -97,6 +97,9 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceCrosswalkEntry> InterfaceCrosswalkEntries => throw new NotSupportedException("This context has no interface crosswalks.");
 
     DbSet<Domain.Entities.Interfaces.InterfaceMappingSample> InterfaceMappingSamples => throw new NotSupportedException("This context has no interface mapping samples.");
+    /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
+    DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
+    DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>

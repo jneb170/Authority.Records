@@ -51,6 +51,8 @@ public static class SettingLayerRules
     {
         [ConfigurationKeys.JuvenileRestrictionRoles] =
             "it decides which reports become restricted juvenile records (a decision about access), from the agency's own person-role picklist",
+        [ConfigurationKeys.FieldContactJuvenileRestrictionRoles] =
+            "it decides which field contacts become restricted juvenile records (a decision about access)",
     };
 
     /// <summary>The kinds an experience setting may be (D18): a closed set of values, never typed text.</summary>

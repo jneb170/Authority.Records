@@ -104,6 +104,9 @@ public static class PicklistAdminMetadata
         PicklistTypes.DigitalEvidenceSystem => "Systems that hold recordings and photographs an incident names by their id: body-worn camera, in-car video, interview room, phone extraction. The DigitalEvidenceLinkTemplates setting gives each its address, so the id becomes a link.",
         PicklistTypes.DigitalEvidenceCategory => "What a recording named on an incident shows: an arrest, a traffic stop, use of force, an interview. Match your camera system's own categories where you can.",
         PicklistTypes.AttachmentType => "What a file attached to a record is: a photograph, a scanned document, a signed statement. Required on every attachment unless the AttachmentTypeRequired setting is off.",
+        PicklistTypes.FieldContactReason => "Why an officer made a field contact: a suspicious person or vehicle, an area check, a violation seen, a community contact.",
+        PicklistTypes.FieldContactPersonRole => "Labels for what a person was to a field contact: the person contacted, a driver, a passenger, a companion. The values are fixed because the rules on a contact read them, and they cannot be switched off; a new value here is not offered.",
+        PicklistTypes.FieldContactAction => "What officers did on a field contact: a frisk, a search, a warning, a citation, an arrest, a referral.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -139,6 +142,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult
             or PicklistTypes.AttachmentType
+            or PicklistTypes.FieldContactReason or PicklistTypes.FieldContactPersonRole or PicklistTypes.FieldContactAction
             => "records",
         _ => "other"
     };

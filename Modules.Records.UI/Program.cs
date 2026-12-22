@@ -361,6 +361,11 @@ await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsy
 await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
+// Once (roadmap 1.17 PR 2, D16; the owner's answer to its open question 11): the field contact permissions given to the roles an
+// agency edited, as their defaults hold them.
+await Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));
@@ -381,6 +386,11 @@ await Shared.Infrastructure.Persistence.RetiredOrganizationPicklists.RunAsync(
 await Shared.Infrastructure.Persistence.OrganizationPicklistDefaults.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.OrganizationPicklistDefaults)));
+// Once (roadmap 1.17 PR 2): the three field contact picklists added to each existing agency that holds none of them, each item
+// with its change row written through the application, so after the audit key ring and before the demo seeder.
+await Shared.Infrastructure.Persistence.FieldContactPicklistSeed.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.FieldContactPicklistSeed)));
 
 {
     using var scope = app.Services.CreateScope();
