@@ -757,6 +757,14 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         }
         Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit + 1, await FoundAsync());
 
+        // Nor can they open a record held for a court order (roadmap 1.20, D29), which is the same once there is one.
+        var held = Guid.NewGuid();
+        await HoldForCourtOrderAsync(CourtOrders.CaseRecord, held);
+        Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit, await FoundAsync());
+        await using (var db = CreateDb())
+            await db.Set<RestrictedRecord>().Where(r => r.RecordId == held).ExecuteDeleteAsync();
+        Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit + 1, await FoundAsync());
+
         As(UserA, RoleNames.Officer);
         await using (var db = CreateDb())
         {

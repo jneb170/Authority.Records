@@ -114,6 +114,8 @@ public sealed class CourtOrderScopeLine
     /// <summary>
     /// For a line whose record was removed: the record was restricted or deleted then, so not everyone who reads that kind of
     /// record could open it. It can no longer be asked, and the line, with the copies that left, must stay closed to them (D8).
+    /// Known before the record goes when a restored backup's order is removed again a part at a time: what goes first can be
+    /// what said so.
     /// </summary>
     public bool WasRestricted { get; private set; }
 
@@ -145,6 +147,19 @@ public sealed class CourtOrderScopeLine
         JournalEntryId = removal?.JournalEntryId;
         WasRestricted = removal?.WasRestricted ?? false;
     }
+
+    /// <summary>
+    /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found
+    /// restricted stays so: once the record is gone, asking again would find nothing that says it was.
+    /// </summary>
+    internal void DoneAgain(CourtOrderLineRemoval removal, DateTime atUtc)
+    {
+        DoneAtUtc = atUtc;
+        JournalEntryId = removal.JournalEntryId;
+        WasRestricted |= removal.WasRestricted;
+    }
+
+    internal void FoundRestricted() => WasRestricted = true;
 }
 
 /// <summary>
@@ -706,6 +721,55 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         MarkContentChanged();
         AddDomainEvent(new CourtOrderCarriedOutDomainEvent(Id, Year, Number, Effect, _scopeLines.Count));
     }
+
+    /// <summary>
+    /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
+    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it.
+    /// </summary>
+    public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && !IsOnHold && removedLines.Count > 0
+        && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (l.Disposition == CourtOrders.Remove && removedLines.Contains(l.Id)))
+        && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
+
+    /// <summary>
+    /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed
+    /// them again on the word of the carried-out journal (D29). Its dates are asked of nobody a second time: the journal is
+    /// written only for an order that met them. Who carried it out is not in the journal, so it is not known any more. While
+    /// something stands in the way of some lines, the others go first: the order says so of each line, and is carried out with the last.
+    /// </summary>
+    /// <param name="removedLines">Every line the journal says went with the order.</param>
+    /// <param name="removals">Those whose record is gone again now.</param>
+    /// <param name="restricted">Those of <paramref name="removedLines"/> whose record not everyone could open, just before this.</param>
+    /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
+    public void CarryOutAgain(
+        IReadOnlyCollection<Guid> removedLines, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> removals, IReadOnlySet<Guid> restricted,
+        DateTime carriedOutAtUtc)
+    {
+        if (!WasCarriedOutAs(removedLines) || removals.Count == 0 || removals.Keys.Any(id => !removedLines.Contains(id)))
+            throw new InvalidOperationException("The order is not as it was when it was carried out.");
+        foreach (var line in _scopeLines.Where(l => restricted.Contains(l.Id)))
+            line.FoundRestricted();
+        foreach (var line in _scopeLines.Where(l => removals.ContainsKey(l.Id)))
+            line.DoneAgain(removals[line.Id], carriedOutAtUtc);
+        MarkContentChanged();
+        if (_scopeLines.Any(l => removedLines.Contains(l.Id) && l.JournalEntryId is null))
+        {
+            AddDomainEvent(Changed("partly carried out again after a restored backup"));
+            return;
+        }
+        foreach (var line in _scopeLines.Where(l => !removedLines.Contains(l.Id)))
+            line.Done(null, carriedOutAtUtc);
+        ClearProposedClose();
+        CarriedOutAtUtc = carriedOutAtUtc;
+        Status = CourtOrders.CarriedOut;
+        AddDomainEvent(Changed("carried out again after a restored backup"));
+    }
+
+    /// <summary>
+    /// A part of the order was removed again after a restore and the rest is still in the way (<see cref="CarryOutAgain"/>): what the
+    /// removed records said is kept with the order already.
+    /// </summary>
+    public bool IsPartlyCarriedOutAgain => CarriedOutAtUtc is null && _scopeLines.Any(l => l.JournalEntryId is not null);
 
     /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>
     public void FilesDeleted()

@@ -254,6 +254,66 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         AssertEverywhere(await NameSurfacesAsync(people), sees, reader);
     }
 
+    [Theory]
+    [InlineData(Reader.Outsider)]
+    [InlineData(Reader.Author)]
+    [InlineData(Reader.Contributor)]
+    [InlineData(Reader.Holder)]
+    public async Task A_name_held_for_a_court_order_shows_in_the_index_only_to_those_who_carry_orders_out(Reader reader)
+    {
+        var people = await ReportAsync();
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, people.Juvenile);
+
+        ActAsReader(reader);
+        AssertEverywhere(await NameSurfacesAsync(people), false, reader);
+
+        // The same user, once they may carry orders out: what the juvenile rule alone would show them.
+        ActWith(new HashSet<string>(Acting.Permissions!) { Permissions.CourtOrderCarryOut });
+        AssertEverywhere(await NameSurfacesAsync(people), reader != Reader.Outsider, reader);
+    }
+
+    /// <summary>
+    /// Another court's warrant or protection order is not this order's to empty, and cannot be served or enforced without the name
+    /// on it: it keeps saying whom it is on, and leads to no name record.
+    /// </summary>
+    [Fact]
+    public async Task A_warrant_and_a_protection_order_still_name_whoever_they_are_on_while_the_name_is_held()
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        var warrantId = await WarrantOnAsync(people.Juvenile);
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, people.Juvenile);
+
+        ActAsReader(Reader.Outsider);
+        Assert.Equal("YOUNG, KID", (await Send(new GetWarrantByIdQuery(warrantId)))!.Subject.NameAsOnWarrant);
+        Assert.Equal("YOUNG, " + people.JuvenileFirst,
+            (await Send(new GetProtectionOrderByIdQuery(orderId)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DisplayName);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task A_name_held_for_a_court_order_is_hidden_from_every_agency_that_shares_the_index()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var name = await CreateNameAsync("SHARED", "ADULT" + Suffix(), YearsAgo(40));
+        ActAs(UserB, AgencyB);
+        ActWith(Supervisor);
+        Assert.NotNull(await Send(new GetNameByIdQuery(name)));
+
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, name);
+
+        Assert.Null(await Send(new GetNameByIdQuery(name)));
+        Assert.DoesNotContain((await Send(new GetNamesPageQuery(PageSize: 100))).Items, n => n.Id == name);
+        Assert.Empty(await Send(new SearchNamesQuery(NameContains: "SHARED")));
+        Assert.False(await InSearchBoxAsync("SHARED", name));
+        await using (var db = CreateDb())
+            Assert.False(await db.Names.AnyAsync(n => n.Id == name));
+
+        ActWith(new HashSet<string>(Supervisor) { Permissions.CourtOrderCarryOut });
+        Assert.NotNull(await Send(new GetNameByIdQuery(name)));
+    }
+
     [Fact]
     public async Task A_juvenile_only_name_shows_only_through_a_record_within_the_readers_scope()
     {

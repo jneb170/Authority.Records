@@ -19,6 +19,6 @@ public sealed class CourtOrderExecutor(
         if (context.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("A court order is carried out in a transaction of its own.");
         var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        return new CourtOrderRemoval(context, transaction, order, scopes, journal, afterCommit, logger);
+        return new CourtOrderRemoval(context, transaction, CourtOrderSubject.Of(order), scopes, journal, afterCommit, logger);
     }
 }

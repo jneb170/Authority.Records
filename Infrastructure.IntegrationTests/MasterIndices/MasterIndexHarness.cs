@@ -251,6 +251,32 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
+    /// <summary>The records database as it is now, as a backup holds it. The caller disposes it.</summary>
+    protected SqliteConnection BackUpSqlite()
+    {
+        var backup = new SqliteConnection("DataSource=:memory:");
+        backup.Open();
+        _connection.BackupDatabase(backup);
+        return backup;
+    }
+
+    /// <summary>Puts a backup in the place of the records database.</summary>
+    protected void RestoreSqlite(SqliteConnection backup) => backup.BackupDatabase(_connection);
+
+    /// <summary>
+    /// Marks a record as held for a court order, as the check after a restore does (roadmap 1.20, D29): the mark is added to what the
+    /// record already carries.
+    /// </summary>
+    protected async Task HoldForCourtOrderAsync(string recordType, Guid recordId)
+    {
+        await using var db = CreateDb();
+        if (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleOrDefaultAsync(r => r.RecordId == recordId) is { } mark)
+            mark.Set(mark.Flags | RecordRestrictions.HeldForCourtOrder, DateTime.UtcNow);
+        else
+            db.Set<RestrictedRecord>().Add(RestrictedRecord.HeldForCourtOrder(recordId, JurisdictionId, AgencyA, recordType, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>A context as the acting user. Dispose it.</summary>
     protected AppDbContext CreateDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 

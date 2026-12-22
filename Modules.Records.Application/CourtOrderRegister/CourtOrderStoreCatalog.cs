@@ -187,8 +187,8 @@ public static class CourtOrderStoreCatalog
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
-        // that is gone, or that a removed record was a juvenile's.
-        Row("RestrictedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
+        // that is gone, or that a removed record was a juvenile's. A case or a name carries one mark, that it is held (D29).
+        Row("RestrictedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", [.. Reports, "Cases", Names]),
         Row("RecordAccessGrants", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.
         Row("RecordRestrictionLedger", CourtOrderStoreClass.PartOf, null, "Reason", "LiftReason").GoesWith("RecordId", Reports),

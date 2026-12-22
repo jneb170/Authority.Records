@@ -1,9 +1,12 @@
 using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,6 +26,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
@@ -41,10 +45,13 @@ public sealed class CourtOrderExecutorServices : IDisposable
     public MemoryRecordFileStore RecordFiles { get; } = new();
 
     /// <summary>What the pass after the commit said, for the reports a person has to read.</summary>
-    public RecordingLogger Said { get; } = new();
+    public RecordingLogger<CourtOrderAfterCommit> Said { get; } = new([]);
 
     /// <summary>When set, writing the journal's intent throws it, as a full or read-only disk does.</summary>
     public Exception? JournalFails { get; set; }
+
+    /// <summary>When set, the journal's files cannot be read at all.</summary>
+    public Exception? JournalUnreadable { get; set; }
 
     /// <summary>Run after an entry's intent is on disk and before the transaction is committed.</summary>
     public Action<CourtOrderJournalEntry>? AfterIntent { get; set; }
@@ -65,6 +72,14 @@ public sealed class CourtOrderExecutorServices : IDisposable
         services.AddSingleton<ICourtOrderJournalStore>(sp => new WatchedJournal(sp.GetRequiredService<CourtOrderJournalFileStore>(), this));
         services.AddSingleton<ILogger<CourtOrderAfterCommit>>(Said);
         services.AddSingleton<CourtOrderAfterCommit>();
+        services.AddSingleton<ILogger<CourtOrderRestoreCheck>>(new RecordingLogger<CourtOrderRestoreCheck>(Said.Lines));
+        services.AddSingleton<CourtOrderRestoreStatus>();
+        services.AddSingleton<CourtOrderRestoreCheck>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.TryAddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddSingleton<AuditKeyRing>();
+        services.AddSingleton<AuditAlertBook>();
         services.AddScoped<CourtOrderExecutor>();
         services.AddScoped<ICourtOrderExecutor>(sp => new WatchedExecutor(sp.GetRequiredService<CourtOrderExecutor>(), this));
         if (accounts is null)
@@ -96,6 +111,10 @@ public sealed class CourtOrderExecutorServices : IDisposable
 
         public Task WriteCompletionAsync(CourtOrderJournalEntry entry, CancellationToken cancellationToken) =>
             inner.WriteCompletionAsync(entry, cancellationToken);
+
+        public bool HasIntent(Guid entryId) => inner.HasIntent(entryId);
+        public Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken) =>
+            test.JournalUnreadable is { } fails ? Task.FromException<CourtOrderJournalObjects>(fails) : inner.ReadAsync(cancellationToken);
     }
 
     /// <summary>The real executor, with a moment between its deletes and its commit for a test to write in.</summary>
@@ -122,17 +141,18 @@ public sealed class CourtOrderExecutorServices : IDisposable
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
-    public sealed class RecordingLogger : ILogger<CourtOrderAfterCommit>
+    public sealed class RecordingLogger<T>(List<(LogLevel Level, string Message)> lines) : ILogger<T>
     {
-        public List<(LogLevel Level, string Message)> Lines { get; } = [];
+        public List<(LogLevel Level, string Message)> Lines => lines;
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            // With what the exception says, as the console writes it.
             lock (Lines)
-                Lines.Add((logLevel, formatter(state, exception)));
+                Lines.Add((logLevel, exception is null ? formatter(state, exception) : $"{formatter(state, exception)}\n{exception}"));
         }
     }
 

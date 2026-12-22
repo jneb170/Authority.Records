@@ -189,8 +189,8 @@ public sealed class ReadToDecideCoverageTests
             ["Attachments/AttachmentWithholding.cs"] = (2,
                 "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
                 + "protected victim (roadmap 1.8, D12)."),
-            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (7,
-                "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
+            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (9,
+                "The restrictable record a request named (a name record's and a case's own mark, held for a court order, included), with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
             ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
@@ -225,8 +225,8 @@ public sealed class ReadToDecideCoverageTests
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "
                 + "A copy goes out as to whom, when and its own number, never what a record it reached through says (D30)."),
-            ["CourtOrderRegister/CourtOrderCarryOut.cs"] = (2,
-                "The person of each arrest and citation the order takes away: whose filings and waiting proposals go with it. "
+            ["CourtOrderRegister/CourtOrderRepeat.cs"] = (2,
+                "The person of each arrest and citation the order takes away, now or again after a restore: whose filings and waiting proposals go with it. "
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
                 "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),

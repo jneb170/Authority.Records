@@ -101,6 +101,44 @@ public sealed class PostgresTestDatabase : IDisposable
         return rows;
     }
 
+    private string BackupName => Name + "_backup";
+    private bool _backedUp;
+
+    /// <summary>Copies the database as it is now, every table with its rows, as the deploy's own snapshot does (deploy.sh).</summary>
+    public void BackUp()
+    {
+        ExecuteOnServer($"DROP DATABASE IF EXISTS \"{BackupName}\"");
+        Copy(from: Name, to: BackupName);
+        _backedUp = true;
+    }
+
+    /// <summary>Puts the copy <see cref="BackUp"/> made in the database's place. The copy is kept.</summary>
+    public void Restore()
+    {
+        Assert.True(_backedUp);
+        WhenFree(() => ExecuteOnServer($"DROP DATABASE \"{Name}\""));
+        Copy(from: BackupName, to: Name);
+    }
+
+    private void Copy(string from, string to) => WhenFree(() => ExecuteOnServer($"CREATE DATABASE \"{to}\" TEMPLATE \"{from}\""));
+
+    /// <summary>A database is copied or dropped only while nobody is in it, and an autovacuum worker may be for a moment.</summary>
+    private static void WhenFree(Action act)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                act();
+                return;
+            }
+            catch (PostgresException error) when (error.SqlState == "55006" && attempt < 150)
+            {
+                Thread.Sleep(200);
+            }
+        }
+    }
+
     /// <summary>
     /// Drops the database. Never throws: a clean-up that fails must not fail the test that passed.
     /// </summary>
@@ -113,12 +151,19 @@ public sealed class PostgresTestDatabase : IDisposable
     /// </remarks>
     public void Dispose()
     {
+        Drop(Name);
+        if (_backedUp)
+            Drop(BackupName);
+    }
+
+    private void Drop(string name)
+    {
         var force = true;
         for (var attempt = 0; attempt < 25; attempt++)
         {
             try
             {
-                ExecuteOnServer($"DROP DATABASE IF EXISTS \"{Name}\"" + (force ? " WITH (FORCE)" : string.Empty));
+                ExecuteOnServer($"DROP DATABASE IF EXISTS \"{name}\"" + (force ? " WITH (FORCE)" : string.Empty));
                 return;
             }
             catch (PostgresException error) when (error.SqlState is "42501" or "55006")
