@@ -775,6 +775,26 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         Assert.Equal(AuditLogQueryExecutor.SearchCheckLimit, await FoundAsync());
     }
 
+    [Fact]
+    public async Task A_lock_taken_over_is_told_of_a_field_contact_in_words()
+    {
+        var contact = await OpenContactAsync();
+        As(Supervisor, RoleNames.Supervisor);
+        await using (var db = CreateDb())
+        {
+            var stored = await db.FieldContacts.SingleAsync(c => c.Id == contact.Id);
+            stored.AcquireLock(new UserModificationContext(UserA), TimeSpan.FromMinutes(10));
+            stored.TakeOverLock(new UserModificationContext(Supervisor, canOverrideLocks: true), "Shift ended.", TimeSpan.FromMinutes(10));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = CreateDb();
+        var messages = await read.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == contact.Id)
+            .Select(a => a.Message).ToListAsync();
+        Assert.Contains(messages, m => m.StartsWith("Field contact lock taken over from ", StringComparison.Ordinal));
+        Assert.DoesNotContain(messages, m => m.Contains("fieldcontact", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>
     private sealed class Organizations : IUserOrganization
     {

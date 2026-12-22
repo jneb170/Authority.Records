@@ -68,7 +68,7 @@ internal static partial class AuditLogEntryFactory
             metadata = metadata with
             {
                 Message = Truncate(
-                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
+                    $"{RestrictableRecordTypes.Title(metadata.RecordType)} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
                     AuditMessageMaxLength)
             };
         }

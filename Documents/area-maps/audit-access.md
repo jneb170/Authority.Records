@@ -71,7 +71,7 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 408-520 | `For` (408) | The only map from permissions to flags. Digest. |
+| `Abstractions/RecordAccess.cs` | 392-504 | `For` (392) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 733-778 | `ReadToDecide` (733) | And `WhereVisibleTo`. Digest. |
 
 Under `Shared.Infrastructure/`:

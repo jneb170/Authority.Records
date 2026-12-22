@@ -293,22 +293,6 @@ public sealed class RecordAccess
     public bool SeesEveryName => QualifiesForJuvenile || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
 
     /// <summary>
-    /// The report types (incident, arrest, citation) whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.
-    /// Every restrictable type, field contacts included, is <see cref="DeletedRestrictableTypesSeen"/>.
-    /// </summary>
-    public IReadOnlyList<string> DeletedReportTypesSeen
-    {
-        get
-        {
-            var types = new List<string>(3);
-            if (CanSeeDeletedIncidents) types.Add("Incident");
-            if (CanSeeDeletedArrests) types.Add("Arrest");
-            if (CanSeeDeletedCitations) types.Add("Citation");
-            return types;
-        }
-    }
-
-    /// <summary>
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
     /// sets of the database context the queries run on, which must be the context that took the snapshot.
     /// </summary>
