@@ -409,6 +409,10 @@ await Shared.Infrastructure.Persistence.RegionSettingsCopy.RunAsync(
 await Shared.Infrastructure.Persistence.StrayRegionSettingRows.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayRegionSettingRows)));
+// Once (roadmap 3.11 PR 9a, D25): the shortcuts people set for themselves in each agency, to their own settings, one for all.
+await Shared.Infrastructure.Persistence.OwnShortcutsCopy.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.OwnShortcutsCopy)));
 
 {
     using var scope = app.Services.CreateScope();

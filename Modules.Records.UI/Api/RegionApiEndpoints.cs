@@ -28,8 +28,8 @@ public static class RegionApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the region's value of a setting, and whether it is locked")
             .WithDescription("Both are required: locked is never assumed. An unlocked value is what an agency has until it sets its own; a locked "
-                + "one stops agencies' own values (or, for a limit, looser ones) from being used without removing them; shortcuts people chose for "
-                + "themselves stay theirs. No agency's value changes. "
+                + "one stops agencies' own values (or, for a limit, looser ones) from being used without removing them, and so does it with the shortcuts "
+                + "people chose for themselves, which come back when it is lifted. No agency's or person's value changes. "
                 + "A value the setting's rules refuse, or a shortcut the region already uses for another action, is a 400 under errors.Value; a setting that is not a region's is a "
                 + "400 under errors.Key. Setting an unlocked value equal to the product's default leaves the region with none. Audited, for every agency of the region to see, "
                 + "with how many agencies' own values it stopped or resumed.");

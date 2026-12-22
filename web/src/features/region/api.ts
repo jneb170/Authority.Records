@@ -4,6 +4,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { agencySettingsQuery } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
+import { mySettingsQuery } from '../../api/mySettings';
 import type { components } from '../../api/schema.gen';
 
 export type RegionSetting = components['schemas']['RegionSettingDto'];
@@ -31,10 +32,10 @@ export const previewRegionSetting = (key: string, change: { value: string; locke
     }),
   );
 
-/** After a change: this page, and what the agency the administrator works in now uses (its shortcuts among them). */
+/** After a change: this page, what the agency the administrator works in now uses, and what is left of their own shortcuts. */
 export const refreshRegionSettings = (client: QueryClient) =>
   Promise.all([
     client.invalidateQueries({ queryKey: regionSettingsQuery.queryKey }),
     client.invalidateQueries({ queryKey: agencySettingsQuery.queryKey }),
-    client.invalidateQueries({ queryKey: ['me', 'hotkeys'] }),
+    client.invalidateQueries({ queryKey: mySettingsQuery.queryKey }),
   ]);

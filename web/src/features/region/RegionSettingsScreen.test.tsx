@@ -406,7 +406,9 @@ describe('the region settings screen', () => {
     const u = userEvent.setup();
     show();
     const dialog = await change(u, shortcut.title);
-    expect(within(dialog).getByText(/People who chose a shortcut for themselves keep it/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/The same goes for people who chose a shortcut for themselves/),
+    ).toBeInTheDocument();
     await u.click(within(dialog).getByRole('checkbox', { name: 'Lock it for every agency' }));
     await u.click(within(dialog).getByRole('button', { name: 'Review the change' }));
     const stops = (await within(dialog).findByText('Own value no longer used:')).closest('li');

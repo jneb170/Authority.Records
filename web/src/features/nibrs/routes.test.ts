@@ -23,7 +23,10 @@ const thrownBy = (f: () => void) => {
   return undefined;
 };
 const menu = (permissions: string[]) =>
-  visibleNavigation(permissions, false).flatMap((s) => s.entries.map((e) => [e.label, e.to ?? e.href]));
+  visibleNavigation(permissions, false)
+    .flatMap((s) => s.entries)
+    .filter((e) => !e.everyone)
+    .map((e) => [e.label, e.to ?? e.href]);
 
 describe('the NIBRS work queue route', () => {
   it('opens with nibrs.report, and is not found without it, whatever records the user reads', () => {

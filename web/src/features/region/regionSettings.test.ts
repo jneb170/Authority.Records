@@ -1,4 +1,7 @@
-import type { RegionAgency, RegionSetting } from './api';
+import { QueryClient } from '@tanstack/react-query';
+import { agencySettingsQuery } from '../../api/agency';
+import { mySettingsQuery } from '../../api/mySettings';
+import { refreshRegionSettings, type RegionAgency, type RegionSetting } from './api';
 import {
   agencySummary,
   agencyGroups,
@@ -104,6 +107,18 @@ describe('what a change says', () => {
     ]);
   });
 
+  // PR 9a: a person may have a shortcut of their own, and the lock stops that too.
+  it('says that a lock on a shortcut reaches the people who chose their own', () => {
+    const keys: RegionSetting = { ...closeRule, kind: 'KeyCombination', allowedValues: [] };
+    expect(changeLines(keys, to('Alt+G'), to('Alt+G', true))).toEqual([
+      'The region’s value stays Alt+G.',
+      'It is locked: no agency can use a value of its own. Neither can anybody who chose a shortcut for themselves.',
+    ]);
+    expect(changeLines(keys, to('Alt+G', true), to('Alt+G'))[1]).toBe(
+      'The lock is lifted: each agency may use its own value. So may each person who chose a shortcut for themselves.',
+    );
+  });
+
   it('takes an unlocked default as no value of the region, and a locked one as a value', () => {
     expect(asKept(idle, { value: '30', locked: false })).toEqual(to(null));
     expect(asKept(idle, { value: '30', locked: true })).toEqual(to('30', true));
@@ -150,4 +165,13 @@ it('keeps the server order of areas and settings, and names each lock', () => {
   expect(lockName(idle)).toBe('Limit for every agency');
   expect(lockName(closeRule)).toBe('Locked for every agency');
   expect(shown(closeRule, null)).toBe('None');
+});
+
+// Read a moment ago for the shell, and good for some minutes: a lock would not be on My settings until then.
+it('has the administrator’s own page and agency settings read again after a change', async () => {
+  const client = new QueryClient();
+  const keys = [['region', 'settings'], agencySettingsQuery.queryKey, mySettingsQuery.queryKey];
+  for (const key of keys) client.setQueryData(key, {});
+  await refreshRegionSettings(client);
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
 });

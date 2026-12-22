@@ -1,0 +1,118 @@
+/* My settings (MySettingsScreen.tsx and its sections). Tokens only (web/src/theme/tokens.css). */
+.sections {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 44rem;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.section > h2 {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: end;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+/* A default beside what this device uses: the two rows in line, whatever each says. */
+.choice {
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+}
+
+.device {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.device p {
+  margin: 0;
+  font-size: var(--font-size-200);
+}
+
+.notice,
+.wide {
+  grid-column: 1 / -1;
+}
+
+.notice {
+  margin: 0;
+  font-size: var(--font-size-200);
+}
+
+/* Out of the row and still there: a live region that appears with its text may not be read out. */
+.notice:empty {
+  position: absolute;
+}
+
+.lock,
+.caution {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.locked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.lock {
+  flex: none;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--lock-bg);
+  color: var(--lock-fg);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+}
+
+.lock svg,
+.caution svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.caution {
+  margin-top: var(--space-1);
+  color: var(--color-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 40rem) {
+  .row,
+  .choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

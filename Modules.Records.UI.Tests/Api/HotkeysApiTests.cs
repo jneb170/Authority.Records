@@ -7,7 +7,8 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// A user's own keyboard shortcuts (<c>/api/v1/me/hotkeys</c>, roadmap 5.3) over the real host: a user sets and resets their
+/// A user's own keyboard shortcuts by the older route (<c>/api/v1/me/hotkeys</c>, roadmap 5.3), which answers for one more
+/// release for a page that was open when <c>/me/settings</c> took over (3.11, D29), over the real host: a user sets and resets their
 /// own, a conflict or a browser-reserved key is refused on its field, another user's shortcuts are never read or changed, and
 /// what the user set is what <c>/agency/settings</c> reports, which the React app and the classic pages both read.
 /// </summary>
@@ -62,14 +63,15 @@ public sealed class HotkeysApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal("Alt+N", Text(cleared, "effective", "new"));
     }
 
+    /// <summary>It is one for every agency the user works in (roadmap 3.11, D25), and another may give Save other keys.</summary>
     [Fact]
-    public async Task A_shortcut_equal_to_the_agencys_is_no_override()
+    public async Task A_shortcut_equal_to_the_agencys_is_the_users_own_too()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
 
         var set = await JsonAsync(await officer.PutAsync(Route, Body(save: "alt+s")));
 
-        Assert.Null(Text(set, "overrides", "save"));
+        Assert.Equal("Alt+S", Text(set, "overrides", "save"));
         Assert.Equal("Alt+S", Text(set, "effective", "save"));
     }
 
@@ -135,11 +137,11 @@ public sealed class HotkeysApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         await JsonAsync(await officer.PutAsync(Route, Body(save: "Ctrl+Shift+S")));
         await JsonAsync(await officer.PutAsync(Route, Body(save: "Ctrl+Shift+S"))); // no change, no second row
 
-        var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.EventType == "UserHotkeysChanged").ToList();
+        var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.EventType == "UserSettingsChanged").ToList();
         var row = Assert.Single(rows);
         Assert.Equal(account.UserId, row.UserId);
         Assert.Contains("Save", row.Message);
-        var save = JsonDocument.Parse(row.Payload).RootElement.GetProperty("Changed").GetProperty("Save");
+        var save = JsonDocument.Parse(row.Payload).RootElement.GetProperty("Changed").GetProperty("Shortcut: Save");
         Assert.Equal("Ctrl+Shift+S", save.GetProperty("To").GetString());
         Assert.Equal(JsonValueKind.Null, save.GetProperty("From").ValueKind);
     }

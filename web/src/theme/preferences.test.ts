@@ -104,4 +104,18 @@ describe("the user's default", () => {
     expect(inUse().density).toBeUndefined();
     expect({ ...window.localStorage }).toEqual({});
   });
+
+  // PR 9a: "Use my default on this device".
+  it("is in use again once this device's own choice is taken back, each on its own", async () => {
+    const { clearDensity, clearTheme, setDefaults, useDeviceChoices } = await load('compact', { 'ar.theme': 'light' });
+    setDefaults('dark', 'comfortable');
+    expect(renderHook(() => useDeviceChoices()).result.current).toEqual({ theme: 'light', density: 'compact' });
+
+    clearTheme();
+    expect(inUse()).toMatchObject({ theme: 'dark', density: 'compact' });
+    expect(renderHook(() => useDeviceChoices()).result.current).toEqual({ theme: null, density: 'compact' });
+    clearDensity();
+    expect(inUse()).toMatchObject({ theme: 'dark', density: 'comfortable' });
+    expect({ ...window.localStorage }).toEqual({ 'ar.theme.default': 'dark', 'ar.density.default': 'comfortable' });
+  });
 });
