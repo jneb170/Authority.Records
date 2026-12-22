@@ -21,7 +21,7 @@ import { IncidentSearch } from '../arrests/IncidentLinks';
 import { citationByNumberQuery } from '../citations/api';
 import {
   contactCalls,
-  fieldContactKeys,
+  contactsChanged,
   underLock,
   type FieldContact,
   type FieldContactLink,
@@ -65,7 +65,7 @@ function useStep(contact: FieldContact) {
       busyRef.current = false;
       setBusy(false);
       // Read again after a refusal too: the contact may have moved on under someone else.
-      await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+      await contactsChanged(queryClient);
     }
   };
   const messages = (

@@ -205,6 +205,7 @@ export function FieldContactFields({
           ) : (
             <LocationPicker
               id={fieldId(formId, 'locationId')}
+              isRequired={!context.locationHidden}
               value={location.field.value}
               onChange={location.field.onChange}
               canRead={hasPermission(user, Permissions.locationRead)}
@@ -223,7 +224,7 @@ export function FieldContactFields({
             label={contactLabels.locationDetail ?? ''}
             maxLength={limits.locationDetail}
             isReadOnly={isReadOnly}
-            description="Such as a direction of travel or a parking lot. Enough by itself where there is no address."
+            description="Such as a direction of travel or a parking lot."
           />
         </div>
       </section>
@@ -386,6 +387,7 @@ function Vehicles({
         <div className={styles.stack}>
           {hasPermission(user, Permissions.vehicleRead) && (
             <VehiclePicker
+              isRequired={false}
               id={`${formId}-vehicle-search`}
               onChoose={(v) =>
                 add({
@@ -610,12 +612,13 @@ function Actions({
         Actions taken
       </h2>
       <ListError formId={formId} name="actions" message={listMessage(formState.errors.actions)} />
-      <div role="group" aria-labelledby={`${formId}-actions`} className={styles.group}>
+      <div role="group" aria-labelledby={`${formId}-actions`} className={styles.checks}>
         {offered.map((a) => {
           const at = chosen.findIndex((c) => c.actionId === a.id);
           const line = chosen[at];
+          const asksBasis = line !== undefined && (a.needsBasis || line.basis !== '');
           return (
-            <div key={a.id}>
+            <div key={a.id} {...(asksBasis ? { className: styles.wholeRow } : {})}>
               <CheckboxField
                 label={a.label}
                 isSelected={at >= 0}
@@ -625,7 +628,7 @@ function Actions({
                   else if (at >= 0) list.remove(at);
                 }}
               />
-              {at >= 0 && line && (a.needsBasis || line.basis !== '') && (
+              {asksBasis && (
                 <FormTextField
                   key={list.fields[at]?.rowId}
                   formId={formId}

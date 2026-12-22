@@ -528,8 +528,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 description={arrestTypeRequired && !typedType ? arrestTypeDraftWarning : undefined}
               />
             )}
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
-          <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" />
           {can.locations && (
             <LocationPicker
               id={fieldId(formId, 'locationId')}

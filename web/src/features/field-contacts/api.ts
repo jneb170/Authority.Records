@@ -1,10 +1,12 @@
 // Field contacts over /api/v1/field-contacts (Modules.Records.UI/Api/FieldContactApiEndpoints.cs; roadmap 1.17). One
 // query-key factory, so a write invalidates exactly what it changed. Nothing a contact says about a person is ever in a
 // URL: the list has no typed filter at all.
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { LockRoutes } from '../../locks/useRecordLock';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { arrestKeys } from '../arrests/api';
+import { citationKeys } from '../citations/api';
 
 type Schemas = components['schemas'];
 export type FieldContact = Schemas['FieldContactDto'];
@@ -53,6 +55,17 @@ export const fieldContactKeys = {
   options: ['field-contacts', 'options'] as const,
   onRecord: (type: LinkedRecordType, id: string) => ['field-contacts', 'on-record', type, id] as const,
 };
+
+/**
+ * Reads again what a change to a contact can change: the contacts, and the citations and arrests, whose own reads and
+ * lists say whether their stop's data is missing. Only what is on screen is read now; the rest when it is next shown.
+ */
+export const contactsChanged = (queryClient: QueryClient) =>
+  Promise.all(
+    [fieldContactKeys.all, citationKeys.all, arrestKeys.all].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  );
 
 /** The list, newest first (the server has no other order). `me` is the signed-in user, whom `mine` asks for. */
 export const fieldContactListQuery = (params: FieldContactListParams, me: string) =>

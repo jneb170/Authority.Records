@@ -26,7 +26,7 @@ import { instantIso, occurredOnChoices } from '../incidents/incidentForm';
 import { VehiclePicker } from '../vehicles/VehiclePicker';
 import {
   contactsOnRecordQuery,
-  fieldContactKeys,
+  contactsChanged,
   recordStopContact,
   type StopDataOptions,
   type StopRecordType,
@@ -66,11 +66,9 @@ export interface StopOnRecordProps {
   settings: AgencySettings;
   /** The record is being changed on this page: recording the stop would move its version under the edit. */
   isEditing: boolean;
-  /** Reads the record again: its version moved, and its stop data is no longer missing. */
-  onRecorded: () => void;
 }
 
-export function StopOnRecord({ record, settings, isEditing, onRecorded }: StopOnRecordProps) {
+export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps) {
   const user = useCurrentUser();
   const mayRead = hasPermission(user, Permissions.fieldContactRead);
   const questions = useStopQuestions(mayRead);
@@ -93,7 +91,6 @@ export function StopOnRecord({ record, settings, isEditing, onRecorded }: StopOn
   const done = (number: number, missing: string[], linked: boolean) => {
     setOpen(undefined);
     setResult({ number, missing, linked });
-    onRecorded();
   };
 
   return (
@@ -150,7 +147,7 @@ export function StopOnRecord({ record, settings, isEditing, onRecorded }: StopOn
             {record.blocked && <p className={styles.note}>{record.blocked}</p>}
             <div className={styles.actions}>
               <Button
-                variant="primary"
+                variant={record.fromMotorVehicleStop ? 'primary' : 'secondary'}
                 isDisabled={isEditing || record.blocked !== undefined}
                 onPress={() => {
                   setResult(undefined);
@@ -298,7 +295,7 @@ function RecordStop({
         legalBasis: asksBasis ? legalBasis.trim() || null : null,
       });
       saved.current = true;
-      await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+      await contactsChanged(queryClient);
       onDone(answer.contact.recordNumber, answer.missing);
     } catch (e) {
       if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
@@ -309,7 +306,7 @@ function RecordStop({
       } else {
         setFailure(e);
         // Someone else may have recorded it meanwhile: the list above then shows their stop.
-        if (e instanceof ApiProblem) await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+        if (e instanceof ApiProblem) await contactsChanged(queryClient);
       }
     } finally {
       sendingRef.current = false;
@@ -317,6 +314,12 @@ function RecordStop({
     }
   };
 
+  const taken = [
+    'the driver',
+    ...(record.needs.time ? [] : ['the time']),
+    ...(record.needs.place ? [] : ['the place']),
+    ...(record.needs.vehicle ? [] : ['the vehicle']),
+  ];
   const summary = stopSummary(refused);
   const own = Object.fromEntries(Object.entries(errors).map(([k, message]) => [k, { message }]));
   return (
@@ -344,9 +347,7 @@ function RecordStop({
         submitCount={failed}
       />
       <p className={styles.note}>
-        The driver{record.needs.time ? '' : ', time'}
-        {record.needs.place ? '' : ', place'}
-        {record.needs.vehicle ? '' : ' and vehicle'} come from the {noun}.{' '}
+        Taken from the {noun}: {new Intl.ListFormat('en').format(taken)}.{' '}
         {isArrest
           ? `The arresting officer${record.officer ? `, ${record.officer},` : ''} becomes the stop’s reporting officer.`
           : `You become the stop’s reporting officer.${record.officer ? ` The citation names ${record.officer} as its officer.` : ''}`}
@@ -406,6 +407,7 @@ function RecordStop({
             <>
               {hasPermission(user, Permissions.vehicleRead) && (
                 <VehiclePicker
+                  isRequired={false}
                   id={`${formId}-vehicle-search`}
                   onChoose={(v) =>
                     setVehicle({
@@ -538,7 +540,7 @@ function LinkStop({
     setSending(true);
     try {
       const answer = await recordStopContact(type, id, { stopNumber: Number(digits), reason: reason.trim() || null });
-      await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+      await contactsChanged(queryClient);
       onDone(answer.contact.recordNumber, answer.missing);
     } catch (e) {
       if (e instanceof ApiProblem && e.code === ProblemCodes.notFound)

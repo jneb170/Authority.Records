@@ -150,8 +150,7 @@ export const fieldContactSchema = (ctx: FormContext) =>
     if (ended !== null && began !== null && ended < began) issue(['endedAt'], 'It cannot end before it began.');
     else if (ended !== null && ended > now) issue(['endedAt'], 'It cannot end in the future.');
 
-    if (!v.locationId && !v.locationDetail.trim() && !ctx.locationHidden)
-      issue(['locationDetail'], 'Say where it was: choose a location, or write it here.');
+    if (!v.locationId && !ctx.locationHidden) issue(['locationId'], 'Choose the location of the contact.');
 
     if (v.persons.length === 0 && v.vehicles.length === 0)
       issue(['persons'], 'Name at least one person or one vehicle.');
@@ -235,6 +234,9 @@ export function emptyContact(now: string): FieldContactValues {
   };
 }
 
+/** What `vehicleLabel` says of a vehicle seen and not in the index. */
+export const noVehicleWords = 'Vehicle';
+
 /** "2019 Ford F-150": what the contact's own copy says of a vehicle. */
 export function vehicleLabel(v: FieldContact['vehicles'][number]): string {
   const s = v.snapshot;
@@ -245,7 +247,7 @@ export function vehicleLabel(v: FieldContact['vehicles'][number]): string {
     ? `Vehicle #${s.sourceRecordNumber}`
     : v.vehicleId
       ? 'A vehicle of the index'
-      : 'Vehicle';
+      : noVehicleWords;
 }
 
 /** The form as the contact stands. */
@@ -367,7 +369,7 @@ const direct: Record<string, string> = {
   ReasonId: 'reasonId',
   ContactedAt: 'contactedAt',
   EndedAt: 'endedAt',
-  LocationId: 'locationDetail',
+  LocationId: 'locationId',
   LocationDetail: 'locationDetail',
   LegalBasis: 'legalBasis',
   Narrative: 'narrative',

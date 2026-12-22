@@ -793,9 +793,13 @@ export function useCitationEditing(
           isReadOnly={readOnly}
         />
       </div>
-      <div className={styles.wide}>
-        <StopQuestion formId={citationFormId} control={control} name="fromMotorVehicleStop" isReadOnly={readOnly} />
-      </div>
+      <StopQuestion
+        formId={citationFormId}
+        control={control}
+        name="fromMotorVehicleStop"
+        isReadOnly={readOnly}
+        className={styles.wide}
+      />
     </div>
   );
 

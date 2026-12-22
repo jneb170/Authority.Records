@@ -7,7 +7,7 @@ import { yesNo, yesNoText } from '../../components/ChoiceField';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { describeOfficer } from '../incidents/officers';
 import type { FieldContact, FieldContactOptions, StopAnswers, StopDataOptions } from './api';
-import { vehicleLabel } from './fieldContactForm';
+import { noVehicleWords, vehicleLabel } from './fieldContactForm';
 import { kindLabel, personText, roleLabel } from './labels';
 import { stopLabels } from './stopData';
 import styles from './field-contacts.module.css';
@@ -79,7 +79,16 @@ export function ContactFacts({
           )}
         </Fact>
       </dl>
-      <Text title="Legal basis" value={c.legalBasis} />
+      <Text
+        title="Legal basis"
+        value={
+          c.legalBasis ||
+          // Mirrors the submit rule (A5): the citation a stop is linked to states its basis.
+          (c.kind === 'MotorVehicleStop' && c.links.some((l) => l.recordType === 'Citation')
+            ? 'Stated by the linked citation.'
+            : null)
+        }
+      />
       <Text title="Narrative" value={c.narrative} withheld={c.textWithheld ?? false} />
     </section>
   );
@@ -93,26 +102,31 @@ export function ContactVehicles({ contact, mayOpen }: { contact: FieldContact; m
         {contact.vehicles.length === 1 ? 'Vehicle' : 'Vehicles'}
       </h2>
       <ul className={styles.list}>
-        {contact.vehicles.map((v, i) => (
-          <li key={v.lineId}>
-            {contact.vehicles.length > 1 && `${i + 1}. `}
-            {v.vehicleId && mayOpen ? (
-              <Link to="/vehicles/$vehicleId" params={{ vehicleId: v.vehicleId }}>
-                {vehicleLabel(v)}
-              </Link>
-            ) : (
-              vehicleLabel(v)
-            )}
-            {v.plateNumber && (
-              <>
-                {' · '}
-                <span className={styles.mono}>{[v.plateNumber, v.plateStateCode].filter(Boolean).join(' ')}</span>
-              </>
-            )}
-            {v.description && <p className={styles.prose}>{v.description}</p>}
-            {v.descriptionWithheld && <Withheld />}
-          </li>
-        ))}
+        {contact.vehicles.map((v, i) => {
+          const label = vehicleLabel(v);
+          // A vehicle known by its plate or description only is told by those: the section's title says it is one.
+          const said = label !== noVehicleWords || (!v.plateNumber && !v.description);
+          return (
+            <li key={v.lineId}>
+              {contact.vehicles.length > 1 && `${i + 1}. `}
+              {v.vehicleId && mayOpen ? (
+                <Link to="/vehicles/$vehicleId" params={{ vehicleId: v.vehicleId }}>
+                  {label}
+                </Link>
+              ) : (
+                said && label
+              )}
+              {v.plateNumber && (
+                <>
+                  {said && ' · '}
+                  <span className={styles.mono}>{[v.plateNumber, v.plateStateCode].filter(Boolean).join(' ')}</span>
+                </>
+              )}
+              {v.description && <p className={styles.prose}>{v.description}</p>}
+              {v.descriptionWithheld && <Withheld />}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

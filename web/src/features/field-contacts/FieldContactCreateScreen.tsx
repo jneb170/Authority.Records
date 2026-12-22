@@ -26,7 +26,7 @@ import { fieldContactOfficerParts, OfficerRoles, type StagedOfficer } from '../i
 import {
   arrivalKey,
   contactCalls,
-  fieldContactKeys,
+  contactsChanged,
   fieldContactOptionsQuery,
   underLock,
   type Arrival,
@@ -106,7 +106,7 @@ function CreateForm({ settings, options }: { settings: AgencySettings; options: 
   const open = async (id: string, arrival: Arrival) => {
     leaving.current = true;
     queryClient.setQueryData(arrivalKey(id), arrival);
-    await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+    await contactsChanged(queryClient);
     await navigate({ to: '/field-contacts/$contactId', params: { contactId: id } });
   };
 

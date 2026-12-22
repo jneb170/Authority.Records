@@ -440,9 +440,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 maxLength={descriptionMaxLength}
               />
             </div>
-            <div className={styles.wide}>
-              <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" />
-            </div>
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
         </section>
 

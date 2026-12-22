@@ -25,6 +25,7 @@ import { fieldContactOfficerParts, type StagedOfficer } from '../incidents/offic
 import { displayNamesQuery } from '../locations/api';
 import {
   contactCalls,
+  contactsChanged,
   fieldContactKeys,
   fieldContactLockRoutes,
   fieldContactQuery,
@@ -223,11 +224,11 @@ export function FieldContactEditor({
           discard(contactValues(updated));
           setSaved(true);
           await lock.stopEditing().catch(() => undefined);
-          await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+          await contactsChanged(queryClient);
         } catch (e) {
           if (baseVersion.current !== from) {
             setHalf(true);
-            await queryClient.invalidateQueries({ queryKey: fieldContactKeys.all });
+            await contactsChanged(queryClient);
           }
           const answers = stopErrors(e);
           const { handled, unplaced: rest } = applyServerErrors(

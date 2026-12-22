@@ -598,7 +598,6 @@ function CitationRecord({
               }}
               settings={settings}
               isEditing={edit.editing}
-              onRecorded={() => void queryClient.invalidateQueries({ queryKey: citationKeys.all })}
             />
           )}
 

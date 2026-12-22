@@ -1050,8 +1050,14 @@ function ArrestEditor({
                       : undefined
                   }
                 />
+                <StopQuestion
+                  formId={formId}
+                  control={control}
+                  name="fromMotorVehicleStop"
+                  isReadOnly={!changeable}
+                  className={styles.wide}
+                />
               </div>
-              <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" isReadOnly={!changeable} />
               {/* A record type the user cannot read is not shown at all, not as "None": that would be a false
                   statement about the arrest (the rule for every screen, 2026-11-26). */}
               <dl className={styles.facts}>
@@ -1201,7 +1207,6 @@ function ArrestEditor({
               }}
               settings={settings}
               isEditing={editing}
-              onRecorded={() => void queryClient.invalidateQueries({ queryKey: arrestKeys.all })}
             />
           )}
           {can.incidents && (

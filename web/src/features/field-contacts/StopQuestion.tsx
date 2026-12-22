@@ -5,6 +5,7 @@ import { useController, type Control, type FieldPath, type FieldValues } from 'r
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ChoiceField, yesNo } from '../../components/ChoiceField';
+import { TextField } from '../../components/fields';
 import { fieldId } from '../../components/form';
 import { useStopQuestions } from './StopDataFields';
 
@@ -21,24 +22,37 @@ export function StopQuestion<T extends FieldValues>({
   name,
   control,
   isReadOnly = false,
+  className,
 }: {
   formId: string;
   name: FieldPath<T>;
   control: Control<T>;
   isReadOnly?: boolean;
+  /** Of the question while it can be answered: the whole row of a form's grid. Read only it is a field like the others. */
+  className?: string | undefined;
 }) {
   const asks = useAsksOfStops();
   const { field, fieldState } = useController({ name, control });
   if (!asks) return null;
+  const answer = (field.value as string | undefined) ?? '';
+  if (isReadOnly)
+    return (
+      <TextField
+        label={stopQuestionLabel}
+        value={yesNo.find((a) => a.id === answer)?.label ?? 'Not answered'}
+        isReadOnly
+      />
+    );
   return (
-    <ChoiceField
-      id={fieldId(formId, name)}
-      label={stopQuestionLabel}
-      options={yesNo}
-      value={(field.value as string | undefined) ?? ''}
-      onChange={field.onChange}
-      isReadOnly={isReadOnly}
-      error={fieldState.error?.message}
-    />
+    <div className={className}>
+      <ChoiceField
+        id={fieldId(formId, name)}
+        label={stopQuestionLabel}
+        options={yesNo}
+        value={answer}
+        onChange={field.onChange}
+        error={fieldState.error?.message}
+      />
+    </div>
   );
 }
