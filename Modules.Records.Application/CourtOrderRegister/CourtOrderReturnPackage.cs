@@ -87,9 +87,10 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
     /// <summary>What no package holds, said on the cover of every one, so that it is not taken for all the agency kept.</summary>
     internal const string NeverPrinted =
-        "This package holds each record as its report prints it. It does not hold the history of changes and reviews, "
-        + "the custody of evidence, recordings kept in other systems, narratives and files deleted before the order, "
-        + "or what was entered for, and reported to, the state's crime reporting beyond what the reports print.";
+        "This package holds each record as its report prints it, with what else the record itself holds after the report. It does not "
+        + "hold the history of changes and reviews, the other records a name is on, the custody of evidence, recordings kept in other "
+        + "systems, arrests and citations on an incident, narratives and files that were deleted before the order, or what was entered "
+        + "for, and reported to, the state's crime reporting beyond what the reports print.";
 
     /// <summary>
     /// Said of every name record alike, whether it has files or not: the system leaves a protected victim's files out of what it
@@ -283,8 +284,9 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     }
 
     /// <summary>
-    /// One record's whole report: every section its print can have, whatever the agency prints by default. Refused when the
-    /// report still left something out for this caller.
+    /// One record's whole report: every section its print can have, whatever the agency prints by default, then what the record
+    /// holds that no print of it shows (<see cref="RecordRemainderBuilder"/>). Refused when something was still left out for this
+    /// caller.
     /// </summary>
     private async Task<RecordReportBody> BodyAsync(
         ReportPrinter p, string recordType, Guid recordId, CancellationToken cancellationToken)
@@ -303,6 +305,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 .BuildAsync(new PrintNameReportCommand(Id: recordId), cancellationToken),
             _ => throw new DomainException("court-order.record", "The order holds a record the return package cannot print."),
         };
+        body = await new RecordRemainderBuilder(sender, db, tenant, currentUser, p).CompleteAsync(body, cancellationToken);
         if (body.FilesWithheld || body.NotIncluded.Any(left => !left.EndsWith(NoPermission, StringComparison.Ordinal)))
             throw Unreadable();
         return body;

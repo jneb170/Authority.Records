@@ -1,15 +1,10 @@
 using System.Globalization;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
-using Modules.Records.Application.Common.Extensions;
-using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Locations;
-using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -52,14 +47,12 @@ internal sealed class CitationReportBuilder(
             [person?.DateOfBirth, facts.BirthOf(c.DefendantNameId)],
             [c.IssueDate.Date, .. incidentIds.Select(i => facts.OccurredOn(i, p.Zone))], p.AdultCriminalAge);
 
-        var location = await PlaceAsync(c.LocationId, cancellationToken);
-        var labels = await LabelsAsync(
+        var location = await ReportParts.PlaceAsync(sender, p, c.LocationId, cancellationToken);
+        var label = await ReportParts.LabelsAsync(db, tenant,
         [
-            c.CourtId, c.Vehicle?.PlateStateId, person?.SuffixId, person?.SexId, person?.RaceId, person?.EthnicityId, person?.HairColorId,
-            person?.EyeColorId, person?.DriversLicenseStateId, c.OffenseDetails?.ViolationSourceTypeId, c.OffenseDetails?.ViolationGroupId,
-            c.OffenseDetails?.SpeedBandId,
+            c.CourtId, c.Vehicle?.PlateStateId, .. ReportParts.PersonCopyLabels(person), c.OffenseDetails?.ViolationSourceTypeId,
+            c.OffenseDetails?.ViolationGroupId, c.OffenseDetails?.SpeedBandId,
         ], cancellationToken);
-        string? Label(Guid? id) => id is { } key ? labels.GetValueOrDefault(key) : null;
         var enteredBy = (await p.NamesAsync([c.CreatedBy], cancellationToken)).GetValueOrDefault(c.CreatedBy, "Unknown");
 
         var front = new List<ReportBlock>
@@ -70,59 +63,39 @@ internal sealed class CitationReportBuilder(
                 new("Status", c.IsIssued ? "Issued" : "Pending"),
                 new("Issued", p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown)),
                 new("Location", Place(c.LocationId, location) ?? "Not recorded"),
-                new("Officer", c.OfficerProfile is { } o ? Joined(", ", o.OfficerName, o.Title, o.BadgeOrIdentifier) : null),
+                new("Officer", c.OfficerProfile is { } o ? ReportParts.Joined(", ", o.OfficerName, o.Title, o.BadgeOrIdentifier) : null),
                 new("Officer's unit", c.OfficerProfile?.UnitNumber),
                 new("Entered by", enteredBy),
                 new("Entered", p.Time(c.CreatedAtUtc)),
-                new("Court", Label(c.CourtId)),
+                new("Court", label(c.CourtId)),
                 new("Description", pseudonyms.Text(c.Description)),
             ]),
             new ReportFields([
                 new("Person", (pseudonym ?? personName) + (juvenile ? " (JUVENILE)" : "")),
-                new("Suffix", Kept(Label(person?.SuffixId))),
-                new("Date of birth", Kept(ReportPrinter.Date(person?.DateOfBirth))),
-                new("Place of birth", Kept(person?.PlaceOfBirth)),
-                new("Deceased", Kept(ReportPrinter.Date(person?.DeceasedDate))),
-                new("US citizen", person is { IsCitizen: true } ? "Yes" : null),
-                new("Sex", Label(person?.SexId)),
-                new("Race", Label(person?.RaceId)),
-                new("Ethnicity", Label(person?.EthnicityId)),
-                new("Height", person?.HeightInches is { } h ? $"{h / 12}' {h % 12}\"" : null),
-                new("Weight", person?.WeightLbs is { } w ? $"{w} lb" : null),
-                new("Hair", Label(person?.HairColorId)),
-                new("Eyes", Label(person?.EyeColorId)),
-                new("SSN", Kept(PrintNameReportHandler.MaskedSsn(person?.SocialSecurityNumber))),
-                new("Driver's license", Kept(Joined(" ", Label(person?.DriversLicenseStateId), person?.DriversLicenseNumber))),
-                new("FBI number", Kept(person?.FbiNumber)),
-                new("Local number", Kept(person?.LocalNumber)),
-                new("Address", Address(person?.PrimaryAddress)),
-                new("Second address", Address(person?.SecondaryAddress)),
-                new("Phone", Phone(person?.PrimaryPhone, person?.PrimaryPhoneExtension)),
-                new("Work phone", Phone(person?.WorkPhone, person?.WorkPhoneExtension)),
-                new("Other phone", Phone(person?.OtherPhone, person?.OtherPhoneExtension)),
+                .. ReportParts.PersonCopy(person, label, pseudonyms, withheld: pseudonym is not null),
             ]),
         };
         if (c.Vehicle is { } v)
             front.Add(new ReportFields([
-                new("Vehicle", Joined(" ", v.ModelYear?.ToString(CultureInfo.InvariantCulture), v.Color, v.Make, v.Style)),
-                new("Plate", Joined(" ", Label(v.PlateStateId), v.PlateNumber, v.PlateYear?.ToString(CultureInfo.InvariantCulture))),
+                new("Vehicle", ReportParts.Joined(" ", v.ModelYear?.ToString(CultureInfo.InvariantCulture), v.Color, v.Make, v.Style)),
+                new("Plate", ReportParts.Joined(" ", label(v.PlateStateId), v.PlateNumber, v.PlateYear?.ToString(CultureInfo.InvariantCulture))),
                 new("Commercial vehicle", v.IsCommercial ? "Yes" : "No"),
                 new("Hazardous material", v.CarriesHazardousMaterial ? "Yes" : "No"),
             ]));
         if (c.OffenseDetails is { } d)
             front.Add(new ReportFields([
                 new("Violation", pseudonyms.Text(d.PrimaryViolationDescription)),
-                new("Violation source", Label(d.ViolationSourceTypeId)),
+                new("Violation source", label(d.ViolationSourceTypeId)),
                 new("Section", d.ViolationSection),
-                new("Violation group", Label(d.ViolationGroupId)),
+                new("Violation group", label(d.ViolationGroupId)),
                 new("Speed", d.SpeedMph is { } speed ? $"{speed} mph" : null),
                 new("Zone", d.ZoneMph is { } zone ? $"{zone} mph" : null),
-                new("Speed band", Label(d.SpeedBandId)),
+                new("Speed band", label(d.SpeedBandId)),
                 new("Marked", c.ViolationFlags is { Count: > 0 } flags ? string.Join(", ", flags.Select(f => ViolationFlagCatalog.Label(f.Key))) : null),
                 new("Other violations", pseudonyms.Text(d.NarrativeOtherViolations)),
                 new("Occurred at", pseudonyms.Text(d.OccurredAtText)),
                 new("Court appearance", d.CourtAppearanceDateTime is { } at ? p.WallClock(at, c.CourtAppearanceZone) : null),
-                new("Appearance location", Place(d.CourtAppearanceLocationId, await PlaceAsync(d.CourtAppearanceLocationId, cancellationToken))),
+                new("Appearance location", Place(d.CourtAppearanceLocationId, await ReportParts.PlaceAsync(sender, p, d.CourtAppearanceLocationId, cancellationToken))),
                 new("Earlier hearing", d.DefendantDemandedEarlierHearing ? "Demanded by the defendant" : null),
                 new("Affidavit signed", ReportPrinter.Date(d.AffidavitSignedDate)),
                 new("Complainant signed as", pseudonyms.Text(d.ComplainantSignatureText)),
@@ -167,33 +140,5 @@ internal sealed class CitationReportBuilder(
         string? Place(Guid? locationId, string? line) => locationId is null ? null
             : pseudonyms.IsVictimAddress(locationId, line) ? PseudonymSubstitution.WithheldCell
             : line ?? "Not shown";
-        string? Address(NameSnapshotAddressDto? address) => pseudonyms.IsVictimAddress(address?.LocationId, address?.Address)
-            ? PseudonymSubstitution.WithheldCell : Kept(address?.Address);
-        string? Phone(string? number, string? extension) => pseudonyms.IsVictimPhone(number)
-            ? PseudonymSubstitution.WithheldCell : Kept(Joined(" ext. ", number, extension));
-    }
-
-    /// <summary>The street line and city of a place the citation names; null when there is none, or none the caller may read.</summary>
-    private async Task<string?> PlaceAsync(Guid? locationId, CancellationToken cancellationToken) =>
-        locationId is { } id && p.Can(Permissions.LocationRead)
-        && await sender.Send(new GetLocationByIdQuery(id), cancellationToken) is { } place
-            ? $"{LocationAddressFormatter.StreetLine(place)}, {place.City}"
-            : null;
-
-    /// <summary>The picklist labels of the codes the citation carries, retired ones included: it was written with them.</summary>
-    private async Task<IReadOnlyDictionary<Guid, string>> LabelsAsync(IEnumerable<Guid?> itemIds, CancellationToken cancellationToken)
-    {
-        var ids = itemIds.OfType<Guid>().Distinct().ToList();
-        if (ids.Count == 0)
-            return new Dictionary<Guid, string>();
-        var jurisdictionId = tenant.GetJurisdictionId();
-        return await db.PicklistItems.AsNoTracking().Where(i => i.JurisdictionId == jurisdictionId && ids.Contains(i.Id))
-            .ToDictionaryAsync(i => i.Id, i => i.Label, cancellationToken);
-    }
-
-    private static string? Joined(string separator, params string?[] parts)
-    {
-        var kept = parts.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
-        return kept.Count == 0 ? null : string.Join(separator, kept);
     }
 }

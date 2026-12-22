@@ -67,9 +67,10 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
         Assert.Equal(["None", "None", "None", "Not listed on this report"], Contents(report).Rows.Select(x => x[4]));
         Assert.Contains(report.Sections[0].Blocks, b => b is ReportNote note && note.Text.EndsWith(PrintCourtOrderReturnPackageHandler.NameFiles, StringComparison.Ordinal));
 
-        // Whole: every section the record's own print can have, but the incident's summary of the case that follows in full.
+        // Whole: every section the record's own print can have, but the incident's summary of the case that follows in full; then
+        // what the record holds that its report leaves out, where there is any (CourtOrderReturnPackageContentTests).
         List<string> CodesOf(string label) => report.Sections.Where(s => s.Title.StartsWith(label + ":", StringComparison.Ordinal)).Select(s => s.Code).ToList();
-        Assert.Equal([PrintSections.Front, .. PrintSections.Arrest], CodesOf("Arrest AR-26-CO1"));
+        Assert.Equal([PrintSections.Front, .. PrintSections.Arrest, RecordRemainderBuilder.Section], CodesOf("Arrest AR-26-CO1"));
         Assert.Equal([PrintSections.Front, .. PrintSections.Incident.Where(s => s != PrintSections.Case)],
             CodesOf((string)Contents(report).Rows[1][1]!));
         Assert.Equal([PrintSections.Front, .. PrintSections.CaseReport], CodesOf((string)Contents(report).Rows[2][1]!));

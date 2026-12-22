@@ -18,6 +18,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
@@ -246,6 +247,69 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         ActAs(UserB, AgencyB);
         ActWith(Clerk);
         Assert.Null(await Send(new GetCourtOrderCopiesThatLeftQuery(orderId)));
+    }
+
+    [Fact]
+    public async Task The_copies_of_a_linked_report_the_clerk_cannot_open_are_counted_and_never_shown()
+    {
+        // The arrest is open to this clerk and its report is not: the filing's number and the requester are the report's.
+        var r = await ArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId));
+        await AcceptByHandAsync(r.IncidentId, NibrsReportSourceKind.Incident);
+        await Send(new PrintArrestReportCommand(Id: r.ArrestId, Recipient: "Harris County DA"));
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await Send(new RestrictRecordCommand(CourtOrders.IncidentRecord, r.IncidentId, nameof(RecordRestrictions.Internal), "Internal inquiry."));
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedInternal])));
+        var seen = await CopiesAsync(orderId);
+        Assert.Equal((0, 3, CourtOrders.PrintedCopy), (seen.HiddenLineCount, seen.HiddenCopyCount, Assert.Single(seen.Copies).Kind));
+        // Nor to one who reads no incidents at all.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.IncidentRead])));
+        Assert.Equal(3, (await CopiesAsync(orderId)).HiddenCopyCount);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        var all = await CopiesAsync(orderId);
+        Assert.Equal((0, 4), (all.HiddenCopyCount, all.Copies.Count));
+    }
+
+    [Fact]
+    public async Task A_report_the_state_accepted_by_hand_is_a_copy_for_each_arrest_on_it_and_a_later_submission_is_another()
+    {
+        var r = await ArrestAsync();
+        await AcceptByHandAsync(r.IncidentId, NibrsReportSourceKind.Incident);
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var byHand = Assert.Single((await CopiesAsync(orderId)).Copies);
+        Assert.Equal((CourtOrders.StateReportCopy, "DPS-5512", Today), (byHand.Kind, byHand.Reference, byHand.On));
+
+        // Sent the day after it was entered by hand: both left.
+        await PrepareStateReportAsync(r.ArrestId, (Guid.NewGuid(), 99), incident: r.IncidentId);
+        await SendStateReportAsync();
+        Assert.Equal(2, (await CopiesAsync(orderId)).Copies.Count(c => c.Kind == CourtOrders.StateReportCopy));
+
+        // Accepted from that submission: the submission is the copy.
+        await using (var db = CreateDb())
+            await db.NibrsReportStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(x => x.AcceptedOn, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1))));
+        Assert.DoesNotContain((await CopiesAsync(orderId)).Copies, c => c.Reference == "DPS-5512");
+    }
+
+    [Fact]
+    public async Task A_release_copy_with_only_the_person_left_in_is_a_copy_of_their_arrest_and_their_citation()
+    {
+        var r = await ArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness"),
+            DateTime.UtcNow.Date.AddDays(-30)));
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId, key => !key.StartsWith("arrest.", StringComparison.Ordinal)));
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
+
+        var copy = Assert.Single((await CopiesAsync(orderId)).Copies);
+        Assert.Equal((CourtOrders.ReleasedCopy, 2), (copy.Kind, copy.LineIds.Count));
     }
 
     [Fact]

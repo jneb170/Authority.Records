@@ -172,8 +172,8 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         return await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)]));
     }
 
-    /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in.</summary>
-    protected async Task<Guid> DraftReleaseCopyAsync(Guid incidentId)
+    /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in, or only what <paramref name="included"/> says.</summary>
+    protected async Task<Guid> DraftReleaseCopyAsync(Guid incidentId, Func<string, bool>? included = null)
     {
         var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", "The Daily Example", null, ReleaseRequests.Media,
             ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
@@ -181,7 +181,9 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         var copy = (await Send(new GetReleaseCopyQuery(copyId)))!;
         await Send(new SetReleaseCopyDecisionsCommand(copyId, null, copy.Sections.SelectMany(s => s.Elements)
             .Where(e => e.Protection is nameof(ReleaseProtection.None) or nameof(ReleaseProtection.Pseudonym))
-            .Select(e => new ReleaseDecisionEntry(e.Key, ReleaseCopies.Included, null, null, e.IsFreeText, null)).ToList(), null));
+            .Select(e => included?.Invoke(e.Key) ?? true
+                ? new ReleaseDecisionEntry(e.Key, ReleaseCopies.Included, null, null, e.IsFreeText, null)
+                : new ReleaseDecisionEntry(e.Key, ReleaseCopies.Withheld, "Privacy", null, false, null)).ToList(), null));
         return copyId;
     }
 
@@ -210,13 +212,13 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     /// A prepared submission to the state: an incident's report that carries <paramref name="arrestee"/>, and an arrest's
     /// report held back from the file.
     /// </summary>
-    protected async Task PrepareStateReportAsync(Guid arrestee, (Guid Id, long Number) heldBack)
+    protected async Task PrepareStateReportAsync(Guid arrestee, (Guid Id, long Number) heldBack, Guid? incident = null)
     {
         var submission = new NibrsSubmissionFactory().Prepare(JurisdictionId, AgencyA, Today.Year, Today.Month, 1, NibrsSubmissionFormat.TexasDpsFlatFile,
             "TX0000000", false, false, Today, UserA);
         submission.AddItem(new NibrsSubmissionEntry
         {
-            Action = NibrsSubmissionAction.Delete, SourceKind = NibrsReportSourceKind.Incident, SourceId = Guid.NewGuid(), SourceRecordNumber = 77,
+            Action = NibrsSubmissionAction.Delete, SourceKind = NibrsReportSourceKind.Incident, SourceId = incident ?? Guid.NewGuid(), SourceRecordNumber = 77,
             DeleteKeys = new NibrsReportKeys("TX0000000", "26-000077", Today), DeleteLine = 1,
             ContributingRecords = [new(NibrsReportSourceKind.Arrest, arrestee)],
         });
@@ -231,8 +233,8 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         await db.SaveChangesAsync();
     }
 
-    /// <summary>A citation's report the state accepted, recorded by hand: no submission here holds it.</summary>
-    protected async Task AcceptByHandAsync(Guid citationId)
+    /// <summary>A citation's (or an incident's) report the state accepted, recorded by hand: no submission here holds it.</summary>
+    protected async Task AcceptByHandAsync(Guid sourceId, NibrsReportSourceKind kind = NibrsReportSourceKind.Citation)
     {
         await using var db = CreateDb();
         var accepted = (NibrsReportState)Activator.CreateInstance(typeof(NibrsReportState), nonPublic: true)!;
@@ -240,7 +242,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         entry.CurrentValues.SetValues(new Dictionary<string, object>
         {
             [nameof(NibrsReportState.JurisdictionId)] = JurisdictionId, [nameof(NibrsReportState.AgencyId)] = AgencyA,
-            [nameof(NibrsReportState.SourceKind)] = NibrsReportSourceKind.Citation, [nameof(NibrsReportState.SourceId)] = citationId,
+            [nameof(NibrsReportState.SourceKind)] = kind, [nameof(NibrsReportState.SourceId)] = sourceId,
             [nameof(NibrsReportState.AcceptedOn)] = Today, [nameof(NibrsReportState.AcceptedAtUtc)] = DateTime.UtcNow,
             [nameof(NibrsReportState.AcceptedByUserId)] = UserB, [nameof(NibrsReportState.AcceptedReference)] = "DPS-5512",
         });

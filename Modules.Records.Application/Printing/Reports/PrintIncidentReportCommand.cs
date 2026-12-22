@@ -486,7 +486,7 @@ internal sealed class IncidentReportBuilder(
 
     private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number;
 
-    private static string? AgeText(ReportPersonDto x) =>
+    internal static string? AgeText(ReportPersonDto x) =>
         x.AgeAtTime is { } age ? age.ToString(System.Globalization.CultureInfo.InvariantCulture)
         : x.EstimatedAgeLow is { } low
             ? x.EstimatedAgeHigh is { } high && high != low ? $"{low}-{high} (est.)" : $"{low} (est.)"
