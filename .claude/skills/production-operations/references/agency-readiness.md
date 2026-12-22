@@ -71,9 +71,10 @@ Covered by `agency-structure-and-permissions`
 `[RequiresPermission(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
 pipeline (issue #125, roadmap 1.3), and `CommandAuthorizationCoverageTests` fails when a new request
 lacks it. Permissions are a fixed catalogue (`Permissions`); each agency can change which permissions
-its roles hold (Administration > Roles), but cannot yet create its own roles, and there is no scope
-by unit or owner, and no record-level restrictions for juvenile, sealed or sensitive records, so
-every agency user can read every record in the agency.
+its roles hold (Administration > Roles) and limit a module or a permission to a user's own or unit's
+records. Juvenile, sensitive and internal records are hidden from those who do not qualify (1.3 PR 4b
+and 4c, `Documents/architecture/record-restrictions.md`). Still to come: giving someone a role the
+agency made itself (1.3R PR 5b) and sealed records (roadmap 1.20).
 The audit trail records changes and, since roadmap 1.4 PR 3, every request: views,
 searches with their redacted criteria, lists, prints, exports and every refused or failed
 attempt, with the source, client address and session, and since PR 4a every sign-in, refused
@@ -211,6 +212,10 @@ Smallest useful set, in order:
    cause.
 
 ## Readiness checklist
+
+The status of each CJIS control, with who answers for it, its evidence and what closes it, is the control matrix,
+`Documents/cjis-evidence/controls.yml` (`README.md` beside it explains the fields; `scripts/check-cjis-evidence.py`
+checks it). This list is the short form. Take a status from the matrix, not from here.
 
 Before real records go in:
 

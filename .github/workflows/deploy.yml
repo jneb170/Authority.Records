@@ -168,11 +168,10 @@ jobs:
           echo "Changed files:"
           cat "$changed_file"
 
-          # A change to an area map or the core files digest runs the citation check (the Area maps job)
-          # even when the rest of the change is docs only; the Build job runs it itself when dotnet is set.
-          if grep -qE '^(Documents/area-maps/|Documents/core-files-digest\.md$)' "$changed_file"; then
-            echo "maps=true" >> "$GITHUB_OUTPUT"
-          fi
+          # The area maps, the core files digest and the CJIS control matrix cite documents, web tests and deploy
+          # files, so any change can break a citation. The Area maps job checks them when the Build job, which
+          # does the same check, does not run.
+          echo "maps=true" >> "$GITHUB_OUTPUT"
 
           # Non-runtime docs and assistant config. Note: Documents/charges.*.json and Documents/dps/**
           # are shipped into the app (Dockerfile / Modules.Records.UI.csproj) and are intentionally NOT excluded.
@@ -231,9 +230,8 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────
-  # Area maps only: a PR that edits Documents/area-maps/ or the core files digest and nothing the build
-  # needs (the Changes job skips the build for .md files) still gets the citation check. When the build
-  # runs, its own step does the same check.
+  # The citation checks alone: a change that needs no build (documents, web/ or another workflow) can still
+  # break what the area maps or the CJIS control matrix cite. When the build runs, its own steps check it.
   # ─────────────────────────────────────────────
   area-maps:
     name: Area maps
@@ -246,6 +244,9 @@ jobs:
 
       - name: Check the area maps and the core files digest
         run: python3 scripts/check-area-maps.py
+
+      - name: Check the CJIS control matrix
+        run: python3 scripts/check-cjis-evidence.py
 
   # ─────────────────────────────────────────────
   # Job 1a – Restore (with NuGet audit), Release build, and fast unit tests
@@ -312,12 +313,16 @@ jobs:
 
       # Runs whenever the Changes job sets dotnet (a scripts/ change does, and so does a change to the
       # solution or test folders, which test-affected's own tests read), so it needs no gate of its own.
-      - name: Test the master-skip rule, the draft check, test-affected and the area-map check (scripts/ci)
-        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py scripts/ci/test_check_area_maps.py
+      - name: Test the master-skip rule, the draft check, test-affected and the citation checks (scripts/ci)
+        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py scripts/ci/test_check_area_maps.py scripts/ci/test_check_cjis_evidence.py
 
       # The area maps and the core files digest cite paths, line ranges, members and routes: fail when one no longer exists.
       - name: Check the area maps and the core files digest
         run: python3 scripts/check-area-maps.py
+
+      # The matrix cites tests, code, documents and what closes each row: fail when one is gone or its pull request is built.
+      - name: Check the CJIS control matrix
+        run: python3 scripts/check-cjis-evidence.py
 
       # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
       - name: Run unit tests (Api, Domain, Application)
