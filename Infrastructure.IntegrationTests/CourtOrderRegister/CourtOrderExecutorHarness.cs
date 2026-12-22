@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.CourtOrderRegister;
@@ -120,8 +121,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
     /// <summary>The real executor, with a moment between its deletes and its commit for a test to write in.</summary>
     private sealed class WatchedExecutor(CourtOrderExecutor inner, CourtOrderExecutorServices test) : ICourtOrderExecutor
     {
-        public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
-            new WatchedRemoval(await inner.BeginAsync(db, order, cancellationToken), (AppDbContext)db, test);
+        public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken) =>
+            new WatchedRemoval(await inner.BeginAsync(db, order, onlyLook, cancellationToken), (AppDbContext)db, test);
     }
 
     private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval
@@ -209,14 +210,39 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     }
 
     /// <summary>
-    /// What an incident says in prose, taken off it: a report that stays and has text is refused until the review of PR 5
-    /// (D23), which is not what most tests are about.
+    /// What an incident says in prose, taken off it: an order waits until somebody has read the text of a report that stays (D23), which
+    /// is not what most tests are about.
     /// </summary>
     protected async Task WithoutTextAsync(Guid incidentId)
     {
         await using var db = CreateDb();
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, string.Empty));
+    }
+
+    protected Task<CourtOrderTextReviewDto> TextsAsync(Guid orderId) => Send(new GetCourtOrderTextReviewQuery(orderId));
+
+    /// <summary>
+    /// Reads every text the order waits for, as the clerk does: each of these words is taken out wherever a text says it, and a text
+    /// that says none of them is confirmed.
+    /// </summary>
+    protected async Task ReadTextsAsync(Guid orderId, params string[] marked)
+    {
+        var review = await TextsAsync(orderId);
+        foreach (var text in review.Texts.Where(t => t.Decision is null))
+        {
+            var spans = marked.SelectMany(m => PlacesOf(text.Text, m)).ToList();
+            if (spans.Count > 0)
+                await Send(new RedactCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion, spans));
+            else
+                await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
+        }
+    }
+
+    protected static IEnumerable<CourtOrderTextSpan> PlacesOf(string text, string words)
+    {
+        for (var at = text.IndexOf(words, StringComparison.Ordinal); at >= 0; at = text.IndexOf(words, at + words.Length, StringComparison.Ordinal))
+            yield return new CourtOrderTextSpan(at, words.Length);
     }
 
     protected async Task<Guid> ChargeAsync()
@@ -251,6 +277,12 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         Guid arrestId;
         await using (var db = CreateDb())
             arrestId = await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+
+        // The numbers that followed the arrest to the jail and the state (post-MVP item 5).
+        Guid line;
+        await using (var db = CreateDb())
+            line = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrestId).Select(l => l.Id).SingleAsync();
+        await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", "5123456", [new ArrestChargeNumbersInput(line, ["A001"])]));
 
         const string arrest = InvolvementOwnerTypes.Arrest;
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Quillfeather was found behind the shed."));
@@ -393,6 +425,8 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         await using var db = CreateDb();
         var found = new List<object> { recordId };
         found.AddRange((await db.ArrestChargeLinks.IgnoreQueryFilters().Where(x => x.ArrestId == recordId).Select(x => x.Id).ToListAsync()).Cast<object>());
+        found.AddRange((await db.ArrestTrackings.IgnoreQueryFilters().Where(x => x.ArrestId == recordId).ToListAsync())
+            .SelectMany(x => x.Suffixes.Select(s => (object)s.Id).Append(x.Id)));
         found.AddRange((await db.NarrativeLinks.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.NarrativeId).ToListAsync()).Cast<object>());
         found.AddRange((await db.MugshotLinks.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.MugshotId).ToListAsync()).Cast<object>());
         found.AddRange((await db.Attachments.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.Id).ToListAsync()).Cast<object>());

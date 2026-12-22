@@ -15,7 +15,8 @@ public interface ICourtOrderExecutor
     /// </summary>
     /// <param name="db">The handler's context: the re-sync of the records that stay and the order's own save run in the same transaction.</param>
     /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
-    Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken);
+    /// <param name="onlyLook">Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody.</param>
+    Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
 }
 
 /// <summary>One order being carried out: planned, deleted, and committed, in that order.</summary>
@@ -41,7 +42,35 @@ public sealed record CourtOrderObstacle(Guid LineId, string Reason);
 
 /// <param name="Obstacles">Empty when the order can be carried out whole.</param>
 /// <param name="Survivors">The records that stay and had something to do with a removed one: their read models are written again.</param>
-public sealed record CourtOrderRemovalPlan(IReadOnlyList<CourtOrderObstacle> Obstacles, CourtOrderSurvivors Survivors);
+/// <param name="Texts">
+/// Every text of a record that stays and pointed at a removed one (D23). The order waits while one is not <see cref="CourtOrderText.Reviewed"/>.
+/// Null when the plan ended before the texts were looked for: an obstacle says why.
+/// </param>
+public sealed record CourtOrderRemovalPlan(
+    IReadOnlyList<CourtOrderObstacle> Obstacles, CourtOrderSurvivors Survivors, IReadOnlyList<CourtOrderText>? Texts);
+
+/// <summary>One text of a record that stays, as it is now.</summary>
+/// <param name="Field">The column of <paramref name="Store"/> it is in.</param>
+/// <param name="Digest">By which a decision says which text it is about: the text's own, or a keyed one where the text is kept under the field key.</param>
+/// <param name="MaxLength">How long the field can be; null when it has no limit.</param>
+/// <param name="CanRedact">
+/// False for a text of a chain of custody, or of what an item was at intake and who holds it, which nothing can change yet: it can only be confirmed.
+/// </param>
+/// <param name="CanDeleteRequest">It is the description of a records request that is about removed records and nothing else.</param>
+/// <param name="Records">
+/// The records it belongs to, by table: who may read it is who may open all of them. Empty when it belongs to none that has such a rule.
+/// </param>
+/// <param name="AlsoOn">
+/// The records the order removes that it belongs to as well, as a narrative they share: it was read there too, so their rules hold for it.
+/// </param>
+/// <param name="Reviewed">Somebody has decided it, against this scope and as it is now. So is the description of a request that goes whole.</param>
+public sealed record CourtOrderText(
+    Guid LineId, string Store, Guid RowId, string Field, string Text, string Digest, int? MaxLength, bool CanRedact, bool CanDeleteRequest,
+    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed)
+{
+    /// <summary>Every record whose rules decide who may read it.</summary>
+    public IEnumerable<(string Table, Guid Id)> Everywhere => Records.Concat(AlsoOn);
+}
 
 public sealed record CourtOrderSurvivors(
     IReadOnlyCollection<Guid> Incidents,
@@ -50,9 +79,10 @@ public sealed record CourtOrderSurvivors(
     IReadOnlyCollection<Guid> Cases,
     IReadOnlyCollection<Guid> Names,
     IReadOnlyCollection<Guid> Vehicles,
-    IReadOnlyCollection<Guid> FieldContacts)
+    IReadOnlyCollection<Guid> FieldContacts,
+    IReadOnlyCollection<Guid> Narratives)
 {
-    public static readonly CourtOrderSurvivors None = new([], [], [], [], [], [], []);
+    public static readonly CourtOrderSurvivors None = new([], [], [], [], [], [], [], []);
 }
 
 /// <param name="Counts">What each line found and cleared, table by table (D27).</param>

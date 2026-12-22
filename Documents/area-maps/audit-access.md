@@ -20,7 +20,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 | `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
 | `AuditSubject.cs` | 7-229 | `AuditSubjects` (17), `IAuditSubjectSource` (214), `IAuditSubjects` (220), `IAuditSubject` (226) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
-| `AuditIdentifierTokens.cs` | 25-187 | `Normalize` (78), `Format` (102) | Token shape; a token holds no digit. |
+| `AuditIdentifierTokens.cs` | 25-211 | `Normalize` (78), `Spellings` (105), `Format` (123) | Token shape; a token holds no digit. |
 
 Under `Modules.Records.Application/Common/`:
 
@@ -33,7 +33,7 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
 | `Audit/RestrictedRecordAccessLog.cs` | 89-215 | `RecordOpenedAsync` (118), `RefusalCheck` (154), `DecideRefusalAsync` (185) | Restricted opens; was a "not found" a refusal. A case's and a name record's own mark (held for a court order, 1.20) too. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
 
-One handler opens an `AuditScope` of its own: `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package, and writes through `IAuditWriter` itself, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
+Two handlers open an `AuditScope` of their own, through `Modules.Records.Application/CourtOrderRegister/CourtOrderRecordTrail.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package (`CourtOrderReturnPackage.cs`) or whose text its review shows (`CourtOrderTextReviews.cs`), and write through `IAuditWriter` themselves, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
 One command saves inside a transaction of its own: carrying out a court order (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
 
@@ -52,7 +52,7 @@ Under `Shared.Infrastructure/`:
 | `Audit/Integrity/AuditChainVerifier.cs` | 33-89 | `VerifyAsync` (54), `TryVerifyAsync` (72) | Verification. |
 | `Audit/Integrity/AuditRetention.cs` | 81-110 | `ApplyAsync` (100), `Decide` (110) | The only code that removes audit rows. |
 | `Audit/Integrity/AuditAlerts.cs` | 26-252 | `AuditAlertBook` (26), `AlertingAuditWriter` (209), `AuditAlertMonitor` (234) | Alerts. |
-| `Audit/Integrity/AuditIdentifierTokenizer.cs` | 97-138 | `Tokenize` (106), `AuditIdentifierTokenLookup` (126) | Keyed tokens; the lookup. |
+| `Audit/Integrity/AuditIdentifierTokenizer.cs` | 97-139 | `Tokenize` (106), `AuditIdentifierTokenLookup` (126) | Keyed tokens; the lookup. |
 | `Audit/Integrity/AuditKeyTrail.cs` | 17-141 | `RecordAsync` (60) | At each start, the trail names each non-integrity key in use (identifier, user name, custody) and says when a lost one was replaced. |
 | `Audit/Integrity/AuditKeyRing.cs`, `Audit/Integrity/AuditCanonical.cs`, `Audit/Integrity/AuditChains.cs` | Keys; canonical forms; chain ids and break reports. |
 | `Identity/AuditingSignInManager.cs`, `Identity/SignInAuditRecorder.cs`, `Identity/AccountAuditInterceptor.cs` | Sign-in and account rows, outside MediatR. |
@@ -86,10 +86,10 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 714-863 | `SaveChangesAsync` (714), `Collect` (842), `ApplyAsync` (858) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1478-1522 | `ApplyGlobalFilters` (1511) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 732-881 | `SaveChangesAsync` (732), `Collect` (860), `ApplyAsync` (876) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1500-1544 | `ApplyGlobalFilters` (1533) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-64 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 151-312 | `Collect` (151), `ApplyAsync` (312) | Digest. |
+| `Persistence/RecordRestrictionStamper.cs` | 151-316 | `Collect` (151), `ApplyAsync` (316) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

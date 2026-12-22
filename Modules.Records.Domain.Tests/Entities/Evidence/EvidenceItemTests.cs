@@ -1291,6 +1291,273 @@ public sealed class EvidenceItemTests
         held.Do(i => i.Receive(toApprover, held.By(Approver)));
         Assert.Contains(Approver.UserId, EvidenceSeparation.HandledBy(held.Chain));
     }
+
+    // ------------------------------------------------------------------
+    // Dispositions carried out (D14 to D16)
+    // ------------------------------------------------------------------
+
+    private static readonly Guid Request = Guid.NewGuid();
+    private static readonly EvidenceDispositionTerms Terms = new("Case is over.");
+    private static readonly EvidenceDispositionTerms Burned = Terms with { DestructionMethodCode = "Incineration" };
+    private static readonly EvidenceDispositionTerms ToLab = Terms with { PartyCode = "DPS-LAB" };
+    private static readonly EvidencePartyReceipt Clerk = new("Clerk Moss", "C-9", "2026-CR-118");
+
+    public static TheoryData<EvidenceDispositionKind, EvidenceCustodyKind> EveryDisposal() => new()
+    {
+        { EvidenceDispositionKind.ReturnToOwner, EvidenceCustodyKind.ReleasedToOwner },
+        { EvidenceDispositionKind.Destroy, EvidenceCustodyKind.Destroyed },
+        { EvidenceDispositionKind.Sale, EvidenceCustodyKind.Sold },
+        { EvidenceDispositionKind.DeliverForDisposition, EvidenceCustodyKind.Delivered },
+        { EvidenceDispositionKind.ConvertToAgencyUse, EvidenceCustodyKind.Converted },
+        { EvidenceDispositionKind.TransferPermanently, EvidenceCustodyKind.TransferredPermanently },
+        { EvidenceDispositionKind.KeptByParty, EvidenceCustodyKind.KeptByParty },
+        { EvidenceDispositionKind.WriteOff, EvidenceCustodyKind.WrittenOff },
+    };
+
+    private static EvidenceDispositionTerms TermsOf(EvidenceDispositionKind kind) => kind switch
+    {
+        EvidenceDispositionKind.Destroy => Burned,
+        EvidenceDispositionKind.DeliverForDisposition or EvidenceDispositionKind.TransferPermanently => ToLab,
+        EvidenceDispositionKind.KeptByParty => ToLab with { PartyReference = "KEPT-7" },
+        EvidenceDispositionKind.Retain => Terms with { ReviewOn = Due },
+        _ => Terms,
+    };
+
+    private static EvidencePartyReceipt? ReceiptOf(EvidenceDispositionKind kind) =>
+        kind is EvidenceDispositionKind.DeliverForDisposition or EvidenceDispositionKind.TransferPermanently ? Clerk : null;
+
+    /// <summary>An item where this kind of disposition is carried out from.</summary>
+    private static Harness Ready(EvidenceDispositionKind kind) => kind switch
+    {
+        EvidenceDispositionKind.KeptByParty => new Harness().AtLab(),
+        EvidenceDispositionKind.WriteOff => new Harness().Missing(),
+        _ => new Harness().Accepted(),
+    };
+
+    private static EvidenceCustodyEvent CarryOut(Harness h, EvidenceItem item, EvidenceDispositionKind kind, EvidencePerson? witness = null) =>
+        item.CarryOut(Request, kind, TermsOf(kind), ReceiptOf(kind), witness, h.By(Custodian2));
+
+    [Theory]
+    [MemberData(nameof(EveryDisposal))]
+    public void Every_disposal_ends_the_items_custody_from_where_it_is_and_names_its_request(EvidenceDispositionKind kind, EvidenceCustodyKind recorded)
+    {
+        var h = Ready(kind);
+        var (location, party) = (h.Item.LocationId, h.Item.HolderPartyCode);
+        var e = h.Do(i => CarryOut(h, i, kind));
+
+        Assert.Equal((recorded, (Guid?)Request, Custodian2.UserId, (Guid?)null), (e.Kind, e.DispositionRequestId, e.RecordedByUserId, e.WitnessUserId));
+        Assert.Equal((location, party), (e.FromLocationId, e.FromPartyCode));
+        Assert.Equal((EvidenceStatus.Disposed, recorded.ToString()), (h.Item.Status, h.Item.DisposedKind));
+        Assert.Equal((null, null, null, null, null), (h.Item.LocationId, h.Item.HolderUserId, h.Item.HolderPartyCode, h.Item.DueOn, h.Item.ReviewOn));
+        Assert.Equal(kind == EvidenceDispositionKind.Destroy ? "Incineration" : null, e.DestructionMethodCode);
+        Assert.Equal(EvidenceDisposals.GoesToAParty(recorded) ? "DPS-LAB" : null, e.ToPartyCode);
+        Assert.True(EvidenceDisposals.EndsCustody(recorded));
+
+        // Nothing more happens to it, and the disposal is never set aside: two people decided it.
+        h.Refused("evidence.disposed", i => i.Move(ShelfB, h.By(Custodian)));
+        h.Refused("evidence.disposed", i => i.CheckOut(Detective, "COURT", Due, h.By(Custodian)));
+        h.Refused("evidence.disposed", i => i.ReportMissing(h.By(Custodian, "Gone")));
+        h.Refused("evidence.disposed", i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2)));
+        h.Refused("evidence.disposed", i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules, h.By(Custodian, "Late")));
+        h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, e.Id, null, null, h.By(Custodian, "Not so")));
+        if (kind != EvidenceDispositionKind.WriteOff)
+            h.Refused("evidence.disposed", i => i.Found(ShelfB, h.By(Custodian)));
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryDisposal))]
+    public void A_disposal_is_refused_from_anywhere_its_kind_does_not_let_it_go_from(EvidenceDispositionKind kind, EvidenceCustodyKind _)
+    {
+        var stored = new Harness().Accepted();
+        if (kind is EvidenceDispositionKind.KeptByParty or EvidenceDispositionKind.WriteOff)
+            stored.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, stored.By(Custodian2)));
+        foreach (var h in new[] { new Harness(), new Harness().InTransitToDetective(), new Harness().WithDetective() })
+            h.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2)));
+
+        // While something about the item waits for a second person, nothing disposes of it.
+        var asked = Ready(kind);
+        if (kind != EvidenceDispositionKind.WriteOff)
+        {
+            asked.Do(i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules, asked.By(Custodian, "Recategorize")));
+            asked.Refused(EvidenceDispositionCodes.State, i => CarryOut(asked, i, kind));
+            var gone = Ready(kind);
+            gone.Do(i => i.ReportMissing(gone.By(Custodian, "Not there")));
+            gone.Refused("evidence.missing.pending", i => CarryOut(gone, i, kind));
+        }
+    }
+
+    /// <summary>What no act of the item records, found in a chain read back.</summary>
+    [Fact]
+    public void A_replay_refuses_a_disposal_that_names_no_request_or_says_what_its_kind_does_not()
+    {
+        static string? Tampered(EvidenceDispositionKind kind, string property, object? value)
+        {
+            var h = Ready(kind);
+            var e = h.Do(i => CarryOut(h, i, kind));
+            typeof(EvidenceCustodyEvent).GetProperty(property)!.SetValue(e, value);
+            var replay = EvidenceChainReplay.Replay(h.Chain);
+            Assert.Equal((false, (int?)e.Sequence), (replay.Succeeded, replay.FailedSequence));
+            return replay.Code;
+        }
+        Assert.Equal("evidence.disposition.request", Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.DispositionRequestId), null));
+        Assert.Equal("evidence.disposition.request", Tampered(EvidenceDispositionKind.Retain, nameof(EvidenceCustodyEvent.DispositionRequestId), null));
+        Assert.Equal("evidence.disposition.to", Tampered(EvidenceDispositionKind.DeliverForDisposition, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
+        Assert.Equal("evidence.chain.from", Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Retained));
+        Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
+        Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.DestructionMethodCode), null));
+    }
+
+    [Fact]
+    public void An_item_that_goes_to_a_party_names_who_took_it_or_who_there_has_it()
+    {
+        var stored = new Harness().Accepted();
+        stored.Refused("evidence.party-person", i => i.CarryOut(Request, EvidenceDispositionKind.TransferPermanently, ToLab, null, null, stored.By(Custodian2)));
+        var handed = stored.Do(i => i.CarryOut(Request, EvidenceDispositionKind.TransferPermanently, ToLab, Clerk, null, stored.By(Custodian2)));
+        Assert.Equal(("DPS-LAB", "Clerk Moss", "C-9", "2026-CR-118"), (handed.ToPartyCode, handed.ToPartyPersonName, handed.ToPartyPersonNumber, handed.ExternalReference));
+
+        // Out with the party already: it stays with whoever has it there, unless someone else is named.
+        var out1 = new Harness().AtLab();
+        var kept = out1.Do(i => i.CarryOut(Request, EvidenceDispositionKind.KeptByParty, TermsOf(EvidenceDispositionKind.KeptByParty), null, null, out1.By(Custodian2)));
+        Assert.Equal(("Analyst Kim", "L-55", "KEPT-7"), (kept.ToPartyPersonName, kept.ToPartyPersonNumber, kept.ExternalReference));
+        var out2 = new Harness().AtLab();
+        var other = out2.Do(i => i.CarryOut(Request, EvidenceDispositionKind.TransferPermanently, ToLab, Clerk with { Reference = null }, null, out2.By(Custodian2)));
+        Assert.Equal(("Clerk Moss", "C-9", null), (other.ToPartyPersonName, other.ToPartyPersonNumber, other.ExternalReference));
+
+        // Out with another party, it is not that one's to keep.
+        var court = new Harness().AtLab();
+        court.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, EvidenceDispositionKind.TransferPermanently, ToLab with { PartyCode = "Court" }, Clerk, null, court.By(Custodian2)));
+    }
+
+    [Fact]
+    public void A_kept_item_stays_where_it_is_and_only_the_day_to_look_again_moves()
+    {
+        var h = new Harness().Accepted();
+        var before = h.Item.State;
+        var e = h.Do(i => CarryOut(h, i, EvidenceDispositionKind.Retain));
+        Assert.Equal((EvidenceCustodyKind.Retained, (DateOnly?)Due, (Guid?)Request), (e.Kind, e.ReviewOn, e.DispositionRequestId));
+        Assert.Equal((null, null), (e.From, e.To));
+        Assert.Equal(before with { ReviewOn = Due, LastSequence = h.Item.LastSequence, LastOccurredAtUtc = h.Item.State.LastOccurredAtUtc }, h.Item.State);
+        Assert.False(EvidenceDisposals.EndsCustody(e.Kind));
+
+        // It goes on as any stored item does, and what was decided is not set aside.
+        h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, e.Id, null, null, h.By(Custodian, "Not so")));
+        h.Do(i => i.Move(ShelfB, h.By(Custodian)));
+        Assert.Equal(Due, h.Item.ReviewOn);
+        h.Do(i => i.CarryOut(Request, EvidenceDispositionKind.Retain, Terms with { ReviewOn = Due.AddYears(1) }, null, null, h.By(Custodian2)));
+        Assert.Equal(Due.AddYears(1), h.Item.ReviewOn);
+        h.Do(i => CarryOut(h, i, EvidenceDispositionKind.Sale));
+        Assert.Null(h.Item.ReviewOn);
+    }
+
+    [Fact]
+    public void A_witnessed_destruction_takes_effect_when_the_witness_confirms_it_and_holds_every_other_act_meanwhile()
+    {
+        var h = new Harness().Accepted();
+        h.Refused("evidence.witness.self", i => CarryOut(h, i, EvidenceDispositionKind.Destroy, Custodian2));
+        h.Refused("evidence.disposition.witness", i => CarryOut(h, i, EvidenceDispositionKind.Sale, Witness));
+        var destroyed = h.Do(i => CarryOut(h, i, EvidenceDispositionKind.Destroy, Witness));
+        Assert.True(h.Item.AwaitsDestructionWitness);
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)ShelfA.Id, "Destroyed", (Guid?)Witness.UserId, (Guid?)destroyed.Id),
+            (h.Item.Status, h.Item.LocationId, h.Item.DisposedKind, h.Item.PendingWitnessUserId, h.Item.PendingWitnessEventId));
+
+        h.Refused("evidence.disposal.pending", i => i.Move(ShelfB, h.By(Custodian)));
+        h.Refused("evidence.disposal.pending", i => i.ReportMissing(h.By(Custodian, "Gone")));
+        h.Refused("evidence.disposal.pending", i => i.Recount(i.Package with { Quantity = 2 }, Officer, h.By(Custodian)));
+        h.Refused("evidence.disposal.pending", i => CarryOut(h, i, EvidenceDispositionKind.Sale));
+        h.Refused("evidence.disposal.pending", i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules, h.By(Custodian, "Late")));
+        h.Refused("evidence.witness.not-named", i => i.ConfirmWitness(destroyed, h.By(Approver)));
+
+        h.Do(i => i.ConfirmWitness(destroyed, h.By(Witness)));
+        Assert.Equal((EvidenceStatus.Disposed, "Destroyed", (Guid?)null, (Guid?)null), (h.Item.Status, h.Item.DisposedKind, h.Item.LocationId, h.Item.PendingWitnessEventId));
+        Assert.False(h.Item.AwaitsDestructionWitness);
+        h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, destroyed.Id, null, null, h.By(Custodian, "Not so")));
+        h.Refused("evidence.correct.confirmed", i => i.Correct(h.Chain, h.Last.Id, null, null, h.By(Custodian, "Not so")));
+    }
+
+    [Fact]
+    public void A_destruction_nobody_confirmed_is_set_aside_by_a_correction_and_the_item_is_as_before()
+    {
+        var h = new Harness().Accepted();
+        var before = h.Item.State;
+        var destroyed = h.Do(i => CarryOut(h, i, EvidenceDispositionKind.Destroy, Witness));
+        h.Refused("evidence.correct.no-movement", i => i.Correct(h.Chain, destroyed.Id, null, EvidenceEndpoint.At(ShelfB), h.By(Custodian, "Another shelf")));
+        h.Do(i => i.Correct(h.Chain, destroyed.Id, null, null, h.By(Custodian, "It was the wrong bag")));
+        Assert.Equal(before with { LastSequence = h.Item.LastSequence, LastOccurredAtUtc = h.Item.State.LastOccurredAtUtc }, h.Item.State);
+        h.Refused("evidence.answer.nothing", i => i.ConfirmWitness(destroyed, h.By(Witness)));
+        h.Do(i => i.Move(ShelfB, h.By(Custodian)));
+    }
+
+    [Fact]
+    public void An_item_written_off_and_found_is_in_storage_again_as_any_other()
+    {
+        var h = new Harness().Missing();
+        h.Do(i => CarryOut(h, i, EvidenceDispositionKind.WriteOff));
+        h.Refused("evidence.location.inactive", i => i.Found(OldShelf, h.By(Custodian)));
+        var found = h.Do(i => i.Found(ShelfB, h.By(Custodian)));
+        Assert.Null(found.From);
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)ShelfB.Id, (string?)null), (h.Item.Status, h.Item.LocationId, h.Item.DisposedKind));
+        h.Do(i => i.Move(ShelfA, h.By(Custodian)));
+        h.Do(i => CarryOut(h, i, EvidenceDispositionKind.Destroy));
+        h.Refused("evidence.disposed", i => i.Found(ShelfB, h.By(Custodian)));
+    }
+
+    /// <summary>What a count that was open meanwhile says of an item it did not find.</summary>
+    [Fact]
+    public void An_item_written_off_during_a_count_is_missing_from_it_and_one_destroyed_or_found_elsewhere_is_not()
+    {
+        bool MovedMeanwhile(Harness h, int opened) => EvidenceInventory.MovedMeanwhile(
+            new EvidenceCountedItem(h.Item.Id, h.Item.TagNumber, h.Item.LastSequence, h.Item.Status, h.Item.State.Location, null),
+            h.Chain.Where(e => e.Sequence > opened), ShelfA.Id);
+
+        var lost = new Harness().Accepted();
+        var opened = lost.Item.LastSequence;
+        Assert.Equal(ShelfA.Id, lost.Item.LocationId);
+        lost.Do(i => i.CheckOut(Lab, "LAB", Due, null, lost.By(Custodian)));
+        var extended = lost.Do(i => i.ExtendCheckout(Due.AddDays(3), lost.By(Custodian)));
+        lost.Do(i => i.CheckIn(ShelfB, true, lost.By(Custodian)));
+        var report = lost.Do(i => i.ReportMissing(lost.By(Custodian, "Not on the shelf.")));
+        lost.Do(i => i.ConfirmMissing(report, lost.By(Approver)));
+        lost.Do(i => CarryOut(lost, i, EvidenceDispositionKind.WriteOff));
+        Assert.False(MovedMeanwhile(lost, opened));
+        lost.Do(i => i.Correct(lost.Chain, extended.Id, null, null, lost.By(Custodian, "It was never extended.")));
+        Assert.False(MovedMeanwhile(lost, opened));
+        lost.Do(i => i.Found(ShelfB, lost.By(Custodian)));
+        Assert.True(MovedMeanwhile(lost, opened));
+
+        var destroyed = new Harness().Accepted();
+        opened = destroyed.Item.LastSequence;
+        destroyed.Do(i => CarryOut(destroyed, i, EvidenceDispositionKind.Destroy));
+        Assert.True(MovedMeanwhile(destroyed, opened));
+    }
+
+    /// <summary>One custodian would end its custody again with no request, past any hold it is under since.</summary>
+    [Fact]
+    public void The_find_of_an_item_written_off_is_not_set_aside_but_where_it_was_put_is_corrected()
+    {
+        var h = new Harness().Missing();
+        h.Do(i => CarryOut(h, i, EvidenceDispositionKind.WriteOff));
+        var found = h.Do(i => i.Found(ShelfB, h.By(Custodian)));
+        h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, found.Id, null, null, h.By(Custodian, "Not the item after all.")));
+        h.Do(i => i.Correct(h.Chain, found.Id, null, EvidenceEndpoint.At(ShelfA), h.By(Custodian, "On the other shelf.")));
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)ShelfA.Id), (h.Item.Status, h.Item.LocationId));
+
+        // Missing again and found, with no write-off in between: that find is a slip like any other.
+        var report = h.Do(i => i.ReportMissing(h.By(Custodian, "Not on the shelf.")));
+        h.Do(i => i.ConfirmMissing(report, h.By(Approver)));
+        var again = h.Do(i => i.Found(ShelfB, h.By(Custodian)));
+        h.Do(i => i.Correct(h.Chain, again.Id, null, null, h.By(Custodian, "Another item.")));
+        Assert.Equal(EvidenceStatus.Missing, h.Item.Status);
+    }
+
+    [Fact]
+    public void A_disposition_is_carried_out_only_on_a_request()
+    {
+        var h = new Harness().Accepted();
+        Assert.Throws<ArgumentException>(() => h.Item.CarryOut(Guid.Empty, EvidenceDispositionKind.Sale, Terms, null, null, h.By(Custodian2)));
+        Assert.Equal(Enum.GetValues<EvidenceDispositionKind>().Length, Enum.GetValues<EvidenceCustodyKind>().Count(EvidenceDisposals.CarriesOut));
+        foreach (var kind in Enum.GetValues<EvidenceDispositionKind>())
+            Assert.True(EvidenceDisposals.CarriesOut(EvidenceDisposals.KindOf(kind)));
+    }
 }
 
 internal static class HarnessExtensions

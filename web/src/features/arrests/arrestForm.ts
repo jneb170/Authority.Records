@@ -489,6 +489,8 @@ export function toUpdateRequest(
       officers: null,
       // Null keeps the arrest's answer.
       fromMotorVehicleStop: changed('fromMotorVehicleStop') ? yesNoValue(values.fromMotorVehicleStop) : null,
+      // Arrest to court PR 1: null keeps the lines' counts, dates and answers. PR 2's screens send the lines instead of ids.
+      charges: null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }

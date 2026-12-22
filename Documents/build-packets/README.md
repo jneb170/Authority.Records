@@ -120,11 +120,12 @@ No unbuilt dependency at `b3c335b`:
 
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 5a-2 (PRs 3c, 4a, 4b, 5a-1, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+  (4a) and PR 7a, 1.11 PR 5b (PRs 3c, 4a, 4b, 5a-1, 5a-2, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
+- **Post-MVP item 5, arrest to court:** PR 2 and PR 3 (PR 1 is built).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
@@ -397,7 +398,7 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
-| [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
+| [1.20-pr5](1.20-pr5.md) | 5b: Obliterate (5a, the free-text review, is built) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
 | [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
@@ -423,12 +424,11 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 ### 1.11 Property and evidence custody
 
-Spec `Documents/specs/1.11-evidence-custody.md`. PR 5a-2 is next (4a, 4b, 5a-1, 6, 7a, 8 and 9 are built).
+Spec `Documents/specs/1.11-evidence-custody.md`. PR 5b is next (4a, 4b, 5a-1, 5a-2, 6, 7a, 8 and 9 are built).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.11-pr5a-2](1.11-pr5a-2.md) | carrying a disposition out | M | Opus `xhigh` |  | 1.11 PR 5a-1 (built) |
-| [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a-2 |
+| [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a-2 (built) |
 | [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b |
 | [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 5b and 7b |
 
@@ -514,6 +514,17 @@ so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is lef
 | [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
 | [1.17-pr8](1.17-pr8.md) | 8b (later): the search form, the index sections, the queues (8a, the stop screens, is built) | M | Opus `high` |  | 1.17 PR 4c and 6 |
 | [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | nothing unmerged (1.17 PR 3 and 1.14 PR 3a are on `master`) |
+
+### Arrest to court (post-MVP item 5)
+
+Spec `Documents/specs/arrest-to-court.md`. Not a core item. PR 1 (charge lines and tracking numbers, on the server) is
+built and wrote these three. PRs 2 and 3 may run side by side.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [arrest-to-court-pr2](arrest-to-court-pr2.md) | the screens for charges and tracking numbers | M | Opus `high` |  | nothing unmerged |
+| [arrest-to-court-pr3](arrest-to-court-pr3.md) | the custody section and the arrest types, on the server | L | Opus `xhigh` | proposed | nothing unmerged |
+| [arrest-to-court-pr4](arrest-to-court-pr4.md) | the custody and arrest type screens | M | Opus `high` |  | arrest to court PR 2 and 3 |
 
 ### 1.23 Field-usable layout on tablets and phones
 
@@ -636,7 +647,7 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   - **1G.3 Texas NIBRS certification** follows 1.15 (PRs 6 and 8 are packeted here) and 1.10N; its
     specification is the DPS test plan and the list of test cases mapped to incidents the demo can
     produce.
-  - **1G.4 Criminal history reporting** needs the TRN and TRS fields on arrests (the
+  - **1G.4 Criminal history reporting** has the TRN and TRS on arrests (arrest to court PR 1; the
     `texas-arrest-to-court` skill); fingerprints come through a Livescan interface, and booking is 1.22.
   - **1G.1 NCIC, TCIC and TLETS** needs the message switch port and its audit rules (the `ncic-cjis`
     skill), and 1.16 and 1.18 already hold the entry fields.

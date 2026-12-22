@@ -49,13 +49,13 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 /// <b>Versions.</b> The form is written with <see cref="AuditCanonical.Writer"/>: each value with its name, type and length, times
 /// to the millisecond, an amount or weight at its column's scale, so a row read back from PostgreSQL or SQLite gives the bytes it
 /// was digested from. A column added later to the event table (or to what <c>Submitted</c> covers) is a new version, with its own
-/// label, and events digested before it are checked under theirs: never edit <see cref="Version1"/>.
+/// label, and events digested before it are checked under theirs, the new column then being empty: never edit what a version writes.
 /// </para>
 /// </remarks>
 public static class CustodyDigest
 {
     /// <summary>The format version new digests are made with.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>The change row payload's properties (none is typed text, so the payload scrubber leaves them as they are).</summary>
     public const string DigestProperty = "CustodyDigest";
@@ -122,7 +122,8 @@ public static class CustodyDigest
         // changed past the context) fails every event, not only the submission that covers it.
         if (changeRow.AggregateId != item.Id || EventIdOf(changeRow.Payload) != custodyEvent.Id
             || custodyEvent.JurisdictionId != item.JurisdictionId || custodyEvent.AgencyId != item.AgencyId
-            || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1)
+            || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1
+            || (stamp.Version < 2 && (custodyEvent.ReviewOn is not null || custodyEvent.DestructionMethodCode is not null)))
             return CustodyDigestCheck.Differs;
         if (stamp.Version > CurrentVersion)
             return CustodyDigestCheck.CouldNotBeChecked;
@@ -147,6 +148,7 @@ public static class CustodyDigest
         return version switch
         {
             1 => Version1(custodyEvent, item),
+            2 => Version2(custodyEvent, item),
             _ => throw new ArgumentOutOfRangeException(nameof(version), version, "No custody digest format of this version."),
         };
     }
@@ -154,14 +156,31 @@ public static class CustodyDigest
     /// <summary>
     /// Version 1 (1.11 PR 3a-2): every column of the event as PR 3a-1 created the table, then, for <c>Submitted</c>, what the item
     /// is: its tenant and owning unit, tag, property item, report and intake copy, which the save guard holds fixed
-    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, its field names written out rather than taken from the
-    /// properties, so a renamed property changes no byte: a column added later is version 2. <c>CustodyDigestTests</c> pins its
-    /// bytes with a known answer.
+    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, as version 2 is, and so is what both write below: the field names are
+    /// written out rather than taken from the properties, so a renamed property changes no byte, and a column added later is a new
+    /// version's own. <c>CustodyDigestTests</c> pins the bytes of each with a known answer.
     /// </summary>
     private static byte[] Version1(EvidenceCustodyEvent e, EvidenceItem item)
     {
-        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabel)
-            .Id("Id", e.Id)
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabel);
+        WriteFirstColumns(w, e);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 2 (1.11 PR 5a-2): with the review day and the method of destruction, which a disposition carried out records.</summary>
+    private static byte[] Version2(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV2);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>The columns the event table was made with.</summary>
+    private static void WriteFirstColumns(AuditCanonical.Writer w, EvidenceCustodyEvent e) =>
+        w.Id("Id", e.Id)
             .Id("JurisdictionId", e.JurisdictionId)
             .Id("AgencyId", e.AgencyId)
             .Id("EvidenceItemId", e.EvidenceItemId)
@@ -223,6 +242,9 @@ public static class CustodyDigest
             .Text("Reason", e.Reason)
             .Id("DispositionRequestId", e.DispositionRequestId);
 
+    /// <summary>What the item is, for the event that took it in.</summary>
+    private static void WriteItem(AuditCanonical.Writer w, EvidenceCustodyEvent e, EvidenceItem item)
+    {
         var coversItem = e.Kind == EvidenceCustodyKind.Submitted;
         w.Flag("CoversItem", coversItem);
         if (coversItem)
@@ -258,10 +280,9 @@ public static class CustodyDigest
                 .Id("IntakeCopy.CopiedByUserId", copy.CopiedByUserId)
                 .Flag("IntakeCopy.TakenFromVehicle", copy.TakenFromVehicle);
         }
-        return w.ToArray();
     }
 
-    // The scales version 1 writes each decimal at: its column's when version 1 was made, written out so that a later change of a
+    // The scales each decimal is written at: its column's when version 1 was made, written out so that a later change of a
     // column's scale changes no byte of an event already digested (CustodyDigestTests checks them against the model).
     internal const int CurrencyScale = 2;
     internal const int WeightScale = 3;

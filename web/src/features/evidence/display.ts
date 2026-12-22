@@ -27,7 +27,13 @@ export function endpointText(endpoint: Endpoint | null | undefined, partyLabel: 
 
 type Placed = Pick<
   EvidenceListItem,
-  'status' | 'locationPath' | 'holderUserId' | 'holderUserName' | 'holderPartyCode' | 'pendingReceiverUserId'
+  | 'status'
+  | 'disposedKind'
+  | 'locationPath'
+  | 'holderUserId'
+  | 'holderUserName'
+  | 'holderPartyCode'
+  | 'pendingReceiverUserId'
 >;
 
 /** Where the item is now, in a few words: a location's path, who has it, or what it waits for. */
@@ -41,6 +47,9 @@ export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): 
         return item.pendingReceiverUserId === meId ? 'Handed to you to accept' : 'Handed to a custodian to accept';
       return item.holderUserId ? `Sent back to ${holder}` : 'Submitted';
     case 'InStorage':
+      // A destruction its witness has not confirmed: the agency still answers for the item, but nobody should look for it on its shelf.
+      if (item.disposedKind)
+        return `Recorded as destroyed from ${item.locationPath ?? 'storage'}, not confirmed by the witness yet`;
       return item.locationPath ?? 'In storage';
     case 'InTransit':
       return item.pendingReceiverUserId === meId && meId

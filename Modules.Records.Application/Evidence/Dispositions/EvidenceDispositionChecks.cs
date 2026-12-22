@@ -35,6 +35,13 @@ internal sealed class EvidenceDispositionChecks
     public EvidenceDispositionVerdict Verdict(Guid itemId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms) =>
         EvidenceDispositionRules.Check(kind, terms, _facts[itemId]);
 
+    /// <summary>
+    /// The verdict on a destruction its witness confirms now. The act that waits for a second person is this one: an item takes no other while
+    /// it does (<see cref="EvidenceCustodyState.AwaitsDestructionWitness"/>).
+    /// </summary>
+    public EvidenceDispositionVerdict VerdictAtConfirmation(Guid itemId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms) =>
+        EvidenceDispositionRules.Check(kind, terms, _facts[itemId] with { HasPendingAct = false });
+
     public static async Task<EvidenceDispositionChecks> ReadAsync(IApplicationDbContext db, IAgencyTimeZoneProvider timeZones,
         AgencySettings settings, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
     {

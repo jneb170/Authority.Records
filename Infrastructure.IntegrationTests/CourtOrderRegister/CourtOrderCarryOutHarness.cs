@@ -155,21 +155,26 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     protected async Task<Guid> DraftFilingAsync(Guid caseId, Guid defendantId, Guid arrestId)
     {
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
-        Guid officeId, chargeId;
+        Guid officeId;
         await using (var db = CreateDb())
-        {
             officeId = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == "DistrictAttorney")
                 .Select(p => p.Id).SingleAsync();
-            var charge = await db.Charges.SingleOrDefaultAsync(c => c.AgencyId == AgencyA && c.DpsOffenseCode == "22990004");
-            if (charge is null)
-            {
-                db.Charges.Add(charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
-                    OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004"));
-                await db.SaveChangesAsync();
-            }
-            chargeId = charge.Id;
-        }
+        var chargeId = await ChargeAsync();
         return await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)]));
+    }
+
+    /// <summary>Agency A's burglary charge, entered the first time it is asked for.</summary>
+    protected async Task<Guid> ChargeAsync()
+    {
+        await using var db = CreateDb();
+        var charge = await db.Charges.SingleOrDefaultAsync(c => c.AgencyId == AgencyA && c.DpsOffenseCode == "22990004");
+        if (charge is null)
+        {
+            db.Charges.Add(charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004"));
+            await db.SaveChangesAsync();
+        }
+        return charge.Id;
     }
 
     /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in, or only what <paramref name="included"/> says.</summary>

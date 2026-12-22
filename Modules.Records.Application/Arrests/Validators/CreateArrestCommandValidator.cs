@@ -35,6 +35,14 @@ public sealed class CreateArrestCommandValidator : AbstractValidator<CreateArres
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Charge add operations must reference valid charges.");
 
+        this.ArrestCharges(x => x.Charges, x => x.ArrestedAt);
+        RuleFor(x => x.Charges)
+            .Must((cmd, charges) => charges is null || cmd.ChargeIds is not { Count: > 0 })
+            .WithMessage("Send the charges as lines or as ids, not both.");
+        RuleFor(x => x.Charges)
+            .Must(charges => charges is null || charges.All(c => c?.LineId is null))
+            .WithMessage("A new arrest has no charge lines yet.");
+
         RuleFor(x => x.ArrestTypeId)
             .NotEqual(Guid.Empty).WithMessage("Choose an arrest type, or leave it out.");
     }

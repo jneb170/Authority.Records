@@ -230,7 +230,7 @@ internal sealed class IncidentReportBuilder(
                         var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
                             || Export.ExportContext.WasJuvenile(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
-                                [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
+                                [a.Date.Date, occurredDate, arresteeFacts.ConductOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName, a.DateOfBirth);
                         return (IReadOnlyList<string?>)[
@@ -344,7 +344,7 @@ internal sealed class IncidentReportBuilder(
                         // own primary incident (which may be another, earlier one).
                         var isJuvenile = Export.ExportContext.WasJuvenile(
                             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-                            [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
+                            [a.ArrestedAt.Date, occurredDate, facts.ConductOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
                             (pseudonyms.NameCell(a.NameId, ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName), a.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(a.NameId))

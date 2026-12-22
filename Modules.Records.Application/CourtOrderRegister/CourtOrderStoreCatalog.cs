@@ -156,6 +156,9 @@ public static class CourtOrderStoreCatalog
         // ---- Part of an arrest ----
         Row("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").RefersTo("SourceNameId"),
         Row("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
+        // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
+        Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
+        Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
@@ -427,6 +430,8 @@ public static class CourtOrderStoreCatalog
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceDispositionDecisions", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Note")
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
+        Row("EvidenceDispositionOutcomes", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
+            .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems").GoesWith("EvidenceCustodyEventId", "EvidenceCustodyEvents"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         Row("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason")
@@ -469,6 +474,8 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderStoreCounts", CourtOrderStoreClass.Register, "CourtOrders"),
         Row("CourtOrderCopiesLeft", CourtOrderStoreClass.Register, "CourtOrders").Empties("OfIncidentId", null, Incidents),
         new("CourtOrderPendingFiles", CourtOrderStoreClass.Register, "CourtOrders"),
+        // What was decided about each text of a record that stays (PR 5a): ids and positions, never a text.
+        new("CourtOrderTextReviews", CourtOrderStoreClass.Register, "CourtOrders"),
 
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),

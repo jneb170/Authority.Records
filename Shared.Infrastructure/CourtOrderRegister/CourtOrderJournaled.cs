@@ -63,7 +63,12 @@ internal sealed class CourtOrderJournaled
     }
 
     /// <summary>What the entry says went, or null when this version does not know its form.</summary>
-    public CourtOrderJournalContent? Content => _content ??= Entry is { Format: CourtOrderJournalEntry.CurrentFormat } entry ? Read(entry.Content) : null;
+    public CourtOrderJournalContent? Content => _content ??= Entry switch
+    {
+        { Format: CourtOrderJournalEntry.FormatOfRows } entry => Read(entry.Content) is { Texts: null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatWithTexts } entry => Read(entry.Content) is { Texts: not null } content ? content : null,
+        _ => null,
+    };
 
     private CourtOrderJournalContent? _content;
 

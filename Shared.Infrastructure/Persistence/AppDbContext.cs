@@ -125,6 +125,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<IncidentArrestLink> IncidentArrestLinks => Set<IncidentArrestLink>();
     public DbSet<IncidentCitationLink> IncidentCitationLinks => Set<IncidentCitationLink>();
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
+    public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();
@@ -158,6 +159,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
     public DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => Set<CourtOrderStoreCount>();
+    public DbSet<CourtOrderTextReview> CourtOrderTextReviews => Set<CourtOrderTextReview>();
     public DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => Set<CourtOrderCopyLeft>();
     public DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => Set<CourtOrderPendingFile>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
@@ -201,6 +203,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -433,7 +437,24 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private static readonly string[] DispositionTables =
-        ["EvidenceDispositionItems", "EvidenceDispositionTerms"];
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceDispositionOutcomes"];
+
+    /// <summary>
+    /// True for two saves of one arrest's numbers at once (post-MVP item 5, D4): the second's first set of numbers, or a suffix the
+    /// first has just taken, or a suffix for a charge line another save has just taken off the arrest. EF writes these rows before the
+    /// arrest's own update, so the second shows as this collision rather than the arrest's stale row version. A conflict to read again,
+    /// as <see cref="IsCustodySequenceRace"/> is; by the table alone, as <see cref="IsDispositionRace"/> is.
+    /// </summary>
+    internal static bool IsArrestTrackingRace(DbUpdateException ex) => ex.InnerException switch
+    {
+        Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation or Npgsql.PostgresErrorCodes.ForeignKeyViolation, TableName: { } table } =>
+            ArrestTrackingTables.Contains(table),
+        Microsoft.Data.Sqlite.SqliteException lite => IsUniqueViolation(lite)
+            && ArrestTrackingTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
+        _ => false,
+    };
+
+    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes"];
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -467,7 +488,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _ => true,
     };
 
-    private static bool IsUniqueViolation(Exception? inner) => inner switch
+    internal static bool IsUniqueViolation(Exception? inner) => inner switch
     {
         Npgsql.PostgresException pg => pg.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation,
         // SQLITE_CONSTRAINT_UNIQUE and SQLITE_CONSTRAINT_PRIMARYKEY.
@@ -878,6 +899,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsDispositionRace(ex))
         {
             throw new DbUpdateConcurrencyException("Someone else acted on the disposition of one of these items at the same moment. Read it again.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsArrestTrackingRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers or charges at the same moment. Read them again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {
@@ -1629,6 +1654,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, d => d.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
             .HasQueryFilter(QueryFilterNames.Agency, d => !IsAgencyScoped || d.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, o => o.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Agency, o => !IsAgencyScoped || o.AgencyId == CurrentAgencyId);
 
         // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
         modelBuilder.Entity<RecordOutputSubject>()

@@ -73,6 +73,7 @@ public static class DeletedRecordCatalog
         new("CaseFilingExport", Kind.PartOf, null, null, "Case", "A filing packet's export log."),
         new("IncidentChargeLink", Kind.PartOf, null, null, "Incident", "A charge on the incident."),
         new("ArrestChargeLink", Kind.PartOf, null, null, "Arrest", "A charge on the arrest."),
+        new("ArrestTracking", Kind.PartOf, null, null, "Arrest", "The arrest's booking and state tracking numbers (post-MVP item 5)."),
         new("CitationChargeLink", Kind.PartOf, null, null, "Citation", "A charge on the citation."),
         new("ArrestNameSnapshot", Kind.PartOf, null, null, "Arrest", "The arrest's copy of the arrestee."),
         new("CitationNameSnapshot", Kind.PartOf, null, null, "Citation", "The citation's copy of the defendant."),

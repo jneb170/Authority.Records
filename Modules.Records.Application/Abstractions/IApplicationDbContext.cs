@@ -50,6 +50,7 @@ public interface IApplicationDbContext
     DbSet<IncidentArrestLink> IncidentArrestLinks { get; }
     DbSet<IncidentCitationLink> IncidentCitationLinks { get; }
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
+    DbSet<ArrestTracking> ArrestTrackings { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
@@ -128,6 +129,7 @@ public interface IApplicationDbContext
     DbSet<CourtOrder> CourtOrders { get; }
     /// <summary>What carrying out each scope line cleared, per table (roadmap 1.20, D27).</summary>
     DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => throw new NotSupportedException("This context has no court order carry-outs.");
+    DbSet<CourtOrderTextReview> CourtOrderTextReviews => throw new NotSupportedException("This context has no court order carry-outs.");
     /// <summary>The copies that had left the agency when an order was carried out (D30).</summary>
     DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => throw new NotSupportedException("This context has no court order carry-outs.");
     /// <summary>The files of removed records still to delete (D31).</summary>
@@ -229,6 +231,8 @@ public interface IApplicationDbContext
         => throw new NotSupportedException("This context has no evidence disposition sign-offs.");
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
         => throw new NotSupportedException("This context has no evidence disposition decisions.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => throw new NotSupportedException("This context has no evidence disposition outcomes.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
