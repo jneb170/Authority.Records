@@ -126,7 +126,7 @@ No unbuilt dependency at `b3c335b`:
   1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
-- **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
+- **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 3 (3a, field protection) and PR 4 (PRs 2 and 5 are built). None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
@@ -193,6 +193,8 @@ No unbuilt dependency at `b3c335b`:
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
+- **1.6I last of all core items** (owner, 22 December: `Documents/rulings/1.6I.md`); it is in tier 1G since then. Its PRs 2 to 4 could start
+  today and wait all the same. 1.20R PR 4 does not wait for it: its data step goes beside the others in `Program.cs`.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
   PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
   and PR 6 and is best merged before PR 9 builds staging. **1.6 PR 8 (8b) after the court-order journal has its S3
@@ -202,7 +204,7 @@ No unbuilt dependency at `b3c335b`:
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
 
 - **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 uses
-  the delayed loosening and PR 4 the `ClosedAtUtc` that 1.11 PR 4b built; PR 4 also wants 1.6I PR 2 (the prepare list), and PR 6 needs 1.20
+  the delayed loosening and PR 4 the `ClosedAtUtc` that 1.11 PR 4b built; and PR 6 needs 1.20
   PR 4 (4b, 4c), PR 9 and PR 10; evidence rows in PR 6 also need 1.20 PR 4d (a proposal with no packet yet) and the
   owner's answer. It asks 1.17 PR 6 and 1.11 PR 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
   to let the `Remove` walk take its authority as a value and to give the journal entry a kind, and 1.20 PR 10 to let
@@ -412,7 +414,7 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 |---|---|---|---|---|---|
 | [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b (built) |
 | [1.20R-pr3](1.20R-pr3.md) | the Texas schedule's floors and defaults | S to M | Opus `xhigh` |  | 1.20R PR 2; owner question 2 |
-| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b (built); 1.6I PR 2 |
+| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b (built) |
 | [1.20R-pr5](1.20R-pr5.md) | the destruction batch and its log | L | Opus `xhigh` |  | 1.20R PR 4 |
 | [1.20R-pr6](1.20R-pr6.md) | carrying a batch out | XL | Opus `xhigh` | 6a, 6b, 6c | 1.20R PR 5; 1.20 PR 4 (4b, 4c), 9 and 10; question 3 |
 | [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
@@ -466,6 +468,7 @@ all three are built. The later PRs have no packet: each one's scope is its Progr
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). A small PR for the `Location` factory goes before PR 2 (its packet, "Split").
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
@@ -480,7 +483,7 @@ Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contr
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 2 to 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 
-Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.12 packet does.
+Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.
 
 ### 1.13 Organization index
 
@@ -523,6 +526,8 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
 
 ### 1.6I AWS platform as code, deployed to development
+
+Built last of all core items, in tier 1G (owner, 22 December: `Documents/rulings/1.6I.md`).
 
 Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/production-operations/references/terraform-aws.md`; area map [deploying and hosting](../area-maps/deploy-infra.md). No packet edits `deploy/aws/` or the demo's workflows. Cloud sessions have no AWS access: PRs 2 to 6 need none, and PR 7's runs are approved by the owner one at a time.
 
