@@ -43,6 +43,13 @@ public static class DemoUserMatching
         return IsDemoEmail(name, demoEmail) || IsDemoEmail(email, demoEmail);
     }
 
+    /// <summary>
+    /// True when the principal is the shared demo account itself, which visitors past the hourly cap use together, and not a
+    /// visitor's own account (roadmap 3.11, D27).
+    /// </summary>
+    public static bool IsSharedDemoPrincipal(ClaimsPrincipal? principal, string demoEmail) =>
+        IsDemoPrincipal(principal, demoEmail) && !principal!.HasClaim(c => c.Type == DemoVisitorClaimType);
+
     /// <summary>True when <paramref name="email"/> is the shared demo account's email.</summary>
     public static bool IsDemoEmail(string? email, string demoEmail)
         => !string.IsNullOrWhiteSpace(email) && string.Equals(email.Trim(), demoEmail, StringComparison.OrdinalIgnoreCase);

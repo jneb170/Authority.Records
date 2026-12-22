@@ -84,6 +84,24 @@ public static class SettingLayerRules
     public static bool HeldByRegion(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.Region) && !NotOpenYet.ContainsKey(d.Key);
 
     /// <summary>
+    /// The settings a person holds in a table of their own instead of <c>UserSettings</c>: the four shortcuts
+    /// (<c>UserHotkeyOverrides</c>, set through <c>SetMyHotkeysCommand</c>) until PR 9a moves them.
+    /// </summary>
+    public static IReadOnlySet<string> OwnKeptElsewhere { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        ConfigurationKeys.HotkeyNew,
+        ConfigurationKeys.HotkeyModify,
+        ConfigurationKeys.HotkeySave,
+        ConfigurationKeys.HotkeyRelease,
+    };
+
+    /// <summary>
+    /// Whether a person's own value is a row of <c>UserSettings</c> (D25): what <c>/me/settings</c> lists and
+    /// <c>SetMySettingsCommand</c> accepts.
+    /// </summary>
+    public static bool HeldByUser(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.User) && !OwnKeptElsewhere.Contains(d.Key);
+
+    /// <summary>
     /// Whether a region may lock its value: only where a layer below may hold one. A setting of the region alone has nothing
     /// to lock.
     /// </summary>

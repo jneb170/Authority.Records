@@ -3,8 +3,8 @@ namespace Modules.Records.Application.Abstractions;
 /// <summary>
 /// Restricts a MediatR request to users who hold <see cref="Permission"/>, one of <see cref="Permissions"/>.
 /// Enforced by <c>AuthorizationBehavior</c> for every sender, so a page's [Authorize] attribute is not the
-/// only guard (issue #125, roadmap 1.3). Every command and query must carry it;
-/// <c>CommandAuthorizationCoverageTests</c> fails otherwise.
+/// only guard (issue #125, roadmap 1.3). Every command and query must carry it, except a person's own settings
+/// (<see cref="OwnAccountRequestAttribute"/>, a closed list); <c>CommandAuthorizationCoverageTests</c> fails otherwise.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class RequiresPermissionAttribute(string permission) : Attribute

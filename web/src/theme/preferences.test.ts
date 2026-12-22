@@ -12,10 +12,11 @@ beforeAll(() => {
   }) as unknown as typeof window.matchMedia;
 });
 
-async function load(stored: string | null) {
+async function load(stored: string | null, more: Record<string, string> = {}) {
   vi.resetModules();
   window.localStorage.clear();
   if (stored !== null) window.localStorage.setItem('ar.density', stored);
+  for (const [key, value] of Object.entries(more)) window.localStorage.setItem(key, value);
   delete document.documentElement.dataset.density;
   const preferences = await import('./preferences');
   preferences.applyPreferences();
@@ -57,5 +58,50 @@ describe('density', () => {
     setDensity('auto');
     expect(document.documentElement.dataset.density).toBeUndefined();
     expect(window.localStorage.getItem('ar.density')).toBe('auto');
+  });
+});
+
+// Roadmap 3.11, D26: this device's own choice, else the user's default from the server, else the product's.
+describe("the user's default", () => {
+  const inUse = () => ({ ...document.documentElement.dataset });
+
+  it('is in use on a device where nothing was chosen, and is kept for the next first paint', async () => {
+    const { setDefaults, usePreferences } = await load(null);
+    setDefaults('dark', 'compact');
+    expect(inUse()).toMatchObject({ theme: 'dark', density: 'compact' });
+    expect(renderHook(() => usePreferences()).result.current).toEqual({ theme: 'dark', density: 'compact' });
+
+    // Another load, with no session yet: the copy, and still no choice of this device's own.
+    const copy = { 'ar.theme.default': 'dark', 'ar.density.default': 'compact' };
+    expect({ ...window.localStorage }).toEqual(copy);
+    await load(null, copy);
+    expect(inUse()).toMatchObject({ theme: 'dark', density: 'compact' });
+  });
+
+  it("gives way to this device's own choice, System and Automatic included", async () => {
+    const { setDefaults } = await load('auto', { 'ar.theme': 'system' });
+    setDefaults('dark', 'compact');
+    expect(inUse().theme).toBe('light'); // the system's, by the stub above
+    expect(inUse().density).toBeUndefined();
+  });
+
+  it('gives way to a choice made after it, each on its own', async () => {
+    const { setDefaults, setTheme } = await load(null);
+    setDefaults('dark', 'compact');
+    setTheme('light');
+    expect(inUse()).toMatchObject({ theme: 'light', density: 'compact' });
+    setDefaults('system', 'comfortable');
+    expect(inUse()).toMatchObject({ theme: 'light', density: 'comfortable' });
+    expect(window.localStorage.getItem('ar.theme')).toBe('light');
+    expect(window.localStorage.getItem('ar.density')).toBeNull();
+  });
+
+  it('is replaced as a whole, so nothing stays of the last user', async () => {
+    const { setDefaults } = await load(null, { 'ar.theme.default': 'dark', 'ar.density.default': 'compact' });
+    // A value this version does not know, and one the server did not send.
+    setDefaults('sepia', undefined);
+    expect(inUse().theme).toBe('light');
+    expect(inUse().density).toBeUndefined();
+    expect({ ...window.localStorage }).toEqual({});
   });
 });

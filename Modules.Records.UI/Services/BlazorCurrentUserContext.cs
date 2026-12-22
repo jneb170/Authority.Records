@@ -84,6 +84,8 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
 
+    public bool IsSharedDemoAccount => DemoUserMatching.IsSharedDemoPrincipal(GetUser(), _demoEmail);
+
     /// <summary>
     /// The signed-in user of the HTTP request (a page's prerender), or of the circuit a browser opened (roadmap 1.5 PR 3a,
     /// D1). Null in a scope that is neither: the demo seeder sets a user on a scope of its own, which has no session.

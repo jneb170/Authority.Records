@@ -41,6 +41,9 @@ public sealed class SettingLayerRulesTests
             [ConfigurationKeys.HotkeyModify] = (shortcut, SettingPurpose.Experience),
             [ConfigurationKeys.HotkeySave] = (shortcut, SettingPurpose.Experience),
             [ConfigurationKeys.HotkeyRelease] = (shortcut, SettingPurpose.Experience),
+            // Each person's own (D26); an agency or a region that wants a default for them is a later decision.
+            [ConfigurationKeys.Theme] = (SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.Density] = (SettingLayers.User, SettingPurpose.Experience),
             // One name index for the region, so no agency of it may link names another way.
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
@@ -54,19 +57,41 @@ public sealed class SettingLayerRulesTests
             SettingsCatalog.All.Where(d => d.Layers != SettingLayers.Agency || d.Purpose != SettingPurpose.Rule)
                 .ToDictionary(d => d.Key, d => (d.Layers, d.Purpose)).OrderBy(p => p.Key, StringComparer.Ordinal));
 
-        // What an agency may not hold: the shared index's rule, and the citation close rule, which nobody may set until
-        // citations can be closed.
+        // What an agency may not hold: the shared index's rule, a person's own theme and density, and the citation close rule,
+        // which nobody may set until citations can be closed.
         Assert.Equal([ConfigurationKeys.MustCloseAllCitations], SettingLayerRules.NotOpenYet.Keys);
         Assert.Equal(
-            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllCitations],
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations, ConfigurationKeys.Theme],
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
         Assert.Equal(
-            expected.Keys.Where(k => k != ConfigurationKeys.MustCloseAllCitations).Order(StringComparer.Ordinal),
+            expected.Where(p => p.Value.Item1.HasFlag(SettingLayers.Region) && p.Key != ConfigurationKeys.MustCloseAllCitations)
+                .Select(p => p.Key).Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion).Select(d => d.Key).Order(StringComparer.Ordinal));
         // A lock means something only where a layer below could hold a value.
         Assert.Equal(
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier],
             SettingsCatalog.All.Where(d => SettingLayerRules.HeldByRegion(d) && !SettingLayerRules.RegionMayLock(d)).Select(d => d.Key));
+        // What a person keeps in UserSettings; their shortcuts have a table of their own until PR 9a.
+        Assert.Equal(
+            [ConfigurationKeys.Density, ConfigurationKeys.Theme],
+            SettingsCatalog.All.Where(SettingLayerRules.HeldByUser).Select(d => d.Key).Order(StringComparer.Ordinal));
+        Assert.All(SettingLayerRules.OwnKeptElsewhere, key => Assert.True(SettingsCatalog.Get(key).Layers.HasFlag(SettingLayers.User)));
+    }
+
+    /// <summary>
+    /// D18: a person's own value is one of a closed set, so nothing typed, and nothing about anybody else, is ever stored in
+    /// <c>UserSettings</c>; no order for a person's data has to look there.
+    /// </summary>
+    [Fact]
+    public void A_persons_own_setting_takes_a_value_of_a_closed_set()
+    {
+        foreach (var d in SettingsCatalog.All.Where(SettingLayerRules.HeldByUser))
+        {
+            Assert.Equal(SettingKind.Choice, d.Kind);
+            Assert.All(d.AllowedValues!, v => Assert.Null(d.Validate(v.Code)));
+            Assert.NotNull(d.Validate("Maria Garcia"));
+            Assert.Contains(d.Default(StateProfile.Texas), d.AllowedValues!.Select(v => v.Code));
+        }
     }
 
     [Fact]

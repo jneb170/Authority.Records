@@ -45,7 +45,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the record prints and list exports
 - NIBRS
 - NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`; 6b: the work queue's submission kinds, `/nibrs/queue/submitted`, and the NIBRS views' `lastSubmission`)
-- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
+- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5), and what they set for themselves: their shortcuts (`/me/hotkeys`, 5.3) and their default theme and density (`/me/settings`, 3.11 PR 8; any signed-in user, one in no agency included)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
 - arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
@@ -175,7 +175,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 
 - Every MediatR request carries `[RequiresPermission(...)]`, enforced by
   `Modules.Records.Application/Common/Behaviors/AuthorizationBehavior.cs` before the
-  handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`; when the
+  handler runs (a person's own settings carry `[OwnAccountRequest]` instead, a closed list: signed in is enough).
+  Its `UnauthorizedAccessException` becomes 403 `forbidden`; when the
   refused permission belongs to a module the agency switched off (or one whose module
   depends on a switched-off one), it throws `ModuleSwitchedOffException` instead, which
   becomes 403 `module-switched-off` naming the module (`module`, `moduleName`, and
