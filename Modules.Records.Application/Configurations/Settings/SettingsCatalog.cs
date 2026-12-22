@@ -2443,6 +2443,39 @@ public static class SettingsCatalog
         Shortcut(ConfigurationKeys.HotkeySave, "Save", "save", ClientHotkeysDto.Default.Save),
         Shortcut(ConfigurationKeys.HotkeyRelease, "Release", "stop editing and release the record's lock", ClientHotkeysDto.Default.Release),
 
+        // ---- Display (roadmap 3.11, D26): a person's own defaults, used on a device where they have chosen nothing ----
+        new()
+        {
+            Key = ConfigurationKeys.Theme,
+            Area = SettingAreas.Display,
+            Title = "Screen theme",
+            Description = "Whether the screens are light or dark. System follows the device. A choice made on a device comes first on that device.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.User,
+            AllowedValues = Choices((DisplayThemes.System, "System"), (DisplayThemes.Light, "Light"), (DisplayThemes.Dark, "Dark")),
+            DefaultFor = _ => DisplayThemes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.Theme, DisplayThemes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.Density,
+            Area = SettingAreas.Display,
+            Title = "Screen density",
+            Description = "How large the controls and rows are. Automatic makes them larger where there is a touch screen. A choice made on a device " +
+                          "comes first on that device.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.User,
+            AllowedValues = Choices(
+                (DisplayDensities.Automatic, "Automatic"), (DisplayDensities.Standard, "Standard"),
+                (DisplayDensities.Comfortable, "Touch"), (DisplayDensities.Compact, "Compact")),
+            DefaultFor = _ => DisplayDensities.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.Density, DisplayDensities.All),
+        },
+
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
         new()
         {

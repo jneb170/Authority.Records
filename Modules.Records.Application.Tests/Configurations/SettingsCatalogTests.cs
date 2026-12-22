@@ -418,6 +418,12 @@ public sealed class SettingsCatalogTests
         ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllArrests, ConfigurationKeys.MustCloseAllCitations,
     ];
 
+    /// <summary>
+    /// Keys only a person holds (roadmap 3.11, D26), whose reader is <see cref="MySettings"/> (<c>MySettingsTests</c>) and, on the device,
+    /// <c>web/src/theme/preferences.ts</c>, whose own tests cover it.
+    /// </summary>
+    private static readonly string[] PersonKeys = [ConfigurationKeys.Theme, ConfigurationKeys.Density];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
@@ -425,6 +431,7 @@ public sealed class SettingsCatalogTests
             .Concat(SharedParseValues().Select(row => (string)row[0]))
             .Concat(FormatKeys)
             .Concat(RegionKeys)
+            .Concat(PersonKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
@@ -1088,7 +1095,7 @@ public sealed class SettingsCatalogTests
     /// settings command writes either. The refusal says why, not that the setting is unknown.
     /// </summary>
     [Fact]
-    public async Task The_regions_values_are_refused_by_every_agency_settings_command_and_its_handler()
+    public async Task Values_an_agency_may_not_hold_are_refused_by_every_agency_settings_command_and_its_handler()
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new DefaultAgencyRoles());
@@ -1097,6 +1104,8 @@ public sealed class SettingsCatalogTests
         {
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = "is set for the whole region",
             [ConfigurationKeys.MustCloseAllCitations] = "a citation can't be closed yet",
+            [ConfigurationKeys.Theme] = "is each person's own choice, not the agency's",
+            [ConfigurationKeys.Density] = "is each person's own choice, not the agency's",
         };
         Assert.Equal(refusals.Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));

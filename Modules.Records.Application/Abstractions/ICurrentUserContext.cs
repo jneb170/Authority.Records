@@ -30,12 +30,18 @@ public interface ICurrentUserContext
     PermissionScope? ScopeOf(string permission) => HasPermission(permission) ? PermissionScope.Agency : null;
 
     /// <summary>
-    /// True when the current user is the shared public "Try the demo" account.
-    /// The demo identity is matched by email (the legacy <c>Demo</c> role was
+    /// True when the current user is on the public demo: the shared "Try the demo" account or a visitor's own.
+    /// The shared account is matched by email (the legacy <c>Demo</c> role was
     /// removed), so this is the only runtime marker that distinguishes demo
     /// traffic. Used to apply abuse limits that don't affect real users.
     /// </summary>
     bool IsDemoUser { get; }
+
+    /// <summary>
+    /// True when the current user is the one demo account that several visitors may be using at once, not a visitor's own
+    /// (roadmap 3.11, D27). This default, for a host that cannot tell the two apart, takes every demo user as sharing it.
+    /// </summary>
+    bool IsSharedDemoAccount => IsDemoUser;
 
     /// <summary>
     /// The signed-in user of the browser session this work comes from (roadmap 1.5 PR 3a, D1): the user of an HTTP request,

@@ -1,5 +1,7 @@
-// Theme (light, dark, or the system's) and density are per-browser preferences. They hold no record data, so they are
-// the one thing the app keeps in localStorage (Documents/specs/frontend-shell.md, "Layout and navigation").
+// Theme (light, dark, or the system's) and density: what this device's user chose on it, else the signed-in user's own
+// default from the server, else the product's (roadmap 3.11, D26). Both are kept in localStorage, the default as a copy, so
+// the first paint and the sign-in page, which have no session, look the same. They hold no record data
+// (Documents/specs/frontend-shell.md, "Layout and navigation").
 import { useSyncExternalStore } from 'react';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -13,33 +15,49 @@ export type DensityChoice = 'auto' | 'standard' | 'comfortable' | 'compact';
 /** The visual direction the app ships with (Documents/frontend-prototypes/README.md). A token change, not code. */
 export const direction = 'night';
 
+const themes = ['system', 'light', 'dark'] as const satisfies readonly ThemeChoice[];
+const densities = ['auto', 'standard', 'comfortable', 'compact'] as const satisfies readonly DensityChoice[];
+
 const themeKey = 'ar.theme';
 const densityKey = 'ar.density';
+/** The copy of the user's default; the classic pages' theme.js reads the theme's too. */
+const defaultOf = (key: string) => `${key}.default`;
 const listeners = new Set<() => void>();
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
-function read<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+const known = <T extends string>(value: string | null | undefined, allowed: readonly T[]): T | null =>
+  allowed.find((v) => v === value) ?? null;
+
+function read<T extends string>(key: string, allowed: readonly T[]): T | null {
   try {
-    const value = window.localStorage.getItem(key);
-    return allowed.includes(value as T) ? (value as T) : fallback;
+    return known(window.localStorage.getItem(key), allowed);
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-function write(key: string, value: string) {
+function write(key: string, value: string | null) {
   try {
-    window.localStorage.setItem(key, value);
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
   } catch {
     // Storage blocked (private window): the choice lasts for this page only.
   }
 }
 
-let theme = read<ThemeChoice>(themeKey, ['system', 'light', 'dark'], 'system');
-let density = read<DensityChoice>(densityKey, ['auto', 'standard', 'comfortable', 'compact'], 'auto');
+// Null where nothing was chosen: a stored 'system' or 'auto' is a choice, and comes before the user's default.
+let deviceTheme = read(themeKey, themes);
+let deviceDensity = read(densityKey, densities);
+let defaultTheme = read(defaultOf(themeKey), themes);
+let defaultDensity = read(defaultOf(densityKey), densities);
 
-/** Writes the choices onto <html>, where tokens.css reads them. */
+const themeInUse = (): ThemeChoice => deviceTheme ?? defaultTheme ?? 'system';
+const densityInUse = (): DensityChoice => deviceDensity ?? defaultDensity ?? 'auto';
+
+/** Writes what is in use onto <html>, where tokens.css reads it. */
 export function applyPreferences() {
+  const theme = themeInUse();
+  const density = densityInUse();
   const root = document.documentElement;
   root.dataset.direction = direction;
   root.dataset.theme = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
@@ -49,18 +67,32 @@ export function applyPreferences() {
 }
 
 media.addEventListener('change', () => {
-  if (theme === 'system') applyPreferences();
+  if (themeInUse() === 'system') applyPreferences();
 });
 
+/** Chosen on this device: in use here from now on, whatever the user's default. */
 export function setTheme(value: ThemeChoice) {
-  theme = value;
+  deviceTheme = value;
   write(themeKey, value);
   applyPreferences();
 }
 
+/** Chosen on this device: in use here from now on, whatever the user's default. */
 export function setDensity(value: DensityChoice) {
-  density = value;
+  deviceDensity = value;
   write(densityKey, value);
+  applyPreferences();
+}
+
+/**
+ * The signed-in user's defaults, as the server answered: in use where this device has no choice of its own. Always both, so
+ * nothing stays of the last user's; a value this version does not know is none.
+ */
+export function setDefaults(theme: string | null | undefined, density: string | null | undefined) {
+  defaultTheme = known(theme, themes);
+  defaultDensity = known(density, densities);
+  write(defaultOf(themeKey), defaultTheme);
+  write(defaultOf(densityKey), defaultDensity);
   applyPreferences();
 }
 
@@ -70,7 +102,7 @@ function subscribe(listener: () => void) {
 }
 
 export function usePreferences() {
-  const snapshot = useSyncExternalStore(subscribe, () => `${theme}|${density}`);
+  const snapshot = useSyncExternalStore(subscribe, () => `${themeInUse()}|${densityInUse()}`);
   const [t, d] = snapshot.split('|') as [ThemeChoice, DensityChoice];
   return { theme: t, density: d };
 }

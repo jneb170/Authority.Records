@@ -215,6 +215,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<UserHotkeyOverride> UserHotkeyOverrides => Set<UserHotkeyOverride>();
 
+    public DbSet<UserSetting> UserSettings => Set<UserSetting>();
+
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
     // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
 
@@ -1690,6 +1692,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<UserHotkeyOverride>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.
+        modelBuilder.Entity<UserSetting>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.

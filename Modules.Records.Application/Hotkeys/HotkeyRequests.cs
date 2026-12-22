@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Settings;
@@ -29,7 +30,8 @@ public sealed record GetMyHotkeysQuery : IRequest<MyHotkeysDto>;
 /// <param name="Agency">The agency's shortcuts (the defaults a reset goes back to).</param>
 /// <param name="Overrides">The user's own shortcuts; null for an action they have not changed.</param>
 /// <param name="Effective">What applies to the user: their override, else the agency's.</param>
-public sealed record MyHotkeysDto(ClientHotkeysDto Agency, MyHotkeyOverridesDto Overrides, ClientHotkeysDto Effective);
+/// <param name="CanSave">False for the shared demo account, which keeps no shortcuts of its own (roadmap 3.11, D27).</param>
+public sealed record MyHotkeysDto(ClientHotkeysDto Agency, MyHotkeyOverridesDto Overrides, ClientHotkeysDto Effective, bool CanSave);
 
 public sealed record MyHotkeyOverridesDto(string? New, string? Modify, string? Save, string? Release);
 
@@ -94,7 +96,8 @@ public static class MyHotkeysReader
     {
         string? Mine(string action) => overrides.TryGetValue(action, out var b) ? b : null;
         var mine = new MyHotkeyOverridesDto(Mine(HotkeyActions.New), Mine(HotkeyActions.Modify), Mine(HotkeyActions.Save), Mine(HotkeyActions.Release));
-        return new MyHotkeysDto(agency, mine, Apply(agency, mine));
+        // Whether the account may keep any is the request's to say (GetMyHotkeysHandler).
+        return new MyHotkeysDto(agency, mine, Apply(agency, mine), CanSave: true);
     }
 
     public static ClientHotkeysDto Apply(ClientHotkeysDto agency, MyHotkeyOverridesDto mine) =>
@@ -111,14 +114,14 @@ public static class MyHotkeysReader
         settings.Effective(ConfigurationKeys.HotkeyRelease)!);
 }
 
-public sealed class GetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<GetMyHotkeysQuery, MyHotkeysDto>
 {
-    public Task<MyHotkeysDto> Handle(GetMyHotkeysQuery request, CancellationToken cancellationToken) =>
-        MyHotkeysReader.ReadAsync(db, tenant, cancellationToken);
+    public async Task<MyHotkeysDto> Handle(GetMyHotkeysQuery request, CancellationToken cancellationToken) =>
+        await MyHotkeysReader.ReadAsync(db, tenant, cancellationToken) with { CanSave = !currentUser.IsSharedDemoAccount };
 }
 
-public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<SetMyHotkeysCommand, MyHotkeysDto>
 {
     /// <summary>The audit row's <c>RecordType</c>: a user's own preference, not a record.</summary>
@@ -126,6 +129,7 @@ public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvide
 
     public async Task<MyHotkeysDto> Handle(SetMyHotkeysCommand request, CancellationToken cancellationToken)
     {
+        SharedDemoAccount.RefuseOwnSettings(currentUser);
         var me = tenant.GetUserId();
         if (me == Guid.Empty)
             throw new InvalidOperationException("Sign in to change your shortcuts.");
