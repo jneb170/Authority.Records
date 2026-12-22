@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Common;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -19,6 +20,7 @@ public sealed class FieldContactReadModelConfiguration : IEntityTypeConfiguratio
 
         builder.Property(x => x.Kind).HasMaxLength(20).IsRequired();
         builder.Property(x => x.ContactStatus).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.StopReason).HasMaxLength(FieldContactStopData.CodeMaxLength);
         builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired();
 
         // The rebuild clears and refills a jurisdiction's rows.

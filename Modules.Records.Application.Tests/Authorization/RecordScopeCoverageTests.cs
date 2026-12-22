@@ -100,6 +100,7 @@ public sealed class RecordScopeCoverageTests
         [("LogCaseActivityCommand", "NarrativeId")] = "the narrative must be on the case's incident (EnsureNarrativeOnIncidentAsync)",
         [("StartCaseFilingCommand", "ArrestId")] = "a filing's arrest must be linked to the case's incident; the filing changes the case, not the arrest",
         [("UpdateCaseFilingCommand", "ArrestId")] = "as for starting a filing",
+        [("LinkStopContactCommand", "RecordId")] = "the citation or arrest the stop is tied to is only read: the handler finds one the user can see (StopSource.FindAsync), as for any link of a contact",
         [("SaveArrestPageCommand", "PrimaryIncidentId")] = "sent on every save; the handler reads one chosen in that save, which suffices for a linked incident",
         [("LinkFieldContactCommand", "RecordId")] = "an incident, arrest or citation by its RecordType; reading it suffices, which the handler checks (WhereVisibleTo), and only the contact changes",
         [("UnlinkFieldContactCommand", "RecordId")] = "as for linking one",

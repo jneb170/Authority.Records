@@ -99,7 +99,7 @@ public sealed class FieldContactFlowTests : FieldContactHarness
 
         var refused = await RefusedAsync(FieldContact.IncompleteCode, () => WithLockAsync(stop.Id, () => Send(new SubmitFieldContactCommand(stop.Id))));
         Assert.Equal("Give the legal basis for the stop, or link the citation it led to. A stop needs the vehicle and its driver. "
-            + "Give the basis for each frisk and search.", refused.Message);
+            + "Give the basis for each frisk and search. Record the stop data.", refused.Message);
 
         await SaveAsync(stop.Id, entry with
         {
@@ -107,7 +107,8 @@ public sealed class FieldContactFlowTests : FieldContactHarness
             Vehicles = [new() { PlateNumber = "abc 1234", PlateStateCode = "TX" }],
             Persons = [Described(role: FieldContactPersonRole.Driver) with { VehicleNumber = 1 }],
         });
-        var submitted = await WithLockAsync(stop.Id, () => Send(new SubmitFieldContactCommand(stop.Id)));
+        await RecordAsync(stop.Id, StopAnswers());
+        var submitted = await SubmitAsync(stop.Id);
         // An ordinary stop does not wait for a reviewer by default (ruling 8).
         Assert.Equal((FieldContactStatus.Submitted, false), (submitted.Status, submitted.AwaitsReview));
         Assert.Equal("ABC1234", Assert.Single((await StoredAsync(stop.Id)).Vehicles).PlateNumber);
@@ -475,30 +476,7 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         await RefusedAsync("vehicle.in-use", () => Send(new SoftDeleteVehicleCommand(unknown)));
     }
 
-    private async Task<Guid> VehicleAsync(bool identified = true)
-    {
-        var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails
-        {
-            VinState = identified ? VehicleVinStates.Known : VehicleVinStates.Unknown, Vin = identified ? "1HGCM82633A004352" : null,
-            ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
-        });
-        if (identified)
-            vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
-                new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));
-        await using var db = CreateDb();
-        db.Vehicles.Add(vehicle);
-        await db.SaveChangesAsync();
-        return vehicle.Id;
-    }
-
     // ---- Its officers (A6) ----
-
-    private async Task<List<(string Role, Guid? UserId, string Name)>> OfficersAsync(Guid contactId)
-    {
-        await using var db = CreateDb();
-        return (await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().Where(o => o.OwnerId == contactId).ToListAsync())
-            .OrderByDescending(o => o.Role == OfficerOfRecordRoles.Reporting).ThenBy(o => o.Position).Select(o => (o.Role, o.UserId, o.Name)).ToList();
-    }
 
     [Fact]
     public async Task Whoever_records_a_contact_is_its_reporting_officer_and_may_name_who_was_with_them()
@@ -578,37 +556,14 @@ public sealed class FieldContactFlowTests : FieldContactHarness
 
     // ---- Its ties to reports (D8, A5) ----
 
-    private async Task<Guid> CitationAsync()
-    {
-        var record = await Send(new CreateCitationCommand("Speeding", TestInfrastructure.TestAgencyTime.Now.AddHours(-1), []));
-        await using var db = CreateDb();
-        return await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == record).Select(c => c.Id).SingleAsync();
-    }
-
-    private async Task<Guid> ArrestAsync(Guid nameId)
-    {
-        var record = await Send(new CreateArrestCommand(nameId, TestInfrastructure.TestAgencyTime.Now.AddHours(-1), []));
-        await using var db = CreateDb();
-        return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == record).Select(a => a.Id).SingleAsync();
-    }
-
-    private Task<FieldContactSavedDto> LinkAsync(Guid contactId, string type, Guid recordId, string? reason = null) =>
-        WithLockAsync(contactId, () => Send(new LinkFieldContactCommand(contactId, type, recordId, reason)));
-
-    private Task<FieldContactSavedDto> UnlinkAsync(Guid contactId, string type, Guid recordId, string? reason = null) =>
-        WithLockAsync(contactId, () => Send(new UnlinkFieldContactCommand(contactId, type, recordId, reason)));
-
     [Fact]
     public async Task An_officer_ties_their_stop_to_its_citation_and_arrest_until_the_review_and_an_incident_only_on_the_draft()
     {
         var citation = await CitationAsync();
         var arrest = await ArrestAsync(await CreateNameAsync("Sample", "Jordan"));
         var (incident, later) = (await CreateIncidentAsync(), await CreateIncidentAsync());
-        var entry = await EntryAsync(FieldContactKind.MotorVehicleStop) with
-        {
-            Vehicles = [new() { PlateNumber = "ABC1234" }], Persons = [Described(role: FieldContactPersonRole.Driver) with { VehicleNumber = 1 }],
-        };
-        var stop = await CreateAsync(entry);
+        var stop = await CreateAsync(await StopEntryAsync(basis: null));
+        await RecordAsync(stop.Id, StopAnswers("CitationAndArrest"));
         await LinkAsync(stop.Id, InvolvementOwnerTypes.Incident, incident);
         var linked = await LinkAsync(stop.Id, InvolvementOwnerTypes.Citation, citation);
         // Again changes nothing: no new version and no row.
@@ -651,11 +606,9 @@ public sealed class FieldContactFlowTests : FieldContactHarness
     public async Task A_citation_deleted_since_is_no_basis_for_the_stop_and_its_tie_can_be_taken_away()
     {
         var (citation, second) = (await CitationAsync(), await CitationAsync());
-        var entry = await EntryAsync(FieldContactKind.MotorVehicleStop) with
-        {
-            Vehicles = [new() { PlateNumber = "ABC1234" }], Persons = [Described(role: FieldContactPersonRole.Driver) with { VehicleNumber = 1 }],
-        };
+        var entry = await StopEntryAsync(basis: null);
         var stop = await CreateAsync(entry);
+        await RecordAsync(stop.Id, StopAnswers("Citation"));
         await LinkAsync(stop.Id, InvolvementOwnerTypes.Citation, citation);
         await using (var db = CreateDb())
             await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));

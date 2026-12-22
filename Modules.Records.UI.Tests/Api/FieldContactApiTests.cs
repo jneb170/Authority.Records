@@ -217,6 +217,110 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await Problem.ReadAsync(await officer.DeleteAsync($"{links}/Citation/{citation}"), HttpStatusCode.NotFound);
     }
 
+    /// <summary>A complete set of a stop's answers, with <paramref name="result"/>.</summary>
+    private static object Answers(string result = "Citation", string? race = "White") => new
+    {
+        placeKind = "CityStreet", raceOrEthnicityKnownBefore = false, raceOrEthnicity = race, raceOrEthnicitySource = "Determined", gender = "Female",
+        reason = "MovingTrafficViolation", searched = false, result, forceUsed = false,
+    };
+
+    /// <summary>A citation from a motor vehicle stop, of a person at a place.</summary>
+    private static async Task<Guid> StopCitationAsync(ApiClient client)
+    {
+        var citation = await JsonAsync(await client.PostAsync("/api/v1/citations", new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = await CreatePersonAsync(client),
+            locationId = await CreateLocationAsync(client), fromMotorVehicleStop = true,
+        }), HttpStatusCode.Created);
+        Assert.Equal((true, true), (citation.GetProperty("fromMotorVehicleStop").GetBoolean(), citation.GetProperty("stopDataMissing").GetBoolean()));
+        return citation.GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task Stop_data_is_recorded_from_the_citation_and_the_citation_leaves_the_list_of_those_missing_it()
+    {
+        var (officer, _, _, _) = await AgencyAsync();
+        var options = (await JsonAsync(await officer.GetAsync($"{Contacts}/options"))).GetProperty("stopData");
+        Assert.Equal("Code of Criminal Procedure arts. 2B.0053 and 2B.0054", options.GetProperty("authority").GetString());
+        Assert.Equal(6, options.GetProperty("results").GetArrayLength());
+
+        var citation = await StopCitationAsync(officer);
+        async Task<int> MissingAsync() =>
+            (await JsonAsync(await officer.GetAsync("/api/v1/citations?stopDataMissing=true"))).GetProperty("totalCount").GetInt32();
+        Assert.Equal(1, await MissingAsync());
+
+        // Not all of it yet: a draft, and what it needs.
+        var made = await JsonAsync(await officer.PostAsync($"/api/v1/citations/{citation}/stop-contact", new
+        {
+            stopData = Answers(race: null), vehicle = new { plateNumber = "ABC1234", plateStateCode = "TX" },
+        }));
+        Assert.Equal("Give the driver's race or ethnicity.", Assert.Single(made.GetProperty("missing").EnumerateArray()).GetString());
+        var stop = made.GetProperty("contact").GetProperty("id").GetGuid();
+        Assert.Equal("Draft", made.GetProperty("contact").GetProperty("status").GetString());
+        Assert.Equal(1, await MissingAsync());
+
+        // Under the lock and the version, as every change of the contact.
+        var change = new { stopData = Answers(), expectedVersion = made.GetProperty("contact").GetProperty("version").GetGuid() };
+        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(
+            await officer.PutAsync($"{Contacts}/{stop}/stop-data", change), HttpStatusCode.Conflict)));
+        await LockAsync(officer, stop);
+        await JsonAsync(await officer.PutAsync($"{Contacts}/{stop}/stop-data", change));
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await officer.PutAsync($"{Contacts}/{stop}/stop-data", change), HttpStatusCode.Conflict)));
+        Assert.Equal("field-contact.stop-result", Problem.Code(await Problem.ReadAsync(
+            await officer.PutAsync($"{Contacts}/{stop}/stop-data", new { stopData = Answers("VerbalWarning") }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("Submitted", (await JsonAsync(await officer.PostAsync($"{Contacts}/{stop}/submit"))).GetProperty("status").GetString());
+        await UnlockAsync(officer, stop);
+
+        Assert.Equal(0, await MissingAsync());
+        var answers = (await JsonAsync(await officer.GetAsync($"{Contacts}/{stop}"))).GetProperty("stopData").GetProperty("answers");
+        Assert.Equal(("White", false), (answers.GetProperty("raceOrEthnicity").GetString(), answers.GetProperty("searched").GetBoolean()));
+        Assert.Equal(1, (await JsonAsync(await officer.GetAsync($"{Contacts}?stopReason=MovingTrafficViolation&hasStopData=true"))).GetProperty("totalCount").GetInt32());
+        Assert.Equal("stop-contact-exists", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/citations/{citation}/stop-contact", new { stopData = Answers() }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("motor-vehicle-stop.answer", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/citations/{await NotFromAStopAsync(officer)}/stop-contact", new { stopData = Answers() }), HttpStatusCode.UnprocessableEntity)));
+    }
+
+    private static async Task<Guid> NotFromAStopAsync(ApiClient client) => (await JsonAsync(await client.PostAsync("/api/v1/citations", new
+    {
+        description = "Loud music", issueDate = "2026-11-20T14:30:00", fromMotorVehicleStop = false,
+    }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+    [Fact]
+    public async Task An_arrest_is_linked_to_the_stop_by_its_number_and_a_body_that_says_both_or_nothing_is_refused()
+    {
+        var (officer, _, colleague, _) = await AgencyAsync();
+        var citation = await StopCitationAsync(officer);
+        var number = (await JsonAsync(await officer.PostAsync($"/api/v1/citations/{citation}/stop-contact", new
+        {
+            stopData = Answers("CitationAndArrest"),
+        }))).GetProperty("contact").GetProperty("recordNumber").GetInt64();
+        var arrest = $"/api/v1/arrests/{await CreateArrestAsync(officer)}/stop-contact";
+
+        var both = await Problem.ReadAsync(await officer.PostAsync(arrest, new { stopNumber = number, stopData = Answers() }), HttpStatusCode.BadRequest);
+        Assert.True(both.GetProperty("errors").TryGetProperty("StopNumber", out _), both.GetRawText());
+        var nothing = await Problem.ReadAsync(await officer.PostAsync(arrest, new { }), HttpStatusCode.BadRequest);
+        Assert.True(nothing.GetProperty("errors").TryGetProperty("StopData", out _), nothing.GetRawText());
+        var wrong = await Problem.ReadAsync(await officer.PostAsync(arrest, new
+        {
+            stopData = Answers(), locationId = Guid.Empty, vehicle = new { plateNumber = new string('9', 60) },
+        }), HttpStatusCode.BadRequest);
+        foreach (var field in new[] { "LocationId", "Vehicle.PlateNumber" })
+            Assert.True(wrong.GetProperty("errors").TryGetProperty(field, out _), wrong.GetRawText());
+        // The stop is the body's to name, so one that is not there is a 422; the record is the route's, a 404.
+        await Problem.ReadAsync(await officer.PostAsync(arrest, new { stopNumber = 999_999 }), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officer.PostAsync($"/api/v1/arrests/{Guid.NewGuid()}/stop-contact", new { stopNumber = number }), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await officer.PostAsync($"/api/v1/arrests/{Guid.NewGuid()}/stop-contact", new { stopData = Answers() }), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await colleague.PostAsync(arrest, new { stopNumber = number }), HttpStatusCode.Forbidden);
+
+        var linked = await JsonAsync(await officer.PostAsync(arrest, new { stopNumber = number }));
+        Assert.Equal(number, linked.GetProperty("contact").GetProperty("recordNumber").GetInt64());
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.SendAsync(HttpMethod.Post, arrest, new { stopNumber = number }, withToken: false)).StatusCode);
+        using var nobody = host.NewClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync("/api/v1/arrests?stopDataMissing=true")).StatusCode);
+    }
+
     [Fact]
     public async Task A_contact_open_elsewhere_names_its_holder_when_it_is_taken_over_deleted_or_moved_to_another_unit()
     {

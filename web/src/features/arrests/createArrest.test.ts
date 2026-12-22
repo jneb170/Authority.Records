@@ -110,6 +110,8 @@ describe('a new arrest', () => {
       arrestedAtTimeUnknown: null,
       refreshAtTimeOfName: false,
       officers: null,
+      // Null keeps the answer (1.17 PR 5); the form asks it from PR 8a on.
+      fromMotorVehicleStop: null,
     });
   });
 

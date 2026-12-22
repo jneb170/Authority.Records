@@ -72,6 +72,10 @@ public sealed class FieldContactPresenter(
             LegalBasis = basis,
             Narrative = narrative,
             TextWithheld = detail != contact.LocationDetail || basis != contact.LegalBasis || narrative != contact.Narrative,
+            StopData = settings.State.StopDataCodes is null ? null : await StopDataOfAsync(contact, screen, cancellationToken),
+            Missing = contact is { IsDeleted: false, ContactStatus: FieldContactStatus.Draft }
+                ? await FieldContactRules.MissingAsync(db, contact, settings, cancellationToken)
+                : [],
             Persons = contact.Persons.OrderBy(p => p.Sequence)
                 .Select(p => PersonOf(p, contact, names, labels, screen, DateOnly.FromDateTime(contactedAt.DateTime))).ToList(),
             Vehicles = await VehiclesOfAsync(contact, vehicles, screen, cancellationToken),
@@ -100,6 +104,19 @@ public sealed class FieldContactPresenter(
             Version = contact.ContentVersion,
             Steps = steps,
         };
+    }
+
+    private async Task<FieldContactStopDataDto?> StopDataOfAsync(FieldContact contact, ScreenSubstitution screen, CancellationToken cancellationToken)
+    {
+        if (contact.StopData is not { } recorded)
+            return null;
+        var shown = recorded with { ContrabandDescription = screen.Text(recorded.ContrabandDescription), OffenseText = screen.Text(recorded.OffenseText) };
+        var charge = recorded.OffenseChargeId is { } id
+            ? await db.Charges.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.StatuteCitation, c.OffenseName }).FirstOrDefaultAsync(cancellationToken)
+            : null;
+        return new FieldContactStopDataDto(shown,
+            charge is null ? null : string.IsNullOrWhiteSpace(charge.StatuteCitation) ? charge.OffenseName : $"{charge.StatuteCitation} {charge.OffenseName}",
+            shown != recorded);
     }
 
     private async Task<FieldContactStepsDto> StepsAsync(FieldContact contact, AgencySettings settings, CancellationToken cancellationToken)
@@ -228,7 +245,8 @@ public sealed class FieldContactPresenter(
         var ids = rows.Select(r => r.Id).ToList();
         var access = db.Access;
         var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
-        var reviewed = FieldContactRules.ReviewedKinds(settings).Select(k => k.ToString()).ToHashSet(StringComparer.Ordinal);
+        var reviewMode = FieldContactRules.ReviewMode(settings);
+        var stopReasons = settings.State.StopDataCodes?.Reasons ?? [];
         var labels = await LabelsAsync(rows.Select(r => r.ReasonId).OfType<Guid>(), cancellationToken);
         var officers = await OfficersOfRecordReader.ForFieldContactsAsync(db, ids, cancellationToken);
 
@@ -253,11 +271,12 @@ public sealed class FieldContactPresenter(
             Id = r.Id,
             RecordNumber = r.RecordNumber,
             Kind = Enum.Parse<FieldContactKind>(r.Kind),
-            ReasonId = r.ReasonId,
-            Reason = Label(labels, r.ReasonId),
+            ReasonId = stopReasons.Any(c => c.Code == r.StopReason) ? null : r.ReasonId,
+            Reason = StopDataCodes.Label(stopReasons, r.StopReason) ?? Label(labels, r.ReasonId),
+            StopReason = stopReasons.Any(c => c.Code == r.StopReason) ? r.StopReason : null,
             Status = Enum.Parse<FieldContactStatus>(r.ContactStatus),
             IsReviewed = r.ReviewedAtUtc is not null,
-            AwaitsReview = !r.IsDeleted && r.ContactStatus == nameof(FieldContactStatus.Submitted) && r.ReviewedAtUtc is null && reviewed.Contains(r.Kind),
+            AwaitsReview = FieldContactRules.AwaitsReview(r, reviewMode),
             ContactedAt = ContactedAt(r.ContactedAtUtc, r.ContactedAtOffsetMinutes),
             Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place)) : null,
             Person = first.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents[r.Id])) : null,

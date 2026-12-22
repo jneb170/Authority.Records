@@ -74,4 +74,13 @@ public sealed record ArrestDto(
     /// page; empty for an arrest from before officers were named, and in the other lists and searches, which do not read them.
     /// </summary>
     public IReadOnlyList<OfficerOfRecordDto> Officers { get; init; } = [];
+
+    /// <summary>
+    /// The officer's answer whether it came from a motor vehicle stop (roadmap 1.17, A4); null while there is none. Read by every
+    /// answer that has this record.
+    /// </summary>
+    public bool? FromMotorVehicleStop { get; init; }
+
+    /// <summary>"Stop data not recorded": it came from a motor vehicle stop, the agency records stop data, and no submitted stop holds any for it.</summary>
+    public bool StopDataMissing { get; init; }
 }

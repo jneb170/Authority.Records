@@ -3,12 +3,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 
@@ -150,6 +153,86 @@ public abstract class FieldContactHarness : MasterIndexHarness
             }).ToList(),
             Actions = c.Actions.OrderBy(a => a.Sequence).Select(a => new FieldContactActionInput(a.ActionId, a.Basis)).ToList(),
         };
+    }
+
+    // ---- Stops (PR 5) ----
+
+    /// <summary>Every question about a stop answered, with nothing but its result to tell of.</summary>
+    protected static FieldContactStopData StopAnswers(string result = "VerbalWarning")
+    {
+        var arrest = StopDataCodes.FindResult(result)!.IncludesArrest;
+        return new()
+        {
+            PlaceKind = "CityStreet", RaceOrEthnicityKnownBefore = false, RaceOrEthnicity = "White", RaceOrEthnicitySource = "Determined",
+            Gender = "Female", Reason = "MovingTrafficViolation", Searched = false, Result = result, ForceUsed = false,
+            ArrestBasis = arrest ? "OutstandingWarrant" : null, OffenseText = arrest ? "Failure to appear" : null,
+        };
+    }
+
+    /// <summary>A stop of a driver nobody identified, in a vehicle known by its plate only.</summary>
+    protected async Task<FieldContactEntry> StopEntryAsync(string? basis = "Ran the red light") => await EntryAsync(FieldContactKind.MotorVehicleStop, basis) with
+    {
+        Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }],
+        Persons = [Described(role: FieldContactPersonRole.Driver) with { VehicleNumber = 1 }],
+    };
+
+    protected Task<FieldContactSavedDto> RecordAsync(Guid contactId, FieldContactStopData answers, string? reason = null) =>
+        WithLockAsync(contactId, () => Send(new RecordStopDataCommand(contactId, answers, reason)));
+
+    protected Task<FieldContactSavedDto> SubmitAsync(Guid contactId) =>
+        WithLockAsync(contactId, () => Send(new SubmitFieldContactCommand(contactId)));
+
+    /// <summary>The acting user's draft stop, its stop data recorded.</summary>
+    protected async Task<Guid> DraftStopAsync(FieldContactStopData? answers = null, string? basis = "Ran the red light")
+    {
+        var stop = await CreateAsync(await StopEntryAsync(basis));
+        await RecordAsync(stop.Id, answers ?? StopAnswers());
+        return stop.Id;
+    }
+
+    // ---- What a contact goes with ----
+
+    protected async Task<List<(string Role, Guid? UserId, string Name)>> OfficersAsync(Guid contactId)
+    {
+        await using var db = CreateDb();
+        return (await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().Where(o => o.OwnerId == contactId).ToListAsync())
+            .OrderByDescending(o => o.Role == OfficerOfRecordRoles.Reporting).ThenBy(o => o.Position).Select(o => (o.Role, o.UserId, o.Name)).ToList();
+    }
+
+    protected async Task<Guid> CitationAsync(bool? fromStop = null)
+    {
+        var record = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [], FromMotorVehicleStop: fromStop));
+        await using var db = CreateDb();
+        return await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == record).Select(c => c.Id).SingleAsync();
+    }
+
+    protected async Task<Guid> ArrestAsync(Guid nameId, bool? fromStop = null)
+    {
+        var record = await Send(new CreateArrestCommand(nameId, TestAgencyTime.Now.AddHours(-1), [], FromMotorVehicleStop: fromStop));
+        await using var db = CreateDb();
+        return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == record).Select(a => a.Id).SingleAsync();
+    }
+
+    protected Task<FieldContactSavedDto> LinkAsync(Guid contactId, string type, Guid recordId, string? reason = null) =>
+        WithLockAsync(contactId, () => Send(new LinkFieldContactCommand(contactId, type, recordId, reason)));
+
+    protected Task<FieldContactSavedDto> UnlinkAsync(Guid contactId, string type, Guid recordId, string? reason = null) =>
+        WithLockAsync(contactId, () => Send(new UnlinkFieldContactCommand(contactId, type, recordId, reason)));
+
+    protected async Task<Guid> VehicleAsync(bool identified = true)
+    {
+        var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails
+        {
+            VinState = identified ? VehicleVinStates.Known : VehicleVinStates.Unknown, Vin = identified ? "1HGCM82633A004352" : null,
+            ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
+        });
+        if (identified)
+            vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
+                new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));
+        await using var db = CreateDb();
+        db.Vehicles.Add(vehicle);
+        await db.SaveChangesAsync();
+        return vehicle.Id;
     }
 
     protected async Task SetAsync(string key, string value)

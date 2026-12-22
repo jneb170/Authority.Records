@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
@@ -75,6 +76,9 @@ internal static class ArrestDtoMapper
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
+        // A list is of the active agency's arrests.
+        var stops = await StopRecords.AnswersAsync(dbContext, dbContext.Access.AgencyId, InvolvementOwnerTypes.Arrest, arrestIds, cancellationToken);
+
         return arrests
             .Select(a =>
             {
@@ -91,7 +95,12 @@ internal static class ArrestDtoMapper
                     primaryIncidentRecordNumber: incident?.RecordNumber,
                     primaryIncidentNum: incident?.IncidentNum,
                     atTimeOfName: atTimeOfName)
-                    with { IsFinalized = finalized.Contains(a.Id) };
+                    with
+                    {
+                        IsFinalized = finalized.Contains(a.Id),
+                        FromMotorVehicleStop = stops.GetValueOrDefault(a.Id)?.FromMotorVehicleStop,
+                        StopDataMissing = stops.GetValueOrDefault(a.Id)?.DataMissing == true,
+                    };
                 // Nor that there is one: the saves keep the arrest's primary incident for such a reader. The same for a
                 // primary incident this reader may not see, restricted (D17) or deleted (D30): its id would say that there
                 // is one and which, so it is withheld with the number, and a save that sends none keeps it.

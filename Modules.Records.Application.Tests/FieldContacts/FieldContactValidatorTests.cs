@@ -114,17 +114,70 @@ public sealed class FieldContactValidatorTests
             Vehicles = [new() { PlateNumber = secret, Description = secret }], Actions = [new(Guid.NewGuid(), secret)],
             Officers = [new OfficerChoice("Assisting", null, secret, "Texas DPS", secret)],
         };
+        var answers = new FieldContactStopData { RaceOrEthnicity = secret, Gender = secret, Result = secret, OffenseText = secret, ContrabandDescription = secret };
+        var stop = new StopContactEntry
+        {
+            StopData = answers, LegalBasis = secret, Narrative = secret, LocationDetail = secret, Vehicle = new() { PlateNumber = secret, Description = secret },
+        };
         object[] requests =
         [
             new CreateFieldContactCommand(entry), new UpdateFieldContactCommand(id, entry, secret), new ReturnFieldContactCommand(id, secret),
             new LinkFieldContactCommand(id, "Arrest", Guid.NewGuid(), secret), new UnlinkFieldContactCommand(id, "Arrest", Guid.NewGuid(), secret),
             new SoftDeleteFieldContactCommand(id, secret), new TakeOverFieldContactLockCommand(id, secret),
+            new RecordStopDataCommand(id, answers, secret), new RecordStopContactCommand("Arrest", id, stop), new LinkStopContactCommand("Arrest", id, 1, secret),
         ];
         Assert.All(requests, r =>
         {
-            var said = AuditCriteria.Serialize(r, new NoAuditIdentifierTokenizer()) + r + entry + entry.Persons[0] + entry.Vehicles[0];
+            var said = AuditCriteria.Serialize(r, new NoAuditIdentifierTokenizer()) + r + entry + entry.Persons[0] + entry.Vehicles[0] + answers + stop;
             Assert.DoesNotContain(secret, said, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(name.ToString(), said, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    // ---- Stop data (PR 5) ----
+
+    private static readonly FieldContactStopData Answers = new()
+    {
+        RaceOrEthnicity = "Black", Gender = "Male", Result = "Arrest", OffenseText = "Failure to appear", ContrabandDescription = "Pistol",
+    };
+
+    public static TheoryData<string, StopContactEntry> RefusedStops() => new()
+    {
+        { "StopData", new() { StopData = null! } },
+        { "StopData.Result", new() { StopData = Answers with { Result = Long(FieldContactStopData.CodeMaxLength) } } },
+        { "StopData.OffenseText", new() { StopData = Answers with { OffenseText = Long(FieldContactStopData.DescriptionMaxLength) } } },
+        { "StopData.OffenseChargeId", new() { StopData = Answers with { OffenseChargeId = Guid.Empty } } },
+        { "ContactedAt", new() { ContactedAt = default(DateTimeOffset) } },
+        { "EndedAt", new() { ContactedAt = At, EndedAt = At.AddMinutes(-1) } },
+        { "LocationId", new() { LocationId = Guid.Empty } },
+        { "LocationDetail", new() { LocationDetail = Long(FieldContact.LocationDetailMaxLength) } },
+        { "LegalBasis", new() { LegalBasis = Long(FieldContact.LegalBasisMaxLength) } },
+        { "Narrative", new() { Narrative = Long(FieldContact.NarrativeMaxLength) } },
+        { "Vehicle.VehicleId", new() { Vehicle = new() { VehicleId = Guid.Empty } } },
+        { "Vehicle.PlateNumber", new() { Vehicle = new() { PlateNumber = Long(40) } } },
+    };
+
+    /// <summary>The fields are named as the API's body has them, whose answers and details stand beside each other.</summary>
+    [Theory]
+    [MemberData(nameof(RefusedStops))]
+    public void A_wrong_field_is_named_on_a_stop_recorded_from_a_record(string field, StopContactEntry entry)
+    {
+        var validator = new RecordStopContactCommandValidator();
+        Assert.Equal(field, Assert.Single(validator.Validate(new RecordStopContactCommand("Citation", Guid.NewGuid(), entry)).Errors).PropertyName);
+        Assert.Empty(validator.Validate(new RecordStopContactCommand("Citation", Guid.NewGuid(), new() { StopData = Answers, ContactedAt = At, EndedAt = At })).Errors);
+    }
+
+    [Fact]
+    public void Only_a_citation_or_an_arrest_has_a_stop_recorded_or_linked()
+    {
+        foreach (var type in new[] { "Incident", "citation", "", null! })
+        {
+            Assert.Contains(new RecordStopContactCommandValidator().Validate(new RecordStopContactCommand(type, Guid.NewGuid(), new())).Errors, e => e.PropertyName == "RecordType");
+            Assert.Contains(new LinkStopContactCommandValidator().Validate(new LinkStopContactCommand(type, Guid.NewGuid(), 1)).Errors, e => e.PropertyName == "RecordType");
+        }
+        Assert.Equal(["RecordId", "StopNumber", "Reason"], new LinkStopContactCommandValidator()
+            .Validate(new LinkStopContactCommand("Arrest", Guid.Empty, 0, Long(FieldContact.ReasonMaxLength))).Errors.Select(e => e.PropertyName));
+        Assert.Equal(["FieldContactId", "StopData", "Reason"], new RecordStopDataCommandValidator()
+            .Validate(new RecordStopDataCommand(Guid.Empty, null!, Long(FieldContact.ReasonMaxLength))).Errors.Select(e => e.PropertyName));
     }
 }
