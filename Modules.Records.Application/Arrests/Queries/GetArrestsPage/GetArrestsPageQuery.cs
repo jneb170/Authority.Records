@@ -14,6 +14,10 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 /// <param name="ArrestedFrom">Arrests on or after this date (the time of day is ignored).</param>
 /// <param name="ArrestedTo">Arrests on or before this date (the whole day is included).</param>
 /// <param name="StatusContains">Case-insensitive contains on the status.</param>
+/// <param name="StopDataMissing">
+/// Only arrests that came from a motor vehicle stop and have no stop data recorded (roadmap 1.17, A4); none in an agency that
+/// records no stop data here.
+/// </param>
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsPageQuery(
@@ -24,7 +28,8 @@ public sealed record GetArrestsPageQuery(
     [property: AuditKeep] string SortField = ArrestListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize)
+    int PageSize = ListPaging.DefaultPageSize,
+    bool StopDataMissing = false)
     : IRequest<PagedResult<ArrestDto>>;
 
 /// <summary>The columns the Arrests list sorts by. The values match the list's column keys.</summary>

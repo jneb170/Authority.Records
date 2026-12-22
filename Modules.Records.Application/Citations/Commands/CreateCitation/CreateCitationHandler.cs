@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Names.Merging;
@@ -121,6 +122,11 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         var citation = entered is { } issuedAt
             ? new Citation(jurisdictionId, agencyId, request.Description, issuedAt, request.IssueTimeUnknown, citationNum)
             : new Citation(jurisdictionId, agencyId, request.Description, issuedAtLocal, citationNum);
+
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Citation, recordId: null, cancellationToken);
+        if (request.FromMotorVehicleStop is { } fromStop)
+            citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext ?? new UserModificationContext(userId));
 
         _dbContext.Citations.Add(citation);
 

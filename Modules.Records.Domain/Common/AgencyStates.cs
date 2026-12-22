@@ -1,3 +1,4 @@
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
@@ -367,6 +368,22 @@ public sealed record StateProfile(string Code)
 
     /// <summary>The articles <see cref="RequiresPseudonymOnInternalRecords"/> rests on, where it is true.</summary>
     public string? PseudonymOnInternalRecordsCitation => IsTexas ? "Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1)" : null;
+
+    /// <summary>
+    /// What the state asks an officer to record about each motor vehicle stop, and the answers it takes (roadmap 1.17, amendments
+    /// A2 and A3); null where no state's set is on file, and stop data is then not offered at all (ruled 20 December 2026).
+    /// </summary>
+    public StopDataCodes? StopDataCodes => FieldContacts.StopDataCodes.For(this);
+
+    /// <summary>The state's law has every motor vehicle stop's data recorded: true exactly where <see cref="StopDataCodes"/> is set.</summary>
+    public bool RequiresMotorVehicleStopData => StopDataCodes is not null;
+
+    /// <summary>
+    /// The law <see cref="RequiresMotorVehicleStopData"/> rests on, as cited on screen; null where none is. Texas: the officer's
+    /// report of each stop is art. 2B.0054(a), and "knew the race or ethnicity before" comes from the policy article, 2B.0053(b)(6)
+    /// (read 20 December 2026).
+    /// </summary>
+    public string? MotorVehicleStopDataAuthority => IsTexas ? "Code of Criminal Procedure arts. 2B.0053 and 2B.0054" : null;
 
     /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney

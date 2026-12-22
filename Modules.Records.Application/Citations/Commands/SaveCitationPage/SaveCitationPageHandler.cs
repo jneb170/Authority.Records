@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
@@ -340,6 +341,11 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // charge links are saved with the citation, in their own tables: a change to them is a change to the citation
         // (it changes no column of the citation's row). A save that changes none of them, or nothing at all, leaves
         // the version as it was.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, citation.AgencyId, request.FromMotorVehicleStop, citation.FromMotorVehicleStop,
+            InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
+        if (request.FromMotorVehicleStop is { } fromStop)
+            besideChanged |= citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
+
         if (besideChanged)
             citation.MarkContentChanged();
 

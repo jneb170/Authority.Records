@@ -56,6 +56,10 @@ public static class CitationIssueRequirements
     public const string DriversLicense      = "DriversLicense";
     public const string VehiclePlate        = "VehiclePlate";
     public const string DefendantSignature  = "DefendantSignature";
+    /// <summary>Whether the citation came from a motor vehicle stop is answered, and the stop's data is recorded when it did
+    /// (roadmap 1.17, A4). Asked only where the agency records stop data (<see cref="CitationIssuePolicy.RecordsStopData"/>); not
+    /// recommended, so by default a citation is issued first and the stop recorded after.</summary>
+    public const string StopData            = "StopData";
 
     /// <summary>Not an element: a problem with the appearance date (before the issue time, or too soon).</summary>
     public const string AppearanceTooSoon   = "AppearanceTooSoon";
@@ -91,6 +95,7 @@ public static class CitationIssueRequirements
         (DriversLicense,       "Defendant's driver licence number and state"),
         (VehiclePlate,         "Vehicle licence plate"),
         (DefendantSignature,   "Defendant's signature (or \"refused\")"),
+        (StopData,             "Whether it came from a motor vehicle stop, and the stop's data"),
     ];
 
     /// <summary>The recommended default when <see cref="ConfigurationKeys.CitationIssueRequiredFields"/> is unset.</summary>
@@ -195,6 +200,7 @@ public static class CitationIssueRequirements
         }
 
         if (Requires(DefendantSignature) && !facts.HasDefendantSignature) Missing(DefendantSignature);
+        if (Requires(StopData) && policy.RecordsStopData && !facts.HasStopData) Missing(StopData);
 
         return problems;
     }
@@ -265,7 +271,8 @@ public sealed record CitationIssueFacts(
     bool DefendantIsBusiness = false,
     bool DefendantDemandedEarlierHearing = false,
     bool HasDefendantRaceOrEthnicity = false,
-    bool HasDefendantRaceOrEthnicityStated = false);
+    bool HasDefendantRaceOrEthnicityStated = false,
+    bool HasStopData = false);
 
 /// <summary>The agency's choices for <see cref="CitationIssueRequirements"/>.</summary>
 /// <param name="EarlierHearingDemandWaivesMinimum">
@@ -277,9 +284,13 @@ public sealed record CitationIssueFacts(
 /// combined list (<see cref="StateProfile.HasCitationRaceOrEthnicityList"/>, which the form prints), rather than any
 /// stated race or ethnicity.
 /// </param>
+/// <param name="RecordsStopData">
+/// Whether the agency records stop data: its state asks for it (<see cref="StateProfile.RequiresMotorVehicleStopData"/>) and it
+/// keeps its field contacts here. Where it does not, <see cref="CitationIssueRequirements.StopData"/> asks nothing.
+/// </param>
 public sealed record CitationIssuePolicy(
     IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance, bool EarlierHearingDemandWaivesMinimum = false,
-    bool RaceOrEthnicityFromStateList = false)
+    bool RaceOrEthnicityFromStateList = false, bool RecordsStopData = false)
 {
     /// <summary>The recommended defaults, used when the agency has set nothing.</summary>
     public static CitationIssuePolicy Default { get; } = new(

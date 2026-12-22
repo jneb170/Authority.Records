@@ -43,7 +43,8 @@ public static class FieldContactApiEndpoints
             .WithSummary("The agency's field contacts you can see, a page at a time, newest first")
             .WithDescription("Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for "
                 + "someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. "
-                + "awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them.");
+                + "awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them. A stop with "
+                + "stop data is shown with the reason for the stop, whose code is stopReason; hasStopData=false takes the stops that hold none.");
         contacts.MapGet("/review-queue", ReviewQueueAsync).Produces<PagedResult<FieldContactListItemDto>>()
             .WithSummary("The field contacts waiting for you to review, the longest waiting first")
             .WithDescription("Needs fieldcontact.review. Your own contacts, and those you submitted, wait for another reviewer and are not here, "
@@ -53,7 +54,8 @@ public static class FieldContactApiEndpoints
             .WithDescription("Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not "
                 + "see: send the person or vehicle back with its lineId and without nameId or vehicleId, or the contact without locationId, "
                 + "and the record is kept. links holds only the records you can see. steps says what you may "
-                + "do with the contact as it stands.");
+                + "do with the contact as it stands, and missing what a draft needs before it is submitted. stopData is a stop's, where the "
+                + "agency's state has it recorded (Texas).");
         contacts.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<FieldContactDto>()
             .WithSummary("One field contact by its record number");
 
@@ -61,7 +63,9 @@ public static class FieldContactApiEndpoints
             .Produces<FieldContactOptionsDto>()
             .WithSummary("What a field contact form offers the agency: the kinds, its reasons and actions, and its labels for the roles")
             .WithDescription("needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a "
-                + "search, which needs its own basis before the contact is submitted. Needs fieldcontact.read.");
+                + "search, which needs its own basis before the contact is submitted. goesToReviewWhenNotable says the same of the stops with a "
+                + "search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its "
+                + "fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.");
         contacts.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOfficerChoicesQuery(), ct))
             .Produces<IReadOnlyList<OfficerChoiceDto>>()
             .WithSummary("The agency's users a field contact can name as its officers, by name, with their badge or ID number")
@@ -83,10 +87,17 @@ public static class FieldContactApiEndpoints
                 + "officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete "
                 + "(field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its "
                 + "review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).");
+        contacts.MapPut("/{id:guid}/stop-data", RecordStopDataAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Record or change a motor vehicle stop's data (requires the lock)")
+            .WithDescription("Replaces every answer; one left out is taken back, which a submitted stop refuses (field-contact.incomplete). By "
+                + "whoever may change the contact, with a reason once it is reviewed. A code that is not one of the state's is refused "
+                + "(field-contact.invalid), as is stop data in an agency whose state asks none; a result that contradicts a linked citation "
+                + "or arrest is refused with field-contact.stop-result.");
         contacts.MapPost("/{id:guid}/submit", SubmitAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Submit a draft (requires the lock)")
             .WithDescription("Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked "
-                + "citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search; what is missing is a "
+                + "citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search. Where the state has stop data "
+                + "recorded a stop needs all of it, which gives its reason; what is missing is a "
                 + "422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.");
         contacts.MapPost("/{id:guid}/review", ReviewAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Mark a submitted contact reviewed (requires the lock)")
@@ -100,7 +111,9 @@ public static class FieldContactApiEndpoints
             .WithSummary("Tie the contact to an incident, arrest or citation you can read (requires the lock)")
             .WithDescription("Its author or reporting officer links their own draft, and their own contact to a citation or arrest until it is "
                 + "reviewed. Anyone else, and any other link once it is submitted, needs fieldcontact.review and a reason "
-                + "(field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing.");
+                + "(field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing. A stop is refused "
+                + "a citation or an arrest its result does not include (field-contact.stop-result), one that has another stop "
+                + "(stop-contact-exists), and one that says it came from no stop (motor-vehicle-stop.answer).");
         contacts.MapDelete("/{id:guid}/links/{recordType}/{recordId:guid}", UnlinkAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Take away a tie to an incident, arrest or citation (requires the lock)")
             .WithDescription("recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. "
@@ -154,6 +167,24 @@ public static class FieldContactApiEndpoints
                 .WithSummary($"The field contacts linked to this {recordType.ToLowerInvariant()} that you can see, newest first")
                 .WithDescription($"Needs fieldcontact.read and {read}. A contact you may not see is left out.");
 
+        // "Record stop data" on the two records a stop leads to (D14, A5).
+        foreach (var (path, recordType, read) in new[]
+                 {
+                     ("citations", InvolvementOwnerTypes.Citation, "citation.read"),
+                     ("arrests", InvolvementOwnerTypes.Arrest, "arrest.read"),
+                 })
+            api.MapPost($"/{path}/{{id:guid}}/stop-contact", (Guid id, StopContactRequest request, ISender sender, CancellationToken ct) =>
+                    StopContactAsync(recordType, id, request, sender, ct))
+                .WithTags("Field contacts")
+                .Produces<StopContactSavedDto>()
+                .WithSummary($"Record the motor vehicle stop this {recordType.ToLowerInvariant()} came from, or link one already recorded")
+                .WithDescription($"Needs fieldcontact.write and {read}. Makes the stop with the record's person as its driver, its place and time, "
+                    + (recordType == InvolvementOwnerTypes.Citation ? "and the citation's vehicle, " : "the arresting officer as its reporting officer, ")
+                    + "links it, records the stop data and submits it when nothing is missing; otherwise it stays a draft and missing says why. "
+                    + "The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. With "
+                    + "stopNumber it links that stop instead, by whoever may link it (POST /field-contacts/{id}/links). Refused when a stop is "
+                    + "already recorded for the record (stop-contact-exists), and in an agency whose state has no stop data recorded.");
+
         return contacts;
     }
 
@@ -173,7 +204,7 @@ public static class FieldContactApiEndpoints
         [AsParameters] FieldContactListParameters p, ISender sender, CancellationToken ct) =>
         sender.Send(new GetFieldContactsPageQuery(
             p.Kind, p.ReasonId, p.Status, p.AwaitingReview ?? false, p.ReportingOfficerUserId, p.From, p.To, p.Deleted ?? false,
-            p.PageNumber ?? 1, p.PageSize ?? ListPaging.DefaultPageSize), ct);
+            p.PageNumber ?? 1, p.PageSize ?? ListPaging.DefaultPageSize, p.StopReason, p.HasStopData), ct);
 
     private static Task<PagedResult<FieldContactListItemDto>> ReviewQueueAsync(int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
         sender.Send(new GetFieldContactReviewQueueQuery(pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
@@ -203,6 +234,32 @@ public static class FieldContactApiEndpoints
     private static Task<IResult> SaveAsync(
         Guid id, UpdateFieldContactRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(id, request.ToCommand(id), sender, users, user, ct);
+
+    private static Task<IResult> RecordStopDataAsync(
+        Guid id, RecordStopDataRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new RecordStopDataCommand(id, request.StopData!, request.Reason, request.ExpectedVersion), sender, users, user, ct);
+
+    /// <summary>
+    /// The stop of a citation or an arrest: made, or linked by its number. The route's own record not found is the 404; a place, a
+    /// vehicle or a stop the body names that is not there is a 422.
+    /// </summary>
+    private static async Task<IResult> StopContactAsync(
+        string recordType, Guid id, StopContactRequest request, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            if (request.StopNumber is not { } number)
+                return TypedResults.Ok(await sender.Send(new RecordStopContactCommand(recordType, id, request.ToEntry()), ct));
+            if (!request.DescribesNoStop)
+                return ApiProblems.Invalid(nameof(request.StopNumber), "Give the number of a stop already recorded, or describe a new one, not both.");
+            return TypedResults.Ok(await sender.Send(new LinkStopContactCommand(recordType, id, number, request.Reason), ct));
+        }
+        catch (InvalidOperationException ex) when (!recordType.Equals(RequestExceptionClassifier.NotFoundRecordType(ex.Message), StringComparison.OrdinalIgnoreCase)
+                                                   && ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        {
+            return referenced;
+        }
+    }
 
     private static Task<IResult> SubmitAsync(
         Guid id, FieldContactStepRequest? request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -266,6 +323,8 @@ public static class FieldContactApiEndpoints
 /// <param name="Deleted">Deleted contacts in place of the others, for those who may see them.</param>
 /// <param name="PageNumber">From 1.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="StopReason">A code of the state's reasons for a stop: the stops made for it.</param>
+/// <param name="HasStopData">Contacts that hold stop data (true), or motor vehicle stops that hold none (false).</param>
 public sealed record FieldContactListParameters(
     FieldContactKind[]? Kind = null,
     Guid? ReasonId = null,
@@ -276,4 +335,6 @@ public sealed record FieldContactListParameters(
     DateOnly? To = null,
     bool? Deleted = null,
     int? PageNumber = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    string? StopReason = null,
+    bool? HasStopData = null);

@@ -48,7 +48,9 @@ public sealed record GetFieldContactByRecordNumberQuery(long RecordNumber) : IRe
 /// A page of the agency's contacts the caller may see, newest first. None of its filters takes typed text: a contact is found by
 /// a person, a vehicle or a place through the contact search (D21), which is audited as one.
 /// </summary>
-/// <param name="AwaitingReviewOnly">Submitted, not reviewed, and of the kinds the agency sends to its reviewers (D11), whoever may review them.</param>
+/// <param name="StopReason">A code of the state's stop reasons: the stops made for it (A7 a).</param>
+/// <param name="HasStopData">Only contacts that hold stop data, complete or not (true), or motor vehicle stops that hold none (false).</param>
+/// <param name="AwaitingReviewOnly">Submitted, not reviewed, and one the agency sends to its reviewers (D11), whoever may review them.</param>
 /// <param name="From">Contacts on or after this day in the agency's time zone.</param>
 /// <param name="To">Contacts on or before this day.</param>
 /// <param name="DeletedOnly">Deleted contacts in place of the others, for those who may see them; nothing for anyone else (1.3 D30).</param>
@@ -64,7 +66,9 @@ public sealed record GetFieldContactsPageQuery(
     DateOnly? To = null,
     bool DeletedOnly = false,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<FieldContactListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize,
+    [property: AuditKeep] string? StopReason = null,
+    bool? HasStopData = null) : IRequest<PagedResult<FieldContactListItemDto>>;
 
 /// <summary>
 /// The contacts waiting for the caller to review (D11), the longest waiting first: those that await a review, that the caller's
@@ -97,6 +101,7 @@ public sealed class GetFieldContactsPageQueryValidator : AbstractValidator<GetFi
         this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
         RuleForEach(x => x.Kinds).IsInEnum();
         RuleFor(x => x.Status).IsInEnum().When(x => x.Status is not null);
+        RuleFor(x => x.StopReason).MaximumLength(FieldContactStopData.CodeMaxLength);
         RuleFor(x => x.To).GreaterThanOrEqualTo(x => x.From).When(x => x.From is not null && x.To is not null)
             .WithMessage("The last day cannot be before the first.");
     }
@@ -149,13 +154,19 @@ public sealed class FieldContactListHandlers(
         }
         if (request.ReasonId is { } reason)
             contacts = contacts.Where(c => c.ReasonId == reason);
+        if (request.StopReason is { } stopReason)
+            contacts = contacts.Where(c => c.StopReason == stopReason);
+        if (request.HasStopData is { } hasStopData)
+            contacts = hasStopData
+                ? contacts.Where(c => c.HasStopData)
+                : contacts.Where(c => !c.HasStopData && c.Kind == nameof(FieldContactKind.MotorVehicleStop));
         if (request.Status is { } wanted)
         {
             var status = wanted.ToString();
             contacts = contacts.Where(c => c.ContactStatus == status);
         }
         if (request.AwaitingReviewOnly)
-            contacts = AwaitingReview(contacts, settings);
+            contacts = contacts.WhereAwaitsReview(settings);
         if (request.ReportingOfficerUserId is { } officer)
             contacts = contacts.Where(c => db.OfficersOfRecord.Any(o => o.OwnerType == RestrictableRecordTypes.FieldContact && o.OwnerId == c.Id
                 && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == officer));
@@ -178,7 +189,7 @@ public sealed class FieldContactListHandlers(
     public async Task<PagedResult<FieldContactListItemDto>> Handle(GetFieldContactReviewQueueQuery request, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
-        var waiting = AwaitingReview(Rows(), settings)
+        var waiting = Rows().WhereAwaitsReview(settings)
             .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.FieldContactReview), c => c.Id, c => c.OwningUnitId);
         // FieldContactAuthority.EnsureMayMarkReviewed in SQL: another reviewer's, unless the agency lets authors approve their own.
         if (SeparationRules.IsOn(SeparationRules.AuthorApprover, settings))
@@ -218,12 +229,6 @@ public sealed class FieldContactListHandlers(
     private IQueryable<FieldContactReadModel> Rows(bool deleted = false) =>
         db.FieldContactReadModels.AsNoTracking().WhereVisibleTo(db.Access).Where(c => c.IsDeleted == deleted);
 
-    private static IQueryable<FieldContactReadModel> AwaitingReview(IQueryable<FieldContactReadModel> contacts, AgencySettings settings)
-    {
-        var kinds = FieldContactRules.ReviewedKinds(settings).Select(k => k.ToString()).ToList();
-        return contacts.Where(c => !c.IsDeleted && c.ContactStatus == nameof(FieldContactStatus.Submitted) && c.ReviewedAtUtc == null && kinds.Contains(c.Kind));
-    }
-
     private async Task<PagedResult<FieldContactListItemDto>> PageAsync(
         IOrderedQueryable<FieldContactReadModel> ordered, int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
@@ -259,16 +264,18 @@ public sealed class GetFieldContactOptionsHandler(IApplicationDbContext db, ITen
             .GroupBy(i => i.Value, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Label, StringComparer.Ordinal);
 
         var rules = await FieldContactRules.SubmitRulesAsync(db, agencyId, settings, cancellationToken);
-        var review = FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview));
+        var review = FieldContactRules.ReviewMode(settings);
         return new FieldContactOptionsDto(
             Enum.GetValues<FieldContactKind>().Select(k => new FieldContactKindOptionDto(
-                k, rules.BasisRequiredKinds.Contains(k), FieldContactReviewModes.GoesToReview(review, k))).ToList(),
+                k, rules.BasisRequiredKinds.Contains(k), FieldContactReviewModes.GoesToReview(review, k, notableStop: false),
+                k == FieldContactKind.MotorVehicleStop && FieldContactReviewModes.GoesToReview(review, k, notableStop: true))).ToList(),
             items.Where(i => i.PicklistType == PicklistTypes.FieldContactReason)
                 .Select(i => new FieldContactOptionDto(i.Id, i.Value, i.Label)).ToList(),
             Enum.GetValues<FieldContactPersonRole>().Select(r => new FieldContactRoleOptionDto(
                 r, labels.GetValueOrDefault(r.ToString(), r.ToString()))).ToList(),
             items.Where(i => i.PicklistType == PicklistTypes.FieldContactAction)
-                .Select(i => new FieldContactActionOptionDto(i.Id, i.Value, i.Label, rules.ActionsNeedingBasis.Contains(i.Id))).ToList());
+                .Select(i => new FieldContactActionOptionDto(i.Id, i.Value, i.Label, rules.ActionsNeedingBasis.Contains(i.Id))).ToList(),
+            StopDataOptionsDto.For(settings.State));
     }
 }
 

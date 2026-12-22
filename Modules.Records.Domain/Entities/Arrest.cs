@@ -383,6 +383,31 @@ namespace Modules.Records.Domain.Entities
         };
 
         /// <summary>
+        /// Whether the arrest came from a motor vehicle stop (roadmap 1.17, amendment A4), asked where the state has stop data
+        /// recorded; null while nobody answered, as on every arrest made before it was asked. It says that a stop's data is due,
+        /// and is no part of the printed arrest.
+        /// </summary>
+        public bool? FromMotorVehicleStop { get; private set; }
+
+        /// <summary>
+        /// Answers <see cref="FromMotorVehicleStop"/>, under the arrest's own edit rules. An answer can be corrected, not taken back.
+        /// </summary>
+        /// <returns>False when the arrest already says so.</returns>
+        public bool AnswerFromMotorVehicleStop(bool answer, IModificationContext context)
+        {
+            EnsureCanModify(context);
+            if (Status != RecordStatus.Draft)
+                EnsureUserOwnsLock(context.UserId);
+            if (FromMotorVehicleStop == answer)
+                return false;
+
+            var previous = FromMotorVehicleStop;
+            FromMotorVehicleStop = answer;
+            AddDomainEvent(new ArrestMotorVehicleStopAnsweredDomainEvent(Id, answer, previous, context.UserId));
+            return true;
+        }
+
+        /// <summary>
         /// The arrest's edit rules for its photos (1.25 PR 12b): its NIBRS data's (<see cref="EnsureCanChangeNibrs"/>).
         /// The arrest page offers upload, primary and remove only while the user edits the arrest.
         /// </summary>

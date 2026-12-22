@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 
@@ -13,7 +14,10 @@ public sealed record FieldContactEntry
 {
     public FieldContactKind Kind { get; init; }
 
-    /// <summary>An item of the agency's <c>FieldContactReason</c> list. A stop may be saved without one, and is submitted with one.</summary>
+    /// <summary>
+    /// An item of the agency's <c>FieldContactReason</c> list. A stop is not asked for one where the state asks for stop data, whose
+    /// reason for the stop stands in for it (A7 a); elsewhere it may be saved without one and is submitted with one.
+    /// </summary>
     public Guid? ReasonId { get; init; }
 
     /// <summary>When it was made: an instant with its offset. The contact keeps it in the agency's time zone.</summary>
@@ -103,9 +107,76 @@ public sealed record FieldContactOptionsDto(
     IReadOnlyList<FieldContactKindOptionDto> Kinds,
     IReadOnlyList<FieldContactOptionDto> Reasons,
     IReadOnlyList<FieldContactRoleOptionDto> PersonRoles,
-    IReadOnlyList<FieldContactActionOptionDto> Actions);
+    IReadOnlyList<FieldContactActionOptionDto> Actions,
+    StopDataOptionsDto? StopData);
 
-public sealed record FieldContactKindOptionDto(FieldContactKind Value, bool NeedsLegalBasis, bool GoesToReview);
+/// <param name="GoesToReview">Every submitted contact of the kind waits for a reviewer.</param>
+/// <param name="GoesToReviewWhenNotable">Of the motor vehicle stops, those with a search, force or an arrest do (A7 c).</param>
+public sealed record FieldContactKindOptionDto(FieldContactKind Value, bool NeedsLegalBasis, bool GoesToReview, bool GoesToReviewWhenNotable);
+
+/// <summary>
+/// What the state asks about a motor vehicle stop, in its words (A2, A3); null in <see cref="FieldContactOptionsDto"/> where the
+/// agency's state asks nothing, and a form then has no stop data.
+/// </summary>
+/// <param name="Authority">The law that asks for it, as cited on screen.</param>
+/// <param name="ResultHelp">What to record for a stop the results have no row for.</param>
+public sealed record StopDataOptionsDto(
+    string? Authority,
+    IReadOnlyList<StopDataCode> PlaceKinds,
+    IReadOnlyList<StopDataCode> RacesOrEthnicities,
+    IReadOnlyList<StopDataCode> RaceOrEthnicitySources,
+    IReadOnlyList<StopDataCode> Genders,
+    IReadOnlyList<StopDataCode> Reasons,
+    IReadOnlyList<StopSearchReason> SearchReasons,
+    IReadOnlyList<StopDataCode> ContrabandKinds,
+    IReadOnlyList<StopResult> Results,
+    IReadOnlyList<StopDataCode> ArrestBases,
+    IReadOnlyList<StopDataCode> Injuries,
+    string ResultHelp)
+{
+    internal static StopDataOptionsDto? For(StateProfile state) => state.StopDataCodes is not { } codes ? null : new(
+        state.MotorVehicleStopDataAuthority, codes.PlaceKinds, codes.RacesOrEthnicities, codes.RaceOrEthnicitySources, codes.Genders,
+        codes.Reasons, codes.SearchReasons, codes.ContrabandKinds, codes.Results, codes.ArrestBases, codes.Injuries, codes.ResultHelp);
+}
+
+/// <summary>A stop's data as the contact's own view shows it, and as a form sends it back.</summary>
+/// <param name="Answers">The codes and texts as recorded.</param>
+/// <param name="OffenseCharge">The catalog charge of <see cref="FieldContactStopData.OffenseChargeId"/>, in words.</param>
+/// <param name="TextWithheld">As <see cref="FieldContactDto.TextWithheld"/>, for what was found and the offense as typed.</param>
+public sealed record FieldContactStopDataDto(FieldContactStopData Answers, string? OffenseCharge, bool TextWithheld)
+{
+    public override string ToString() => nameof(FieldContactStopDataDto);
+}
+
+/// <summary>What "Record stop data" on a citation or an arrest answers: where the stop stands, and what keeps it a draft.</summary>
+/// <param name="Missing">What the stop still needs before it is submitted, a sentence each; empty when it was submitted.</param>
+public sealed record StopContactSavedDto(FieldContactSavedDto Contact, IReadOnlyList<string> Missing);
+
+/// <summary>
+/// A stop as recorded from the citation or arrest it led to (A5): its stop data, and what that record does not say. The driver, the
+/// vehicle, the place and the time come from the record.
+/// </summary>
+public sealed record StopContactEntry
+{
+    public FieldContactStopData StopData { get; init; } = new();
+
+    /// <summary>When the vehicle was stopped, if not at the record's own time; required when the record's time of day is unknown.</summary>
+    public DateTimeOffset? ContactedAt { get; init; }
+    public DateTimeOffset? EndedAt { get; init; }
+
+    /// <summary>Where the vehicle was stopped, if not at the record's own place; required when the record has none.</summary>
+    public Guid? LocationId { get; init; }
+    public string? LocationDetail { get; init; }
+
+    /// <summary>The vehicle, if not the one on the citation; an arrest has none, so a stop recorded from one gives it.</summary>
+    public FieldContactVehicleEntry? Vehicle { get; init; }
+
+    /// <summary>Why the vehicle was stopped, where no citation says so, and what justified a search on probable cause or force (A7 b).</summary>
+    public string? LegalBasis { get; init; }
+    public string? Narrative { get; init; }
+
+    public override string ToString() => nameof(StopContactEntry);
+}
 
 public sealed record FieldContactOptionDto(Guid Id, string Value, string Label);
 
@@ -153,6 +224,12 @@ public sealed record FieldContactDto
     /// their details replaced (roadmap 1.27). Sent back as shown it is kept as recorded; a change of it is refused.
     /// </summary>
     public bool TextWithheld { get; init; }
+
+    /// <summary>The stop data of a motor vehicle stop; null where none is recorded, and where the agency's state asks for none.</summary>
+    public FieldContactStopDataDto? StopData { get; init; }
+
+    /// <summary>What a draft still needs before it is submitted, a sentence each.</summary>
+    public required IReadOnlyList<string> Missing { get; init; }
 
     public required IReadOnlyList<FieldContactPersonDto> Persons { get; init; }
     public required IReadOnlyList<FieldContactVehicleDto> Vehicles { get; init; }
@@ -313,7 +390,12 @@ public sealed record FieldContactListItemDto : IAuditSubject
     public required long RecordNumber { get; init; }
     public required FieldContactKind Kind { get; init; }
     public Guid? ReasonId { get; init; }
+
+    /// <summary>The contact's reason, or, for a stop with stop data, the reason for the stop.</summary>
     public string? Reason { get; init; }
+
+    /// <summary>The code of the reason for the stop, where <see cref="Reason"/> is that one.</summary>
+    public string? StopReason { get; init; }
     public required FieldContactStatus Status { get; init; }
     public required bool IsReviewed { get; init; }
     public required bool AwaitsReview { get; init; }

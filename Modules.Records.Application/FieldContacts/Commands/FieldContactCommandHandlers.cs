@@ -12,6 +12,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.FieldContacts.Commands;
 
@@ -74,7 +75,10 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         var kept = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
         var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken, kept);
 
+        var wasStop = contact.Kind == FieldContactKind.MotorVehicleStop;
         var changed = contact.Update(details, await services.RulesAsync(contact, settings, cancellationToken), request.Reason, services.Modification);
+        if (!wasStop)
+            await StopRecords.EnsureNoOtherAsync(services.Db, contact, cancellationToken);
         if (request.Details.Officers is { } desired)
             await SetOfficersAsync(contact, authority, desired, request.Reason,
                 changed.Contains(FieldContact.TimePart) || changed.Contains(FieldContact.PeoplePart), cancellationToken);
@@ -145,8 +149,8 @@ public sealed class FieldContactReviewHandlers(FieldContactServices services) :
 }
 
 /// <summary>
-/// The contact's ties to incidents, arrests and citations (D8). Roadmap 1.17 PR 5 checks a link against the stop's result
-/// (A8): where <see cref="FieldContact.AddLink"/> and <see cref="FieldContact.RemoveLink"/> hold the contact and the link.
+/// The contact's ties to incidents, arrests and citations (D8). A stop is tied to a citation or an arrest that agrees with its
+/// result (A8) and has no other stop (A5).
 /// </summary>
 public sealed class FieldContactLinkHandlers(FieldContactServices services) :
     IRequestHandler<LinkFieldContactCommand, FieldContactSavedDto>,
@@ -166,7 +170,14 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
             throw FieldContact.Invalid("A voided incident cannot be linked.");
 
         if (contact.AddLink(request.RecordType, request.RecordId, request.Reason, services.Modification))
+        {
+            if (contact.Kind == FieldContactKind.MotorVehicleStop)
+            {
+                await StopRecords.EnsureMayTieAsync(services.Db, request.RecordType, request.RecordId, contact.Id, cancellationToken);
+                await StopRecords.TouchAsync(services.Db, request.RecordType, request.RecordId, cancellationToken);
+            }
             await services.Db.SaveChangesAsync(cancellationToken);
+        }
         return FieldContactRules.Saved(contact, await services.SettingsAsync(contact, cancellationToken));
     }
 
@@ -224,6 +235,8 @@ public sealed class FieldContactDeletionHandlers(FieldContactServices services) 
     {
         var contact = await FieldContactRules.FindAsync(services.Db, request.FieldContactId, cancellationToken, includeDeleted: true);
         contact.Restore(services.Tenant.GetUserId());
+        // Another stop may have been recorded since for the citation or arrest it is tied to.
+        await StopRecords.EnsureNoOtherAsync(services.Db, contact, cancellationToken);
         await services.Db.SaveChangesAsync(cancellationToken);
         return FieldContactRules.Saved(contact, await services.SettingsAsync(contact, cancellationToken));
     }

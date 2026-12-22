@@ -4,6 +4,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Involvements.ReportPersons;
 using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -35,8 +36,8 @@ internal static class FieldContactRules
     }
 
     /// <summary>
-    /// What a submitted contact of the agency needs (D7): its setting, its list's frisk and search actions, and, for
-    /// <paramref name="contact"/>, which of the citations it is linked to are deleted.
+    /// What a submitted contact of the agency needs (D7): its settings and state, its list's frisk and search actions, and, for
+    /// <paramref name="contact"/>, what its linked citations and arrests settle.
     /// </summary>
     public static async Task<FieldContactSubmitRules> SubmitRulesAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken, FieldContact? contact = null)
@@ -44,25 +45,40 @@ internal static class FieldContactRules
         string[] values = [FieldContactActions.Frisk, FieldContactActions.SearchPerson, FieldContactActions.SearchVehicle];
         var actions = await db.PicklistItems.AsNoTracking()
             .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.FieldContactAction && values.Contains(p.Value))
-            .Select(p => p.Id)
+            .Select(p => new { p.Id, p.Value })
             .ToListAsync(cancellationToken);
+        var deleted = await DeletedLinksAsync(db, contact, cancellationToken);
+        var arrests = contact is { Kind: FieldContactKind.MotorVehicleStop }
+            ? Linked(contact, InvolvementOwnerTypes.Arrest).Where(id => !deleted.Contains(id)).ToList()
+            : [];
         return new FieldContactSubmitRules(
             FieldContactSettings.BasisRequiredKinds.FromSetting(settings.Effective(ConfigurationKeys.FieldContactBasisRequiredKinds)),
-            actions.ToHashSet(),
-            await DeletedCitationsAsync(db, contact, cancellationToken));
+            actions.Select(a => a.Id).ToHashSet(),
+            deleted)
+        {
+            StopCodes = settings.State.StopDataCodes,
+            SearchActions = actions.Where(a => a.Value != FieldContactActions.Frisk).Select(a => a.Id).ToHashSet(),
+            LinkedArrestHasCharges = arrests.Count > 0
+                && await db.ArrestChargeLinks.AsNoTracking().AnyAsync(l => arrests.Contains(l.ArrestId), cancellationToken),
+        };
     }
 
-    private static async Task<IReadOnlySet<Guid>> DeletedCitationsAsync(IApplicationDbContext db, FieldContact? contact, CancellationToken cancellationToken)
+    private static List<Guid> Linked(FieldContact contact, string recordType) =>
+        contact.Links.Where(l => l.RecordType == recordType).Select(l => l.RecordId).ToList();
+
+    private static async Task<IReadOnlySet<Guid>> DeletedLinksAsync(IApplicationDbContext db, FieldContact? contact, CancellationToken cancellationToken)
     {
-        var linked = contact?.Links.Where(l => l.RecordType == InvolvementOwnerTypes.Citation).Select(l => l.RecordId).ToList() ?? [];
-        if (linked.Count == 0)
-            return new HashSet<Guid>();
-        // Read to decide: the contact's officer may not be one who sees deleted citations, and is told only that a basis is needed.
-        var deleted = await db.Citations.AsNoTracking().ReadToDecide(db.Access)
-            .Where(c => linked.Contains(c.Id) && c.IsDeleted)
-            .Select(c => new { c.Id })
-            .ToListAsync(cancellationToken);
-        return deleted.Select(c => c.Id).ToHashSet();
+        var deleted = new HashSet<Guid>();
+        if (contact is null)
+            return deleted;
+        // Read to decide: the contact's officer may not be one who sees deleted records, and is told only what their contact needs.
+        if (Linked(contact, InvolvementOwnerTypes.Citation) is { Count: > 0 } citations)
+            deleted.UnionWith((await db.Citations.AsNoTracking().ReadToDecide(db.Access)
+                .Where(c => citations.Contains(c.Id) && c.IsDeleted).Select(c => new { c.Id }).ToListAsync(cancellationToken)).Select(c => c.Id));
+        if (Linked(contact, InvolvementOwnerTypes.Arrest) is { Count: > 0 } arrests)
+            deleted.UnionWith((await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
+                .Where(a => arrests.Contains(a.Id) && a.IsDeleted).Select(a => new { a.Id }).ToListAsync(cancellationToken)).Select(a => a.Id));
+        return deleted;
     }
 
     /// <summary>Where the contact stands after a change, for the caller's next one.</summary>
@@ -74,16 +90,28 @@ internal static class FieldContactRules
         AwaitsReview(contact, settings),
         contact.ContentVersion);
 
-    /// <summary>Submitted, not reviewed or deleted, and of the kinds the agency sends to its reviewers (D11).</summary>
+    /// <summary>Submitted, not reviewed or deleted, and one the agency sends to its reviewers (D11, A7 c).</summary>
     public static bool AwaitsReview(FieldContact contact, AgencySettings settings) =>
-        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null, IsDeleted: false } && ReviewedKinds(settings).Contains(contact.Kind);
+        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null, IsDeleted: false }
+        && FieldContactReviewModes.GoesToReview(ReviewMode(settings), contact.Kind, contact.IsNotableStop);
 
-    /// <summary>The kinds whose submitted contacts wait for a reviewer in the agency.</summary>
-    public static IReadOnlyList<FieldContactKind> ReviewedKinds(AgencySettings settings)
+    /// <summary><see cref="AwaitsReview(FieldContact, AgencySettings)"/> of a list row.</summary>
+    public static bool AwaitsReview(FieldContactReadModel row, string reviewMode) =>
+        !row.IsDeleted && row.ContactStatus == nameof(FieldContactStatus.Submitted) && row.ReviewedAtUtc is null
+        && FieldContactReviewModes.GoesToReview(reviewMode, Enum.Parse<FieldContactKind>(row.Kind), row.IsNotableStop);
+
+    /// <summary><see cref="AwaitsReview(FieldContact, AgencySettings)"/> for the database.</summary>
+    public static IQueryable<FieldContactReadModel> WhereAwaitsReview(this IQueryable<FieldContactReadModel> contacts, AgencySettings settings)
     {
-        var mode = FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview));
-        return Enum.GetValues<FieldContactKind>().Where(kind => FieldContactReviewModes.GoesToReview(mode, kind)).ToList();
+        var mode = ReviewMode(settings);
+        var kinds = Enum.GetValues<FieldContactKind>().Where(kind => FieldContactReviewModes.GoesToReview(mode, kind, notableStop: false))
+            .Select(kind => kind.ToString()).ToList();
+        var notableStops = FieldContactReviewModes.GoesToReview(mode, FieldContactKind.MotorVehicleStop, notableStop: true);
+        return contacts.Where(c => !c.IsDeleted && c.ContactStatus == nameof(FieldContactStatus.Submitted) && c.ReviewedAtUtc == null
+            && (kinds.Contains(c.Kind) || (notableStops && c.IsNotableStop)));
     }
+
+    public static string ReviewMode(AgencySettings settings) => FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview));
 
     /// <summary>
     /// The name records on the contact that the caller is shown. Any other is on it as "someone identified, not shown to you": the
@@ -184,7 +212,7 @@ internal static class FieldContactRules
             Check(action.ActionId, PicklistTypes.FieldContactAction, "An action", existing?.Actions.Any(a => a.ActionId == action.ActionId) == true);
     }
 
-    private static async Task<Guid> PlaceAsync(IApplicationDbContext db, Guid? entered, Guid? current, CancellationToken cancellationToken)
+    public static async Task<Guid> PlaceAsync(IApplicationDbContext db, Guid? entered, Guid? current, CancellationToken cancellationToken)
     {
         if (entered is { } same && same == current)
             return same;
@@ -272,7 +300,7 @@ internal static class FieldContactRules
     }
 
     /// <summary>The vehicles as the contact keeps them, by the rules <see cref="PersonsAsync"/> keeps the persons by.</summary>
-    private static async Task<IReadOnlyList<FieldContactVehicleInput>> VehiclesAsync(
+    public static async Task<IReadOnlyList<FieldContactVehicleInput>> VehiclesAsync(
         IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactVehicleEntry> entries, FieldContact? existing,
         FieldContactPseudonyms.Kept kept, CancellationToken cancellationToken)
     {

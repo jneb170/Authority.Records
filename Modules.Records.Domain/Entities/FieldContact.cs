@@ -88,9 +88,22 @@ public sealed record FieldContactDetails
 /// </summary>
 /// <param name="BasisRequiredKinds"><see cref="FieldContactSettings.BasisRequiredKinds"/>; a detention and a stop always are.</param>
 /// <param name="ActionsNeedingBasis">The items of the agency's action list that are a frisk or a search (<see cref="FieldContactActions"/>).</param>
-/// <param name="DeletedCitations">The contact's linked citations that were deleted, which state no basis for it any more.</param>
+/// <param name="DeletedLinks">
+/// The citations and arrests the contact is linked to that were deleted: such a citation states no basis for it any more, and
+/// neither has to agree with a stop's result (A8).
+/// </param>
 public sealed record FieldContactSubmitRules(
-    IReadOnlyCollection<FieldContactKind> BasisRequiredKinds, IReadOnlySet<Guid> ActionsNeedingBasis, IReadOnlySet<Guid>? DeletedCitations = null);
+    IReadOnlyCollection<FieldContactKind> BasisRequiredKinds, IReadOnlySet<Guid> ActionsNeedingBasis, IReadOnlySet<Guid>? DeletedLinks = null)
+{
+    /// <summary>The state's stop data, which a motor vehicle stop then answers in full; null where the state asks none (A3).</summary>
+    public StopDataCodes? StopCodes { get; init; }
+
+    /// <summary>The items of <see cref="ActionsNeedingBasis"/> that are a search and not a frisk, which the stop data asks about too.</summary>
+    public IReadOnlySet<Guid> SearchActions { get; init; } = new HashSet<Guid>();
+
+    /// <summary>An arrest the contact is linked to has charges, which are the offense charged that a stop's data asks for.</summary>
+    public bool LinkedArrestHasCharges { get; init; }
+}
 
 /// <summary>
 /// A field contact (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>): an observation, a consensual encounter,
@@ -122,6 +135,9 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
 
     /// <summary>The refusal of a step the contact's status does not allow (submitting twice, reviewing a draft).</summary>
     public const string StatusCode = "field-contact.status";
+
+    /// <summary>The refusal of a link, or of a stop's result, that contradicts the other (A8).</summary>
+    public const string StopResultCode = "field-contact.stop-result";
 
     /// <summary>The refusal of a change that has to say why (D8, D10).</summary>
     public const string ReasonRequiredCode = "field-contact.reason-required";
@@ -175,6 +191,15 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     public Guid? DeletedBy { get; private set; }
     public DateTime? DeletedAtUtc { get; private set; }
     public string? DeleteReason { get; private set; }
+
+    /// <summary>
+    /// The stop data of a motor vehicle stop in a state that asks for it (A2), incomplete at most while the contact is a draft;
+    /// null until some is recorded, and on every other kind.
+    /// </summary>
+    public FieldContactStopData? StopData { get; private set; }
+
+    /// <summary>A stop with a search, force or an arrest (A7 c).</summary>
+    public bool IsNotableStop => Kind == FieldContactKind.MotorVehicleStop && StopData?.IsNotable() == true;
 
     private readonly List<FieldContactPerson> _persons = [];
     public IReadOnlyList<FieldContactPerson> Persons => _persons.AsReadOnly();
@@ -230,7 +255,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     /// </summary>
     /// <param name="reason">Why, where the caller has to say (a change after the review); kept on the audit row.</param>
     /// <returns>
-    /// The parts that changed (<see cref="FactNames"/>, <see cref="PeoplePart"/>, "Vehicles", "Actions"). None when nothing did:
+    /// The parts that changed (<see cref="FactNames"/>, <see cref="PeoplePart"/>, "Vehicles", "Actions", and
+    /// <see cref="FieldContactStopData.Part"/> when a stop becomes another kind, which has no stop data). None when nothing did:
     /// the contact keeps its version and nothing is recorded.
     /// </returns>
     public IReadOnlyList<string> Update(FieldContactDetails details, FieldContactSubmitRules rules, string? reason, IModificationContext context)
@@ -240,10 +266,17 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         EnsureChangeable(context);
         var why = Clean(reason, ReasonMaxLength, "The reason");
 
+        // Its stop data is recorded beside this save, so a submitted contact would be left without any.
+        if (ContactStatus == FieldContactStatus.Submitted && rules.StopCodes is not null
+            && Kind != FieldContactKind.MotorVehicleStop && details.Kind == FieldContactKind.MotorVehicleStop)
+            throw new DomainException(StatusCode, "A stop needs its stop data before it is submitted. Return the contact first, then make it a stop.");
+
         var facts = Facts();
-        var (people, vehicles, actions) = (PeopleState(), VehiclesState(), ActionsState());
+        var (people, vehicles, actions, stopData) = (PeopleState(), VehiclesState(), ActionsState(), StopData);
         ApplyFacts(details, _clock.UtcNow);
         ApplyLines(details);
+        if (Kind != FieldContactKind.MotorVehicleStop)
+            StopData = null;
         if (ContactStatus == FieldContactStatus.Submitted)
             EnsureComplete(rules);
 
@@ -254,6 +287,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
             changed.Add("Vehicles");
         if (!actions.SequenceEqual(ActionsState()))
             changed.Add("Actions");
+        if (stopData != StopData)
+            changed.Add(FieldContactStopData.Part);
         if (changed.Count == 0)
             return changed;
 
@@ -261,6 +296,57 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         AddDomainEvent(new FieldContactChangedDomainEvent(Id, changed, why, context.UserId));
         return changed;
     }
+
+    /// <summary>
+    /// Records or changes the stop's data (A2), under the caller's lock: the whole of it, so an answer left out is taken back. A
+    /// draft may leave questions unanswered; a submitted stop stays complete. A result that contradicts a linked citation or
+    /// arrest is refused (A8).
+    /// </summary>
+    /// <param name="reason">Why, where the caller has to say (a change after the review), as <see cref="Update"/>'s.</param>
+    /// <returns>False when the answers are the ones already recorded.</returns>
+    public bool RecordStopData(FieldContactStopData stopData, FieldContactSubmitRules rules, string? reason, IModificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(stopData);
+        ArgumentNullException.ThrowIfNull(rules);
+        EnsureChangeable(context);
+        var why = Clean(reason, ReasonMaxLength, "The reason");
+        if (Kind != FieldContactKind.MotorVehicleStop)
+            throw Invalid("Only a motor vehicle stop has stop data.");
+        var answers = stopData.Checked(rules.StopCodes ?? throw Invalid("Your agency's state does not ask for stop data."));
+        foreach (var link in LiveLinks(rules))
+            EnsureResultAgrees(answers, link.RecordType);
+
+        var changed = answers.ChangedFrom(StopData);
+        if (changed.Count == 0 && StopData is not null)
+            return false;
+        StopData = answers;
+        if (ContactStatus == FieldContactStatus.Submitted)
+            EnsureComplete(rules);
+
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactChangedDomainEvent(Id, changed.Count > 0 ? changed : [FieldContactStopData.Part], why, context.UserId));
+        return true;
+    }
+
+    /// <summary>The ties to records that are not deleted: deleting one later changes nothing on the stop (A8).</summary>
+    private IEnumerable<FieldContactLink> LiveLinks(FieldContactSubmitRules rules) => _links.Where(l => rules.DeletedLinks?.Contains(l.RecordId) != true);
+
+    /// <summary>
+    /// A stop linked to a citation ended in one, and a stop linked to an arrest ended in one (A8). No answer yet contradicts
+    /// nothing, and a result that names a citation or an arrest needs no link: the record may not be written yet.
+    /// </summary>
+    private static void EnsureResultAgrees(FieldContactStopData? answers, string linkedType)
+    {
+        if (StopDataCodes.FindResult(answers?.Result) is not { } result)
+            return;
+        if (linkedType == InvolvementOwnerTypes.Citation && !result.IncludesCitation)
+            throw new DomainException(StopResultCode, Contradiction(result, "a citation"));
+        if (linkedType == InvolvementOwnerTypes.Arrest && !result.IncludesArrest)
+            throw new DomainException(StopResultCode, Contradiction(result, "an arrest"));
+    }
+
+    private static string Contradiction(StopResult result, string record) =>
+        $"The result of the stop is \"{result.Label}\". A stop linked to {record} has a result that includes {record}: change the result, or leave out the link.";
 
     /// <summary>
     /// Records that the save changed the contact's officers of record (A6), whose rows are kept beside it: a new content
@@ -328,7 +414,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     }
 
     /// <summary>
-    /// Ties the contact to an incident, arrest or citation (D8), under the caller's lock. The other record is not changed.
+    /// Ties the contact to an incident, arrest or citation (D8), under the caller's lock. The other record is not changed. A
+    /// citation or an arrest that contradicts the stop's result is refused (A8).
     /// </summary>
     /// <param name="recordType">One of <see cref="FieldContactLink.RecordTypes"/>.</param>
     /// <param name="reason">Why, where the caller has to say (a link after the review); kept on the audit row.</param>
@@ -345,6 +432,7 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
             return false;
         if (_links.Count >= MaxLinks)
             throw Invalid($"A contact is linked to at most {MaxLinks} records.");
+        EnsureResultAgrees(StopData, recordType);
 
         _links.Add(new FieldContactLink(Id, recordType, recordId, _clock.UtcNow, context.UserId));
         MarkContentChanged();
@@ -405,29 +493,52 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     public bool IsAuthor(Guid userId) => userId != Guid.Empty && CreatedBy == userId;
 
     /// <summary>
-    /// Everything still missing before the contact may be submitted (D7), each as one sentence; empty when it is complete. The
-    /// stop's own answers are roadmap 1.17 PR 5's, and until then a stop is asked its reason as every kind is (A7 a).
+    /// Everything still missing before the contact may be submitted (D7), each as one sentence; empty when it is complete. A
+    /// stop in a state that asks for stop data answers all of it, and its reason is one of those answers, so the contact's own
+    /// is not asked (A7 a); in any other state a stop is asked its reason as every kind is.
     /// </summary>
     public IReadOnlyList<string> MissingForSubmit(FieldContactSubmitRules rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
+        var isStop = Kind == FieldContactKind.MotorVehicleStop;
+        var stopCodes = isStop ? rules.StopCodes : null;
         var missing = new List<string>();
-        if (ReasonId is null)
+        if (ReasonId is null && stopCodes is null)
             missing.Add("Give the reason for the contact.");
         // A linked citation states the violation a stop was made for; an arrest says what was found, not why (A7 b).
-        var citationIsBasis = Kind == FieldContactKind.MotorVehicleStop
-                              && _links.Any(l => l.RecordType == InvolvementOwnerTypes.Citation
-                                                 && rules.DeletedCitations?.Contains(l.RecordId) != true);
+        var citationIsBasis = isStop && LiveLinks(rules).Any(l => l.RecordType == InvolvementOwnerTypes.Citation);
         if (LegalBasis is null && !citationIsBasis
             && (Kind is FieldContactKind.Detention or FieldContactKind.MotorVehicleStop || rules.BasisRequiredKinds.Contains(Kind)))
-            missing.Add(Kind == FieldContactKind.MotorVehicleStop
+            missing.Add(isStop
                 ? "Give the legal basis for the stop, or link the citation it led to."
                 : "Give the legal basis for the contact.");
-        if (Kind == FieldContactKind.MotorVehicleStop
+        if (isStop
             && !_persons.Any(p => p.Role == FieldContactPersonRole.Driver && p.InVehicleLineId is { } line && _vehicles.Any(v => v.Id == line)))
             missing.Add("A stop needs the vehicle and its driver.");
-        if (_actions.Any(a => a.Basis is null && rules.ActionsNeedingBasis.Contains(a.ActionId)))
-            missing.Add("Give the basis for each frisk and search.");
+
+        // The stop data's reason for a search says enough unless it is probable cause, so such a search action needs no text (A7 b).
+        var searchIsExplained = stopCodes?.SearchReason(StopData?.SearchReason) is { NeedsTypedBasis: false };
+        if (_actions.Any(a => a.Basis is null && rules.ActionsNeedingBasis.Contains(a.ActionId)
+                              && !(searchIsExplained && rules.SearchActions.Contains(a.ActionId))))
+            missing.Add(searchIsExplained ? "Give the basis for each frisk." : "Give the basis for each frisk and search.");
+        if (stopCodes is not null)
+            missing.AddRange(MissingStopData(stopCodes, rules));
+        return missing;
+    }
+
+    private IEnumerable<string> MissingStopData(StopDataCodes codes, FieldContactSubmitRules rules)
+    {
+        if (StopData is not { } answers)
+            return ["Record the stop data."];
+        var missing = answers.Missing(codes, rules.LinkedArrestHasCharges).ToList();
+        var searches = _actions.Where(a => rules.SearchActions.Contains(a.ActionId)).ToList();
+        if (answers.Searched == false && searches.Count > 0)
+            missing.Add("The actions list a search and the stop data says none was made. Correct one of them.");
+        // In the officer's own words whatever else is linked: a citation says why the vehicle was stopped, not this (A7 b).
+        if (LegalBasis is null && codes.SearchReason(answers.SearchReason)?.NeedsTypedBasis == true && searches.All(a => a.Basis is null))
+            missing.Add("Say in the legal basis what gave probable cause for the search.");
+        if (LegalBasis is null && answers.ForceUsed == true)
+            missing.Add("Say in the legal basis why force was used.");
         return missing;
     }
 

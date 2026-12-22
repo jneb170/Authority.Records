@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -117,7 +118,14 @@ internal static class CitationIssueReadiness
             .FirstOrDefaultAsync(cancellationToken);
 
         // A citation outside the filters has nothing the rule can count.
-        return row?.ToFacts() ?? new CitationIssueFacts(false, false, false, false, false, false, null);
+        if (row is null)
+            return new CitationIssueFacts(false, false, false, false, false, false, null);
+        // Beside the projection: a stop counts whatever the reader may see of it, and that read switches a query's filters off.
+        return row.ToFacts() with
+        {
+            HasStopData = citation.FromMotorVehicleStop == false
+                || await StopRecords.IsRecordedAsync(db, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken),
+        };
     }
 
     /// <summary>The agency's citation-issue settings, falling back to the recommended defaults.</summary>
@@ -131,7 +139,9 @@ internal static class CitationIssueReadiness
         // The catalog keeps the days at or above the state's legal floor, even for a value stored before the floor was enforced.
         return new CitationIssuePolicy(
             required, settings.EffectiveInt(ConfigurationKeys.CitationMinimumDaysToAppearance), settings.State.CitationMinimumWaivedOnEarlierHearingDemand,
-            settings.State.HasCitationRaceOrEthnicityList);
+            settings.State.HasCitationRaceOrEthnicityList,
+            RecordsStopData: required.Contains(CitationIssueRequirements.StopData)
+                && await StopRecords.AreKeptAsync(db, agencyId, settings, cancellationToken));
     }
 }
 

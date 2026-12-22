@@ -43,6 +43,54 @@ public sealed class ReportPersonSnapshot
     {
     }
 
+    /// <summary>
+    /// The person as a citation's own copy of its defendant has them, for a stop recorded from it with no name record to copy
+    /// (roadmap 1.17, A5).
+    /// </summary>
+    public static ReportPersonSnapshot Of(CitationNameSnapshot s, Guid capturedByUserId)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        return Copied(s.NameType, s.LastOrBusinessName, (s.FirstName, s.MiddleName, s.SuffixId), (s.SexId, s.RaceId, s.EthnicityId, s.DateOfBirth),
+            (s.HeightInches, s.WeightLbs, s.HairColorId, s.EyeColorId), s.PrimaryLocationAddress, (s.PrimaryPhone, s.PrimaryPhoneExtension),
+            s.SourceNameRecordNumber, capturedByUserId);
+    }
+
+    /// <summary>As <see cref="Of(CitationNameSnapshot, Guid)"/>, from an arrest's copy of its arrestee.</summary>
+    public static ReportPersonSnapshot Of(ArrestNameSnapshot s, Guid capturedByUserId)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        return Copied(s.NameType, s.LastOrBusinessName, (s.FirstName, s.MiddleName, s.SuffixId), (s.SexId, s.RaceId, s.EthnicityId, s.DateOfBirth),
+            (s.HeightInches, s.WeightLbs, s.HairColorId, s.EyeColorId), s.PrimaryLocationAddress, (s.PrimaryPhone, s.PrimaryPhoneExtension),
+            s.SourceNameRecordNumber, capturedByUserId);
+    }
+
+    /// <summary>A copy of a copy: the name record's number is what that one kept, 0 when it was typed with none.</summary>
+    private static ReportPersonSnapshot Copied(
+        string nameType, string last, (string? First, string? Middle, Guid? Suffix) name, (Guid? Sex, Guid? Race, Guid? Ethnicity, DateTime? Born) person,
+        (int? Height, int? Weight, Guid? Hair, Guid? Eyes) looks, string? address, (string? Number, string? Extension) phone, long? sourceRecordNumber,
+        Guid capturedByUserId) => new()
+        {
+            NameType = nameType,
+            LastOrBusinessName = last,
+            FirstName = name.First,
+            MiddleName = name.Middle,
+            SuffixId = name.Suffix,
+            SexId = person.Sex,
+            RaceId = person.Race,
+            EthnicityId = person.Ethnicity,
+            DateOfBirth = person.Born?.Date,
+            HeightInches = looks.Height,
+            WeightLbs = looks.Weight,
+            HairColorId = looks.Hair,
+            EyeColorId = looks.Eyes,
+            Address = string.IsNullOrWhiteSpace(address) ? null : address.Trim(),
+            Phone = phone.Number,
+            PhoneExtension = phone.Extension,
+            SourceNameRecordNumber = sourceRecordNumber ?? 0,
+            CapturedAtUtc = DateTime.UtcNow,
+            CapturedByUserId = capturedByUserId
+        };
+
     /// <summary>Copies a name record as it is now. <paramref name="address"/> is the primary address, formatted.</summary>
     public static ReportPersonSnapshot Of(Name name, string? address, Guid capturedByUserId)
     {

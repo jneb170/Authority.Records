@@ -438,6 +438,31 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <summary>
+        /// Whether the citation came from a motor vehicle stop (roadmap 1.17, amendment A4), asked where the state has stop data
+        /// recorded; null while nobody answered, as on every citation made before it was asked. It says that a stop's data is due,
+        /// and is no part of the printed citation.
+        /// </summary>
+        public bool? FromMotorVehicleStop { get; private set; }
+
+        /// <summary>
+        /// Answers <see cref="FromMotorVehicleStop"/>, under the citation's own edit rules. An answer can be corrected, not taken back.
+        /// </summary>
+        /// <returns>False when the citation already says so.</returns>
+        public bool AnswerFromMotorVehicleStop(bool answer, IModificationContext context)
+        {
+            EnsureCanModify(context);
+            if (Status != RecordStatus.Draft || IsIssued)
+                EnsureUserOwnsLock(context.UserId);
+            if (FromMotorVehicleStop == answer)
+                return false;
+
+            var previous = FromMotorVehicleStop;
+            FromMotorVehicleStop = answer;
+            AddDomainEvent(new CitationMotorVehicleStopAnsweredDomainEvent(Id, answer, previous, context.UserId));
+            return true;
+        }
+
+        /// <summary>
         /// The citation's edit rules for its attachments (roadmap 1.8, D6), as an arrest's: free on a draft no one else holds,
         /// the editor's lock afterwards. Whether a closed, archived, void or deleted citation takes any is the caller's to
         /// refuse first: none does, whatever the editor may override.
