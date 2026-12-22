@@ -62,6 +62,9 @@ public sealed record EvidenceLocationRef(Guid Id, string Path);
 /// </summary>
 public sealed record EvidencePlace(Guid Id, string Path, bool IsTemporary, bool IsActive)
 {
+    /// <summary>What stands between two levels of a path.</summary>
+    public const string PathSeparator = " / ";
+
     /// <summary>
     /// <paramref name="location"/> with its path: the code and name of each location from the top of the tree down to it
     /// (<paramref name="ancestors"/> are the locations above it, in any order).
@@ -77,7 +80,7 @@ public sealed record EvidencePlace(Guid Id, string Path, bool IsTemporary, bool 
                 ? level
                 : throw new ArgumentException("Every location above this one is needed for its path.", nameof(ancestors)))
             .Select(level => $"{level.Code} {level.Name}");
-        return new EvidencePlace(location.Id, string.Join(" / ", levels), location.IsTemporary, location.IsActive);
+        return new EvidencePlace(location.Id, string.Join(PathSeparator, levels), location.IsTemporary, location.IsActive);
     }
 
     public EvidenceLocationRef Ref => new(Id, Path);
