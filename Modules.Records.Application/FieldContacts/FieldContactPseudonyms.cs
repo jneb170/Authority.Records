@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.FieldContacts;
@@ -23,6 +24,12 @@ internal static class FieldContactPseudonyms
     /// </summary>
     public const string PeopleWithheldMessage =
         "Someone on this contact is a victim who has a pseudonym. Only a user who may see the victim's name can change which name records its people are linked to.";
+
+    /// <summary>The code of the refusal <see cref="TieHeldMessage"/>.</summary>
+    public const string TieHeldCode = "field-contact.pseudonym";
+
+    public const string TieHeldMessage =
+        "A victim on this incident has a pseudonym, which the contact shows because it is linked to it. Only a user who may see the victim's name can take the link away.";
 
     /// <summary>
     /// The incidents whose pseudonyms the contact is shown under: those it is linked to, whatever the caller can see. Not those
@@ -46,49 +53,56 @@ internal static class FieldContactPseudonyms
             person.Snapshot?.DateOfBirth);
 
     /// <summary>
+    /// Whether an incident's pseudonyms hold the contact's tie to it for the caller: they may not see the true names there, so
+    /// they may not take away what hides them here either (<see cref="TieHeldMessage"/>). Asked of the incident alone, so the
+    /// answer says nothing of who is on the contact.
+    /// </summary>
+    public static bool HoldsTie(ScreenPseudonyms pseudonyms, Guid incidentId) => !pseudonyms.For(incidentId).SeesTrueName;
+
+    /// <summary>Refuses to take away a tie to an incident that <see cref="HoldsTie"/>.</summary>
+    public static async Task EnsureMayUnlinkAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken)
+    {
+        if (HoldsTie(await ScreenPseudonyms.LoadAsync(db, user, [incidentId], cancellationToken), incidentId))
+            throw new DomainException(TieHeldCode, TieHeldMessage);
+    }
+
+    /// <summary>
     /// What a save keeps of a contact shown to the caller with a victim's details replaced. A text sent back as shown keeps what
     /// is stored, and a changed one is refused; a person hidden from them and sent back with no name record keeps it
-    /// (<paramref name="HiddenNameIds"/>); and nobody else on the contact is linked to another record.
+    /// (<see cref="HiddenNameIds"/>); and nobody else on the contact is linked to another record.
     /// </summary>
-    public sealed record Kept(FieldContactEntry Entry, IReadOnlySet<Guid> HiddenNameIds);
+    internal sealed class Kept(ScreenSubstitution screen, IReadOnlySet<Guid> hiddenNameIds)
+    {
+        /// <summary>For a contact that hides nothing from the caller, or one being made.</summary>
+        public static readonly Kept AsSent = new(ScreenSubstitution.Nothing, new HashSet<Guid>());
 
+        /// <summary>Name records on the contact that a pseudonym hides from the caller.</summary>
+        public IReadOnlySet<Guid> HiddenNameIds { get; } = hiddenNameIds;
+
+        /// <summary>The text to save for <paramref name="submitted"/>, where <paramref name="stored"/> is what the same line holds.</summary>
+        /// <param name="field">Its path in the entry, for a refusal.</param>
+        public string? Text(string? stored, string? submitted, string field) =>
+            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}");
+    }
+
+    /// <summary>What <paramref name="entry"/> may not change of what was hidden; refuses one that links someone to another record meanwhile.</summary>
     public static async Task<Kept> KeepHiddenAsync(
         IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, FieldContactEntry entry, CancellationToken cancellationToken)
     {
         var screen = await ForAsync(db, user, contact, cancellationToken);
         if (screen.IsNothing || screen.SeesTrueName)
-            return new Kept(entry, new HashSet<Guid>());
-
-        const string Details = nameof(UpdateFieldContactCommand.Details);
-        string? Text(string? stored, string? submitted, string field) =>
-            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{Details}.{field}");
-
+            return Kept.AsSent;
         var hidden = contact.Persons.Where(p => ShownAs(screen, p) is { Hide: true }).ToList();
         if (hidden.Count > 0)
             EnsurePeopleUnchanged(contact, hidden, entry);
-
-        return new Kept(entry with
-        {
-            LocationDetail = Text(contact.LocationDetail, entry.LocationDetail, nameof(entry.LocationDetail)),
-            LegalBasis = Text(contact.LegalBasis, entry.LegalBasis, nameof(entry.LegalBasis)),
-            Narrative = Text(contact.Narrative, entry.Narrative, nameof(entry.Narrative)),
-            Persons = entry.Persons.Select((p, i) => p with
-            {
-                DescriptionAtTime = Text(contact.Persons.FirstOrDefault(l => l.Id == p.LineId)?.DescriptionAtTime, p.DescriptionAtTime,
-                    $"{nameof(entry.Persons)}[{i}].{nameof(p.DescriptionAtTime)}"),
-            }).ToList(),
-            Vehicles = entry.Vehicles.Select((v, i) => v with
-            {
-                Description = Text(contact.Vehicles.FirstOrDefault(l => l.Id == v.LineId)?.Description, v.Description,
-                    $"{nameof(entry.Vehicles)}[{i}].{nameof(v.Description)}"),
-            }).ToList(),
-            Actions = entry.Actions.Select((a, i) => a with
-            {
-                Basis = Text(contact.Actions.FirstOrDefault(l => l.ActionId == a.ActionId)?.Basis, a.Basis,
-                    $"{nameof(entry.Actions)}[{i}].{nameof(a.Basis)}"),
-            }).ToList(),
-        }, hidden.Where(p => p.NameId is not null).Select(p => p.NameId!.Value).ToHashSet());
+        return new Kept(screen, hidden.Where(p => p.NameId is not null).Select(p => p.NameId!.Value).ToHashSet());
     }
+
+    /// <summary>Whether <paramref name="person"/> on the contact is hidden from the caller.</summary>
+    public static async Task<bool> HidesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, FieldContactPerson person, CancellationToken cancellationToken) =>
+        ShownAs(await ForAsync(db, user, contact, cancellationToken), person) is { Hide: true };
 
     /// <summary>Every name record sent is one the contact shows the caller, on the line it was on.</summary>
     private static void EnsurePeopleUnchanged(FieldContact contact, List<FieldContactPerson> hidden, FieldContactEntry entry)

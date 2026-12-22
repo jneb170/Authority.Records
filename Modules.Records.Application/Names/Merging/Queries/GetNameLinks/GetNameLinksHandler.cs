@@ -113,11 +113,21 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var onContacts = await _db.FieldContacts
             .AsNoTracking()
             .WhereVisibleTo(access)
-            .SelectMany(c => c.Persons, (c, p) => new { p.Id, p.NameId, p.Role, ContactId = c.Id, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes })
+            .SelectMany(c => c.Persons, (c, p) => new
+            {
+                p.Id, p.NameId, p.Role, ContactId = c.Id, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes,
+                First = p.Snapshot != null ? p.Snapshot.FirstName : null, Middle = p.Snapshot != null ? p.Snapshot.MiddleName : null,
+                Last = p.Snapshot != null ? p.Snapshot.LastOrBusinessName : null, Born = p.Snapshot != null ? p.Snapshot.DateOfBirth : null,
+            })
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
+        // By the copy the contact keeps of them too, as the contact's view asks: a duplicate of the victim's record is hidden there.
+        var copies = new Dictionary<Guid, (string? Name, DateTime? Born)>();
         foreach (var c in onContacts)
+        {
             onReport[c.Id] = (FieldContact.RecordType, c.ContactId);
+            copies[c.Id] = (ScreenSubstitution.PrintedName(c.First, c.Middle, c.Last), c.Born);
+        }
         links.AddRange(onContacts.Select(c => new NameLinkDto(
             NameLinkRecordTypes.FieldContactPerson, c.Id,
             $"{c.Role} on field contact {c.RecordNumber}",
@@ -233,7 +243,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             }
         }
 
-        return (await ScreenAsync(request.NameId, links, onReport, cancellationToken))
+        return (await ScreenAsync(request.NameId, links, onReport, copies, cancellationToken))
             .OrderByDescending(l => l.Date).ThenBy(l => l.Description).ToList();
     }
 
@@ -252,7 +262,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     /// it names no record, role or date, and cannot be moved. For one who may, the view is audited.
     /// </summary>
     private async Task<IReadOnlyList<NameLinkDto>> ScreenAsync(
-        Guid nameId, List<NameLinkDto> links, Dictionary<Guid, (string OwnerType, Guid OwnerId)> onReport, CancellationToken cancellationToken)
+        Guid nameId, List<NameLinkDto> links, Dictionary<Guid, (string OwnerType, Guid OwnerId)> onReport,
+        Dictionary<Guid, (string? Name, DateTime? Born)> copies, CancellationToken cancellationToken)
     {
         if (onReport.Count == 0)
             return links;
@@ -264,7 +275,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             return links;
         return links.Select(link =>
             onReport.TryGetValue(link.RecordId, out var owner)
-            && screen.For(incidentsOf[owner]).Person(nameId) is { Hide: true }
+            && copies.GetValueOrDefault(link.RecordId) is var copy
+            && screen.For(incidentsOf[owner]).Person(nameId, copy.Name, copy.Born) is { Hide: true }
                 ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }

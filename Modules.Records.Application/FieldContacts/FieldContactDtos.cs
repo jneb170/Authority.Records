@@ -274,8 +274,9 @@ public sealed record FieldContactActionDto(Guid ActionId, string Value, string L
 /// <param name="RecordType"><c>Incident</c>, <c>Arrest</c> or <c>Citation</c>.</param>
 /// <param name="RecordNumber">Null for a deleted record the reader may not see, whose tie is there only to be taken away.</param>
 /// <param name="Number">The record's own number, as printed on it.</param>
+/// <param name="HeldByPseudonym">A victim on the incident has a pseudonym and the reader may not see the true name, so the link is not theirs to take away.</param>
 public sealed record FieldContactLinkDto(
-    string RecordType, Guid RecordId, long? RecordNumber, string? Number, bool IsDeleted, DateTime LinkedAtUtc);
+    string RecordType, Guid RecordId, long? RecordNumber, string? Number, bool IsDeleted, DateTime LinkedAtUtc, bool HeldByPseudonym);
 
 /// <summary>
 /// What the caller may do with a contact as it stands (<c>FieldContactAuthority</c>). A step can still be refused for what it

@@ -13003,6 +13003,9 @@
       },
       "FieldContactLinkDto": {
         "properties": {
+          "heldByPseudonym": {
+            "type": "boolean"
+          },
           "isDeleted": {
             "type": "boolean"
           },
@@ -13037,7 +13040,8 @@
           "recordNumber",
           "number",
           "isDeleted",
-          "linkedAtUtc"
+          "linkedAtUtc",
+          "heldByPseudonym"
         ],
         "type": "object"
       },
@@ -56076,7 +56080,7 @@
     },
     "/api/v1/field-contacts/{id}/links/{recordType}/{recordId}": {
       "delete": {
-        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis. A tie to a record you cannot read is a 404, as none is.",
+        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym and you may not see the name (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.",
         "parameters": [
           {
             "in": "path",

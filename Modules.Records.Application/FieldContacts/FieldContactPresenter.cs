@@ -29,7 +29,9 @@ public sealed class FieldContactPresenter(
     internal async Task<FieldContactDto> ViewAsync(FieldContact contact, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, contact.AgencyId, cancellationToken);
-        var screen = await FieldContactPseudonyms.ForAsync(db, currentUser, contact, cancellationToken);
+        var incidents = FieldContactPseudonyms.IncidentsOf(contact);
+        var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken);
+        var screen = pseudonyms.For(incidents);
         var names = await FieldContactRules.ShownNamesAsync(db, contact, cancellationToken);
         var vehicles = await FieldContactRules.ShownVehiclesAsync(db, contact, cancellationToken);
         var place = await FieldContactRules.ShownPlaceAsync(db, contact.LocationId, cancellationToken);
@@ -77,7 +79,7 @@ public sealed class FieldContactPresenter(
                 return new FieldContactActionDto(a.ActionId, item.Value ?? string.Empty, item.Label ?? string.Empty, shown, shown != a.Basis);
             }).ToList(),
             Officers = officers.GetValueOrDefault(contact.Id) ?? [],
-            Links = await LinksOfAsync(contact, cancellationToken),
+            Links = await LinksOfAsync(contact, pseudonyms, cancellationToken),
             SubmittedAtUtc = contact.SubmittedAtUtc,
             SubmittedBy = UserName(contact.SubmittedByUserId),
             ReviewedAtUtc = contact.ReviewedAtUtc,
@@ -177,7 +179,8 @@ public sealed class FieldContactPresenter(
     /// The ties to records the caller can see (D8), or could were they not deleted: such a tie is theirs to take away, so it is
     /// there, with the record's number only for those who may see that type's deleted records (1.3 D30).
     /// </summary>
-    private async Task<IReadOnlyList<FieldContactLinkDto>> LinksOfAsync(FieldContact contact, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<FieldContactLinkDto>> LinksOfAsync(
+        FieldContact contact, ScreenPseudonyms pseudonyms, CancellationToken cancellationToken)
     {
         if (contact.Links.Count == 0)
             return [];
@@ -203,7 +206,8 @@ public sealed class FieldContactPresenter(
             var record = found[(l.RecordType, l.RecordId)];
             var numbered = !record.IsDeleted || db.Access.CanSeeDeletedOwner(l.RecordType);
             return new FieldContactLinkDto(l.RecordType, l.RecordId, numbered ? record.RecordNumber : null, numbered ? record.Number : null,
-                record.IsDeleted, l.LinkedAtUtc);
+                record.IsDeleted, l.LinkedAtUtc,
+                l.RecordType == InvolvementOwnerTypes.Incident && FieldContactPseudonyms.HoldsTie(pseudonyms, l.RecordId));
         }).ToList();
     }
 

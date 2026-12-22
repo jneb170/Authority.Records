@@ -91,7 +91,7 @@ internal static class DemoFieldContacts
                         Role = FieldContactPersonRole.Companion,
                         EstimatedAgeLow = 25,
                         EstimatedAgeHigh = 30,
-                        DescriptionAtTime = "Male, about 5'10\", red ball cap, white T-shirt. Declined to give his name.",
+                        DescriptionAtTime = "Male, about 5'10\", red ball cap, white T-shirt.",
                     },
                 ],
                 Actions =
@@ -107,7 +107,7 @@ internal static class DemoFieldContacts
                 ContactedAt = DaysAgo(4, 22, 20),
                 LocationId = await PlaceAsync("Haggard Park"),
                 LocationDetail = "Pavilion",
-                Narrative = "A teenager was sitting alone at the pavilion after posted hours. He gave only a first name and said his brother was on the way. " +
+                Narrative = "A teenager was sitting alone at the pavilion after posted hours. He said his brother was on the way. " +
                             "I waited with him until the brother arrived.",
                 Persons =
                 [

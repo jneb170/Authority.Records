@@ -221,7 +221,7 @@ public sealed class FieldContactListHandlers(
     private static IQueryable<FieldContactReadModel> AwaitingReview(IQueryable<FieldContactReadModel> contacts, AgencySettings settings)
     {
         var kinds = FieldContactRules.ReviewedKinds(settings).Select(k => k.ToString()).ToList();
-        return contacts.Where(c => c.ContactStatus == nameof(FieldContactStatus.Submitted) && c.ReviewedAtUtc == null && kinds.Contains(c.Kind));
+        return contacts.Where(c => !c.IsDeleted && c.ContactStatus == nameof(FieldContactStatus.Submitted) && c.ReviewedAtUtc == null && kinds.Contains(c.Kind));
     }
 
     private async Task<PagedResult<FieldContactListItemDto>> PageAsync(

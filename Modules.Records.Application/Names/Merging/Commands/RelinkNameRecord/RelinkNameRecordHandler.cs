@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Application.ProtectionOrders;
@@ -216,6 +217,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     .WhereVisibleTo(access)
                     .FirstOrDefaultAsync(c => c.Persons.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
                     ?? throw NotFound();
+                // A victim the contact shows this user by a pseudonym (1.27) is not theirs to move, and a right guess at their
+                // name record is answered as a wrong one.
+                if (await FieldContactPseudonyms.HidesAsync(_db, _currentUser, contact, contact.Persons.Single(p => p.Id == request.RecordId), cancellationToken))
+                    throw NotFound();
                 await RecordScopeCheck.EnsureCoversAsync(
                     _db, Permissions.FieldContactWrite, [RecordTarget.FieldContact(contact.Id)], cancellationToken);
                 if (target.NameType == NameTypes.Business)

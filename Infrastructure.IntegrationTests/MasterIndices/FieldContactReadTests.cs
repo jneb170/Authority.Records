@@ -1,6 +1,9 @@
 using FluentValidation;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Exceptions;
@@ -10,6 +13,7 @@ using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -29,6 +33,17 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class FieldContactReadTests : FieldContactHarness
 {
+    private readonly CapturingAuditWriter _audit = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IAuditWriter>(_audit);
+    }
+
+    /// <summary>What the request's last row in the audit trail names.</summary>
+    private IReadOnlyList<AuditSubject> LastRowNames(string requestName) => _audit.Entries.Last(e => e.RequestName == requestName).Subjects;
+
     private static HashSet<string> Without(string role, params string[] permissions) => [.. RolePermissions.For(role).Except(permissions)];
     private static HashSet<string> With(string role, params string[] permissions) => [.. RolePermissions.For(role), .. permissions];
     private static HashSet<string> OfficerWithout(params string[] permissions) => Without(RoleNames.Officer, permissions);
@@ -197,32 +212,46 @@ public sealed class FieldContactReadTests : FieldContactHarness
             Assert.Equal((change, reason, submit, review, giveBack, delete, false),
                 (steps.Change.Allowed, steps.Change.NeedsReason, steps.Submit, steps.Review, steps.Return, steps.Delete, steps.Restore));
         }
+        var (no, free, withReason) = (FieldContactStepDto.No, new FieldContactStepDto(true, false), new FieldContactStepDto(true, true));
+        async Task TiesAsync(Guid id, bool nameOfficer, FieldContactStepDto incident, FieldContactStepDto paperwork)
+        {
+            var steps = (await ViewAsync(id)).Steps;
+            Assert.Equal((nameOfficer, incident, paperwork), (steps.NameReportingOfficer, steps.LinkIncident, steps.LinkCitationOrArrest));
+        }
 
         var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, Basis));
         await StepsAsync(contact.Id, change: true, reason: false, submit: true, review: false, giveBack: false, delete: false);
+        await TiesAsync(contact.Id, nameOfficer: false, incident: free, paperwork: free);
         As(Colleague);
         await StepsAsync(contact.Id, false, false, false, false, false, false);
+        await TiesAsync(contact.Id, false, no, no);
         As(Analyst);
         await StepsAsync(contact.Id, false, false, false, false, false, false);
         As(Supervisor);
         await StepsAsync(contact.Id, true, false, true, false, false, true);
+        await TiesAsync(contact.Id, true, withReason, withReason);
 
         As(Officer);
         await WithLockAsync(contact.Id, () => Send(new SubmitFieldContactCommand(contact.Id)));
         await StepsAsync(contact.Id, true, false, false, false, false, false);
+        await TiesAsync(contact.Id, false, no, free); // the paperwork a stop leads to is often written after it (A5)
         As(Supervisor);
         await StepsAsync(contact.Id, false, false, false, true, true, true);
+        await TiesAsync(contact.Id, false, withReason, withReason);
 
         await WithLockAsync(contact.Id, () => Send(new ReviewFieldContactCommand(contact.Id)));
         await StepsAsync(contact.Id, true, true, false, false, true, true);
+        await TiesAsync(contact.Id, true, withReason, withReason);
         As(Officer);
         await StepsAsync(contact.Id, false, false, false, false, false, false);
+        await TiesAsync(contact.Id, false, no, no);
 
         // A supervisor's own submitted contact is another reviewer's to review.
         As(SecondSupervisor);
         var own = await CreateAsync(await EntryAsync(FieldContactKind.Detention, Basis));
         await WithLockAsync(own.Id, () => Send(new SubmitFieldContactCommand(own.Id)));
         await StepsAsync(own.Id, true, false, false, false, true, true);
+        await TiesAsync(own.Id, false, withReason, free);
     }
 
     [Fact]
@@ -351,6 +380,17 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.Equal((true, "Entered twice", "Sam Sergeant"), (view.IsDeleted, view.DeleteReason, view.DeletedBy));
         Assert.Equal((false, false, false), (view.Steps.Change.Allowed, view.Steps.Submit, view.Steps.Review));
         Assert.True(view.Steps.Restore);
+
+        // One deleted while it waited for a review waits no longer, in any answer.
+        As(Officer);
+        var waited = await SubmittedAsync(await EntryAsync(FieldContactKind.Detention, Basis));
+        As(Supervisor);
+        Assert.Equal([waited.Id], await ListedAsync(new(AwaitingReviewOnly: true)));
+        await Send(new SoftDeleteFieldContactCommand(waited.Id, "Entered twice"));
+        Assert.False((await ViewAsync(waited.Id)).AwaitsReview);
+        Assert.All((await Send(new GetFieldContactsPageQuery(DeletedOnly: true))).Items, i => Assert.False(i.AwaitsReview));
+        Assert.Empty(await ListedAsync(new(AwaitingReviewOnly: true, DeletedOnly: true)));
+        Assert.Empty(await QueueAsync());
 
         As(Officer);
         Assert.Empty(await ListedAsync(new(DeletedOnly: true)));
@@ -510,6 +550,27 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.Equal("Incident not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => OnRecordAsync(InvolvementOwnerTypes.Incident, incident))).Message);
     }
 
+    [Fact]
+    public async Task The_trail_says_which_contacts_each_answer_showed_and_on_which_report()
+    {
+        var incident = await CreateIncidentAsync();
+        var linked = await SubmittedAsync(await EntryAsync(FieldContactKind.Detention, Basis));
+        var other = await CreateAsync();
+        As(Supervisor);
+        await LinkAsync(linked.Id, InvolvementOwnerTypes.Incident, incident, "Same call");
+        AuditSubject Contact(Guid id) => AuditSubject.ById(AuditSubjects.FieldContact, id);
+
+        await ListedAsync();
+        Assert.Equal(new[] { Contact(linked.Id), Contact(other.Id) }.ToHashSet(), LastRowNames(nameof(GetFieldContactsPageQuery)).ToHashSet());
+        await QueueAsync();
+        Assert.Equal([Contact(linked.Id)], LastRowNames(nameof(GetFieldContactReviewQueueQuery)));
+        await OnRecordAsync(InvolvementOwnerTypes.Incident, incident);
+        Assert.Equal(new[] { AuditSubject.ById(AuditSubjects.Incident, incident), Contact(linked.Id) }.ToHashSet(),
+            LastRowNames(nameof(GetFieldContactsOnRecordQuery)).ToHashSet());
+        await ViewAsync(other.Id);
+        Assert.Equal([Contact(other.Id)], LastRowNames(nameof(GetFieldContactByIdQuery)));
+    }
+
     // ---- Merging names ----
 
     [Fact]
@@ -543,7 +604,7 @@ public sealed class FieldContactReadTests : FieldContactHarness
 
     /// <summary>
     /// The officer's contact with a victim who has the pseudonym A.B. on a linked incident, first on it and named in each text,
-    /// and someone else.
+    /// and someone else, with a vehicle.
     /// </summary>
     private async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync()
     {
@@ -558,9 +619,11 @@ public sealed class FieldContactReadTests : FieldContactHarness
         As(Officer);
         var other = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));
         var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Alma Pseudovictim pointed him out",
-            Named(victim) with { DescriptionAtTime = "Alma Pseudovictim, red coat" }, Named(other, FieldContactPersonRole.Companion)) with
+            Named(victim) with { DescriptionAtTime = "Alma Pseudovictim, red coat" },
+            Named(other, FieldContactPersonRole.Companion) with { DescriptionAtTime = "Husband of Alma Pseudovictim" }) with
         {
             Narrative = "Spoke with Alma Pseudovictim about it", LocationDetail = "Porch",
+            Vehicles = [new FieldContactVehicleEntry { VehicleId = await VehicleAsync(), Description = "Alma Pseudovictim drives it" }],
         });
         await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
         return (contact.Id, incident, victim, other, pseudonym);
@@ -569,7 +632,7 @@ public sealed class FieldContactReadTests : FieldContactHarness
     [Fact]
     public async Task A_victim_with_a_pseudonym_on_a_linked_incident_is_shown_by_it_on_every_surface()
     {
-        var (contact, incident, victim, other, _) = await VictimAsync();
+        var (contact, incident, victim, other, pseudonym) = await VictimAsync();
 
         ActWith(OfficerWithout(Permissions.RecordsPseudonym));
         var view = await ViewAsync(contact);
@@ -596,6 +659,63 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.False(view.TextWithheld);
         row = Assert.Single((await Send(new GetFieldContactsPageQuery())).Items);
         Assert.Equal(("Pseudovictim, Alma", "A.B.", false), (row.Person!.Name, row.Person.Pseudonym, row.Person.NameWithheld));
+        await OnRecordAsync(InvolvementOwnerTypes.Incident, incident);
+        // The trail says whose protected name each of the three showed.
+        foreach (var request in new[] { nameof(GetFieldContactByIdQuery), nameof(GetFieldContactsPageQuery), nameof(GetFieldContactsOnRecordQuery) })
+            Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonym), LastRowNames(request));
+    }
+
+    [Fact]
+    public async Task A_duplicate_of_the_victims_record_is_withheld_as_the_contact_withholds_it()
+    {
+        var (_, incident, _, _, _) = await VictimAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20));
+        var contact = await CreateAsync(Named(duplicate));
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        Assert.True((await ViewAsync(contact.Id)).Persons[0].NameWithheld);
+        Assert.Empty(await ContactLinksAsync(duplicate));
+        ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
+        Assert.NotEqual(Guid.Empty, Assert.Single(await ContactLinksAsync(duplicate)).RecordId);
+    }
+
+    /// <summary>
+    /// The tie is what screens the contact, so whoever is shown the pseudonym cannot take it away and read the name; nor can they
+    /// ask about the hidden line by moving it.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_is_shown_the_pseudonym_neither_unlinks_the_incident_nor_moves_the_hidden_person()
+    {
+        var (contact, incident, victim, other, _) = await VictimAsync();
+        var elsewhere = await CreateIncidentAsync();
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, elsewhere);
+        Task<FieldContactSavedDto> UnlinkAsync(Guid from, string? reason = null) =>
+            WithLockAsync(contact, () => Send(new UnlinkFieldContactCommand(contact, InvolvementOwnerTypes.Incident, from, reason)));
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        Assert.Equal([(incident, true), (elsewhere, false)], (await ViewAsync(contact)).Links.Select(l => (l.RecordId, l.HeldByPseudonym)));
+        var refused = await RefusedAsync(FieldContactPseudonyms.TieHeldCode, () => UnlinkAsync(incident));
+        Assert.DoesNotContain("Alma", refused.Message);
+        await UnlinkAsync(elsewhere);
+        var view = await ViewAsync(contact);
+        Assert.True(view.Persons[0].NameWithheld);
+
+        // A right guess at the hidden person is answered as a wrong one, and moves nobody.
+        var stranger = await CreateNameAsync("Wrong", "Guess", dob: new DateTime(1970, 1, 1));
+        ActWith(new HashSet<string>(OfficerWithout(Permissions.RecordsPseudonym)) { Permissions.NameMerge });
+        var answers = new List<string>();
+        foreach (var (guess, to) in new[] { (victim, other), (victim, stranger), (stranger, other) })
+            answers.Add((await Assert.ThrowsAnyAsync<Exception>(() => Send(new RelinkNameRecordCommand(
+                NameLinkRecordTypes.FieldContactPerson, view.Persons[0].LineId, guess, to, "Wrong person linked")))).Message);
+        Assert.Single(answers.Distinct());
+        Assert.Equal((Guid?)victim, (await StoredAsync(contact)).Persons.Single(p => p.Sequence == 1).NameId);
+
+        // Whoever may see the name takes the tie away, as before.
+        ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
+        Assert.False(Assert.Single((await ViewAsync(contact)).Links).HeldByPseudonym);
+        await UnlinkAsync(incident);
+        Assert.Empty((await ViewAsync(contact)).Links);
     }
 
     [Fact]
@@ -618,6 +738,26 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.Equal("Details.Narrative", Assert.Single(refused.Errors).PropertyName);
         Assert.DoesNotContain("Alma", refused.Message);
 
+        // Nor is one on a line sent without its id, which its record finds: what is held is kept, and a rewrite refused.
+        FieldContactEntry WithoutLines(string? person = null, string? vehicle = null)
+        {
+            var sent = SentBack(view);
+            return sent with
+            {
+                Persons = [sent.Persons[0], sent.Persons[1] with { LineId = null, DescriptionAtTime = person ?? sent.Persons[1].DescriptionAtTime }],
+                Vehicles = [sent.Vehicles[0] with { LineId = null, Description = vehicle ?? sent.Vehicles[0].Description }],
+            };
+        }
+        Assert.Equal(("Husband of [A.B.]", "[A.B.] drives it"), (view.Persons[1].DescriptionAtTime, view.Vehicles[0].Description));
+        await SaveAsync(contact, WithoutLines());
+        after = await StoredAsync(contact);
+        Assert.Equal(("Husband of Alma Pseudovictim", "Alma Pseudovictim drives it"),
+            (after.Persons.Single(p => p.Sequence == 2).DescriptionAtTime, Assert.Single(after.Vehicles).Description));
+        refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(contact, WithoutLines(person: "Red cap")));
+        Assert.Equal("Details.Persons[1].DescriptionAtTime", Assert.Single(refused.Errors).PropertyName);
+        refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(contact, WithoutLines(vehicle: "Dented door")));
+        Assert.Equal("Details.Vehicles[0].Description", Assert.Single(refused.Errors).PropertyName);
+
         // Nor is anyone linked to another record meanwhile: a guess at the victim and a wrong name are the same answer.
         var stranger = await CreateNameAsync("Wrong", "Guess", dob: new DateTime(1970, 1, 1));
         var messages = new List<string>();
@@ -639,6 +779,9 @@ public sealed class FieldContactReadTests : FieldContactHarness
         As(Supervisor);
         ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
         await Send(new WithdrawVictimPseudonymCommand(pseudonym, null, "The victim withdrew the request."));
+        // That moved the contact's version, and is no part in the contact: a restriction of it later is not theirs to see past.
+        await using (var db = CreateDb())
+            Assert.Equal([Officer], (await db.RecordAccessGrants.IgnoreQueryFilters().Where(g => g.RecordId == contact).Select(g => g.UserId).ToListAsync()).Distinct());
         As(Officer);
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => WithLockAsync(contact,
             () => Send(new UpdateFieldContactCommand(contact, SentBack(form), null, form.Version))));

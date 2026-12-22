@@ -101,7 +101,8 @@ public static class FieldContactApiEndpoints
         contacts.MapDelete("/{id:guid}/links/{recordType}/{recordId:guid}", UnlinkAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Take away a tie to an incident, arrest or citation (requires the lock)")
             .WithDescription("recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. "
-                + "Refused where a submitted stop has the citation for its legal basis. A tie to a record you cannot read is a 404, as none is.");
+                + "Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym "
+                + "and you may not see the name (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.");
 
         contacts.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete a field contact entered in error, with the reason (it can be restored)")

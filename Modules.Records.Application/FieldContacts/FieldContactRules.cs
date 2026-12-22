@@ -74,9 +74,9 @@ internal static class FieldContactRules
         AwaitsReview(contact, settings),
         contact.ContentVersion);
 
-    /// <summary>Submitted, not reviewed, and of the kinds the agency sends to its reviewers (D11).</summary>
+    /// <summary>Submitted, not reviewed or deleted, and of the kinds the agency sends to its reviewers (D11).</summary>
     public static bool AwaitsReview(FieldContact contact, AgencySettings settings) =>
-        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null } && ReviewedKinds(settings).Contains(contact.Kind);
+        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null, IsDeleted: false } && ReviewedKinds(settings).Contains(contact.Kind);
 
     /// <summary>The kinds whose submitted contacts wait for a reviewer in the agency.</summary>
     public static IReadOnlyList<FieldContactKind> ReviewedKinds(AgencySettings settings)
@@ -117,11 +117,12 @@ internal static class FieldContactRules
     /// find, taken as its record is now; one the contact already holds is kept as it is, with the copy taken then, even when
     /// its record is hidden from the caller. A picklist value already on the contact is accepted though since switched off.
     /// </summary>
-    /// <param name="hiddenNames">Name records on the contact that a victim's pseudonym hides from the caller besides (<see cref="FieldContactPseudonyms"/>).</param>
+    /// <param name="kept">What a victim's pseudonym on a linked incident hid from the caller, which the save keeps; null for a new contact.</param>
     public static async Task<FieldContactDetails> ResolveAsync(
         IApplicationDbContext db, ITenantProvider tenant, AgencySettings settings, FieldContactEntry entry, FieldContact? existing,
-        CancellationToken cancellationToken, IReadOnlySet<Guid>? hiddenNames = null)
+        CancellationToken cancellationToken, FieldContactPseudonyms.Kept? kept = null)
     {
+        kept ??= FieldContactPseudonyms.Kept.AsSent;
         await EnsureListedAsync(db, tenant.GetAgencyId(), entry, existing, cancellationToken);
         return new FieldContactDetails
         {
@@ -130,12 +131,16 @@ internal static class FieldContactRules
             ContactedAt = ContactedAt(entry, existing, settings),
             EndedAtUtc = entry.EndedAt?.UtcDateTime,
             LocationId = await PlaceAsync(db, entry.LocationId, existing?.LocationId, cancellationToken),
-            LocationDetail = entry.LocationDetail,
-            LegalBasis = entry.LegalBasis,
-            Narrative = entry.Narrative,
-            Persons = await PersonsAsync(db, tenant, entry.Persons, existing, hiddenNames, cancellationToken),
-            Vehicles = await VehiclesAsync(db, tenant, entry.Vehicles, existing, cancellationToken),
-            Actions = entry.Actions,
+            LocationDetail = kept.Text(existing?.LocationDetail, entry.LocationDetail, nameof(entry.LocationDetail)),
+            LegalBasis = kept.Text(existing?.LegalBasis, entry.LegalBasis, nameof(entry.LegalBasis)),
+            Narrative = kept.Text(existing?.Narrative, entry.Narrative, nameof(entry.Narrative)),
+            Persons = await PersonsAsync(db, tenant, entry.Persons, existing, kept, cancellationToken),
+            Vehicles = await VehiclesAsync(db, tenant, entry.Vehicles, existing, kept, cancellationToken),
+            Actions = entry.Actions.Select((a, i) => a with
+            {
+                Basis = kept.Text(existing?.Actions.FirstOrDefault(l => l.ActionId == a.ActionId)?.Basis, a.Basis,
+                    $"{nameof(entry.Actions)}[{i}].{nameof(a.Basis)}"),
+            }).ToList(),
         };
     }
 
@@ -200,12 +205,11 @@ internal static class FieldContactRules
     /// </summary>
     private static async Task<IReadOnlyList<FieldContactPersonInput>> PersonsAsync(
         IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactPersonEntry> entries, FieldContact? existing,
-        IReadOnlySet<Guid>? hidden, CancellationToken cancellationToken)
+        FieldContactPseudonyms.Kept kept, CancellationToken cancellationToken)
     {
         var lines = existing?.Persons ?? [];
         var shown = existing is null ? [] : await ShownNamesAsync(db, existing, cancellationToken);
-        if (hidden is not null)
-            shown.ExceptWith(hidden);
+        shown.ExceptWith(kept.HiddenNameIds);
         var claimed = entries.Where(e => e.LineId is not null).Select(e => e.LineId!.Value).ToHashSet();
 
         FieldContactPerson? Unclaimed(Guid nameId) => lines.FirstOrDefault(l => l.NameId == nameId && !claimed.Contains(l.Id));
@@ -256,7 +260,8 @@ internal static class FieldContactRules
                 Snapshot = copy,
                 EstimatedAgeLow = entry.EstimatedAgeLow,
                 EstimatedAgeHigh = entry.EstimatedAgeHigh,
-                DescriptionAtTime = entry.DescriptionAtTime,
+                DescriptionAtTime = kept.Text(line?.DescriptionAtTime, entry.DescriptionAtTime,
+                    $"{nameof(FieldContactEntry.Persons)}[{people.Count}].{nameof(entry.DescriptionAtTime)}"),
                 VehicleNumber = entry.VehicleNumber,
             });
         }
@@ -266,7 +271,7 @@ internal static class FieldContactRules
     /// <summary>The vehicles as the contact keeps them, by the rules <see cref="PersonsAsync"/> keeps the persons by.</summary>
     private static async Task<IReadOnlyList<FieldContactVehicleInput>> VehiclesAsync(
         IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactVehicleEntry> entries, FieldContact? existing,
-        CancellationToken cancellationToken)
+        FieldContactPseudonyms.Kept kept, CancellationToken cancellationToken)
     {
         var lines = existing?.Vehicles ?? [];
         var shown = existing is null ? [] : await ShownVehiclesAsync(db, existing, cancellationToken);
@@ -312,7 +317,8 @@ internal static class FieldContactRules
                 Snapshot = copy,
                 PlateNumber = entry.PlateNumber,
                 PlateStateCode = entry.PlateStateCode,
-                Description = entry.Description,
+                Description = kept.Text(line?.Description, entry.Description,
+                    $"{nameof(FieldContactEntry.Vehicles)}[{vehicles.Count}].{nameof(entry.Description)}"),
             });
         }
         return vehicles;

@@ -71,9 +71,8 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         authority.EnsureMayChange(request.Reason);
         var settings = await services.SettingsAsync(contact, cancellationToken);
         // What a victim's pseudonym on a linked incident hid from this caller comes back as they were shown it, and is kept (1.27).
-        var screened = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
-        var details = await FieldContactRules.ResolveAsync(
-            services.Db, services.Tenant, settings, screened.Entry, contact, cancellationToken, screened.HiddenNameIds);
+        var kept = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
+        var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken, kept);
 
         var changed = contact.Update(details, await services.RulesAsync(contact, settings, cancellationToken), request.Reason, services.Modification);
         if (request.Details.Officers is { } desired)
@@ -180,6 +179,8 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
             || !await IsVisibleAsync(request.RecordType, request.RecordId, cancellationToken, deletedOrNot: true))
             throw new DomainException(LinkNotFoundCode, "The contact is not linked to that record.");
         authority.EnsureMayLink(request.RecordType, request.Reason);
+        if (request.RecordType == InvolvementOwnerTypes.Incident)
+            await FieldContactPseudonyms.EnsureMayUnlinkAsync(services.Db, services.CurrentUser, request.RecordId, cancellationToken);
 
         var settings = await services.SettingsAsync(contact, cancellationToken);
         if (contact.RemoveLink(request.RecordType, request.RecordId,

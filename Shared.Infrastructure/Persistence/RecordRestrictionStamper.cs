@@ -164,10 +164,10 @@ internal static class RecordRestrictionStamper
                     touched.NoteUnitBefore(entry, citation.Id);
                     touched.AddNameIds(entry, nameof(Citation.DefendantNameId));
                     break;
-                // A field contact (roadmap 1.17, D18), and its people, vehicles, actions and links: owned rows of it, which can
-                // change without the contact's own row (whoever changes one took part in the contact).
+                // A field contact (roadmap 1.17, D18) and its owned rows: whoever changes one took part, not who only moves its version (1.27).
                 case FieldContact contact:
-                    touched.Add(RestrictableRecordTypes.FieldContact, contact.Id, hasUser && !OnlyTakesTheLock(db, entry, contact));
+                    touched.Add(RestrictableRecordTypes.FieldContact, contact.Id, hasUser && !OnlyTakesTheLock(db, entry, contact)
+                        && !(entry.State == EntityState.Modified && AuditInterceptor.IsConcurrencyOnlyChange(db.Entry<AggregateRoot>(contact))));
                     if (entry.State == EntityState.Added) touched.Created.Add(contact.Id);
                     touched.NoteUnitBefore(entry, contact.Id);
                     break;
