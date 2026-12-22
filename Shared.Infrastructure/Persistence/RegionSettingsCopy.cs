@@ -24,9 +24,9 @@ namespace Shared.Infrastructure.Persistence;
 /// <para>
 /// Unlike the other one-time steps, a failure stops the start (<see cref="OneTimeDataStep"/>, <c>required</c>). Every reader
 /// has moved to the rows, so starting without them would switch a region's close rules and name linking off with nobody told.
-/// A deploy then rolls back by itself, and nothing of the step is kept. What it cannot see is a change made on the previous
-/// image after it ran: that change is in the column alone, and is made again on its page. It takes the previous image on a
-/// database the step has marked: an image put back by hand, a restore that failed, or <c>deploy.sh rollback</c> after the
+/// A deploy then rolls back by itself, and nothing of the step is kept. What it cannot see is a change made after it ran on an
+/// image from before PR 4a: that change is in the column alone, and is made again on its page. It takes such an image on a
+/// database the step has marked: one put back by hand, a restore that failed, or <c>deploy.sh rollback</c> after the
 /// same release was deployed twice (its snapshot is then from after the copy). Any other rollback restores a database from
 /// before the copy, and the copy runs again with the next deploy.
 /// </para>
