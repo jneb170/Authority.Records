@@ -181,7 +181,8 @@ public sealed class CourtOrderTests
             .ToList();
         Assert.True(events.Count >= 3);
         // No date: one counted from the receipt by the kind's rule would say which kind of order it is.
-        string[] own = ["OrderId", "Year", "Number", "Status", "What", "From", "To"];
+        // Carrying out says the effect (what the order did, never its kind) and how many records it had (D31).
+        string[] own = ["OrderId", "Year", "Number", "Status", "What", "From", "To", "Effect", "LineCount"];
         string[] inherited = typeof(DomainEvent).GetProperties().Select(p => p.Name).ToArray();
         Assert.All(events, e => Assert.All(e.GetProperties().Select(p => p.Name), name => Assert.Contains(name, own.Concat(inherited))));
     }
@@ -529,6 +530,90 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.hold", Code(() => order.EnsureReadyToCarryOut(Today)));
         order.ReleaseHold();
         order.EnsureReadyToCarryOut(Today);
+    }
+
+    /// <summary>A confirmed, final order with one arrest to remove, and that line.</summary>
+    private static (CourtOrder Order, CourtOrderScopeLine Line) Ready()
+    {
+        var order = Scoped();
+        order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20) }, null, Today);
+        if (order.Status != CourtOrders.Scoped)
+            order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        return (order, Assert.Single(order.ScopeLines));
+    }
+
+    private static Dictionary<Guid, CourtOrderLineRemoval> Removed(CourtOrderScopeLine line, bool wasRestricted = false) =>
+        new() { [line.Id] = new CourtOrderLineRemoval(Guid.NewGuid(), wasRestricted) };
+
+    [Fact]
+    public void Carrying_out_marks_every_line_done_with_its_journal_entry_and_raises_one_event_that_names_no_record()
+    {
+        var (order, line) = Ready();
+        order.ClearDomainEvents();
+        var removals = Removed(line, wasRestricted: true);
+
+        order.CarryOut(order.ScopeVersion, Today, removals, filesToDelete: false, Supervisor, Now);
+
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.Equal((Now, Supervisor), (order.CarriedOutAtUtc, order.CarriedOutByUserId));
+        Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId, true), (line.DoneAtUtc, line.JournalEntryId, line.WasRestricted));
+        var said = Assert.IsType<CourtOrderCarriedOutDomainEvent>(Assert.Single(order.DomainEvents));
+        Assert.Equal((order.Id, order.Year, order.Number, CourtOrders.Remove, 1), (said.OrderId, said.Year, said.Number, said.Effect, said.LineCount));
+    }
+
+    [Fact]
+    public void An_order_with_files_left_to_delete_is_carried_out_only_when_the_last_is_gone_and_never_twice()
+    {
+        var (order, line) = Ready();
+        Assert.Equal("court-order.status", Code(order.FilesDeleted));
+        order.CarryOut(order.ScopeVersion, Today, Removed(line), filesToDelete: true, Supervisor, Now);
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+
+        // The records are gone: nothing about the order can be changed, held, taken back or done again meanwhile.
+        Assert.Equal("court-order.status", Code(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), false, Supervisor, Now)));
+        Assert.Equal("court-order.status", Code(() => order.EnsureReadyToCarryOut(Today)));
+        Assert.Equal("court-order.status", Code(() => order.Hold(CourtOrders.AppealPending, null, Clerk, Now)));
+        Assert.Equal("court-order.status", Code(() => order.RemoveScopeLine(line.Id)));
+        Assert.Equal("court-order.status", Code(order.ReopenScope));
+        Assert.Equal("court-order.status", Code(() => order.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0)));
+
+        order.FilesDeleted();
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.Equal("court-order.status", Code(order.FilesDeleted));
+    }
+
+    [Fact]
+    public void Nothing_is_carried_out_on_a_scope_that_changed_or_without_a_journal_entry_for_each_removed_record()
+    {
+        var (order, line) = Ready();
+        Assert.Equal("court-order.scope.stale", Code(() => order.CarryOut(Guid.NewGuid(), Today, Removed(line), false, Supervisor, Now)));
+        Assert.Throws<InvalidOperationException>(() =>
+            order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval>(), false, Supervisor, Now));
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        Assert.Equal("court-order.hold", Code(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), false, Supervisor, Now)));
+        order.ReleaseHold();
+        Assert.Equal("court-order.date",
+            Code(() => order.CarryOut(order.ScopeVersion, new DateOnly(2026, 11, 19), Removed(line), false, Supervisor, Now)));
+
+        Assert.Equal((CourtOrders.Confirmed, null, null), (order.Status, order.CarriedOutAtUtc, line.DoneAtUtc));
+        Assert.DoesNotContain(order.DomainEvents, e => e is CourtOrderCarriedOutDomainEvent);
+    }
+
+    [Fact]
+    public void A_record_retained_in_ordinary_use_is_done_with_no_journal_entry()
+    {
+        var order = Log();
+        order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20) }, null, Today);
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Retain, null, "The order keeps it: paragraph 4.", false, Clerk, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+
+        order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval>(), false, Supervisor, Now);
+
+        var line = Assert.Single(order.ScopeLines);
+        Assert.Equal((Now, null, false), (line.DoneAtUtc, line.JournalEntryId, line.WasRestricted));
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
     }
 
     [Theory]

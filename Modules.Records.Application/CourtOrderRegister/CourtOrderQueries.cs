@@ -415,7 +415,7 @@ public sealed class GetCourtOrderHandler(
                 && allReadable && (!closeRestsOnCandidates || undecided is null or 0),
             order.Matters.OrderBy(m => m.ArrestOrConductOn).ThenBy(m => m.Description).Select(m => new CourtOrderMatterDto(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
-            order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => readable.Contains(l.Id)
+            order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).Select(l => readable.Contains(l.Id)
                 ? new CourtOrderScopeLineDto(
                     l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,

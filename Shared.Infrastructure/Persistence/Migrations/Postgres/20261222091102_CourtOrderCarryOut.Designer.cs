@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222093831_AddReportClosedAt")]
-    partial class AddReportClosedAt
+    [Migration("20261222091102_CourtOrderCarryOut")]
+    partial class CourtOrderCarryOut
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3430,9 +3430,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("ArrestedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("ClosedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
 
@@ -4642,9 +4639,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
-                    b.Property<DateTime?>("ClosedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
 
@@ -5355,6 +5349,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime?>("CarriedOutAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CarriedOutByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CauseNumber")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -5529,12 +5529,132 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CarriedOutAtUtc")
+                        .HasFilter("\"CarriedOutAtUtc\" IS NOT NULL AND \"Status\" = 'Confirmed'");
+
                     b.HasIndex("AgencyId", "Status", "DueOn");
 
                     b.HasIndex("AgencyId", "Year", "Number")
                         .IsUnique();
 
                     b.ToTable("CourtOrders", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderCopyLeft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Format")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<bool>("IsOfIncident")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("LineIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("OfIncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("OnDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OfIncidentId");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("CourtOrderCopiesLeft", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderPendingFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("LastAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ListedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Store")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("CourtOrderPendingFiles", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderStoreCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Cleared")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Found")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Store")
+                        .IsRequired()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "LineId", "Store")
+                        .IsUnique();
+
+                    b.ToTable("CourtOrderStoreCounts", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference", b =>
@@ -6726,9 +6846,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<bool?>("CargoTheft")
                         .HasColumnType("boolean");
-
-                    b.Property<DateTime?>("ClosedAtUtc")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
@@ -14087,9 +14204,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
 
+                            b1.Property<DateTime?>("DoneAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
                             b1.Property<string>("Instruction")
                                 .HasMaxLength(500)
                                 .HasColumnType("character varying(500)");
+
+                            b1.Property<Guid?>("JournalEntryId")
+                                .HasColumnType("uuid");
 
                             b1.Property<string>("Note")
                                 .HasMaxLength(500)
@@ -14113,6 +14236,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasColumnType("character varying(20)");
 
                             b1.Property<bool?>("RetainClosed")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("WasRestricted")
                                 .HasColumnType("boolean");
 
                             b1.HasKey("Id");
@@ -14178,6 +14304,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("ScopeLines");
 
                     b.Navigation("SetAsides");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderCopyLeft", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.CourtOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderPendingFile", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.CourtOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrderStoreCount", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.CourtOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference", b =>
