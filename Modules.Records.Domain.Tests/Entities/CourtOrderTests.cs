@@ -535,12 +535,17 @@ public sealed class CourtOrderTests
     /// <summary>A confirmed, final order with one arrest to remove, and that line.</summary>
     private static (CourtOrder Order, CourtOrderScopeLine Line) Ready()
     {
-        var order = Scoped();
+        var order = Ready(Scoped());
+        return (order, Assert.Single(order.ScopeLines));
+    }
+
+    private static CourtOrder Ready(CourtOrder order)
+    {
         order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20) }, null, Today);
         if (order.Status != CourtOrders.Scoped)
             order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
         order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
-        return (order, Assert.Single(order.ScopeLines));
+        return order;
     }
 
     private static Dictionary<Guid, CourtOrderLineRemoval> Removed(CourtOrderScopeLine line, bool wasRestricted = false) =>
@@ -560,6 +565,76 @@ public sealed class CourtOrderTests
         Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId, true), (line.DoneAtUtc, line.JournalEntryId, line.WasRestricted));
         var said = Assert.IsType<CourtOrderCarriedOutDomainEvent>(Assert.Single(order.DomainEvents));
         Assert.Equal((order.Id, order.Year, order.Number, CourtOrders.Remove, 1), (said.OrderId, said.Year, said.Number, said.Effect, said.LineCount));
+    }
+
+    [Fact]
+    public void An_order_a_restored_backup_brought_back_is_carried_out_again_on_the_day_the_journal_says_by_nobody_known()
+    {
+        var (order, line) = Ready();
+        order.ClearDomainEvents();
+        var removals = Removed(line);
+        Assert.True(order.WasCarriedOutAs([line.Id]));
+
+        order.CarryOutAgain([line.Id], removals, None, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, (Guid?)null), (order.Status, order.CarriedOutAtUtc, order.CarriedOutByUserId));
+        Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId), (line.DoneAtUtc, line.JournalEntryId));
+        Assert.IsType<CourtOrderChangedDomainEvent>(Assert.Single(order.DomainEvents));
+        // Once is enough: neither another check nor a person carries it out after that.
+        Assert.False(order.WasCarriedOutAs([line.Id]));
+        Assert.Throws<InvalidOperationException>(() => order.CarryOutAgain([line.Id], Removed(line), None, Now));
+        Assert.Throws<DomainException>(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), filesToDelete: false, Supervisor, Now));
+    }
+
+    private static readonly IReadOnlySet<Guid> None = new HashSet<Guid>();
+
+    [Fact]
+    public void An_order_removed_again_a_part_at_a_time_keeps_what_the_first_part_found_and_is_carried_out_with_the_last()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 43, CourtOrders.Remove, null, null, null, Clerk, Now);
+        Ready(order);
+        var line = order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord);
+        var second = order.ScopeLines.Single(l => l.RecordType == CourtOrders.CitationRecord);
+        Guid[] all = [line.Id, second.Id];
+
+        order.CarryOutAgain(all, Removed(line, wasRestricted: true), new HashSet<Guid>(all), Now);
+
+        Assert.Equal((CourtOrders.Confirmed, (DateTime?)null, true), (order.Status, order.CarriedOutAtUtc, order.IsPartlyCarriedOutAgain));
+        Assert.Equal((true, true), (line.DoneAtUtc is not null, line.WasRestricted));
+        Assert.Equal((false, true), (second.DoneAtUtc is not null, second.WasRestricted));
+        Assert.True(order.WasCarriedOutAs(all));
+
+        // By then the first record is gone, and says nothing about itself any more.
+        order.CarryOutAgain(all, Removed(line).Concat(Removed(second)).ToDictionary(), None, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, false), (order.Status, order.CarriedOutAtUtc, order.IsPartlyCarriedOutAgain));
+        Assert.All(order.ScopeLines, l => Assert.True(l.WasRestricted && l.JournalEntryId is not null));
+    }
+
+    [Theory]
+    [InlineData("nothing removed")]
+    [InlineData("a line it does not have")]
+    [InlineData("a line nobody removed")]
+    [InlineData("on hold")]
+    [InlineData("its scope open again")]
+    public void An_order_that_is_not_as_it_was_carried_out_is_left_to_a_person(string how)
+    {
+        var (order, line) = Ready();
+        Guid[] removed = [line.Id];
+        switch (how)
+        {
+            case "nothing removed": removed = []; break;
+            case "a line it does not have": removed = [line.Id, Guid.NewGuid()]; break;
+            case "a line nobody removed": removed = [Guid.NewGuid()]; break;
+            case "on hold": order.Hold(CourtOrders.HoldReasons[0], null, Clerk, Now); break;
+            default: order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 42, CourtOrders.Remove, null, null, null, Clerk, Now); break;
+        }
+
+        Assert.False(order.WasCarriedOutAs(removed));
+        Assert.Throws<InvalidOperationException>(() =>
+            order.CarryOutAgain(removed, removed.ToDictionary(id => id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false)), None, Now));
+        Assert.Null(order.CarriedOutAtUtc);
     }
 
     [Fact]

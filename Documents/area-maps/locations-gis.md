@@ -17,7 +17,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/Location.cs` | 14-89 | `Location`, `JurisdictionId` (17), `RecordNumber` (20), `StreetAddress` (31), `Coordinates` (54), `CommonPlaceName` (57), `Address` (62), `LockedByAgencyId` (77) | Lockable aggregate of a jurisdiction, not an agency. Directions, street type, state, country: picklist ids. `Coordinates`: free text. |
 | `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
 | `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
-| `Entities/Incident.cs` | 46-354 | `LocationId` (47), `SetLocation` (346) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
+| `Entities/Incident.cs` | 46-362 | `LocationId` (47), `SetLocation` (354) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
 | `Entities/Name.cs` | 94-414 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (383) | A person's addresses; dated ones in `NameAddress.cs`, an organization's premises among them (the `Premises` address type, always on: `PicklistItem.IsAlwaysOn`, roadmap 1.13 D7). |
 
 Under `Modules.Records.Application/`:
@@ -35,9 +35,9 @@ Under `Modules.Records.Application/`:
 | `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (number, street, directions, type, unit, city, 5-digit ZIP; case ignored); else constructs a `Location` (65). |
 | `Common/Queries/GetMapMarkers/MarkerCoordinates.cs` | 9-25 | `TryParse` (11) | Splits the text on its first comma, **no range check**. |
 | `Reports/Facts/ReportFactBuilder.cs` | 783-816 | `FactPlace` (783), `ReadAsync` (787) | A report's ZIP, city, hundred block; `Version` (48) is 4. |
-| `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
+| `Reports/Public/MediaBlotter.cs` | 735-740 | `Area` (735), `Masked` (738) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
 
-Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:142-143` and `:212-216` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:143-144` and `:245-249` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 
 Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 

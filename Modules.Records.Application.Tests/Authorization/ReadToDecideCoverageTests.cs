@@ -115,6 +115,9 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
                 "The records that hold evidence (roadmap 1.11, D11), kept as queries and reduced in Derived's union to property item and "
                 + "record ids with a hold's code, or to Any; which of those ids a reader is told is EvidenceHoldViews' (D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = ([Open, Open, Open, Open],
+                "The reports, conclusions and arrests that end an item's days (roadmap 1.11, D12), kept as queries and reduced to property item "
+                + "ids with a report's id and its end, or to Any; the day goes out only where the reports the reader sees give the same one (D24)."),
         };
 
     [Fact]
@@ -182,8 +185,8 @@ public sealed class ReadToDecideCoverageTests
             ["Attachments/AttachmentWithholding.cs"] = (2,
                 "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
                 + "protected victim (roadmap 1.8, D12)."),
-            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (7,
-                "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
+            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (9,
+                "The restrictable record a request named (a name record's and a case's own mark, held for a court order, included), with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
             ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
@@ -193,6 +196,9 @@ public sealed class ReadToDecideCoverageTests
                 "Which reports, cases, prosecutions and court orders hold an item (roadmap 1.11, D11): whether a disposition is refused, the "
                 + "list's on-hold filter and a hold's code. A record's id goes out only when the reader sees that record, and an order's only "
                 + "with court-order.read (EvidenceHoldViews, D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
+                "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
+                + "withheld from a reader who does not see a report that decides it (D24)."),
 
             // Incidents.
             ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,
@@ -215,8 +221,8 @@ public sealed class ReadToDecideCoverageTests
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "
                 + "A copy goes out as to whom, when and its own number, never what a record it reached through says (D30)."),
-            ["CourtOrderRegister/CourtOrderCarryOut.cs"] = (2,
-                "The person of each arrest and citation the order takes away: whose filings and waiting proposals go with it. "
+            ["CourtOrderRegister/CourtOrderRepeat.cs"] = (2,
+                "The person of each arrest and citation the order takes away, now or again after a restore: whose filings and waiting proposals go with it. "
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
                 "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),

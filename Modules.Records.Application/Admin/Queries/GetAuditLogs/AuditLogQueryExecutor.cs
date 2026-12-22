@@ -401,9 +401,13 @@ internal static class AuditLogQueryExecutor
         bool byAThing = false)
     {
         // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
-        // role holds no fieldcontact.delete, still searches every row until then.
+        // role holds no fieldcontact.delete, still searches every row until then. The same for a record held for a court order
+        // (roadmap 1.20, D29), which there hardly ever is.
         var agencyId = reader.AgencyId;
-        if (reader is { SeesEveryRestriction: true, CanSeeDeletedIncidents: true } && !pseudonyms.MayHide
+        if (reader.CanSeeDeletedIncidents && !pseudonyms.MayHide
+            && (reader.SeesEveryRestriction
+                || (reader.QualifiesForEveryCategory && !await db.HeldForCourtOrder()
+                    .AnyAsync(r => agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord, cancellationToken)))
             && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
                 .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
@@ -633,7 +637,8 @@ internal static class AuditLogQueryExecutor
                     .Concat(await db.CaseActivities.AsNoTracking().Where(a => partIds.Contains(a.Id))
                         .Select(a => new { a.Id, a.CaseId, a.IncidentId }).ToListAsync(cancellationToken))
                     .ToList();
-                owners.AddRange(caseOfTaskOrActivity.Select(p => (p.Id, p.IncidentId)));
+                // The case itself too: one can be held for a court order whose incident is not (roadmap 1.20, D29).
+                owners.AddRange(caseOfTaskOrActivity.SelectMany(p => new[] { (p.Id, p.IncidentId), (p.Id, p.CaseId) }));
                 var ofTheirCases = caseOfTaskOrActivity.Select(p => p.CaseId).Distinct().ToList();
                 var assignedCases = ofTheirCases.Count == 0 ? [] : await db.Cases.ReadToDecide(access)
                     .Where(c => ofTheirCases.Contains(c.Id) && c.AssignedUnitId != null)
@@ -648,7 +653,7 @@ internal static class AuditLogQueryExecutor
             var filings = await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(f => filingIds.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId, f.CaseId }).ToListAsync(cancellationToken);
-            owners.AddRange(filings.Select(f => (f.Id, f.IncidentId)));
+            owners.AddRange(filings.SelectMany(f => new[] { (f.Id, f.IncidentId), (f.Id, f.CaseId) }));
             var filingCases = filings.Select(f => f.CaseId).Distinct().ToList();
             if (ownAgency && filingCases.Count > 0)
             {
@@ -704,7 +709,7 @@ internal static class AuditLogQueryExecutor
             {
                 if (cases.FirstOrDefault(c => c.Id == f.OwnerId) is not { } c)
                     continue;
-                owners.Add((f.Id, c.IncidentId));
+                owners.AddRange([(f.Id, c.IncidentId), (f.Id, c.Id)]);
                 if (c.AssignedUnitId is { } unit)
                     caseOfPart[f.Id] = (c.IncidentId, unit);
             }
@@ -795,6 +800,8 @@ internal static class AuditLogQueryExecutor
                 listedLimits.Any(l => l.RecordId == recordId && (l.LimitedTo is not { } only || (lacking & ~only) == 0));
             var seen = granted.ToHashSet();
             seen.UnionWith(hidden.Where(id => Listed(id, lackingOn[id])));
+            // One held for a court order is closed to them whatever part they took in it (1.20, D29).
+            seen.ExceptWith(hidden.Where(id => (lackingOn[id] & access.HiddenWhateverTheirPart) != 0));
             var restrictionsOf = restricted.GroupBy(r => r.RecordId).ToDictionary(g => g.Key, g => g.First().Restrictions);
             // A row about a case, or a filing of one, whose assigned unit's grants cover the reader where its incident's do not
             // (owner, 6 December 2026, 15:41 UTC): its case's incident is seen for that row only.
@@ -803,7 +810,7 @@ internal static class AuditLogQueryExecutor
                 if (!caseOfRow.TryGetValue(rowId, out var ofCase) || ofCase.IncidentId != recordId)
                     return false;
                 var lacking = access.UnqualifiedOnCase(restrictionsOf[recordId], lackingOn[recordId], ofCase.AssignedUnitId);
-                return lacking == 0 || Listed(recordId, lacking);
+                return (lacking & access.HiddenWhateverTheirPart) == 0 && (lacking == 0 || Listed(recordId, lacking));
             }
             foreach (var (rowId, recordIds) in recordOf)
                 if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id) && !SeenAsCase(rowId, id)))

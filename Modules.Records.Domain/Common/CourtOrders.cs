@@ -101,6 +101,12 @@ public static class CourtOrders
     /// <summary>The statuses an order can be closed into without an effect.</summary>
     public static readonly IReadOnlyList<string> ClosingOutcomes = [NoRecords, CannotIdentify, Withdrawn];
 
+    /// <summary>
+    /// The outcomes an order never comes back from, so one that holds such a status was never carried out. One that could not be
+    /// matched to a record is not among them: a corrected order opens it again (D6).
+    /// </summary>
+    public static readonly IReadOnlyList<string> FinalOutcomes = [NoRecords, Withdrawn];
+
     /// <summary>The statuses with work still to do: what the queue shows by default.</summary>
     public static readonly IReadOnlyList<string> OpenStatuses = [Noticed, Received, Scoped, Confirmed, CarriedOut];
 

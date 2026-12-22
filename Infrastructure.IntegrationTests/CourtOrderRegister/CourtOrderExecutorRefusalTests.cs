@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -342,6 +343,56 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await CarryOutAsync(orderId);
         await using var db = CreateDb();
         Assert.Empty(await db.Cases.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_citation_that_holds_its_incidents_evidence_stays_until_the_evidence_is_dealt_with()
+    {
+        var r = await WithoutTextArrestAsync();
+        var citation = await CitationAsync(r.NameId, "CT-26-HOLD", r.IncidentNumber);
+        var item = await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citation));
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Empty(await db.Citations.IgnoreQueryFilters().ToListAsync());
+    }
+
+    /// <summary>The item is on the arrest, which stays: the incident's open case held it through their link.</summary>
+    [Fact]
+    public async Task An_incident_that_holds_a_linked_arrests_evidence_stays_until_the_evidence_is_dealt_with()
+    {
+        var r = await WithoutTextArrestAsync();
+        await OpenCaseAsync(r.IncidentId);
+        var takenInOn = await CreateIncidentAsync();
+        await WithoutTextAsync(takenInOn);
+        var item = await EvidenceAsync(takenInOn, (InvolvementOwnerTypes.Incident, takenInOn), (InvolvementOwnerTypes.Arrest, r.ArrestId));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The filing goes with the arrest it names, and it was the only thing that held the incident's evidence: the arrest is no longer on
+    /// the incident, so no link says so.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_taken_off_its_incident_after_it_was_filed_still_holds_that_incidents_evidence()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        var item = await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]

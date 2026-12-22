@@ -73,8 +73,14 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
         return await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == id);
     }
 
-    /// <summary>An item <paramref name="by"/> submitted into the locker from report <paramref name="report"/>, owned by <paramref name="unit"/>.</summary>
-    private async Task<Guid> ItemAsync(Guid agencyId, EvidenceStorageLocation locker, EvidencePerson by, Guid? unit, Guid report)
+    private async Task<Guid> ReportAsync(Guid agencyId)
+    {
+        await using var db = Writer(agencyId);
+        return await TestReports.SaveIncidentAsync(db, Database.TenantId, agencyId);
+    }
+
+    /// <summary>An item <paramref name="by"/> submitted into the locker from report <paramref name="report"/> (one of its own unless named), owned by <paramref name="unit"/>.</summary>
+    private async Task<Guid> ItemAsync(Guid agencyId, EvidenceStorageLocation locker, EvidencePerson by, Guid? unit, Guid? report = null)
     {
         await using var db = Writer(agencyId);
         var property = new PropertyItem(Database.TenantId, agencyId, new PropertyItemDetails
@@ -85,7 +91,8 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
         db.PropertyItems.Add(property);
         await db.SaveChangesAsync();
 
-        var intake = new EvidenceIntake(Database.TenantId, agencyId, $"EV-2026-{++_tags:D6}", property.Id, InvolvementOwnerTypes.Incident, report, 1,
+        var intake = new EvidenceIntake(Database.TenantId, agencyId, $"EV-2026-{++_tags:D6}", property.Id, InvolvementOwnerTypes.Incident,
+            report ?? await ReportAsync(agencyId), 1,
             ReportPropertySnapshot.Of(property, by.UserId),
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, EvidenceRetentionClasses.General, null, null),
             new EvidenceStateRules([], false, false),
@@ -122,17 +129,17 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
     public async Task The_evidence_rule_narrows_by_scope_and_the_reports_restriction_and_never_shows_another_agencys_item_on_postgres()
     {
         var locker = await LockerAsync(Database.AgencyId);
-        var mine = await ItemAsync(Database.AgencyId, locker, Officer, North, Guid.NewGuid());
-        var inSouth = await ItemAsync(Database.AgencyId, locker, Other, South, Guid.NewGuid());
-        var inVice = await ItemAsync(Database.AgencyId, locker, Other, Vice, Guid.NewGuid());
-        var unowned = await ItemAsync(Database.AgencyId, locker, Other, null, Guid.NewGuid());
-        var assignedReport = Guid.NewGuid();
+        var mine = await ItemAsync(Database.AgencyId, locker, Officer, North);
+        var inSouth = await ItemAsync(Database.AgencyId, locker, Other, South);
+        var inVice = await ItemAsync(Database.AgencyId, locker, Other, Vice);
+        var unowned = await ItemAsync(Database.AgencyId, locker, Other, null);
+        var assignedReport = await ReportAsync(Database.AgencyId);
         var assigned = await ItemAsync(Database.AgencyId, locker, Other, Vice, assignedReport);
-        var restrictedReport = Guid.NewGuid();
+        var restrictedReport = await ReportAsync(Database.AgencyId);
         var restricted = await ItemAsync(Database.AgencyId, locker, Other, North, restrictedReport);
         // Another agency's item, owned by the officer's own unit and submitted by them: still never seen.
         var otherAgency = Guid.NewGuid();
-        var theirs = await ItemAsync(otherAgency, await LockerAsync(otherAgency), Officer, North, Guid.NewGuid());
+        var theirs = await ItemAsync(otherAgency, await LockerAsync(otherAgency), Officer, North);
 
         await using (var app = Writer(Database.AgencyId))
         {
@@ -172,7 +179,7 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
 
         // A sealed report's item: no role qualifies for it (D11), so a reader who holds every other category does not see it
         // (closing for evidence RecordAccess.SeesEveryRestriction's short-cut until 1.20); a custodian does.
-        var sealedReport = Guid.NewGuid();
+        var sealedReport = await ReportAsync(Database.AgencyId);
         var sealedItem = await ItemAsync(Database.AgencyId, locker, Other, North, sealedReport);
         await using (var app = Writer(Database.AgencyId))
         {

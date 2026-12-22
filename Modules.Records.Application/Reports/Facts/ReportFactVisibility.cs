@@ -68,6 +68,7 @@ public static class ReportFactVisibility
             return facts.Where(_ => false);
         var agencyId = access.AgencyId;
         var visible = db.Cases.Where(c => c.AgencyId == agencyId)
+            .WhereNotHeld(access, c => c.Id)
             .WhereCaseRestrictionsAllow(access, c => c.IncidentId, c => c.AssignedUnitId)
             .Select(c => c.Id);
         return facts.Where(f => visible.Contains(f.CaseId));

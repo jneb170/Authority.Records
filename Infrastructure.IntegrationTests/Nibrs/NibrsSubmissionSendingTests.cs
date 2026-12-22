@@ -535,6 +535,39 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         Assert.Null(ItemOf(after, voided).ReportStateUpdatedAtUtc);
     }
 
+    /// <summary>
+    /// Roadmap 1.20, D29 (PR 4c): a restored backup brings back, with a record a court order removed, the file it was in, made and
+    /// not sent.
+    /// </summary>
+    [Theory]
+    [InlineData("incident")]
+    [InlineData("arrest on it")]
+    public async Task A_file_not_sent_that_holds_a_record_held_for_a_court_order_goes_nowhere(string held)
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), holdErrors: false);
+        var robbery = await RobberyAsync(At(Day(8)), "26-S1201");
+        var arrest = await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-S121");
+        await Send(new LinkArrestToIncidentCommand(arrest, robbery));
+        var submission = await PrepareAsync();
+        var today = await AgencyTodayAsync();
+        await (held == "incident"
+            ? HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, robbery)
+            : HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, arrest));
+        ActInRole(RoleNames.Records);
+
+        Assert.Equal("nibrs.submission.not-sendable", await RefusedAsync(() => Send(new GetNibrsSubmissionFileQuery(submission.Id))));
+        Assert.Equal("nibrs.submission.not-sendable", await RefusedAsync(() => Send(new RecordNibrsSubmissionSentCommand(submission.Id, today))));
+        Assert.Null((await LoadAsync(submission.Id)).FileDownloadedAtUtc);
+
+        // One downloaded before may be at the state already: that can still be recorded, and it is not given out again before.
+        await using (var db = CreateDb())
+            await db.NibrsSubmissions.ExecuteUpdateAsync(s => s.SetProperty(x => x.FileDownloadedAtUtc, DateTime.UtcNow));
+        Assert.Equal("nibrs.submission.not-sendable", await RefusedAsync(() => Send(new GetNibrsSubmissionFileQuery(submission.Id))));
+        await Send(new RecordNibrsSubmissionSentCommand(submission.Id, today));
+        Assert.Equal(NibrsSubmissionStatus.Sent, (await LoadAsync(submission.Id)).Status);
+        Assert.False((await Send(new GetNibrsSubmissionFileQuery(submission.Id))).FirstDownload);
+    }
+
     [Fact]
     public async Task A_held_report_is_not_in_the_file_and_its_download_does_not_name_it()
     {

@@ -868,7 +868,7 @@ internal static class RecordRestrictionStamper
     /// recompute of an agency, the rebuild, the backfill) takes the table in EXCLUSIVE mode instead, which waits for the
     /// ordinary saves under way and holds the next ones back before they read, without a lock per record.
     /// </summary>
-    private static async Task LockRecordsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
+    internal static async Task LockRecordsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
         if (recordIds.Count == 0 || !db.Database.IsNpgsql())
             return;

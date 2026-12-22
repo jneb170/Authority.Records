@@ -75,7 +75,8 @@ internal static class AgencyScopeExtensions
     public static IQueryable<CaseReadModel> WhereVisibleTo(this IQueryable<CaseReadModel> query, RecordAccess access)
         => !access.CanReadCases || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereCaseRestrictionsAllow(access, x => x.IncidentId, x => x.AssignedUnitId)
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereNotHeld(access, x => x.Id)
+                .WhereCaseRestrictionsAllow(access, x => x.IncidentId, x => x.AssignedUnitId)
                 .WhereCaseInReadScope(access, x => x.IncidentId, x => x.AssignedUnitId);
 
     /// <summary>
@@ -557,16 +558,20 @@ internal static class AgencyScopeExtensions
         var unqualified = access.UnqualifiedRestrictions;
         var userId = access.UserId;
         var units = access.CoveringUnitIds.ToList();
+        // Asked only of a record the user does not qualify for: a held one is closed to them whatever their part in it (1.20, D29).
+        var held = access.HiddenWhateverTheirPart;
         Expression<Func<Guid, Guid?, bool>> template = access.AccessLists is not { } lists || units.Count == 0
             ? (id, unit) => !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified, unit))
-                            || grants.Any(g => g.RecordId == id && g.UserId == userId)
+                            || (grants.Any(g => g.RecordId == id && g.UserId == userId)
+                                && !restricted.Any(r => r.RecordId == id && (r.Restrictions & held) != 0))
             // A unit on the record's access list covers the user (PR 4c), as in the Visibility filter; an entry a unit's default
             // wrote lets them past its own category only.
             : (id, unit) => !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified, unit))
-                            || grants.Any(g => g.RecordId == id && g.UserId == userId)
-                            || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
-                                              && (l.LimitedTo == null
-                                                  || !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified & ~l.LimitedTo.Value, unit))));
+                            || ((grants.Any(g => g.RecordId == id && g.UserId == userId)
+                                 || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
+                                                   && (l.LimitedTo == null
+                                                       || !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified & ~l.LimitedTo.Value, unit)))))
+                                && !restricted.Any(r => r.RecordId == id && (r.Restrictions & held) != 0));
         return (Expression<Func<Guid, Guid?, bool>>)new InlineLacks(access, unitOf).Visit(template);
     }
 
@@ -655,6 +660,7 @@ internal static class AgencyScopeExtensions
     /// </summary>
     internal static IQueryable<T> WhereNameAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> nameId)
     {
+        query = query.WhereNotHeld(access, nameId);
         if (access.SeesEveryName || SystemAccess.IsActive)
             return query;
         var allows = NameAllows(access);
@@ -662,8 +668,49 @@ internal static class AgencyScopeExtensions
         return query.Where(Expression.Lambda<Func<T, bool>>(body, nameId.Parameters[0]));
     }
 
-    /// <summary>The ids among <paramref name="nameIds"/> of names the user may not see under D15; none when they see every name.</summary>
+    /// <summary>
+    /// Leaves out the rows whose case or name record (picked by <paramref name="recordId"/>) is itself held for a court order
+    /// (roadmap 1.20, D29), unless the user may open one: the one mark these two types carry of their own. A report's is part of
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>.
+    /// </summary>
+    internal static IQueryable<T> WhereNotHeld<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
+    {
+        if (SystemAccess.IsActive || access.HiddenWhateverTheirPart == 0 || access.RestrictedRecords is not { } restricted)
+            return query;
+        var held = access.HiddenWhateverTheirPart;
+        Expression<Func<Guid, bool>> open = id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & held) != 0);
+        var body = new ReplaceParameter(open.Parameters[0], recordId.Body).Visit(open.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
+
+    /// <summary>
+    /// The ids among <paramref name="nameIds"/> of names the user may not see: under D15, or held for a court order
+    /// (<see cref="HeldNamesAsync"/>).
+    /// </summary>
     internal static async Task<HashSet<Guid>> HiddenNamesAsync(
+        IQueryable<JuvenileOnlyNameRecord> juvenileOnlyNames, RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var held = await HeldNamesAsync(access, nameIds, cancellationToken);
+        held.UnionWith(await HiddenByD15Async(juvenileOnlyNames, access, nameIds, cancellationToken));
+        return held;
+    }
+
+    /// <summary>
+    /// The ids among <paramref name="nameIds"/> of names held for a court order (roadmap 1.20, D29) that the user may not open, whether
+    /// or not they see every other name.
+    /// </summary>
+    internal static async Task<HashSet<Guid>> HeldNamesAsync(
+        RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        if (SystemAccess.IsActive || nameIds.Count == 0 || access.HiddenWhateverTheirPart == 0 || access.RestrictedRecords is not { } restricted)
+            return [];
+        var (ids, hidden) = (nameIds.Distinct().ToList(), access.HiddenWhateverTheirPart);
+        return await restricted.Where(r => ids.Contains(r.RecordId) && (r.Restrictions & hidden) != 0).Select(r => r.RecordId)
+            .ToHashSetAsync(cancellationToken);
+    }
+
+    /// <summary>The ids among <paramref name="nameIds"/> of names the user may not see under D15 alone; none when they see every name.</summary>
+    private static async Task<HashSet<Guid>> HiddenByD15Async(
         IQueryable<JuvenileOnlyNameRecord> juvenileOnlyNames, RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
     {
         if (access.SeesEveryName || SystemAccess.IsActive || nameIds.Count == 0)

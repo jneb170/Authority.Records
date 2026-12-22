@@ -109,6 +109,9 @@ internal sealed class CourtOrderTables
             ? found
             : throw new InvalidOperationException($"The court order catalog names {table}, which is not a table of the model.");
 
+    /// <summary>The table, or null when the model has none of that name.</summary>
+    public CourtOrderTable? Find(string table) => _tables.GetValueOrDefault(table);
+
     public bool IsNpgsql => _db.Database.IsNpgsql();
 
     public string Quote(string column) => _sql.DelimitIdentifier(column);

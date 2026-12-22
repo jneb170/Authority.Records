@@ -884,6 +884,16 @@
               "null",
               "string"
             ]
+          },
+          "waiting": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WaitingSettingDto"
+              }
+            ]
           }
         },
         "required": [
@@ -10871,6 +10881,21 @@
         ],
         "type": "object"
       },
+      "EligibleEvidenceDto": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/EvidenceItemListItemDto"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/EvidenceRetentionDto"
+          }
+        },
+        "required": [
+          "item",
+          "retention"
+        ],
+        "type": "object"
+      },
       "EndAssignmentRequest": {
         "properties": {
           "endsOn": {
@@ -12429,6 +12454,16 @@
             "format": "uuid",
             "type": "string"
           },
+          "retention": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceRetentionDto"
+              }
+            ]
+          },
           "tagNumber": {
             "type": "string"
           }
@@ -12720,6 +12755,35 @@
           "voidedReportHeld",
           "prosecutionPending",
           "releases"
+        ],
+        "type": "object"
+      },
+      "EvidenceRetentionDto": {
+        "properties": {
+          "eligibleOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "law": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules",
+          "law",
+          "eligibleOn"
         ],
         "type": "object"
       },
@@ -27292,6 +27356,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfEligibleEvidenceDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EligibleEvidenceDto"
             },
             "type": "array"
           },
@@ -44423,6 +44528,25 @@
           "Charge"
         ]
       },
+      "WaitingSettingDto": {
+        "properties": {
+          "takesEffectAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "takesEffectAtUtc"
+        ],
+        "type": "object"
+      },
       "WarrantAdvisoryDto": {
         "properties": {
           "code": {
@@ -55275,7 +55399,7 @@
     },
     "/api/v1/evidence": {
       "get": {
-        "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. It lists what your evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only if you qualify for that report or hold evidence.custody, which shows the item without its report.",
+        "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), eligible (in storage, on no hold, kept long enough: as GET /evidence/eligible), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. It lists what your evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only if you qualify for that report or hold evidence.custody, which shows the item without its report.",
         "parameters": [
           {
             "in": "query",
@@ -55323,6 +55447,13 @@
           {
             "in": "query",
             "name": "OnHold",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Eligible",
             "schema": {
               "type": "boolean"
             }
@@ -56161,6 +56292,45 @@
         ]
       }
     },
+    "/api/v1/evidence/eligible": {
+      "get": {
+        "description": "Needs evidence.read; it lists what GET /evidence lists you, the oldest intake first. retention says why: rules are the agency's (EvidenceRetentionRules: Intake:n counts from the intake, ReportClosed:n from the day the last of the item's reports, their cases and their prosecutions ended, OnSignOff never comes by time), law what the state asks for the item's class besides, and eligibleOn the first day, on the agency's calendar, null where a report you may not see decides it. Worked out on each read, so a report reopened or a hold placed takes an item off. Nothing is disposed of by being listed.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEligibleEvidenceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The evidence eligible for review: in storage, on no hold, and kept as long as the rules and the law ask",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence/labels": {
       "post": {
         "description": "One label for each item of itemIds and then of tags, 1 to 200 together, each item once: the agency, the tag and its barcode, the category and the intake date, and the report and item number only when you may see that report. It never names a person, an owner, a value or an offense. On the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). Answers the PDF; an item you may not see is a 404 and nothing is printed.",
@@ -56385,7 +56555,7 @@
     },
     "/api/v1/evidence/{id}/holds": {
       "get": {
-        "description": "Needs evidence.read and the item (404 otherwise). The records hold an item while an incident it is on is open (ReportOpen), a report it is on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded (ProsecutionPending). reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with nothing else is one you may not have the particulars of. includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold.",
+        "description": "Needs evidence.read and the item (404 otherwise). The records hold an item while an incident it is on is open (ReportOpen), a report it is on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded (ProsecutionPending). reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with nothing else is one you may not have the particulars of. includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold. retention is as GET /evidence/eligible gives it, null once the item's custody has ended: its eligibleOn is null while something that keeps the item has not ended, when time alone never ends it or when a report you may not see decides it (a case and a prosecution count as their report), and a hold keeps the item whatever it says.",
         "parameters": [
           {
             "in": "path",
@@ -56416,7 +56586,7 @@
             "description": "OK"
           }
         },
-        "summary": "The holds over one evidence item: those placed on it or on its reports, and those the records give",
+        "summary": "What keeps one evidence item: the holds placed on it or on its reports, those the records give, and how long it is kept",
         "tags": [
           "Evidence"
         ]
@@ -68048,7 +68218,7 @@
     },
     "/api/v1/nibrs/submissions/{id}/file": {
       "get": {
-        "description": "Needs nibrs.submit (restricted access, held agency-wide only). An attachment, text/plain (ASCII, lines ended by CR LF). The first download is recorded (from then on the file may be at the state, so preparing again needs it recorded sent or discarded). Audited as an export naming every record the file draws from, juvenile and restricted ones included; refused (422 nibrs.submission.too-many-records) when that is more than one export's audit can name. A submission not prepared, or with no file because every report is held, is a 422 (nibrs.submission.wrong-status, nibrs.submission.no-file).",
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). An attachment, text/plain (ASCII, lines ended by CR LF). The first download is recorded (from then on the file may be at the state, so preparing again needs it recorded sent or discarded). Audited as an export naming every record the file draws from, juvenile and restricted ones included; refused (422 nibrs.submission.too-many-records) when that is more than one export's audit can name. A submission not prepared, or with no file because every report is held, is a 422 (nibrs.submission.wrong-status, nibrs.submission.no-file), and so is one not sent yet that holds a report which can no longer be sent (nibrs.submission.not-sendable: discard it and prepare the month again).",
         "parameters": [
           {
             "in": "path",
@@ -68428,7 +68598,7 @@
     },
     "/api/v1/nibrs/submissions/{id}/sent": {
       "post": {
-        "description": "Needs nibrs.submit (restricted access, held agency-wide only). sentOn is the agency's date it was sent: required, not after today (400), nor before the month it reports or the date it was prepared (422 nibrs.submission.sent-before-month, nibrs.submission.sent-before-prepared). stateReference, the state's batch reference, is optional, at most 50 characters. Only a prepared submission with a file (422 nibrs.submission.wrong-status, nibrs.submission.nothing-to-send). The submission is then fixed, and every report written in it waits for its outcome.",
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). sentOn is the agency's date it was sent: required, not after today (400), nor before the month it reports or the date it was prepared (422 nibrs.submission.sent-before-month, nibrs.submission.sent-before-prepared). stateReference, the state's batch reference, is optional, at most 50 characters. Only a prepared submission with a file (422 nibrs.submission.wrong-status, nibrs.submission.nothing-to-send), and not one never downloaded that holds a report which can no longer be sent (422 nibrs.submission.not-sendable). The submission is then fixed, and every report written in it waits for its outcome.",
         "parameters": [
           {
             "in": "path",
@@ -71190,7 +71360,7 @@
     },
     "/api/v1/release-copies/{id}/issue": {
       "post": {
-        "description": "Needs release.issue, incident.read and the read permission of every part the copy includes. expectedVersion is required: the version you read. The elements are built again with your permissions and the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, release.confirmation-needed or release.juvenile; under the agency's default separation the copy's preparers may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited as a Print of the copy, with an output log row naming the incident.",
+        "description": "Needs release.issue, incident.read and the read permission of every part the copy includes. expectedVersion is required: the version you read. The elements are built again with your permissions and the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, release.confirmation-needed, release.juvenile or release.held; under the agency's default separation the copy's preparers may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited as a Print of the copy, with an output log row naming the incident.",
         "parameters": [
           {
             "in": "path",
@@ -71491,7 +71661,7 @@
     },
     "/api/v1/release-requests/{id}/copies": {
       "post": {
-        "description": "Needs release.prepare and incident.read. kind is BasicInformation (its basic elements start included, except the complainant's name and the description) or Report (every element undecided). fromCopyId starts from an issued copy of the same incident: what changed since starts undecided. An incident the request does not name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, is a 422 release.juvenile and never released. Read the copy from GET /release-copies/{id}.",
+        "description": "Needs release.prepare and incident.read. kind is BasicInformation (its basic elements start included, except the complainant's name and the description) or Report (every element undecided). fromCopyId starts from an issued copy of the same incident: what changed since starts undecided. An incident the request does not name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, is a 422 release.juvenile and never released, and one held for a court order a 422 release.held. Read the copy from GET /release-copies/{id}.",
         "parameters": [
           {
             "in": "path",

@@ -31,18 +31,20 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
-| `Audit/RestrictedRecordAccessLog.cs` | 87-201 | `RecordOpenedAsync` (109), `RefusalCheck` (145), `DecideRefusalAsync` (176) | Restricted opens; was a "not found" a refusal. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
+| `Audit/RestrictedRecordAccessLog.cs` | 89-215 | `RecordOpenedAsync` (118), `RefusalCheck` (154), `DecideRefusalAsync` (185) | Restricted opens; was a "not found" a refusal. A case's and a name record's own mark (held for a court order, 1.20) too. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
 
 One handler opens an `AuditScope` of its own: `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package, and writes through `IAuditWriter` itself, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
 One command saves inside a transaction of its own: carrying out a court order (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
+
+One background check writes integrity rows of its own: `Shared.Infrastructure/CourtOrderRegister/CourtOrderRestoreCheck.cs` (`AuditRow`, 1.20 PR 4c), in the transaction that removes or hides what a restored backup brought back; they name the order and counts, never the record. Its alert is `AuditAlertKinds.RestoredRecords`, on the jurisdiction's records chain.
 
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 44-265 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (164) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 46-295 | `CreateFromDomainEvent` (46), `ScrubTypedTextPayload` (166) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-115 | `MaskProperties` (87) | What a row's payload keeps of its event: identifiers masked by name, and the few kept on purpose. |
 | `Audit/AuditRecordStamp.cs` | 26-36 | `ApplyAsync` (36) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
@@ -76,17 +78,17 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 404-517 | `For` (404) | The only map from permissions to flags. Digest. |
-| `Common/Extensions/AgencyScopeExtensions.cs` | 756-811 | `ReadToDecide` (756) | And `WhereVisibleTo`. Digest. |
+| `Abstractions/RecordAccess.cs` | 418-533 | `For` (418) | The only map from permissions to flags. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 803-858 | `ReadToDecide` (803) | And `WhereVisibleTo`. Digest. |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 681-827 | `SaveChangesAsync` (681), `Collect` (807), `ApplyAsync` (820) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1469-1513 | `ApplyGlobalFilters` (1469) | Soft-delete, tenant and agency filters. |
-| `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
+| `Persistence/AppDbContext.cs` | 684-833 | `SaveChangesAsync` (684), `Collect` (810), `ApplyAsync` (826) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1475-1519 | `ApplyGlobalFilters` (1475) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.Visibility.cs` | 24-64 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 141-300 | `Collect` (141), `ApplyAsync` (300) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
@@ -147,7 +149,7 @@ For a diff that touches a request, a read of records, an audit row, a role or a 
 - [ ] **Query filters stay on**: no bare `IgnoreQueryFilters()` in a handler; `WhereVisibleTo` on every read of a restrictable read model (domain event handlers are not scanned). `RecordVisibilityCoverageTests.No_handler_lifts_every_query_filter_with_a_bare_IgnoreQueryFilters_unless_listed`, `RecordVisibilityCoverageTests.Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed`. A lookup of the name index by typed criteria applies the pseudonym rule (`NameSearchScreen.Findable`, 1.14 D12): `RecordVisibilityCoverageTests.Every_lookup_of_the_name_index_by_what_the_caller_typed_applies_the_pseudonym_rule_unless_listed`.
 - [ ] **Tenant and agency isolation**: another agency's id finds nothing; `/api` takes the tenant from the signed-in session only, its agency checked against the account's agencies on every request, and nothing the client sends chooses it (classic B0). `ParentIdQueryGuardTests`, `ApiTenancyTests.ApiRequests_GetThePrincipalOnlyTenant_EverythingElseTheBlazorOne`, `SessionAgencyOnEveryRequestTests.Every_signed_in_request_has_its_agency_resolved_and_checked`, `ActiveAgencyApiTests.Nothing_a_client_sends_chooses_the_agency`, `A_stored_agency_the_account_may_no_longer_work_in_is_put_back_once_and_never_acted_in` and `The_pages_and_images_outside_the_api_follow_the_session_too`, and the classic header on the same value (`ActiveAgencyContextTests.A_circuit_works_in_the_agency_its_session_works_in_not_the_accounts_own`); a new reader of the `agency` claim, the feature, the header or the stored choice must join `ActiveAgencySourceTests` with why.
 - [ ] **`ReadToDecide` values decide and are never shown.** `RecordVisibilityCoverageTests.Every_named_lift_of_the_Visibility_filter_is_listed_with_its_reason` lists the lifts. `ReadToDecideCoverageTests.Every_read_to_decide_is_reduced_to_decision_values_where_it_is_made_unless_listed` holds each read to decision values where it is made (no named type, no row handed on), and `Every_file_that_reads_to_decide_is_listed_with_what_its_values_decide` lists every use, direct or through `ReleaseDecideReads` and `ReleaseProtections`: a scan of shape, not flow, so read where a new or changed use's values go and the reason of its entry.
-- [ ] **Restrictions are stamped inside the save's transaction** (`Shared.Infrastructure/Persistence/AppDbContext.cs:748-773`); `SystemAccess.Begin` wraps system work only. No save skips the pipeline: EF Core's `acceptAllChangesOnSuccess` overloads are refused, and the ordinary saves still write the change and outbox rows and dispatch (`SaveOverloadTests.An_overload_that_takes_acceptAllChangesOnSuccess_is_refused_and_writes_nothing`, `SaveOverloadTests.The_ordinary_saves_still_write_the_change_and_outbox_rows_and_dispatch_the_event`). A failed stamp commits nothing: `RestrictionStampFailureTests.A_change_that_would_restrict_a_record_is_not_saved_when_its_stamp_fails`. A race: `PostgresRestrictionStampRaceTests.Two_saves_restricting_one_record_at_once_each_keep_their_category_on_postgres` (PostgreSQL only).
+- [ ] **Restrictions are stamped inside the save's transaction** (`Shared.Infrastructure/Persistence/AppDbContext.cs:751-776`); `SystemAccess.Begin` wraps system work only. No save skips the pipeline: EF Core's `acceptAllChangesOnSuccess` overloads are refused, and the ordinary saves still write the change and outbox rows and dispatch (`SaveOverloadTests.An_overload_that_takes_acceptAllChangesOnSuccess_is_refused_and_writes_nothing`, `SaveOverloadTests.The_ordinary_saves_still_write_the_change_and_outbox_rows_and_dispatch_the_event`). A failed stamp commits nothing: `RestrictionStampFailureTests.A_change_that_would_restrict_a_record_is_not_saved_when_its_stamp_fails`. A race: `PostgresRestrictionStampRaceTests.Two_saves_restricting_one_record_at_once_each_keep_their_category_on_postgres` (PostgreSQL only).
 - [ ] **Scope is enforced on commands**: `ITargetsRecords`, or one of the two attributes with why. `RecordScopeCoverageTests.Every_request_whose_permission_takes_a_narrower_scope_enforces_it`.
 - [ ] **The server decides, not the page**: endpoints and pages add no rules and take no context. `AuditApiTests.ARoleWithoutAuditRead_Is403_OnEveryRoute_AndSignedOut401`, `UiDataAccessArchitectureTests.No_other_source_file_names_a_database`.
 - [ ] **The chain holds**: every audit row is MACed and sealed, and every column is in the canonical form, so a changed or removed row is found. `AuditIntegrityTests.Every_column_of_an_audit_row_is_covered_by_the_canonical_form`, `AuditIntegrityTests.An_altered_column_is_found_at_its_entry`. A new column on an audit row joins `AuditCanonical`.

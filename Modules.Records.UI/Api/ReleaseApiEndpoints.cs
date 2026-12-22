@@ -123,7 +123,8 @@ public static class ReleaseApiEndpoints
                 + "undecided). fromCopyId starts from "
                 + "an issued copy of the same incident: what changed since starts undecided. An incident the request does not "
                 + "name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, "
-                + "is a 422 release.juvenile and never released. Read the copy from GET /release-copies/{id}.");
+                + "is a 422 release.juvenile and never released, and one held for a court order a 422 release.held. Read the copy from "
+                + "GET /release-copies/{id}.");
 
         var copies = api.MapGroup("/release-copies").WithTags("Records release");
 
@@ -151,7 +152,7 @@ public static class ReleaseApiEndpoints
             .WithDescription("Needs release.issue, incident.read and the read permission of every part the copy includes. "
                 + "expectedVersion is required: the version you read. The elements are built again with your permissions and "
                 + "the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, "
-                + "release.confirmation-needed or release.juvenile; under the agency's default separation the copy's preparers "
+                + "release.confirmation-needed, release.juvenile or release.held; under the agency's default separation the copy's preparers "
                 + "may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored "
                 + "file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited "
                 + "as a Print of the copy, with an output log row naming the incident.");

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Behaviors;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -23,7 +24,8 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// and is not named. A file that would name more records than one audit row holds (<c>AuditBehavior.MaxSubjects</c>) is
 /// refused before its download is recorded (<c>nibrs.submission.too-many-records</c>), as other exports refuse over their cap,
 /// so no record in it goes unnamed (owner ruling on #661, question 2). <c>nibrs.submit</c>, agency-wide only. A submission of
-/// another agency, or none, is not found; one with no file (every report held), or not prepared, is refused by the domain.
+/// another agency, or none, is not found; one with no file (every report held), or not prepared, is refused by the domain, and
+/// one not sent yet that holds a record a court order removed here (<c>nibrs.submission.not-sendable</c>).
 /// </summary>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
 [RequiresPermission(Permissions.NibrsSubmit)]
@@ -215,6 +217,8 @@ public sealed class GetNibrsSubmissionFileHandler(IApplicationDbContext db, ITen
         var submission = await NibrsSubmissionSendingSupport.LoadAsync(db, jurisdictionId, request.SubmissionId, cancellationToken);
         var drawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(submission);
         NibrsSubmissionSendingSupport.EnsureExportNamesFit(drawnFrom.Count);
+        if (submission.Status == NibrsSubmissionStatus.Prepared)
+            await NibrsSubmissionSendingSupport.EnsureNoCourtOrderHoldsAsync(db, drawnFrom, cancellationToken);
         var first = submission.RecordFileDownloaded(DateTime.UtcNow);
         var file = await db.NibrsSubmissionFiles.AsNoTracking()
                        .SingleOrDefaultAsync(f => f.SubmissionId == submission.Id && f.AgencyId == submission.AgencyId, cancellationToken)
@@ -260,6 +264,10 @@ public sealed class RecordNibrsSubmissionSentHandler(IApplicationDbContext db, I
         if (submission.Status == NibrsSubmissionStatus.Prepared && submission.PreparedAtUtc is { } prepared
             && request.SentOn >= submission.ReportingMonthStart && request.SentOn < settings.Today(prepared))
             throw new DomainException("nibrs.submission.sent-before-prepared", "The date the file was sent can't be before it was prepared.");
+
+        // A file downloaded before the record came to be held may be at the state already, and what happened can be recorded (D17).
+        if (submission is { Status: NibrsSubmissionStatus.Prepared, FileDownloadedAtUtc: null })
+            await NibrsSubmissionSendingSupport.EnsureNoCourtOrderHoldsAsync(db, NibrsSubmissionSendingSupport.DrawnFrom(submission), cancellationToken);
 
         submission.RecordSent(request.SentOn, settings.Today(now), request.StateReference, modification.UserId, now);
         await db.SaveChangesAsync(cancellationToken);
@@ -414,6 +422,19 @@ internal static class NibrsSubmissionSendingSupport
         if (submission.SentOn is { } sent && on < sent)
             throw new DomainException("nibrs.submission.answered-before-sent", "The date the state answered can't be before the file was sent.");
         return on;
+    }
+
+    /// <summary>
+    /// Refuses a prepared file that holds a record held for a court order (roadmap 1.20, D29): the backup that brought the record
+    /// back had the file made and not sent. It says no more than that, because whoever sends reports may not see the record.
+    /// </summary>
+    public static async Task EnsureNoCourtOrderHoldsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<AuditSubject> drawnFrom, CancellationToken cancellationToken)
+    {
+        var records = drawnFrom.Select(s => s.RecordId).OfType<Guid>().Distinct().ToList();
+        if ((await db.NotHeldForCourtOrderAsync(records, cancellationToken)).Count < records.Count)
+            throw new DomainException("nibrs.submission.not-sendable",
+                "This file holds a report that can no longer be sent. Discard this submission and prepare the month again.");
     }
 
     /// <summary>An error number as the state gives it: letters, digits and hyphens, such as 056 or T-840.</summary>

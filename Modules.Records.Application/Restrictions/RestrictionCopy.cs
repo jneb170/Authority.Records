@@ -37,6 +37,8 @@ internal static class RestrictionCopy
         var carried = await RestrictableRecords.FlagsAsync(db, source.Id, cancellationToken);
         if (carried.HasFlag(RecordRestrictions.Sealed))
             throw new DomainException("record.sealed", "This record is sealed, so no field contact can be made from it.");
+        if (carried.HasFlag(RecordRestrictions.HeldForCourtOrder))
+            throw new DomainException("record.held", "This record is held for a court order, so no field contact can be made from it.");
 
         var applied = await db.RecordRestrictionLedger.AsNoTracking()
             .Where(r => r.RecordId == source.Id && r.AgencyId == source.AgencyId && r.LiftedAtUtc == null)

@@ -63,7 +63,8 @@ internal static class EvidenceReportGuard
     /// <summary>
     /// To be asked before ending the links between <paramref name="linkedReportIds"/> (arrests or citations) and <paramref name="incidentIds"/>, or
     /// deleting the report at either end of them: refused while a link holds evidence (<see cref="EvidenceHoldFacts.ThroughLinksAsync"/>),
-    /// since the hold would end with no release and no trace of one (D11). Someone who may release a hold may (<c>evidence.hold</c>), for
+    /// since the hold would end with no release and no trace of one (D11), and once what held it has ended, since the days the evidence is
+    /// still kept count from that (D12) and would be cut short as quietly. Someone who may release a hold may (<c>evidence.hold</c>), for
     /// an arrest linked to the wrong incident, which is no conclusion to record: the caller's save then records each release.
     /// </summary>
     /// <param name="linkHolds">The user's; without it a held link is refused.</param>
@@ -73,7 +74,7 @@ internal static class EvidenceReportGuard
     {
         if (linkedReportIds.Count == 0 || incidentIds.Count == 0)
             return;
-        var held = await EvidenceHoldFacts.ThroughLinksAsync(db, linkedReportIds, incidentIds, cancellationToken);
+        var held = await EvidenceHoldFacts.ThroughLinksAsync(db, linkedReportIds, incidentIds, orCounted: true, cancellationToken);
         if (held.Count == 0)
             return;
         if (linkHolds is { MayRelease: true })
@@ -83,7 +84,7 @@ internal static class EvidenceReportGuard
         }
         var linked = ownerType == InvolvementOwnerTypes.Incident ? "an arrest or a citation" : "an incident";
         throw new DomainException(Code,
-            $"Evidence is on hold because this {ownerType.ToLowerInvariant()} and {linked} are linked, so only someone who may release held "
+            $"Evidence is kept because this {ownerType.ToLowerInvariant()} and {linked} are linked, so only someone who may release held "
             + $"evidence, such as a supervisor, can end the link or delete the {ownerType.ToLowerInvariant()}.");
     }
 

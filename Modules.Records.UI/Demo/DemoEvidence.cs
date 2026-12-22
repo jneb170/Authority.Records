@@ -130,6 +130,7 @@ internal static class DemoEvidence
             {
                 await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
                 await HoldSafelyAsync(sp, db, agencyId, submitterId, logger);
+                await ConcludeSafelyAsync(sp, db, agencyId, submitterId, logger);
                 return;
             }
             await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
@@ -163,6 +164,7 @@ internal static class DemoEvidence
             }
             await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
             await HoldSafelyAsync(sp, db, agencyId, submitterId, logger);
+            await ConcludeSafelyAsync(sp, db, agencyId, submitterId, logger);
         }
         catch (Exception ex)
         {
@@ -176,7 +178,7 @@ internal static class DemoEvidence
     private static readonly IReadOnlyDictionary<string, (string PlacedIn, string ScannedIn)> Counted =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
-            ["the marijuana"] = ("MAIN-DRUG", "MAIN-DRUG"),
+            [Marijuana] = ("MAIN-DRUG", "MAIN-DRUG"),
             [DuffelBag] = ("MAIN-BULK", "MAIN-GEN"), // the one discrepancy: moved in the system, still on the shelf
             ["the robbery cash"] = ("MAIN-CASH", "MAIN-CASH"),
         };
@@ -257,9 +259,45 @@ internal static class DemoEvidence
         }
     }
 
+    // ---- The concluded prosecution (PR 4b) ----
+
+    internal const string ConclusionNote = "Demo data: pleaded no contest; the judgment became final the same day.";
+
+    /// <summary>
+    /// How the prosecution of the park arrest ended, recorded once by the commander: the marijuana is then under no hold, and is kept
+    /// until its retention has run. Whatever was recorded on that arrest since stands.
+    /// </summary>
+    private static async Task ConcludeSafelyAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, Guid submitterId, ILogger logger)
+    {
+        try
+        {
+            var drugs = (await PlansAsync(db, agencyId, submitterId)).SingleOrDefault(p => p.Label == Marijuana);
+            // As with the hold: only on the item the seeder took in, and once its chain is recorded.
+            if (drugs?.Item is not { } item || drugs.Next is not null || item.SubmittedByUserId != submitterId || item.Status == EvidenceStatus.Disposed
+                || !sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
+                return;
+            var arrests = await db.IncidentArrestLinks.AsNoTracking()
+                .Where(l => l.IncidentId == drugs.Entry.IncidentId).Select(l => l.ArrestId).ToListAsync();
+            if (arrests.Count != 1
+                || await db.EvidenceHoldReleases.AsNoTracking().AnyAsync(r => r.AgencyId == agencyId && r.OwnerId == arrests[0]))
+                return;
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+                DateTime.UtcNow, sp.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId)));
+            await AsAsync(sp, Commander.Email, scope => scope.GetRequiredService<ISender>().Send(new ReleaseDerivedHoldCommand(
+                EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Arrest, arrests[0], ConclusionNote,
+                "County Court at Law No. 4", "DEMO-26-01874", today.AddDays(-2))));
+            logger.LogInformation("Demo dataset: recorded the concluded prosecution behind {Item} ({Tag}).", drugs.Label, item.TagNumber);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not record the concluded prosecution of the seeded evidence.");
+        }
+    }
+
     // ---- The three items and their chains ----
 
     private const string DuffelBag = "the duffel bag";
+    private const string Marijuana = "the marijuana";
 
     /// <summary>What every act needs: the agency's storage locations by code, its time zone and state, and the witness's id.</summary>
     private sealed record Facts(IReadOnlyDictionary<string, Guid> Locations, TimeZoneInfo Zone, StateProfile State, Guid WitnessId);
@@ -287,7 +325,7 @@ internal static class DemoEvidence
     /// </summary>
     private static IEnumerable<(string Label, string IncidentNum, string RoleValue, string DescriptionCode, Step[] Steps)> Chains() =>
     [
-        ("the marijuana", "26-004102", "6", "10",
+        (Marijuana, "26-004102", "6", "10",
         [
             new(EvidenceCustodyKind.Submitted, Submitter, Days(20) + Hours(4), s => Intake(s, EvidenceCategories.Drugs,
                 new EvidenceValuesInput(1, "TamperEvidentBag", "S-041021", GrossWeight: 18.4m, WeightUnit: "g"), witness: true)),

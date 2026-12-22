@@ -41,6 +41,8 @@ public sealed class RestrictedAccessScopeTests
         if (held.Contains(Permissions.RestrictedJuvenile)) categories |= RecordRestrictions.Juvenile;
         if (held.Contains(Permissions.RestrictedSensitive)) categories |= RecordRestrictions.Sensitive;
         if (held.Contains(Permissions.RestrictedInternal)) categories |= RecordRestrictions.Internal;
+        // A record a restored backup brought back against a court order (roadmap 1.20, D29): whoever carries orders out deals with it.
+        if (held.Contains(Permissions.CourtOrderCarryOut)) categories |= RecordRestrictions.HeldForCourtOrder;
         return categories;
     }
 

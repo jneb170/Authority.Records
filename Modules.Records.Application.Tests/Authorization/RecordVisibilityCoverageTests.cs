@@ -202,6 +202,9 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard.
         ["Evidence/Holds/EvidenceHoldFacts.cs"] = 2,
+        // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
+        // well. Yes or no, of no item in particular.
+        ["Evidence/EvidenceStateChange.cs"] = 1,
         // The incident, arrest, citation and field contact read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.
@@ -221,8 +224,9 @@ public sealed class RecordVisibilityCoverageTests
         // arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
         ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
-        // order is refused. The refusal names the line, and says why only to who can open the record.
-        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 1,
+        // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
+        // filings, for the incidents whose evidence they hold (1.20 PR 4c).
+        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 2,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
