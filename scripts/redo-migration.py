@@ -26,6 +26,7 @@ import datetime
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -171,17 +172,27 @@ class Repo:
         names = self.lines("ls-tree", "--name-only", ref, f"{migrations.path}/")
         return {m.group(1) + "_" + m.group(2) for n in names if (m := MIGRATION_FILE.match(n.rsplit("/", 1)[-1]))}
 
-    def added_by_branch(self, master: str, migrations: MigrationSet) -> set[str]:
-        """Migrations this branch's own commits added: not those a merge brought in from another branch."""
-        added: set[str] = set()
+    def added_by_branch(self, master: str, migrations: MigrationSet) -> dict[str, str]:
+        """Migrations added on this branch's first-parent line, not brought in by a merge, and the commit that added
+        each. A branch cut from another's, or fast-forwarded to it, shares that line: see `also_on`."""
+        added: dict[str, str] = {}
         for line in self.lines("rev-list", "--first-parent", "--parents", f"{master}..HEAD"):
             commit, first, *merged = line.split()
             paths = set(self.lines("diff", "--name-only", "--no-renames", "--diff-filter=A", first, commit, "--",
                                    migrations.path))
             for parent in merged:
                 paths -= set(self.lines("ls-tree", "--name-only", parent, f"{migrations.path}/"))
-            added |= {m.group(1) + "_" + m.group(2) for p in paths if (m := MIGRATION_FILE.match(p.rsplit("/", 1)[-1]))}
+            for path in paths:
+                if m := MIGRATION_FILE.match(path.rsplit("/", 1)[-1]):
+                    added.setdefault(m.group(1) + "_" + m.group(2), commit)
         return added
+
+    def also_on(self, commit: str) -> list[str]:
+        """Remote branches other than this one's own that hold a commit."""
+        current = self.git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+        refs = self.lines("for-each-ref", "--contains", commit, "--format=%(refname:short) %(symref)", "refs/remotes")
+        names = [r.split(" ")[0] for r in refs if not r.split(" ", 1)[1].strip()]
+        return [n for n in names if n.split("/", 1)[-1] != current]
 
 
 @dataclasses.dataclass
@@ -195,9 +206,11 @@ class Redo:
         return self.old_id.split("_", 1)[1]
 
 
-def plan(repo: Repo, onto: str, master: str) -> list[Redo]:
+def plan(repo: Repo, onto: str, master: str, mine: frozenset[str] = frozenset()) -> list[Redo]:
     if repo.git("status", "--porcelain", "--untracked-files=all").stdout.strip():
-        raise Refusal("the tree is not clean: commit or stash first (finish a merge by committing it)")
+        raise Refusal("the tree is not clean: commit or stash first (finish a merge by committing it). If a run of this "
+                      f"script was cut off, do not commit what it left: undo it with `git checkout HEAD -- {MIGRATIONS}` "
+                      f"and `git clean -fd {MIGRATIONS}`, and check `git status` for an id it renamed elsewhere")
     for ref in (onto, master):
         if repo.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).returncode != 0:
             raise Refusal(f"there is no commit called {ref} here: fetch it, or check the spelling")
@@ -215,12 +228,18 @@ def plan(repo: Repo, onto: str, master: str) -> list[Redo]:
         if dropped := base - head:
             raise Refusal(f"{onto} has {', '.join(sorted(dropped))} and this branch does not: put it back first")
         extra = head - base
-        own = extra & repo.added_by_branch(master, migrations)
+        added = repo.added_by_branch(master, migrations)
+        own = extra & added.keys()
         if foreign := extra - own:
             raise Refusal(f"{', '.join(sorted(foreign))} came in from another branch: pass that branch as --onto")
         if len(own) > 1:
             raise Refusal(f"this branch has {len(own)} {migrations.context} migrations ({', '.join(sorted(own))}); "
                           "this script redoes one per context (runbook, Migrations)")
+        for old_id in own - mine:
+            if others := repo.also_on(added[old_id]):
+                raise Refusal(f"{old_id} was added by {added[old_id][:8]}, which is also on {', '.join(others)}. If it "
+                              "is that branch's, merge it and pass it as --onto. If it is this branch's (that one was "
+                              f"built on top of yours), run again with --mine {old_id}")
         redo += [Redo(migrations, old_id, base) for old_id in own]
     return redo
 
@@ -284,13 +303,14 @@ def regenerate(repo: Repo, redo: Redo, onto: str, ef) -> tuple[str, Comparison, 
     return new_id, compare(old.decode("utf-8-sig"), generated), fresh
 
 
-def move_references(repo: Repo, old_id: str, new_id: str) -> list[str]:
-    """Tests, area maps and documents that name the migration by its full id."""
+def move_references(repo: Repo, old_id: str, new_id: str, renamed_in: list[str]) -> None:
+    """Tests, area maps and documents that name the migration by its full id. Each is noted before it is written, so
+    that a failure part of the way can put it back."""
     found = repo.git("grep", "-lIzF", "--untracked", old_id, check=False).stdout.decode().split("\0")
     for name in filter(None, found):
+        renamed_in.append(name)
         path = repo.root / name
         path.write_bytes(path.read_bytes().replace(old_id.encode(), new_id.encode()))
-    return [name for name in found if name]
 
 
 def names_of_base_migrations(repo: Repo, redo: Redo, onto: str) -> list[str]:
@@ -325,9 +345,9 @@ def shorten(statement: str) -> str:
 
 
 def run(root: pathlib.Path, onto: str, master: str, *, dry_run: bool = False, openapi: bool = True, ef=run_ef,
-        say=print) -> int:
+        say=print, mine: frozenset[str] = frozenset()) -> int:
     repo = Repo(root)
-    redos = plan(repo, onto, master)
+    redos = plan(repo, onto, master, mine)
     if not redos:
         say(f"Nothing to redo: this branch adds no migration that {onto} lacks.")
         return 0
@@ -342,7 +362,7 @@ def run(root: pathlib.Path, onto: str, master: str, *, dry_run: bool = False, op
     try:
         results = [(redo, *regenerate(repo, redo, onto, ef)) for redo in redos]
         for redo, new_id, _, _ in results:
-            renamed_in += move_references(repo, redo.old_id, new_id)
+            move_references(repo, redo.old_id, new_id, renamed_in)
 
         say("Checking both snapshots against the model...")
         for migrations in SETS:
@@ -399,14 +419,19 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--onto", default="origin/master", help="the branch this one is stacked on (merged already)")
     parser.add_argument("--master", default="origin/master", help="what is already merged, never touched")
+    parser.add_argument("--mine", action="append", default=[], metavar="ID",
+                        help="a migration of yours whose commit another branch also holds")
     parser.add_argument("--dry-run", action="store_true", help="say what would be redone, change nothing")
     parser.add_argument("--no-openapi", action="store_true", help=f"leave {OPENAPI} alone")
     args = parser.parse_args(argv)
     root = pathlib.Path(__file__).resolve().parents[1]
+    # A timeout sends SIGTERM, which raises nothing by itself: make it unwind, so that the tree is put back.
+    signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(128 + number))
     try:
         if args.master == "origin/master" and Repo(root).git("fetch", "-q", "origin", "master", check=False).returncode:
             print("warning: could not fetch origin/master; using the copy here", file=sys.stderr)
-        return run(root, args.onto, args.master, dry_run=args.dry_run, openapi=not args.no_openapi)
+        return run(root, args.onto, args.master, dry_run=args.dry_run, openapi=not args.no_openapi,
+                   mine=frozenset(args.mine))
     except Refusal as refusal:
         print(f"redo-migration: {refusal}", file=sys.stderr)
         return 1

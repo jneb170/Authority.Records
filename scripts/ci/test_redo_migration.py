@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("redo_migration", ROOT / "scripts/redo-migration.py")
@@ -248,6 +249,43 @@ class Redo(unittest.TestCase):
 
         self.assertEqual(ef.snapshot_given_to_add, "Base\nTheirs\n")
         self.assertIn(f"{THEIRS}.cs", self.files())
+
+    def test_asks_before_redoing_a_migration_another_branch_also_holds(self):
+        # A branch cut from another's: that one's migration is on this branch's first-parent line, like its own.
+        self.git("checkout", "-q", "-b", "theirs")
+        self.add_migration(THEIRS, "// theirs\n", "Theirs")
+        self.commit("theirs")
+        self.git("update-ref", "refs/remotes/origin/theirs", "HEAD")
+        self.git("checkout", "-q", "-b", "mine")
+        self.git("update-ref", "refs/remotes/origin/mine", "HEAD")
+
+        with self.assertRaisesRegex(rm.Refusal, f"also on origin/theirs.*--mine {THEIRS}"):
+            self.run_it(FakeEf(fail=True), onto="master")
+
+        self.assertEqual(self.run_it(FakeEf(up=[], down=[]), onto="master", mine=frozenset({THEIRS})), 0)
+
+    def test_this_branchs_own_remote_copy_is_not_another_branch(self):
+        self.stack(migration("AddMine", [ADD], [DROP]))
+        self.git("update-ref", "refs/remotes/origin/mine", "HEAD")
+
+        self.assertEqual(self.run_it(FakeEf()), 0, "\n".join(self.said))
+
+    def test_an_id_already_renamed_is_put_back_when_a_later_file_cannot_be_written(self):
+        self.stack(migration("AddMine", [ADD], [DROP]))
+        self.write("AAA.md", MINE + "\n")
+        self.write("zzz.md", MINE + "\n")
+        self.commit("docs")
+        write = pathlib.Path.write_bytes
+
+        def fail_on_the_last(path, data):
+            if path.name == "zzz.md":
+                raise PermissionError(path.name)
+            return write(path, data)
+
+        with mock.patch.object(pathlib.Path, "write_bytes", fail_on_the_last), self.assertRaises(PermissionError):
+            self.run_it(FakeEf())
+
+        self.assertEqual(rm.Repo(self.root).lines("status", "--porcelain"), [])
 
     def test_refuses_two_migrations_of_one_context(self):
         self.stack(migration("AddMine", [ADD], [DROP]))
