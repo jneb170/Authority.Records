@@ -94,7 +94,8 @@ public sealed partial class SettingsTableAccessTests
     private static readonly Dictionary<string, string> UserTableFiles = new(StringComparer.Ordinal)
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
-        ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "The writer: a person's own command.",
+        ["Modules.Records.Application/Configurations/Mine/OwnSettings.cs"] = "The writer: a person's own commands go through it.",
+        ["Shared.Infrastructure/Persistence/OwnShortcutsCopy.cs"] = "Start-up step: copies the shortcuts people had chosen, once.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
@@ -117,8 +118,9 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "The values an export lists as the region's.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Which of a file's values the region's lock keeps out.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Layers.cs"] = "Where a file's agency and this one differ by their regions.",
-        ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
-        ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "A person's own theme and density.",
+        ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts, for the older route.",
+        ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "A person's own settings, on their page.",
+        ["Modules.Records.Application/Configurations/Mine/OwnSettings.cs"] = "What a lock or another shortcut leaves a person to choose.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
         ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",
         ["Modules.Records.Application/Configurations/Region/RegionAgencies.cs"] = "Which agencies use the region's shortcuts, on the region's page.",
@@ -161,6 +163,16 @@ public sealed partial class SettingsTableAccessTests
     [Fact]
     public void Only_the_listed_files_touch_the_table_of_peoples_own_settings() =>
         AssertOnly(UserTableFiles, UserTable(), "read a person's setting through MySettings.ReadMineAsync, and change it through SetMySettingsCommand");
+
+    /// <summary>
+    /// The table people's own shortcuts were in before <c>UserSettings</c> held them (PR 9a). It has left the model and a later
+    /// release drops it, so only the step that copies out of it may name it.
+    /// </summary>
+    [Fact]
+    public void Only_the_copy_names_the_old_table_of_peoples_shortcuts() =>
+        AssertOnly(
+            new() { ["Shared.Infrastructure/Persistence/OwnShortcutsCopy.cs"] = "Start-up step: copies what people had chosen, once." },
+            OldUserTable(), "read a person's shortcut through MySettings.ReadMineAsync: the old table is no longer written");
 
     [Fact]
     public void Only_the_listed_files_read_an_experience_setting() =>
@@ -268,6 +280,9 @@ public sealed partial class SettingsTableAccessTests
 
     [GeneratedRegex(@"\bUserSettings\b|<\s*(global::)?([\w.]+\.)?UserSetting\s*>")]
     private static partial Regex UserTable();
+
+    [GeneratedRegex(@"\bUserHotkeyOverrides?\b")]
+    private static partial Regex OldUserTable();
 
     [GeneratedRegex(@"\bMySettings\b|\bAgencyLayers\b|\bLayersByState\b")]
     private static partial Regex ExperienceReader();

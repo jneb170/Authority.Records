@@ -5,10 +5,10 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// Roadmap 3.11 PRs 4a and 5 through the real host: <c>Program</c> copies each region's settings to their own table before it
-/// serves anyone, and takes away the agency rows that no agency could have set. Every reader has moved to that table, so a start without the step would switch a region's shortcuts, name
-/// linking and close rules back to the defaults. What the steps do is <c>RegionSettingsCopyTests</c>' and
-/// <c>StrayRegionSettingRowsTests</c>' to show.
+/// Roadmap 3.11 PRs 4a, 5 and 9a through the real host: <c>Program</c> copies each region's settings to their own table before it
+/// serves anyone, takes away the agency rows that no agency could have set, and copies people's own shortcuts to their settings. Every reader has moved to that table, so a start without the step would switch a region's shortcuts, name
+/// linking and close rules back to the defaults. What the steps do is <c>RegionSettingsCopyTests</c>',
+/// <c>StrayRegionSettingRowsTests</c>' and <c>OwnShortcutsCopyTests</c>' to show.
 /// </summary>
 public sealed class RegionSettingsStartupTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -21,5 +21,6 @@ public sealed class RegionSettingsStartupTests(ApiTestHost host) : IClassFixture
         var done = await db.Set<CompletedDataStep>().AsNoTracking().Select(s => s.Key).ToListAsync();
         Assert.Contains(RegionSettingsCopy.StepKey, done);
         Assert.Contains(StrayRegionSettingRows.StepKey, done);
+        Assert.Contains(OwnShortcutsCopy.StepKey, done);
     }
 }

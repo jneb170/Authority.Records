@@ -6,7 +6,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Hotkeys;
 
 /// <summary>
-/// The four shortcuts as settings of a region and an agency (roadmap 3.11, D12 and D15), and what choosing one for either
+/// The four shortcuts as settings of a region, an agency and a person (roadmap 3.11, D12, D15 and D25), and what choosing one
 /// must keep to: the region's lock, and that no two actions share their keys.
 /// </summary>
 internal static class AgencyShortcuts
@@ -51,16 +51,38 @@ internal static class AgencyShortcuts
         var mine = MySettings.Over(settings);
         var made = All.Select(s => s.Setting).Where(s => changes.ContainsKey(s.Key) && !mine.IsLocked(s))
             .ToDictionary(s => s.Key, s => changes[s.Key] ?? mine.Inherited(s).Value!, StringComparer.Ordinal);
-        var leftOut = new Dictionary<string, string>(StringComparer.Ordinal);
-        // One at a time: a shortcut left out keeps its keys, which another of the changes may be about to take.
-        while (made.Select(m => (m.Key, Why: Shared(m.Key, m.Value, InUse))).FirstOrDefault(m => m.Why is not null) is { Why: { } why } clash)
+        return LeftOut(made, key => mine.Effective(key)!).ToDictionary(c => c.Key, c => AlreadyUsed(c.Value.Keys, c.Value.By), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// A person's own shortcuts that are not used in the agency they are working in, each with the setting of the action that has
+    /// its keys there (D25). Theirs is one for every agency, so keys free in one can be taken in another; the agency's stand,
+    /// because its other people and its training use them. One the region locked is not judged: the lock keeps it out already.
+    /// </summary>
+    public static IReadOnlyDictionary<string, SettingDefinition> OwnKeysTaken(MySettings mine)
+    {
+        var own = All.Select(s => s.Setting).Where(s => mine.LockedBy(s) is null && mine.Own(s) is not null)
+            .ToDictionary(s => s.Key, s => mine.Own(s)!, StringComparer.Ordinal);
+        return LeftOut(own, key => mine.WithoutOwn(SettingsCatalog.Get(key)).Value!)
+            .ToDictionary(c => c.Key, c => c.Value.By, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Those of <paramref name="chosen"/> (keys by setting) that give way because another action has the same keys, with that
+    /// action's setting. One at a time: a shortcut left out goes back to <paramref name="otherwise"/>, keys another of the chosen may have.
+    /// </summary>
+    private static Dictionary<string, (string Keys, SettingDefinition By)> LeftOut(Dictionary<string, string> chosen, Func<string, string> otherwise)
+    {
+        var standing = new Dictionary<string, string>(chosen, StringComparer.Ordinal);
+        var leftOut = new Dictionary<string, (string, SettingDefinition)>(StringComparer.Ordinal);
+        while (standing.Select(c => (c.Key, Keys: c.Value, By: HeldBy(c.Key, c.Value, InUse))).FirstOrDefault(c => c.By is not null) is { By: { } by } clash)
         {
-            made.Remove(clash.Key);
-            leftOut[clash.Key] = why;
+            standing.Remove(clash.Key);
+            leftOut[clash.Key] = (clash.Keys, by);
         }
         return leftOut;
 
-        string InUse(string key) => made.TryGetValue(key, out var keys) ? keys : mine.Effective(key)!;
+        string InUse(string key) => standing.TryGetValue(key, out var keys) ? keys : otherwise(key);
     }
 
     /// <summary>
@@ -68,7 +90,14 @@ internal static class AgencyShortcuts
     /// (<paramref name="inUse"/> answers each other setting's keys). Null when none does.
     /// </summary>
     public static string? Shared(string key, string keys, Func<string, string> inUse) =>
-        All.FirstOrDefault(s => s.Setting.Key != key && HotkeyRules.Same(keys, inUse(s.Setting.Key))) is { Action: { } action }
-            ? $"{keys} is already used for {HotkeyRules.Label(action)}. Choose another shortcut."
-            : null;
+        HeldBy(key, keys, inUse) is { } by ? AlreadyUsed(keys, by) : null;
+
+    /// <summary>The setting of another action that has <paramref name="keys"/>, or null.</summary>
+    public static SettingDefinition? HeldBy(string key, string keys, Func<string, string> inUse) =>
+        All.FirstOrDefault(s => s.Setting.Key != key && HotkeyRules.Same(keys, inUse(s.Setting.Key))).Setting;
+
+    public static string AlreadyUsed(string keys, SettingDefinition by) => $"{keys} is already used for {Label(by)}. Choose another shortcut.";
+
+    /// <summary>What the action of a shortcut's setting goes by: New, Modify, Save or Release.</summary>
+    public static string Label(SettingDefinition shortcut) => HotkeyRules.Label(All.First(s => s.Setting.Key == shortcut.Key).Action);
 }
