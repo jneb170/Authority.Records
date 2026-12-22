@@ -81,7 +81,12 @@ builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorO
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
+{
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
+    // Roadmap 1G.0 PR 10: the invented dispatch system, its connector and what plays its side. No other host offers it.
+    Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
+    builder.Services.AddHostedService<NorthlineCadSimulator>();
+}
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
 // so the API host never scans at the same time.

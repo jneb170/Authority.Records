@@ -21,6 +21,7 @@ public sealed class HostedServiceRegistrationTests
     private static readonly Dictionary<Type, string> NotStartedHere = new()
     {
         [typeof(DemoVisitorCleanupService)] = "Registered only with the demo on, which the test host has off.",
+        [typeof(NorthlineCadSimulator)] = "Registered only with the demo on, which the test host has off.",
     };
 
     [Fact]

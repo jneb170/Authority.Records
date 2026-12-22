@@ -2,8 +2,8 @@
 // practice connection set up, tested, turned on, paused, turned on again and retired, each step asked first where it
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
 // whose fields and codes are matched from a sample, tested and put live. A demo
-// visitor holds no interface.read, so the screens are not theirs to open. Each test makes its own connection and retires
-// it, so a run leaves nothing on.
+// visitor holds interface.read alone (PR 10): they look and change nothing. Each test makes its own connection and
+// retires it, so a run leaves on only the ones the demo is seeded with.
 import { expect, test } from './test';
 import { answer, matchDispatchFile, retire, setUp } from './interfaceHelpers';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
@@ -90,8 +90,16 @@ test('matches a dispatch file’s fields and codes with a sample, and puts the m
   noErrors();
 });
 
-test('is not for a demo visitor, who holds no interface.read', async ({ page }) => {
+test('shows a demo visitor how the connections do, and lets them change nothing', async ({ page }) => {
+  const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/admin/interfaces');
-  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Northline CAD (simulated)' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add a connection' })).toHaveCount(0);
+  await page.getByRole('row').filter({ hasText: 'Northline CAD upgrade' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Northline CAD upgrade' })).toBeVisible();
+  for (const act of ['Turn on', 'Pause', 'Retire', 'Rename']) {
+    await expect(page.getByRole('button', { name: act })).toHaveCount(0);
+  }
+  noErrors();
 });

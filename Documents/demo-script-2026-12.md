@@ -30,7 +30,8 @@ Checklist:
   **Awaiting approval 1**, **To screen 3**, **Unassigned 1**, **Overdue cases 1**, **To file 1**, **No recent activity 1**.
 - [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
-- [ ] A visitor may create 30 records an hour. This script creates one.
+- [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
+- [ ] For step 15: **Incoming review** in the sidebar shows a number of 3 or more. The simulated dispatch system fills it within a minute of a start.
 
 Q&A cheat sheet (six likely questions):
 1. **"Is this real data?"** No. Every person, record and photo is made up. The photos are generated
@@ -240,6 +241,23 @@ Q&A cheat sheet (six likely questions):
    a list becomes cards when its columns no longer fit. *Why:* officers use this in a car and at a scene.
 2. A year of history: Reports → Offenses by period and area, **Last 12 months**, shows many months, not the seeded weeks'.
 
+### 15. Dispatch (2 min; from the first deploy or reset after 1G.0 PR 10)
+1. **Calls** in the sidebar: the day's calls for service, sent by Northline CAD, an invented dispatch system that runs inside the demo. Two
+   of its columns to point at: **Units**, and **Report** ("Needs a report" or "None needed"). *Why:* the call arrives by itself, and nobody retypes it.
+2. **Incoming review** (the number beside it is what waits). Open the first call. Dispatch's call number and time are filled in; the place is
+   not, and the matching one from the agency's own locations is offered. Choose it. *Why:* nothing from another system changes a report until a person accepts it.
+3. Press **Accept and next** (or the A key). A draft report is started and the next call opens. Press **Open incident** in the message
+   and show **Dispatch** on the report: the call, and "Started from a message of Northline CAD". It can be undone.
+   Accept or reject as many as you like: below three, the simulator sends more within a minute.
+4. **Interfaces** in the sidebar (a visitor looks and changes nothing): one connection that is live and one in test. The one in test has
+   **2 messages held**: open **Messages**, where one card says why, a call type nobody has matched. *Why:* a code nobody knows is held for
+   a person, never guessed, and a test never reaches live records.
+5. Optional, as the demo admin, +4 min: connect it from nothing. **Interfaces** → **Add a connection** → **Northline CAD (simulated)** → a
+   name → **Match fields** → **Start matching** → upload `scripts/demo-assets/northline-cad-sample.json` → **Fill in suggested
+   matches**, and set **Our unit** back to "Not matched" (a call sign is not one of the agency's units) → **Save and test with the sample** → **Match codes** (16 of them) →
+   **Test with the sample** → **Put version 1 live** → **Start testing**. Two of its four test calls are held for `DRONE CMPL`: match it, then **Turn on**.
+   Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
+
 ### Quick tips (30 seconds)
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette ("Go to"), from any screen. Type part of a screen name
   ("warr" offers **Warrants**) or a record number ("10000" offers an incident, arrest, citation, protection order
@@ -288,7 +306,9 @@ Q&A cheat sheet (six likely questions):
   host's `app.env` has `Demo__History__Enabled=true`, a few minutes after a reset.
 - **Recording a NIBRS acceptance or deletion** removes a row from the queue until the nightly reset.
 - **Admin pages** (Users, Roles, Logs) are not in the visitor's sidebar; a typed address shows "You don't
-  have access".
+  have access". **Interfaces** is there, to read only (step 15).
+- **Dispatch** (step 15): the calls and what waits are shared data, so another visitor may answer the one you have open; you are told, and
+  the next one is there. **Import a file** says visitors cannot. Do not say it is connected to a real dispatch system: it is simulated, and the catalog says so.
 - **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.
