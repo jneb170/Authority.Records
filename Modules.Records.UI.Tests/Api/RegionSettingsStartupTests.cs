@@ -5,9 +5,10 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// Roadmap 3.11 PR 4a through the real host: <c>Program</c> copies each region's settings to their own table before it
-/// serves anyone. Every reader has moved to that table, so a start without the step would switch a region's shortcuts, name
-/// linking and close rules back to the defaults. What the step copies is <c>RegionSettingsCopyTests</c>' to show.
+/// Roadmap 3.11 PRs 4a and 5 through the real host: <c>Program</c> copies each region's settings to their own table before it
+/// serves anyone, and takes away the agency rows that no agency could have set. Every reader has moved to that table, so a start without the step would switch a region's shortcuts, name
+/// linking and close rules back to the defaults. What the steps do is <c>RegionSettingsCopyTests</c>' and
+/// <c>StrayRegionSettingRowsTests</c>' to show.
 /// </summary>
 public sealed class RegionSettingsStartupTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -17,6 +18,8 @@ public sealed class RegionSettingsStartupTests(ApiTestHost host) : IClassFixture
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        Assert.True(await db.Set<CompletedDataStep>().AsNoTracking().AnyAsync(s => s.Key == RegionSettingsCopy.StepKey));
+        var done = await db.Set<CompletedDataStep>().AsNoTracking().Select(s => s.Key).ToListAsync();
+        Assert.Contains(RegionSettingsCopy.StepKey, done);
+        Assert.Contains(StrayRegionSettingRows.StepKey, done);
     }
 }

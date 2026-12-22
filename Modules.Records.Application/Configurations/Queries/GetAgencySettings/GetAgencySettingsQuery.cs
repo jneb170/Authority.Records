@@ -62,7 +62,11 @@ public sealed record AgencySettingDto(
     DateTime? ChangedAtUtc,
     SettingSource Source,
     bool AtStateMinimum,
-    string? ChangedBy);
+    string? ChangedBy,
+    string? InheritedValue,
+    SettingSource InheritedSource,
+    RegionLock RegionLock,
+    bool StoredValueLockedOut);
 
 public sealed record UnrecognisedSettingDto(string Key, string Value);
 
@@ -182,11 +186,16 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
         var inUse = settings.InUse(d.Key, context);
+        var inherited = settings.Inherited(d, context);
+        var regionLock = settings.LockOn(d, context);
+        // The agency's own value is kept while its region's lock keeps it out of use, and returns when the lock is lifted (D7).
+        var lockedOut = stored is not null && d.Validate(stored, context) is null && settings.LockRefusal(d, stored, context) is not null;
         var changedBy = stored is not null && settings.ChangedBy(d.Key) is { } by ? names.GetValueOrDefault(by) : null;
 
         return new AgencySettingDto(
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
-            inUse.Source, d.IsStateFloor(inUse.Value, state), changedBy);
+            inUse.Source, d.IsStateFloor(inUse.Value, state), changedBy,
+            inherited.Value, inherited.Source, regionLock, lockedOut);
     }
 }

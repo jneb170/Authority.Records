@@ -1,6 +1,5 @@
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
-using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
@@ -56,7 +55,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task WhenOn_AnExactFbiMatch_ReturnsTheExistingPerson_AndWritesAnAuditEntry()
     {
         var existing = await Create("Garza", "Luis", "123456AB7");
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         // Formatting differs; the normalised number is the same.
         var result = await Create("Garza", "Lou", "123456-ab7");
@@ -81,7 +80,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task WhenOn_TheDetailsTheExistingRecordLacks_AreNamed_AndHeldAsAProposal()
     {
         var existing = await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2), phone: "512-555-0100");
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         var result = await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2), height: 70, phone: "(512) 555-0199");
 
@@ -110,7 +109,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task WhenOn_AMatchWithADifferentSurnameOrDateOfBirth_CreatesARecord_SoNothingIsLost()
     {
         await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2));
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         // A mistyped FBI number that happens to be someone else's.
         Assert.False((await Create("Okafor", "Chidi", "123456AB7")).LinkedToExisting);
@@ -124,10 +123,10 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     [Fact]
     public async Task SwitchingOff_WhenItWasNeverOn_RecordsNothing()
     {
-        await Send(new UpdateNameAutoLinkingCommand(false));
+        await SetNameLinkingAsync(on: false);
 
         await using var db = CreateDb();
-        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == "NameAutoLinkingChanged"));
+        Assert.False(await db.AuditLogReadModels.AnyAsync(a => a.EventType == "RegionSettingChanged"));
         Assert.False(await db.JurisdictionConfigurations.AnyAsync());
     }
 
@@ -135,7 +134,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task WhenOn_TheSettingAppliesAcrossAgencies()
     {
         var existing = await Create("Garza", "Luis", "123456AB7");
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         ActAs(UserB, AgencyB);
         var result = await Create("Garza", "Luis", "123456AB7");
@@ -148,7 +147,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task WhenOn_NoFbiNumber_OrADifferentOne_CreatesARecord()
     {
         await Create("Garza", "Luis", "123456AB7", dob: new DateTime(1990, 1, 2));
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         // Same name and date of birth is never enough on its own.
         Assert.False((await Create("Garza", "Luis", null, dob: new DateTime(1990, 1, 2))).LinkedToExisting);
@@ -161,7 +160,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     {
         await Create("Garza", "Luis", "123456AB7");
         await Create("Garza", "Luis", "123456AB7");
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         var result = await Create("Garza", "Luis", "123456AB7");
 
@@ -179,7 +178,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
             var id = await db.Names.Where(n => n.RecordNumber == deleted.RecordNumber).Select(n => n.Id).SingleAsync();
             await Send(new SoftDeleteNameCommand(id));
         }
-        await Send(new UpdateNameAutoLinkingCommand(true));
+        await SetNameLinkingAsync(on: true);
 
         Assert.False((await Create("Garza", "Luis", "123456AB7")).LinkedToExisting);
         Assert.False((await Create("Garza", "Luis", "777777CC7")).LinkedToExisting);
@@ -191,21 +190,21 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
     public async Task SwitchingTheSetting_IsAudited_AndSwitchingOffStopsLinking()
     {
         await Create("Garza", "Luis", "123456AB7");
-        await Send(new UpdateNameAutoLinkingCommand(true));
-        await Send(new UpdateNameAutoLinkingCommand(true)); // no change, no second entry
-        await Send(new UpdateNameAutoLinkingCommand(false));
+        await SetNameLinkingAsync(on: true);
+        await SetNameLinkingAsync(on: true); // no change, no second entry
+        await SetNameLinkingAsync(on: false);
 
         Assert.False((await Send(new GetNameIndexSettingsQuery())).AutoLinkOnDefinitiveIdentifier);
         Assert.False((await Create("Garza", "Luis", "123456AB7")).LinkedToExisting);
 
         await using var db = CreateDb();
         var changes = await db.AuditLogReadModels
-            .Where(a => a.EventType == "NameAutoLinkingChanged")
+            .Where(a => a.EventType == "RegionSettingChanged")
             .OrderBy(a => a.OccurredOnUtc)
             .Select(a => a.Message)
             .ToListAsync();
         Assert.Equal(2, changes.Count);
-        Assert.Contains("switched on", changes[0]);
-        Assert.Contains("switched off", changes[1]);
+        Assert.Contains("changed from the default to On", changes[0]);
+        Assert.Contains("changed from On to the default", changes[1]);
     }
 }

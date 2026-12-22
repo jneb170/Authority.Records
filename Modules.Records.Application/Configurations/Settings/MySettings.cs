@@ -50,6 +50,16 @@ public sealed class MySettings
             : new SettingInUse(definition.Default(_layers.State), definition.InheritedSource(_layers.State));
     }
 
+    /// <summary>What the agency uses without a value of its own: its region's or the product's. What a reset goes back to.</summary>
+    internal SettingInUse Inherited(SettingDefinition definition) =>
+        Taken(definition, _layers.Region(definition)?.Value) is { } regions
+            ? new SettingInUse(regions, SettingSource.Region)
+            : new SettingInUse(definition.Default(_layers.State), definition.InheritedSource(_layers.State));
+
+    /// <summary>Whether the region's lock stops a value of the agency's own (D7).</summary>
+    internal bool IsLocked(SettingDefinition definition) =>
+        _layers.Region(definition) is { Locked: true } region && Taken(definition, region.Value) is not null;
+
     /// <summary>
     /// The stored value as the setting's reader takes it, or null when there is none or the default would replace it. A
     /// value stored before the setting had rules is still taken where its reader takes it (<see cref="SettingDefinition.ResolveWith"/>):

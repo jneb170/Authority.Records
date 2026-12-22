@@ -1056,8 +1056,8 @@ public sealed class SettingsCatalogTests
     }
 
     /// <summary>
-    /// Roadmap 3.11 PR 4a (D15): who may change the region's seven values does not change, so no agency settings command
-    /// writes one. The refusal says whose the value is, not that the setting is unknown.
+    /// Roadmap 3.11 PR 5 (D15): name linking is the region's alone and the citation close rule is held back, so no agency
+    /// settings command writes either. The refusal says why, not that the setting is unknown.
     /// </summary>
     [Fact]
     public async Task The_regions_values_are_refused_by_every_agency_settings_command_and_its_handler()
@@ -1065,9 +1065,14 @@ public sealed class SettingsCatalogTests
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new DefaultAgencyRoles());
 
-        Assert.Equal(RegionKeys.Order(StringComparer.Ordinal),
+        var refusals = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = "is set for the whole region",
+            [ConfigurationKeys.MustCloseAllCitations] = "what it asks for is not settled",
+        };
+        Assert.Equal(refusals.Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
-        foreach (var key in RegionKeys)
+        foreach (var (key, why) in refusals)
         {
             var value = SettingsCatalog.Get(key).Default(StateProfile.Texas)!;
             var results = new[]
@@ -1077,15 +1082,15 @@ public sealed class SettingsCatalogTests
                 new DeleteAgencyConfigurationCommandValidator()
                     .Validate(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(key)),
             };
-            Assert.All(results, r => Assert.Contains("is set for the whole region", Assert.Single(r.Errors).ErrorMessage, StringComparison.Ordinal));
+            Assert.All(results, r => Assert.Contains(why, Assert.Single(r.Errors).ErrorMessage, StringComparison.Ordinal));
 
             var past = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
                 handler.Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None));
-            Assert.Contains("is set for the whole region", past.Message, StringComparison.Ordinal);
+            Assert.Contains(why, past.Message, StringComparison.Ordinal);
         }
         Assert.Empty(db.AgencyConfigurations);
         // Nor does the setup of a new agency offer one.
-        Assert.All(Modules.Records.Application.Configurations.Setup.AgencySetupChoices.Keys, key => Assert.DoesNotContain(key, RegionKeys));
+        Assert.All(Modules.Records.Application.Configurations.Setup.AgencySetupChoices.Keys, key => Assert.DoesNotContain(key, refusals.Keys));
     }
 
     [Fact]

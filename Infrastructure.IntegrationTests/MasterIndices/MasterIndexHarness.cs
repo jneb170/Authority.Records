@@ -93,6 +93,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddScoped<IUserRecordAccess>(sp => new RoleMapRecordAccess(UserRoles, sp.GetService<IUserOrganization>()));
+        services.AddSingleton<IAgencyDirectory>(new Configurations.FixedAgencies(JurisdictionId, (AgencyA, "Alder Police"), (AgencyB, "Birch Police")));
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         // Closing an incident checks its linked arrests and citations (RestrictedRecordPartTests closes one).
         services.AddScoped<Modules.Records.Domain.Abstractions.ILifecyclePolicy<Incident>>(
@@ -144,6 +145,29 @@ public abstract class MasterIndexHarness : IDisposable
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
     }
+
+    /// <summary>
+    /// Does <paramref name="act"/> as a jurisdiction administrator (roadmap 3.11, D15): an Admin's permissions and the
+    /// region's settings, which no agency role holds. The actor is then as before.
+    /// </summary>
+    protected async Task AsRegionAdminAsync(Func<Task> act)
+    {
+        var (permissions, roles, scopes) = (_actor.Permissions, _actor.Roles, _actor.Scopes);
+        ActWith(RolePermissions.For(RoleNames.Admin).Append(Permissions.JurisdictionSettings).ToHashSet(StringComparer.Ordinal));
+        try
+        {
+            await act();
+        }
+        finally
+        {
+            (_actor.Permissions, _actor.Roles, _actor.Scopes) = (permissions, roles, scopes);
+        }
+    }
+
+    /// <summary>The region's name linking setting (roadmap 3.11), as its administrator sets it.</summary>
+    protected Task SetNameLinkingAsync(bool on) =>
+        AsRegionAdminAsync(() => Send(new Modules.Records.Application.Configurations.Region.SetRegionSettingCommand(
+            ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, on ? "On" : "Off", Locked: false)));
 
     protected async Task Publish(INotification notification)
     {

@@ -286,6 +286,7 @@ public static class RecordsApi
         api.MapAgencyApi();
         api.MapConfigurationApi();
         api.MapAgencySetupApi();
+        api.MapRegionApi();
         api.MapOutputApi();
         api.MapNibrsApi();
         api.MapNibrsSubmissionApi();

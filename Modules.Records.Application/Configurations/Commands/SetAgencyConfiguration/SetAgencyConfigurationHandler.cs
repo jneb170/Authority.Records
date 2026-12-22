@@ -8,6 +8,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Hotkeys;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -34,6 +35,9 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         var agencyId = _tenantProvider.GetAgencyId();
         var definition = SettingsCatalog.Get(request.Key);
         EnsureMayChange(definition, _currentUser);
+        // A jurisdiction administrator can work in no agency: there is then no agency to set a value for (roadmap 3.11, D15).
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException("Select an active agency before changing its settings.");
 
         var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
@@ -48,11 +52,28 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         if ((definition.NotApplicable(state)
              ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles, sentCargoTheft))) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
+        await EnsureRegionAllowsAsync(definition, value, agencyId, cancellationToken);
         // Saving the state the agency already has changes no floor.
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)
             await EnsureStoredValuesAllowedInAsync(StateProfile.FromConfigValue(value), agencyId, cancellationToken);
 
         return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses a value the region's lock would keep out of use (roadmap 3.11, D7 and D8), rather than store it where nobody
+    /// would see it work, and a shortcut whose keys another of the agency's shortcuts has.
+    /// </summary>
+    private async Task EnsureRegionAllowsAsync(SettingDefinition definition, string value, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (!definition.Layers.HasFlag(SettingLayers.Region))
+            return;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var refusal = definition.Purpose == SettingPurpose.Experience
+            ? AgencyShortcuts.Refusal(settings, definition, value)
+            : settings.LockRefusal(definition, value, new SettingContext(settings.State, agencyId, _agencyRoles));
+        if (refusal is not null)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), refusal)]);
     }
 
     /// <summary>
@@ -152,14 +173,22 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     }
 
     /// <summary>
-    /// Refuses a reset to the default (removing the stored value) that needs a permission besides the setting's own.
+    /// Refuses a reset (removing the stored value) that needs a permission besides the setting's own, and one that would give
+    /// a shortcut the keys another of the agency's shortcuts has.
     /// </summary>
     internal static async Task EnsureMayResetAsync(
         IApplicationDbContext db, SettingDefinition definition, ICurrentUserContext? currentUser, Guid agencyId, CancellationToken cancellationToken)
     {
-        if (definition.AlsoNeedsToChange is null)
+        var shortcut = definition.Kind == SettingKind.KeyCombination;
+        if (definition.AlsoNeedsToChange is null && !shortcut)
             return;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        if (shortcut)
+        {
+            if (AgencyShortcuts.ResetRefusal(settings, definition) is { } refusal)
+                throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key), refusal)]);
+            return;
+        }
         EnsureMayMove(definition, currentUser, settings.Effective(definition.Key), definition.Resolve(null, settings.State));
     }
 

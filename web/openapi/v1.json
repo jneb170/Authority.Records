@@ -709,6 +709,15 @@
               "string"
             ]
           },
+          "inheritedSource": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "inheritedValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -748,6 +757,9 @@
               "string"
             ]
           },
+          "regionLock": {
+            "$ref": "#/components/schemas/RegionLock"
+          },
           "required": {
             "type": "boolean"
           },
@@ -762,6 +774,9 @@
               "null",
               "string"
             ]
+          },
+          "storedValueLockedOut": {
+            "type": "boolean"
           },
           "title": {
             "type": "string"
@@ -794,7 +809,11 @@
           "changedAtUtc",
           "source",
           "atStateMinimum",
-          "changedBy"
+          "changedBy",
+          "inheritedValue",
+          "inheritedSource",
+          "regionLock",
+          "storedValueLockedOut"
         ],
         "type": "object"
       },
@@ -26732,6 +26751,27 @@
         ],
         "type": "object"
       },
+      "PreviewRegionSettingRequest": {
+        "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "locked"
+        ],
+        "type": "object"
+      },
       "PrintReportRequest": {
         "properties": {
           "recipient": {
@@ -30910,6 +30950,187 @@
           "formReceivedOn"
         ],
         "type": "object"
+      },
+      "RegionAgencyDto": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "regionValueRefused": {
+            "type": "boolean"
+          },
+          "use": {
+            "$ref": "#/components/schemas/RegionValueUse"
+          }
+        },
+        "required": [
+          "agencyId",
+          "name",
+          "use",
+          "regionValueRefused"
+        ],
+        "type": "object"
+      },
+      "RegionLock": {
+        "enum": [
+          "None",
+          "Fixed",
+          "Limit"
+        ]
+      },
+      "RegionSettingDto": {
+        "properties": {
+          "agencies": {
+            "items": {
+              "$ref": "#/components/schemas/RegionAgencyDto"
+            },
+            "type": "array"
+          },
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "area": {
+            "type": "string"
+          },
+          "canLock": {
+            "type": "boolean"
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockMeans": {
+            "$ref": "#/components/schemas/RegionLock"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stricter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Stricter"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "area",
+          "title",
+          "description",
+          "kind",
+          "minimum",
+          "maximum",
+          "allowedValues",
+          "legalBasis",
+          "defaultValue",
+          "value",
+          "locked",
+          "canLock",
+          "lockMeans",
+          "stricter",
+          "problem",
+          "agencies"
+        ],
+        "type": "object"
+      },
+      "RegionSettingEffectDto": {
+        "properties": {
+          "keysAlreadyUsed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ownValueResumes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ownValueStops": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "regionValueRefused": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ownValueStops",
+          "ownValueResumes",
+          "regionValueRefused",
+          "keysAlreadyUsed"
+        ],
+        "type": "object"
+      },
+      "RegionValueUse": {
+        "enum": [
+          "Inherited",
+          "Own",
+          "OwnLockedOut"
+        ]
       },
       "ReinstateAgencyRoleRequest": {
         "properties": {
@@ -36312,6 +36533,27 @@
         ],
         "type": "object"
       },
+      "SetRegionSettingRequest": {
+        "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "locked"
+        ],
+        "type": "object"
+      },
       "SetReleaseCopyDecisionsBody": {
         "properties": {
           "confirmations": {
@@ -36812,6 +37054,13 @@
           "charges"
         ],
         "type": "object"
+      },
+      "Stricter": {
+        "enum": [
+          "Lower",
+          "Higher",
+          null
+        ]
       },
       "SubmitForReviewRequest": {
         "properties": {
@@ -50228,7 +50477,7 @@
     },
     "/api/v1/configuration/settings": {
       "get": {
-        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: Agency (the agency's stored value), State (the default or floor of the agency's state) or Default (the product's); atStateMinimum is true when effectiveValue is the state's floor, whoever set it. changedBy is the name of the account that last changed the stored value, null when it has no name of its own, is not one of the agency's users, or the caller holds neither admin.config nor audit.read. canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
+        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: Agency (the agency's stored value), Region (its region's), State (the default or floor of the agency's state) or Default (the product's); atStateMinimum is true when effectiveValue is the state's floor, whoever set it. changedBy is the name of the account that last changed the stored value, null when it has no name of its own, is not one of the agency's users, or the caller holds neither admin.config nor audit.read. inheritedValue and inheritedSource are what the agency has with no value of its own, which a reset goes back to. regionLock is None, Fixed (the region's value is used whatever the agency stores) or Limit (the agency may be stricter than the region, never looser); storedValueLockedOut is true when the agency's own value is kept but not used because of it. canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
         "responses": {
           "200": {
             "content": {
@@ -50249,7 +50498,7 @@
     },
     "/api/v1/configuration/settings/{key}": {
       "delete": {
-        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "description": "Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -50265,13 +50514,13 @@
             "description": "No Content"
           }
         },
-        "summary": "Reset one setting to its recommended default",
+        "summary": "Take the agency's own value of one setting away",
         "tags": [
           "Configuration"
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. The change is audited with the old and new value.",
         "parameters": [
           {
             "in": "path",
@@ -65417,6 +65666,127 @@
         ]
       }
     },
+    "/api/v1/region/settings": {
+      "get": {
+        "description": "value is the region's, null when it has none. lockMeans says what a lock on the setting does: Fixed (every agency uses the region's value) or Limit (an agency may be stricter, never looser; stricter says which way that is). canLock is false for a setting of the region alone. problem says why the setting's rules would refuse the stored value now (an old shortcut, still in use). agencies lists the region's active agencies: use is Inherited (it has no value of its own), Own, or OwnLockedOut (it has one, kept but not used while the lock stands); regionValueRefused is true when the region's value does not reach it, because its state or its default is stricter. An agency's own value is never shown.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegionSettingDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every setting the region can hold, with its value, its lock and which agencies use it",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/settings/{key}": {
+      "delete": {
+        "description": "Each agency then has its own value again, or its state's or the product's default. Does nothing where the region has none. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the region's value of a setting away, and its lock with it",
+        "tags": [
+          "Region"
+        ]
+      },
+      "put": {
+        "description": "Both are required: locked is never assumed. An unlocked value is what an agency has until it sets its own; a locked one stops agencies' own values (or, for a limit, looser ones) from being used without removing them; shortcuts people chose for themselves stay theirs. No agency's value changes. A value the setting's rules refuse, or a shortcut the region already uses for another action, is a 400 under errors.Value; a setting that is not a region's is a 400 under errors.Key. Setting an unlocked value equal to the product's default leaves the region with none. Audited, for every agency of the region to see, with how many agencies' own values it stopped or resumed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRegionSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set the region's value of a setting, and whether it is locked",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/settings/{key}/preview": {
+      "post": {
+        "description": "Send the value and locked as PUT takes them, or neither to preview a reset. Each list holds agency names: ownValueStops, whose own value would no longer be used; ownValueResumes, whose own would be used again; regionValueRefused, which the region's value would not reach; keysAlreadyUsed, for a shortcut, where another action already has those keys. Show it before a lock is placed or lifted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRegionSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionSettingEffectDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which agencies setting, locking or resetting the region's value would affect, without changing anything",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
     "/api/v1/release-copies/{id}": {
       "get": {
         "description": "Needs release.read and incident.read, on an incident you can see. The values are read with your permissions: an element the law withholds, or one you cannot read, has none (protection Withheld or Unreadable), and is decided by someone who can. Free text is the record's own, for review, with the spans the copy will withhold whatever you decide (mandatorySpans, and the pseudonym that replaces a victim's name): show it as the record, never as the copy. refusal is release.juvenile when no copy of the incident can be released. undecided counts what still blocks issue. Audited as a view of the copy naming the incident.",
@@ -70847,6 +71217,9 @@
     },
     {
       "name": "Agencies"
+    },
+    {
+      "name": "Region"
     },
     {
       "name": "My work"

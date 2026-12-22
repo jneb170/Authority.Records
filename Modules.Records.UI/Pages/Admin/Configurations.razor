@@ -16,9 +16,9 @@
     <div>
         <h2 class="page-header-title"><i class="bi bi-gear-fill" aria-hidden="true"></i> Agency Settings</h2>
         <div class="page-header-sub">
-            Every setting your agency can change, with its recommended default. A setting you have not changed follows the
-            default, which is the product's or your state's: "Set by" says which. Changes take effect immediately and are
-            recorded in the audit log, a reset to the default included, with who made them.
+            Every setting your agency can change, with its recommended default. A setting you have not changed follows your
+            region's value or the default, which is the product's or your state's: "Set by" says which. Changes take effect
+            immediately and are recorded in the audit log, a reset included, with who made them.
         </div>
     </div>
 </div>
@@ -94,6 +94,14 @@ else if (_view is not null)
                                         {
                                             <br /><small class="text-muted">Default: @Display(s, s.DefaultValue)</small>
                                         }
+                                        @if (s.InheritedSource == SettingSource.Region && s.Source != SettingSource.Region)
+                                        {
+                                            <br /><small class="text-muted">The region's: @Display(s, s.InheritedValue)</small>
+                                        }
+                                        @if (s.StoredValueLockedOut)
+                                        {
+                                            <br /><small class="text-muted">Your agency's own value is kept but not used while the region's lock stands: @Display(s, s.StoredValue)</small>
+                                        }
                                         @if (s.Kind == SettingKind.NumberFormat && s.EffectiveValue is not null)
                                         {
                                             <br /><small class="text-muted">Next number looks like @TryPreview(s.EffectiveValue)</small>
@@ -110,15 +118,23 @@ else if (_view is not null)
                                 </td>
                                 <td>
                                     <span>@SetBy(s)</span>
+                                    @if (s.RegionLock != RegionLock.None)
+                                    {
+                                        <br /><span class="badge text-wrap text-start bg-secondary-subtle text-secondary-emphasis"><i class="bi bi-lock-fill me-1" aria-hidden="true"></i>@(s.RegionLock == RegionLock.Limit ? "Region's limit" : "Locked by the region")</span>
+                                    }
                                     @if (s.Status != SettingStatus.Default)
                                     {
                                         <br />@Badge(s.Status)
                                     }
                                 </td>
-                                <td class="text-end text-nowrap">
+                                <td class="text-end">
                                     @if (!s.CanChange)
                                     {
                                         <small class="text-muted">View only</small>
+                                    }
+                                    else if (s.RegionLock == RegionLock.Fixed && s.StoredValue is null)
+                                    {
+                                        <small class="text-muted">The region set this for every agency.</small>
                                     }
                                     else if (_editingKey == s.Key)
                                     {
@@ -127,16 +143,19 @@ else if (_view is not null)
                                     }
                                     else if (_confirmResetKey == s.Key)
                                     {
-                                        <span class="me-1 small">Reset to @Display(s, s.DefaultValue)?</span>
+                                        <span class="me-1 small">Reset to @Display(s, s.InheritedValue)?</span>
                                         <button class="btn btn-sm btn-danger me-1" @onclick="() => ResetAsync(s)">Reset<span class="visually-hidden"> @s.Title</span></button>
                                         <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmResetKey = null">Cancel</button>
                                     }
                                     else
                                     {
-                                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => StartEdit(s)">Edit<span class="visually-hidden"> @s.Title</span></button>
+                                        @if (s.RegionLock != RegionLock.Fixed)
+                                        {
+                                            <button class="btn btn-sm btn-outline-secondary me-1 mb-1" @onclick="() => StartEdit(s)">Edit<span class="visually-hidden"> @s.Title</span></button>
+                                        }
                                         @if (!s.Required && s.Status != SettingStatus.Default && MayReset(s))
                                         {
-                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => _confirmResetKey = s.Key">Reset to default<span class="visually-hidden"> for @s.Title</span></button>
+                                            <button class="btn btn-sm btn-outline-danger mb-1" @onclick="() => _confirmResetKey = s.Key">@(s.InheritedSource == SettingSource.Region ? "Reset to the region's" : "Reset to default")<span class="visually-hidden"> for @s.Title</span></button>
                                         }
                                     }
                                 </td>
@@ -339,7 +358,7 @@ else if (_view is not null)
     private async Task ResetAsync(AgencySettingDto s)
     {
         _confirmResetKey = null;
-        await RunActionAsync(() => ConfigService.ResetAsync(s.Key), $"{s.Title} reset to the default.");
+        await RunActionAsync(() => ConfigService.ResetAsync(s.Key), s.InheritedSource == SettingSource.Region ? $"{s.Title} reset to the region's value." : $"{s.Title} reset to the default.");
     }
 
     private async Task DeleteUnrecognisedAsync(string key) =>
@@ -368,9 +387,9 @@ else if (_view is not null)
     }
 
     // The server offers only the values this user may move the setting to (OrganizationScope back to AgencyWide also needs
-    // admin.roles, roadmap 1.3 PR 5); a reset moves it to its default, so it is offered only where the default is one of them.
+    // admin.roles, roadmap 1.3 PR 5); a reset moves it to what the agency inherits, so it is offered only where that is one of them.
     private static bool MayReset(AgencySettingDto s) =>
-        s.Kind != SettingKind.Choice || s.DefaultValue is null || s.AllowedValues.Any(c => c.Code == s.DefaultValue);
+        s.Kind != SettingKind.Choice || s.InheritedValue is null || s.AllowedValues.Any(c => c.Code == s.InheritedValue);
 
     /// <summary>A value as the page shows it: a choice's label, a list's labels, or the value itself.</summary>
     private static string Display(AgencySettingDto s, string? value)

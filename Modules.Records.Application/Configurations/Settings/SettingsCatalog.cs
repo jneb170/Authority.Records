@@ -1436,8 +1436,8 @@ public static class SettingsCatalog
 
         new()
         {
-            // Nothing can switch this on: no screen or command wrote it as a column, and none does as a setting until PR 5. Its
-            // close policy refuses every citation, so what "on" should ask for has to be settled before PR 5 opens it.
+            // Nothing can switch this on (SettingLayerRules.NotOpenYet): its close policy refuses every citation, so what "on"
+            // should ask for has to be settled first.
             Key = ConfigurationKeys.MustCloseAllCitations,
             Area = SettingAreas.Citations,
             Title = "Citation close rule",
@@ -2214,6 +2214,7 @@ public static class SettingsCatalog
                           "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
                           "A change reaches sessions already open within a minute or two.",
             Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
             StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
             Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,
@@ -2236,6 +2237,7 @@ public static class SettingsCatalog
                           "gets the shortest among them. The server applies a change to sessions already open within a minute or two; " +
                           "a page already open learns of it when it next checks.",
             Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
             StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionIdleLockMinutes,
             Maximum = ConfigurationKeys.MaxSessionIdleLockMinutes,

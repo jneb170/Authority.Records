@@ -38,6 +38,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
+- the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`; a jurisdiction admin only)
 - the agency's modules
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes)
 - the record prints and list exports

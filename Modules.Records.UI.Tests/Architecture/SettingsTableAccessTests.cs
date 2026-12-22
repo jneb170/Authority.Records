@@ -25,6 +25,7 @@ public sealed partial class SettingsTableAccessTests
 
         ["Modules.Records.Application/Configurations/Commands/SetAgencyConfiguration/SetAgencyConfigurationHandler.cs"] = "Writes: sets a value.",
         ["Modules.Records.Application/Configurations/Commands/ResetAgencySetting/ResetAgencySettingCommand.cs"] = "Writes: resets a value.",
+        ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "Writes: an agency's own shortcuts.",
         ["Modules.Records.Application/Configurations/Commands/DeleteAgencyConfiguration/DeleteAgencyConfigurationHandler.cs"] = "Writes: deletes a row.",
         ["Modules.Records.Application/Admin/Commands/SetAuditSettings/SetAuditSettingsCommand.cs"] = "Writes: sets the audit log's settings.",
         ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "Writes: imports a configuration.",
@@ -40,6 +41,7 @@ public sealed partial class SettingsTableAccessTests
         ["Shared.Infrastructure/Persistence/LegacyRoleBasis.cs"] = "Start-up step: lists which agencies exist, no value.",
         ["Shared.Infrastructure/Persistence/RecordTimeBackfill.cs"] = "Start-up step: fills old records' times from the stored time zone.",
         ["Shared.Infrastructure/Persistence/EditedRoleInterfaceGrant.cs"] = "Start-up step: a one-time grant that depends on a stored value.",
+        ["Shared.Infrastructure/Persistence/StrayRegionSettingRows.cs"] = "Start-up step: takes away rows from before an agency could hold them.",
 
         ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoDataset.cs"] = "Seeds the demo.",
@@ -55,6 +57,7 @@ public sealed partial class SettingsTableAccessTests
     {
         ["Modules.Records.Application/Configurations/Settings/AgencySettings.cs"] = "The reader.",
         ["Modules.Records.Application/Configurations/Commands/RegionSettingRows.cs"] = "The writer: the region's commands and the start-up copy go through it.",
+        ["Modules.Records.Application/Abstractions/Permissions.cs"] = "Declares the permission of the same name; no table here.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
@@ -63,14 +66,13 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
-    /// The files that may name the region's old table, whose seven columns moved to rows (D12). Two commands write both until
+    /// The files that may name the region's old table, whose seven columns moved to rows (D12). The region's commands write both until
     /// PR 4b drops the columns (D14); the Maps key stays there, being a credential. Any other reader would see a value that is
     /// no longer the one in use.
     /// </summary>
     private static readonly Dictionary<string, string> OldRegionTableFiles = new(StringComparer.Ordinal)
     {
-        ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionHotkeys/UpdateJurisdictionHotkeysHandler.cs"] = "Writes both stores until PR 4b.",
-        ["Modules.Records.Application/Configurations/Commands/UpdateNameAutoLinking/UpdateNameAutoLinkingHandler.cs"] = "Writes both stores until PR 4b.",
+        ["Modules.Records.Application/Configurations/Region/RegionSettingColumns.cs"] = "Writes the old columns beside the rows until PR 4b.",
         ["Shared.Infrastructure/Persistence/RegionSettingsCopy.cs"] = "Start-up step: copies the seven values once.",
 
         ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionGoogleMapsApiKey/UpdateJurisdictionGoogleMapsApiKeyHandler.cs"] = "The Maps key.",
@@ -93,6 +95,9 @@ public sealed partial class SettingsTableAccessTests
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
         ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
+        ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
+        ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",
+        ["Modules.Records.Application/Configurations/Region/RegionAgencies.cs"] = "Which agencies use the region's shortcuts, on the region's page.",
     };
 
     /// <summary>
@@ -225,7 +230,8 @@ public sealed partial class SettingsTableAccessTests
     [GeneratedRegex(@"\bAgencyConfigurations\b|<\s*(global::)?([\w.]+\.)?AgencyConfiguration\s*>")]
     private static partial Regex SettingsTable();
 
-    [GeneratedRegex(@"\bJurisdictionSettings\b|<\s*(global::)?([\w.]+\.)?JurisdictionSetting\s*>")]
+    // Permissions.JurisdictionSettings is the permission (jurisdiction.settings), not the table.
+    [GeneratedRegex(@"(?<!\bPermissions\.)\bJurisdictionSettings\b|<\s*(global::)?([\w.]+\.)?JurisdictionSetting\s*>")]
     private static partial Regex RegionTable();
 
     [GeneratedRegex(@"\bJurisdictionConfigurations\b|\bIJurisdictionConfigurationRepository\b|<\s*(global::)?([\w.]+\.)?JurisdictionConfiguration\s*>")]

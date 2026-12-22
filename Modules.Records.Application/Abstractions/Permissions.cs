@@ -346,6 +346,13 @@ public static class Permissions
     public const string AgencySetUp = "jurisdiction.agency-setup";
 
     /// <summary>
+    /// Change the region's settings (roadmap 3.11, D15): a value every agency of the jurisdiction starts from, a lock on one,
+    /// name auto-linking and the Google Maps key. Held as <see cref="AgencySetUp"/> is, by a jurisdiction admin alone, and it
+    /// gives no access to any agency's records.
+    /// </summary>
+    public const string JurisdictionSettings = "jurisdiction.settings";
+
+    /// <summary>
     /// True for the jurisdiction-level powers (the Super role's, and a jurisdiction admin's), which no agency role can hold:
     /// they are decided by the user's own roles and home agency, never by the agency they are working in.
     /// </summary>
@@ -378,7 +385,7 @@ public static class Permissions
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead, AuditManage,
-        SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp,
+        SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp, JurisdictionSettings,
     ];
 
     /// <summary>

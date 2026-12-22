@@ -1,0 +1,164 @@
+using Bunit;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
+using Modules.Records.Application.Configurations.Region;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Hotkeys;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.UI.Pages.Admin;
+using Modules.Records.UI.Services;
+
+namespace Modules.Records.UI.Tests.Admin;
+
+/// <summary>
+/// The Blazor pages over values an agency shares with its region (roadmap 3.11 PR 5, D15): the shortcuts page changes the
+/// agency's own and shows whose each is; name linking and the Google Maps key are read by an agency's Admin and changed by a
+/// region administrator alone.
+/// </summary>
+public sealed class RegionValuePagesTests : IDisposable
+{
+    private readonly BunitContext _context = new();
+    private readonly FakeSender _sender = new();
+    private readonly MapsKey _maps = new();
+
+    public RegionValuePagesTests()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _context.Services.AddSingleton<ISender>(_sender);
+        _context.Services.AddSingleton<IHotkeyConfigService>(new NoBindings());
+        _context.Services.AddSingleton<IGoogleMapsConfigService>(_maps);
+    }
+
+    public void Dispose() => _context.Dispose();
+
+    private void SignInWith(params string[] permissions) =>
+        _context.Services.AddSingleton<ICurrentUserContext>(new AuditUser { Permissions = permissions });
+
+    // ---- Keyboard shortcuts ----
+
+    [Fact]
+    public void Each_shortcut_says_whose_it_is_and_a_locked_one_offers_no_change()
+    {
+        var page = _context.Render<HotkeySettings>();
+
+        Assert.Equal(["This agency", "The region Locked", "The region", "Product default"], page.FindAll("tbody tr").Select(r => Squeeze(r.Children[2].TextContent)));
+        var locked = page.FindAll("tbody tr").Single(r => r.TextContent.Contains("Locked", StringComparison.Ordinal));
+        Assert.Empty(locked.QuerySelectorAll("button"));
+        Assert.Contains("The region set this for every agency.", locked.TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Removing_the_agencys_own_saves_what_each_action_inherits()
+    {
+        var page = _context.Render<HotkeySettings>();
+        Assert.True(Button(page, "Save Changes").HasAttribute("disabled"));
+
+        Button(page, "Remove All of Our Own").Click();
+        Button(page, "Save Changes").Click();
+
+        // Modify was the agency's Alt+M over the region's Alt+E; the others were already what the agency inherits.
+        Assert.Equal(new UpdateAgencyHotkeysCommand("Alt+B", "Alt+E", "Alt+G", "Escape"), Assert.Single(_sender.Sent));
+    }
+
+    // ---- Name linking ----
+
+    [Fact]
+    public void An_agencys_admin_reads_the_regions_name_linking_and_cannot_change_it()
+    {
+        SignInWith(Permissions.AdminNameIndex, Permissions.AdminConfig);
+        var page = _context.Render<NameIndexSettings>();
+
+        Assert.Contains("Every new name entry creates a record.", page.Markup, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("input"));
+        Assert.Contains("only a region administrator can change this", page.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Contains("Save", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_region_administrator_changes_name_linking_as_a_setting_of_the_region()
+    {
+        SignInWith(Permissions.AdminNameIndex, Permissions.JurisdictionSettings);
+        var page = _context.Render<NameIndexSettings>();
+        page.Find("#autoLinkFbi").Change(true);
+        page.FindAll("button").Single(b => b.TextContent.Contains("Save", StringComparison.Ordinal)).Click();
+
+        Assert.Equal(new SetRegionSettingCommand(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false), Assert.Single(_sender.Sent));
+    }
+
+    // ---- The Google Maps key ----
+
+    /// <summary>The key is a credential of the region: an agency's Admin sees that there is one, never the key.</summary>
+    [Theory]
+    [InlineData("AIza-region-key", "A key is configured")]
+    [InlineData(null, "No key is configured")]
+    public void An_agencys_admin_sees_whether_there_is_a_maps_key_and_never_the_key(string? key, string says)
+    {
+        _maps.Key = key;
+        SignInWith(Permissions.AdminConfig);
+        var page = _context.Render<LocationSettings>();
+
+        Assert.Contains(says, page.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("AIza-region-key", page.Markup, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("input"));
+    }
+
+    [Fact]
+    public void A_region_administrator_changes_the_maps_key()
+    {
+        SignInWith(Permissions.AdminConfig, Permissions.JurisdictionSettings);
+        Assert.NotNull(_context.Render<LocationSettings>().Find("#location-settings-api-key"));
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<HotkeySettings> page, string text) =>
+        page.FindAll("button").Single(b => b.TextContent.Contains(text, StringComparison.Ordinal));
+
+    private static string Squeeze(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private sealed class FakeSender : ISender
+    {
+        public List<object> Sent { get; } = [];
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            Task.FromResult((TResponse)(object)(request switch
+            {
+                GetAgencyHotkeysQuery => new List<AgencyHotkeyDto>
+                {
+                    new(HotkeyActions.New, "Alt+B", "Alt+B", SettingSource.Region, Locked: false),
+                    new(HotkeyActions.Modify, "Alt+M", "Alt+E", SettingSource.Agency, Locked: false),
+                    new(HotkeyActions.Save, "Alt+G", "Alt+G", SettingSource.Region, Locked: true),
+                    new(HotkeyActions.Release, "Escape", "Escape", SettingSource.Default, Locked: false),
+                },
+                GetNameIndexSettingsQuery => new NameIndexSettingsDto(false),
+                _ => throw new NotSupportedException(request.GetType().Name),
+            }));
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
+        {
+            Sent.Add(request);
+            return Task.CompletedTask;
+        }
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class NoBindings : IHotkeyConfigService
+    {
+        public Task<HotkeyBindings> GetBindingsAsync() => throw new NotSupportedException();
+        public void InvalidateCache() { }
+    }
+
+    private sealed class MapsKey : IGoogleMapsConfigService
+    {
+        public string? Key { get; set; }
+        public Task<string?> GetApiKeyAsync() => Task.FromResult(Key);
+        public void InvalidateCache() { }
+    }
+}

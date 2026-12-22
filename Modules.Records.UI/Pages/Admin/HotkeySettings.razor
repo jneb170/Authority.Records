@@ -6,29 +6,36 @@
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
-@using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotkeys
+@using Modules.Records.Application.Configurations.Settings
+@using Modules.Records.Application.Hotkeys
+@using Modules.Records.Domain.Entities
 @using Modules.Records.UI.Services
 
 <AppPageTitle Title="Hotkey Settings" />
 
 <div class="page-header">
     <div>
-        <h2 class="page-header-title"><i class="bi bi-keyboard"></i> Hotkey Settings</h2>
-        <div class="page-header-sub">Configure keyboard shortcuts for this jurisdiction. Changes apply to all users.</div>
+        <h2 class="page-header-title"><i class="bi bi-keyboard" aria-hidden="true"></i> Hotkey Settings</h2>
+        <div class="page-header-sub">
+            The keyboard shortcuts of your agency. An action your agency chose nothing for follows the region's shortcut, or the
+            product's. People who chose their own under My shortcuts keep them.
+        </div>
     </div>
 </div>
 
 @if (_error is not null)
 {
-    <div class="alert alert-danger alert-dismissible">
+    <div class="alert alert-danger alert-dismissible" role="alert">
         @_error
         <button type="button" class="btn-close" aria-label="Dismiss message" @onclick="() => _error = null"></button>
     </div>
 }
-@if (_success)
-{
-    <div class="alert alert-success">Hotkey settings saved successfully.</div>
-}
+<div role="status" aria-live="polite">
+    @if (_success)
+    {
+        <div class="alert alert-success">Hotkey settings saved successfully.</div>
+    }
+</div>
 
 @if (_loading)
 {
@@ -39,165 +46,96 @@ else
     <div class="card mb-4">
         <div class="card-header">
             <strong>Keyboard Shortcuts</strong>
-            <small class="text-muted ms-2">Click <i class="bi bi-record-circle"></i> Record next to a shortcut, then press the desired key combination.</small>
+            <small class="text-muted ms-2">Click <i class="bi bi-record-circle" aria-hidden="true"></i> Record next to a shortcut, then press the desired key combination.</small>
         </div>
-        <div class="card-body p-0">
+        <div class="card-body p-0 table-responsive">
             <table class="table table-sm mb-0 align-middle">
+                <caption class="visually-hidden">Your agency's keyboard shortcuts</caption>
                 <thead>
                     <tr>
-                        <th style="width:160px;">Action</th>
-                        <th>Current Shortcut</th>
-                        <th>New Shortcut</th>
-                        <th style="width:140px;"></th>
+                        <th scope="col" style="width:160px;">Action</th>
+                        <th scope="col">Current Shortcut</th>
+                        <th scope="col">Set by</th>
+                        <th scope="col">New Shortcut</th>
+                        <th scope="col" style="width:220px;"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr>
-                        <td><i class="bi bi-pencil-fill me-1 text-primary"></i>Modify / Edit</td>
-                        <td><kbd class="shortcut-hint">@_current.Modify</kbd></td>
-                        <td>
-                            @if (_editing == "modify")
-                            {
-                                <span class="text-warning fst-italic small"><i class="bi bi-record-circle-fill text-danger me-1"></i>Press any key combination…</span>
-                            }
-                            else if (_pending.Modify != _current.Modify)
-                            {
-                                <kbd class="shortcut-hint">@_pending.Modify</kbd>
-                                <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
-                            }
-                            else
-                            {
-                                <span class="text-muted small">—</span>
-                            }
-                        </td>
-                        <td class="text-end pe-3">
-                            <button class="btn btn-sm btn-outline-secondary me-1" @onclick='() => StartCapture("modify")' disabled="@(_editing is not null && _editing != "modify")">
-                                <i class="bi bi-record-circle me-1"></i>Record
-                            </button>
-                            @if (_pending.Modify != _current.Modify)
-                            {
-                                <button class="btn btn-sm btn-outline-warning" @onclick='() => ResetAction("modify")' title="Reset to default">
-                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                </button>
-                            }
-                        </td>
-                    </tr>
-                    <tr>
-                        <td><i class="bi bi-floppy-fill me-1 text-success"></i>Save</td>
-                        <td><kbd class="shortcut-hint">@_current.Save</kbd></td>
-                        <td>
-                            @if (_editing == "save")
-                            {
-                                <span class="text-warning fst-italic small"><i class="bi bi-record-circle-fill text-danger me-1"></i>Press any key combination…</span>
-                            }
-                            else if (_pending.Save != _current.Save)
-                            {
-                                <kbd class="shortcut-hint">@_pending.Save</kbd>
-                                <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
-                            }
-                            else
-                            {
-                                <span class="text-muted small">—</span>
-                            }
-                        </td>
-                        <td class="text-end pe-3">
-                            <button class="btn btn-sm btn-outline-secondary me-1" @onclick='() => StartCapture("save")' disabled="@(_editing is not null && _editing != "save")">
-                                <i class="bi bi-record-circle me-1"></i>Record
-                            </button>
-                            @if (_pending.Save != _current.Save)
-                            {
-                                <button class="btn btn-sm btn-outline-warning" @onclick='() => ResetAction("save")' title="Reset to default">
-                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                </button>
-                            }
-                        </td>
-                    </tr>
-                    <tr>
-                        <td><i class="bi bi-plus-lg me-1 text-info"></i>New Record</td>
-                        <td><kbd class="shortcut-hint">@_current.New</kbd></td>
-                        <td>
-                            @if (_editing == "new")
-                            {
-                                <span class="text-warning fst-italic small"><i class="bi bi-record-circle-fill text-danger me-1"></i>Press any key combination…</span>
-                            }
-                            else if (_pending.New != _current.New)
-                            {
-                                <kbd class="shortcut-hint">@_pending.New</kbd>
-                                <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
-                            }
-                            else
-                            {
-                                <span class="text-muted small">—</span>
-                            }
-                        </td>
-                        <td class="text-end pe-3">
-                            <button class="btn btn-sm btn-outline-secondary me-1" @onclick='() => StartCapture("new")' disabled="@(_editing is not null && _editing != "new")">
-                                <i class="bi bi-record-circle me-1"></i>Record
-                            </button>
-                            @if (_pending.New != _current.New)
-                            {
-                                <button class="btn btn-sm btn-outline-warning" @onclick='() => ResetAction("new")' title="Reset to default">
-                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                </button>
-                            }
-                        </td>
-                    </tr>
-                    <tr>
-                        <td><i class="bi bi-unlock-fill me-1 text-secondary"></i>Cancel / Release</td>
-                        <td><kbd class="shortcut-hint">@_current.Release</kbd></td>
-                        <td>
-                            @if (_editing == "release")
-                            {
-                                <span class="text-warning fst-italic small"><i class="bi bi-record-circle-fill text-danger me-1"></i>Press any key combination…</span>
-                            }
-                            else if (_pending.Release != _current.Release)
-                            {
-                                <kbd class="shortcut-hint">@_pending.Release</kbd>
-                                <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
-                            }
-                            else
-                            {
-                                <span class="text-muted small">—</span>
-                            }
-                        </td>
-                        <td class="text-end pe-3">
-                            <button class="btn btn-sm btn-outline-secondary me-1" @onclick='() => StartCapture("release")' disabled="@(_editing is not null && _editing != "release")">
-                                <i class="bi bi-record-circle me-1"></i>Record
-                            </button>
-                            @if (_pending.Release != _current.Release)
-                            {
-                                <button class="btn btn-sm btn-outline-warning" @onclick='() => ResetAction("release")' title="Reset to default">
-                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                </button>
-                            }
-                        </td>
-                    </tr>
+                    @foreach (var row in _rows)
+                    {
+                        <tr>
+                            <td><i class="bi @row.Icon me-1" aria-hidden="true"></i>@row.Label</td>
+                            <td><kbd class="shortcut-hint d-inline-block">@row.Saved.InUse</kbd></td>
+                            <td>
+                                @SetBy(row.Saved)
+                                @if (row.Saved.Locked)
+                                {
+                                    @* The space keeps the two words apart for a screen reader. *@
+                                    @(" ")<span class="badge bg-secondary-subtle text-secondary-emphasis"><i class="bi bi-lock-fill me-1" aria-hidden="true"></i>Locked</span>
+                                }
+                            </td>
+                            <td>
+                                @if (_editing == row.Saved.Action)
+                                {
+                                    <span class="text-warning-emphasis fst-italic small"><i class="bi bi-record-circle-fill text-danger me-1" aria-hidden="true"></i>Press any key combination…</span>
+                                }
+                                else if (row.Changed)
+                                {
+                                    <kbd class="shortcut-hint d-inline-block">@row.Pending</kbd>
+                                    <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">—</span>
+                                }
+                            </td>
+                            <td class="text-end pe-3">
+                                @if (row.Saved.Locked)
+                                {
+                                    <small class="text-muted">The region set this for every agency.</small>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => StartCapture(row)" disabled="@(_editing is not null && _editing != row.Saved.Action)">
+                                        <i class="bi bi-record-circle me-1" aria-hidden="true"></i>Record<span class="visually-hidden"> a shortcut for @row.Label</span>
+                                    </button>
+                                    @if (!HotkeyRules.Same(row.Pending, row.Saved.Inherited))
+                                    {
+                                        <button class="btn btn-sm btn-outline-warning" @onclick="() => row.Pending = row.Saved.Inherited"
+                                                title="@($"Go back to {row.Saved.Inherited}")" aria-label="@($"Go back to {row.Saved.Inherited} for {row.Label}")">
+                                            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                                        </button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
                 </tbody>
             </table>
         </div>
         <div class="card-footer d-flex gap-2 justify-content-between align-items-center">
             <div>
-                @if (_hasConflict)
+                @if (HasConflict)
                 {
-                    <span class="text-danger small"><i class="bi bi-exclamation-triangle-fill me-1"></i>Two shortcuts share the same key combination. Please resolve before saving.</span>
+                    <span class="text-danger small"><i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>Two shortcuts share the same key combination. Please resolve before saving.</span>
                 }
-                else if (_hasChanges)
+                else if (HasChanges)
                 {
-                    <span class="text-muted small"><i class="bi bi-info-circle me-1"></i>You have unsaved changes.</span>
+                    <span class="text-muted small"><i class="bi bi-info-circle me-1" aria-hidden="true"></i>You have unsaved changes.</span>
                 }
             </div>
             <div class="d-flex gap-2">
                 <button class="btn btn-outline-secondary btn-sm" @onclick="ResetAll" disabled="@_saving">
-                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reset All to Defaults
+                    <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Remove All of Our Own
                 </button>
-                <button class="btn btn-primary btn-sm" @onclick="SaveAsync" disabled="@(!_hasChanges || _hasConflict || _saving)">
+                <button class="btn btn-primary btn-sm" @onclick="SaveAsync" disabled="@(!HasChanges || HasConflict || _saving)">
                     @if (_saving)
                     {
-                        <span class="spinner-border spinner-border-sm me-1"></span>
+                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                     }
                     else
                     {
-                        <i class="bi bi-floppy-fill me-1"></i>
+                        <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>
                     }
                     Save Changes
                 </button>
@@ -206,13 +144,13 @@ else
     </div>
 
     <div class="card">
-        <div class="card-header"><strong><i class="bi bi-info-circle me-1"></i>Tips</strong></div>
+        <div class="card-header"><strong><i class="bi bi-info-circle me-1" aria-hidden="true"></i>Tips</strong></div>
         <div class="card-body small text-muted">
             <ul class="mb-0">
-                <li>Click <strong>Record</strong>, then press your desired key combination (e.g. <kbd class="shortcut-hint">Alt+M</kbd>, <kbd class="shortcut-hint">F3</kbd>, <kbd class="shortcut-hint">Ctrl+S</kbd>).</li>
-                <li>Avoid browser-reserved combinations like <kbd class="shortcut-hint">Ctrl+W</kbd>, <kbd class="shortcut-hint">Ctrl+T</kbd>, <kbd class="shortcut-hint">Ctrl+N</kbd>.</li>
-                <li>Changes take effect immediately after saving. All users in this jurisdiction will use the new shortcuts.</li>
-                <li>Shortcuts are blocked while focus is inside a text field, so keys like <kbd class="shortcut-hint">F2</kbd> are safe.</li>
+                <li>Click <strong>Record</strong>, then press your desired key combination (e.g. <kbd class="shortcut-hint d-inline-block">Alt+M</kbd>, <kbd class="shortcut-hint d-inline-block">Ctrl+Shift+S</kbd>, <kbd class="shortcut-hint d-inline-block">F2</kbd>).</li>
+                <li>Combinations the browser keeps for itself, like <kbd class="shortcut-hint d-inline-block">Ctrl+W</kbd>, <kbd class="shortcut-hint d-inline-block">Ctrl+S</kbd> and <kbd class="shortcut-hint d-inline-block">F3</kbd>, are refused.</li>
+                <li>Changes take effect for each person in your agency when they next load a page. Other agencies of the region are not affected.</li>
+                <li>Shortcuts are blocked while focus is inside a text field, so keys like <kbd class="shortcut-hint d-inline-block">F2</kbd> are safe.</li>
             </ul>
         </div>
     </div>
@@ -224,32 +162,25 @@ else
     private bool _success;
     private string? _error;
     private string? _editing;
+    private List<Row> _rows = [];
 
-    private HotkeyBindings _current = HotkeyBindings.Default;
-    private string _pendingNew = string.Empty;
-    private string _pendingModify = string.Empty;
-    private string _pendingSave = string.Empty;
-    private string _pendingRelease = string.Empty;
-
-    // Virtual "pending" bindings built from the individual pending fields
-    private HotkeyBindings _pending => new(_pendingNew, _pendingModify, _pendingSave, _pendingRelease);
-    private bool _hasChanges => _pending != _current;
-    private bool _hasConflict
+    /// <summary>One action's shortcut: what is saved, and what the page would save.</summary>
+    private sealed class Row(AgencyHotkeyDto saved, string label, string icon)
     {
-        get
-        {
-            var vals = new[] { _pendingNew, _pendingModify, _pendingSave, _pendingRelease }
-                .Where(v => !string.IsNullOrEmpty(v)).ToList();
-            return vals.Count != vals.Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        }
+        public AgencyHotkeyDto Saved { get; } = saved;
+        public string Label { get; } = label;
+        public string Icon { get; } = icon;
+        public string Pending { get; set; } = saved.InUse;
+        public bool Changed => !HotkeyRules.Same(Pending, Saved.InUse);
     }
+
+    private bool HasChanges => _rows.Any(r => r.Changed);
+
+    private bool HasConflict => _rows.Any(r => _rows.Any(o => o != r && (o.Changed || r.Changed) && HotkeyRules.Same(o.Pending, r.Pending)));
 
     private IJSObjectReference? _captureModule;
 
-    protected override async Task OnInitializedAsync()
-    {
-        await LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -262,12 +193,18 @@ else
         _loading = true;
         try
         {
-            HotkeyConfig.InvalidateCache();
-            _current = await HotkeyConfig.GetAgencyBindingsAsync();
-            _pendingNew     = _current.New;
-            _pendingModify  = _current.Modify;
-            _pendingSave    = _current.Save;
-            _pendingRelease = _current.Release;
+            var saved = (await Mediator.Send(new GetAgencyHotkeysQuery())).ToDictionary(h => h.Action);
+            _rows =
+            [
+                new Row(saved[HotkeyActions.Modify], "Modify / Edit", "bi-pencil-fill text-primary"),
+                new Row(saved[HotkeyActions.Save], "Save", "bi-floppy-fill text-success"),
+                new Row(saved[HotkeyActions.New], "New Record", "bi-plus-lg text-info"),
+                new Row(saved[HotkeyActions.Release], "Cancel / Release", "bi-unlock-fill text-secondary"),
+            ];
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
         }
         finally
         {
@@ -275,25 +212,24 @@ else
         }
     }
 
-    private async Task StartCapture(string action)
+    private static string SetBy(AgencyHotkeyDto shortcut) => shortcut.Source switch
+    {
+        SettingSource.Agency => "This agency",
+        SettingSource.Region => "The region",
+        _ => "Product default",
+    };
+
+    private async Task StartCapture(Row row)
     {
         if (_captureModule is null) return;
-        _editing = action;
+        _editing = row.Saved.Action;
         StateHasChanged();
 
         try
         {
             var captured = await _captureModule.InvokeAsync<string>("captureNextKey");
             if (!string.IsNullOrWhiteSpace(captured))
-            {
-                switch (action)
-                {
-                    case "new":     _pendingNew     = captured; break;
-                    case "modify":  _pendingModify  = captured; break;
-                    case "save":    _pendingSave    = captured; break;
-                    case "release": _pendingRelease = captured; break;
-                }
-            }
+                row.Pending = captured;
         }
         catch { /* cancelled or JS error */ }
         finally
@@ -303,38 +239,28 @@ else
         }
     }
 
-    private void ResetAction(string action)
-    {
-        switch (action)
-        {
-            case "new":     _pendingNew     = HotkeyBindings.Default.New;     break;
-            case "modify":  _pendingModify  = HotkeyBindings.Default.Modify;  break;
-            case "save":    _pendingSave    = HotkeyBindings.Default.Save;    break;
-            case "release": _pendingRelease = HotkeyBindings.Default.Release; break;
-        }
-    }
-
+    /// <summary>Back to what the agency has with no choice of its own. A locked shortcut already is.</summary>
     private void ResetAll()
     {
-        _pendingNew     = HotkeyBindings.Default.New;
-        _pendingModify  = HotkeyBindings.Default.Modify;
-        _pendingSave    = HotkeyBindings.Default.Save;
-        _pendingRelease = HotkeyBindings.Default.Release;
+        foreach (var row in _rows)
+            row.Pending = row.Saved.Inherited;
     }
+
+    private string Pending(string action) => _rows.Single(r => r.Saved.Action == action).Pending;
 
     private async Task SaveAsync()
     {
         _saving = true;
-        _error  = null;
+        _error = null;
         _success = false;
         try
         {
-            // Store null for values matching the default (so they track defaults if defaults change later)
-            await Mediator.Send(new UpdateJurisdictionHotkeysCommand(
-                HotkeyNew:     _pendingNew     == HotkeyBindings.Default.New     ? null : _pendingNew,
-                HotkeyModify:  _pendingModify  == HotkeyBindings.Default.Modify  ? null : _pendingModify,
-                HotkeySave:    _pendingSave    == HotkeyBindings.Default.Save    ? null : _pendingSave,
-                HotkeyRelease: _pendingRelease == HotkeyBindings.Default.Release ? null : _pendingRelease));
+            // The command keeps no choice of the agency's that equals what it would have anyway, so it follows its region.
+            await Mediator.Send(new UpdateAgencyHotkeysCommand(
+                New: Pending(HotkeyActions.New),
+                Modify: Pending(HotkeyActions.Modify),
+                Save: Pending(HotkeyActions.Save),
+                Release: Pending(HotkeyActions.Release)));
 
             HotkeyConfig.InvalidateCache();
             await LoadAsync();
@@ -343,7 +269,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = UiErrors.Describe(ex);
         }
         finally
         {

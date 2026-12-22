@@ -107,5 +107,15 @@ public static class SettingWrites
     /// (roadmap 3.11, D4): the whole region has one value of it.
     /// </summary>
     public static string RegionSettingRefusal(string key) =>
-        $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
+        SettingLayerRules.NotOpenYet.TryGetValue(key, out var why)
+            ? $"{SettingsCatalog.Find(key)?.Title ?? key} can't be changed yet: {why}."
+            : $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
+
+    /// <summary>
+    /// Why an agency's command does not store a value its region's lock would keep out of use (roadmap 3.11, D7 and D8).
+    /// </summary>
+    public static string LockRefusal(SettingDefinition definition, string? regionsValue) =>
+        definition.LockMeans == RegionLock.Limit
+            ? $"Your region limits \"{definition.Title}\" to {regionsValue}. Your agency may choose a stricter value ({(definition.StricterIs == Stricter.Lower ? "lower" : "higher")}), not a looser one."
+            : $"Your region has set \"{definition.Title}\" to {regionsValue} and locked it, so your agency can't choose its own.";
 }

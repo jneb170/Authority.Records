@@ -324,7 +324,7 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var access = await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/users/{jurisdictionAdmin.UserId}/access"));
 
         Assert.False(access.GetProperty("hasHomeAgency").GetBoolean());
-        Assert.Equal([Permissions.AgencySetUp], Strings(access.GetProperty("jurisdictionPowers")));
+        Assert.Equal([Permissions.AgencySetUp, Permissions.JurisdictionSettings], Strings(access.GetProperty("jurisdictionPowers")));
         // The agency's Admin role gives them what it gives the agency's own administrators.
         Assert.True(ByPermission(access, Permissions.AdminUsers).GetProperty("inEffect").GetBoolean());
     }
