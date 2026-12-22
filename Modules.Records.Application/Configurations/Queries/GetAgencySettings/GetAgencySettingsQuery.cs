@@ -94,8 +94,10 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
 
         var areas = SettingsCatalog.All
             .Where(d => d.Scope == SettingScope.Agency)
-            // An experience setting is read with the user (roadmap 3.11, D3); none is declared until the shortcuts move (PR 4a).
+            // An experience setting is read with the user (roadmap 3.11, D3), and has its own page.
             .Where(d => d.Purpose == SettingPurpose.Rule)
+            // One the agency may not hold is its region's, shown and changed elsewhere (D4).
+            .Where(SettingLayerRules.HeldByAgency)
             // A setting for another state's form is not shown, unless a value is stored (then it shows as refused).
             .Where(d => d.Applies(settings.State) || settings.StoredValue(d.Key) is not null)
             .GroupBy(d => d.Area)

@@ -254,3 +254,32 @@ internal sealed class EvidenceInventoryLineConfiguration : IEntityTypeConfigurat
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
 }
+
+/// <summary>
+/// The recordings in other systems that incidents name (roadmap 1.11, D22): one row each, withdrawn with a reason, never edited. At
+/// most one in force per incident, system and id, so a form sent twice records one.
+/// </summary>
+internal sealed class DigitalEvidenceReferenceConfiguration : IEntityTypeConfiguration<DigitalEvidenceReference>
+{
+    /// <summary>The filter of the one-in-force index, in PostgreSQL SQL, which SQLite (the tests) reads too.</summary>
+    public const string InForceFilter = "\"WithdrawnAtUtc\" IS NULL";
+
+    public void Configure(EntityTypeBuilder<DigitalEvidenceReference> builder)
+    {
+        builder.ToTable("DigitalEvidenceReferences");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
+        builder.Property(x => x.SystemCode).HasMaxLength(DigitalEvidenceReference.CodeMaxLength).IsRequired();
+        builder.Property(x => x.ExternalId).HasMaxLength(DigitalEvidenceReference.ExternalIdMaxLength).IsRequired();
+        builder.Property(x => x.CategoryCode).HasMaxLength(DigitalEvidenceReference.CodeMaxLength).IsRequired();
+        builder.Property(x => x.Sha256).HasMaxLength(DigitalEvidenceReference.Sha256Length);
+        builder.Property(x => x.WithdrawalReason).HasMaxLength(DigitalEvidenceReference.ReasonMaxLength);
+        builder.Ignore(x => x.IsWithdrawn);
+
+        builder.HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.AgencyId, x.IncidentId });
+        builder.HasIndex(x => new { x.IncidentId, x.SystemCode, x.ExternalId }).IsUnique().HasFilter(InForceFilter);
+    }
+}

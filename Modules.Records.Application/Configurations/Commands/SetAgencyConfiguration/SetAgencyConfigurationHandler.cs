@@ -62,6 +62,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     internal static async Task<Guid> StoreAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken)
     {
+        EnsureHeldByAgency(SettingsCatalog.Get(key));
+
         // A reset soft-deletes the row, and the unique index on (JurisdictionId, AgencyId, Key) still holds it,
         // so a deleted row is restored rather than a second one added.
         var existing = await db.AgencyConfigurations
@@ -111,18 +113,28 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     /// <summary>
     /// A setting may need a stricter permission than the command's <see cref="Permissions.AdminConfig"/>
     /// (<see cref="SettingDefinition.Permission"/>). Without a user context to ask, such a setting is refused. An audit
-    /// setting is refused whatever the caller holds: only <c>SetAuditSettingsCommand</c> writes it (roadmap 1.4, D20). The
-    /// commands' validators refuse it first; this stops a path that skips them.
+    /// setting is refused whatever the caller holds: only <c>SetAuditSettingsCommand</c> writes it (roadmap 1.4, D20), and so
+    /// is one the agency may not hold (roadmap 3.11, D4). The commands' validators refuse both first; this stops a path that
+    /// skips them.
     /// </summary>
     internal static void EnsureMayChange(SettingDefinition definition, ICurrentUserContext? currentUser)
     {
         if (definition.Scope == SettingScope.Audit)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
                 SettingWrites.AuditSettingRefusal(definition.Key))]);
+        EnsureHeldByAgency(definition);
         if (definition.Permission == Permissions.AdminConfig)
             return;
         if (currentUser is null || !currentUser.HasPermission(definition.Permission))
             throw new UnauthorizedAccessException($"Changing {definition.Title} needs the {definition.Permission} permission.");
+    }
+
+    /// <summary>Refuses an agency's row of a setting that is its region's (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
+    private static void EnsureHeldByAgency(SettingDefinition definition)
+    {
+        if (!SettingLayerRules.HeldByAgency(definition))
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
+                SettingWrites.RegionSettingRefusal(definition.Key))]);
     }
 
     /// <summary>

@@ -84,6 +84,27 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_regions_value_is_never_imported_nor_reset_by_an_import()
+    {
+        // Roadmap 3.11 PR 4a (D15, D17): the shortcuts, name linking and the close rules are the region's. An export never
+        // holds one, so a file that does was edited or is from a newer version: the row says why it was left alone, and the
+        // rest of the file is still imported.
+        var preview = Plan(
+            Document((ConfigurationKeys.MustCloseAllArrests, "On"), (ConfigurationKeys.HotkeySave, "Alt+Q"), (ConfigurationKeys.CaseStalledAfterDays, "21")),
+            Stored((ConfigurationKeys.MustCloseAllArrests, "Off"), (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On")));
+
+        foreach (var key in new[] { ConfigurationKeys.MustCloseAllArrests, ConfigurationKeys.HotkeySave })
+        {
+            var row = Row(preview, key);
+            Assert.Equal((ImportRowKind.Skipped, null), (row.Kind, row.CurrentValue));
+            Assert.Contains("is set for the whole region", row.Reason, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
+        Assert.Equal(ImportRowKind.Add, Row(preview, ConfigurationKeys.CaseStalledAfterDays).Kind);
+        Assert.True(preview.CanImport);
+    }
+
+    [Fact]
     public void A_file_exported_before_print_sections_were_stored_as_those_left_out_imports_its_kept_lists_converted()
     {
         // A file from before #424's option 3 lists the sections kept. Each list is imported under its new key as the

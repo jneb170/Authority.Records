@@ -143,6 +143,8 @@ public interface IApplicationDbContext
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
     DbSet<NameProposedUpdate> NameProposedUpdates { get; }
     DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
+    /// <summary>A region's values of settings (roadmap 3.11, D11), read through the settings readers only.</summary>
+    DbSet<JurisdictionSetting> JurisdictionSettings { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
     DbSet<NameMerge> NameMerges { get; }
 
@@ -171,6 +173,13 @@ public interface IApplicationDbContext
 
     /// <summary>The lines of those counts (roadmap 1.11, D19): insert-only; the save refuses a change or a delete.</summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines { get; }
+
+    /// <summary>
+    /// The recordings in other systems that incidents name (roadmap 1.11, D22): withdrawn with a reason, never edited or deleted. The
+    /// default is for the application tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
+        => throw new NotSupportedException("This context has no digital evidence references.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

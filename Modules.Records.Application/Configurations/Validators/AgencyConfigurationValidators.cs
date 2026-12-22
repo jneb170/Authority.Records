@@ -47,6 +47,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => !string.IsNullOrEmpty(x.Key))
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
+        // A setting the agency may not hold a value of (roadmap 3.11, D4): its region's.
+        RuleFor(x => x.Key)
+            .Must(key => !SettingWrites.IsTheRegions(key))
+            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
+
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
         // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
         RuleFor(x => x.Value)
@@ -76,6 +81,10 @@ public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidato
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
+
+        RuleFor(x => x.Key)
+            .Must(key => !SettingWrites.IsTheRegions(key))
+            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
     }
 }
 
@@ -88,4 +97,15 @@ public static class SettingWrites
     /// </summary>
     public static string AuditSettingRefusal(string key) =>
         $"{key} is an audit setting: an audit manager changes it with the audit settings, not with the agency's settings.";
+
+    /// <summary>Whether the setting is one an agency may not hold a value of (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
+    public static bool IsTheRegions(string? key) =>
+        SettingsCatalog.Find(key) is { } definition && !SettingLayerRules.HeldByAgency(definition);
+
+    /// <summary>
+    /// Why an agency settings command (set, reset, delete) or an import does not write a setting the agency may not hold
+    /// (roadmap 3.11, D4): the whole region has one value of it.
+    /// </summary>
+    public static string RegionSettingRefusal(string key) =>
+        $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
 }

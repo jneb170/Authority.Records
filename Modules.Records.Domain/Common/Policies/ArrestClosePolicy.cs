@@ -27,7 +27,7 @@ public sealed class ArrestClosePolicy : IClosePolicy<Arrest>
         // Compared as UTC instants (#134). The agency's zone reads a row the startup backfill has not reached.
         var fallbackZone = _agencyTimeZones.GetTimeZone(aggregate.AgencyId);
 
-        var errors = Requirements(_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId), _clock.UtcNow, fallbackZone)
+        var errors = Requirements(_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId, aggregate.AgencyId), _clock.UtcNow, fallbackZone)
             .Where(r => !r.Specification.IsSatisfiedBy(aggregate))
             .Select(r => new DomainException(r.Specification.ErrorCode, r.Specification.Reason))
             .ToList();

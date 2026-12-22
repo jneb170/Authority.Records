@@ -151,8 +151,8 @@ Guidance:
 ## Settings, not constants
 
 Use the agency configuration mechanism that exists (`AgencyConfiguration`,
-`ConfigurationKeys`, the Admin Configurations page; jurisdiction-level rules in
-`JurisdictionConfiguration`). Candidates:
+`ConfigurationKeys`, `SettingsCatalog`, the Admin Configurations page; a value a region may
+hold declares the region layer, roadmap 3.11). Candidates:
 
 | Setting | Default to seed (check the tag in the reference file first) |
 |---|---|

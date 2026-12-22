@@ -109,13 +109,14 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
     }
 
     /// <summary>
-    /// Every rule setting of the catalog, one added later included, is the same read in bulk as on its own: stored within
-    /// its rules, stored as something no reader takes, and not stored, for an agency in each of two states.
+    /// Every rule setting of the catalog that is the agency's alone, one added later included, is the same read in bulk as on
+    /// its own: stored within its rules, stored as something no reader takes, and not stored, for an agency in each of two
+    /// states. One the region may hold is refused in bulk (the next test).
     /// </summary>
     [Fact]
     public async Task Every_setting_reads_the_same_for_many_agencies_as_for_one()
     {
-        var settings = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule).ToList();
+        var settings = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule && !d.Layers.HasFlag(SettingLayers.Region)).ToList();
         var agencies = new List<Guid>();
         foreach (var state in new[] { "TX", "NV" })
             foreach (var value in new Func<SettingDefinition, string?>[]
@@ -141,6 +142,27 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
             var one = await AgencySettings.ReadAsync(db, agency, CancellationToken.None);
             Assert.Equal(one.State.Code, many.For(agency).State.Code);
             Assert.All(settings, d => Assert.Equal((d.Key, one.Effective(d.Key)), (d.Key, many.For(agency).Effective(d.Key))));
+        }
+    }
+
+    /// <summary>
+    /// A bulk read names agencies and not their regions, and an agency with nothing stored has no row to tell its region by:
+    /// a setting the region may hold is refused there, never answered as if its region had no value.
+    /// </summary>
+    [Fact]
+    public async Task A_setting_the_region_may_hold_is_refused_in_a_read_of_many_agencies()
+    {
+        var regional = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule && d.Layers.HasFlag(SettingLayers.Region)).ToList();
+        Assert.NotEmpty(regional);
+
+        await using var db = ContextIn(Region);
+        foreach (var key in regional.Select(d => d.Key))
+        {
+            var every = await Assert.ThrowsAsync<InvalidOperationException>(() => AgencySettings.ReadEveryAgencyAsync(
+                db, [ConfigurationKeys.SessionIdleLockMinutes, key], anyJurisdiction: true, CancellationToken.None));
+            Assert.Contains(key, every.Message, StringComparison.Ordinal);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => AgencySettings.ReadAgenciesAsync(
+                db, [_sheriff], [key], anyJurisdiction: false, CancellationToken.None));
         }
     }
 

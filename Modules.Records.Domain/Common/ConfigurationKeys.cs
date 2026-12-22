@@ -398,6 +398,13 @@ public static class ConfigurationKeys
     /// </summary>
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
+    /// <summary>
+    /// Where the systems of digital evidence show a recording (roadmap 1.11, D22): an https address with <c>{id}</c> for the
+    /// recording's id, for each value of the agency's <c>DigitalEvidenceSystem</c> picklist, as <c>System=Address</c> pairs
+    /// separated by <c>|</c>, or <c>None</c> (<c>DigitalEvidenceLinks</c>). Default <c>None</c>: ids are shown without a link.
+    /// </summary>
+    public const string DigitalEvidenceLinkTemplates = "DigitalEvidenceLinkTemplates";
+
     // ---- Field contacts (roadmap 1.17, Documents/specs/1.17-field-interviews.md, "Settings") ----
 
     /// <summary>
@@ -1211,6 +1218,38 @@ public static class ConfigurationKeys
     /// </summary>
     public const string InterfaceSecondPersonActivates = "InterfaceSecondPersonActivates";
     public const string DefaultInterfaceSecondPersonActivates = "Off";
+
+    // ---- The region's values (roadmap 3.11, D12): once columns of JurisdictionConfiguration, now rows of JurisdictionSetting. ----
+
+    /// <summary>The keyboard shortcut that starts a new record: a key combination, <c>Alt+N</c> by default.</summary>
+    public const string HotkeyNew = "HotkeyNew";
+
+    /// <summary>The keyboard shortcut that opens a record for editing, <c>F2</c> by default.</summary>
+    public const string HotkeyModify = "HotkeyModify";
+
+    /// <summary>The keyboard shortcut that saves, <c>Alt+S</c> by default.</summary>
+    public const string HotkeySave = "HotkeySave";
+
+    /// <summary>The keyboard shortcut that releases a record's lock, <c>Escape</c> by default.</summary>
+    public const string HotkeyRelease = "HotkeyRelease";
+
+    /// <summary>
+    /// Whether a new person whose FBI number exactly matches one existing person is linked to that person instead of being
+    /// created again: <c>On</c> or <c>Off</c> (default). The region's alone: its agencies share one name index.
+    /// </summary>
+    public const string AutoLinkNamesOnDefinitiveIdentifier = "AutoLinkNamesOnDefinitiveIdentifier";
+    public const string DefaultAutoLinkNamesOnDefinitiveIdentifier = "Off";
+
+    /// <summary>
+    /// Whether an arrest closes only when it is marked final, and an incident only when its arrests are closed: <c>On</c> or
+    /// <c>Off</c> (default).
+    /// </summary>
+    public const string MustCloseAllArrests = "MustCloseAllArrests";
+    public const string DefaultMustCloseAllArrests = "Off";
+
+    /// <summary>The citation close rule, <c>On</c> or <c>Off</c> (default); see the setting's description for what it does.</summary>
+    public const string MustCloseAllCitations = "MustCloseAllCitations";
+    public const string DefaultMustCloseAllCitations = "Off";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

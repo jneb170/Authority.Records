@@ -2,7 +2,9 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Admin;
+using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -118,6 +120,25 @@ public static class SettingsCatalog
         LegalBasisFor = legalBasis is null ? null : _ => legalBasis,
         StricterIs = stricterIs,
         Permission = Abstractions.Permissions.InterfaceConfigure,
+    };
+
+    /// <summary>
+    /// A keyboard shortcut (roadmap 3.11, D12). Its reader takes a stored value as it is: the shortcuts were saved without a
+    /// rule before they were settings, and one the rules would refuse today is still the shortcut its officers use.
+    /// </summary>
+    private static SettingDefinition Shortcut(string key, string action, string does, string defaultValue) => new()
+    {
+        Key = key,
+        Area = SettingAreas.KeyboardShortcuts,
+        Title = $"Shortcut: {action}",
+        Description = $"The keys that {does}. A person may choose their own over them.",
+        Kind = SettingKind.KeyCombination,
+        Purpose = SettingPurpose.Experience,
+        Layers = SettingLayers.Region | SettingLayers.Agency | SettingLayers.User,
+        DefaultFor = _ => defaultValue,
+        ToCanonical = v => HotkeyRules.Normalize(v) ?? v.Trim(),
+        Check = HotkeyRules.Problem,
+        ResolveWith = (stored, _) => stored ?? defaultValue,
     };
 
     private static Func<string, string?> FormatCheck(string key) =>
@@ -609,6 +630,21 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.SupplementWriting, SupplementWriters.All),
         },
 
+        new()
+        {
+            Key = ConfigurationKeys.MustCloseAllArrests,
+            Area = SettingAreas.Incidents,
+            Title = "Arrests closed before the incident",
+            Description = "On: an arrest closes only when it is marked final, and an incident closes only when every arrest linked to it is " +
+                          "closed. Off: neither is asked for. A forced close goes past it either way.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: close the arrests first"), (AttachmentSettingValues.Off, "Off: not asked for")),
+            DefaultFor = _ => ConfigurationKeys.DefaultMustCloseAllArrests,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.MustCloseAllArrests, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+
         // ---- Names ----
         new()
         {
@@ -670,6 +706,22 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, ConfigurationKeys.MaxOrganizationContactReviewMonths,
                 $"OrganizationContactReviewMonths must be a whole number of months between 0 and {ConfigurationKeys.MaxOrganizationContactReviewMonths}."),
+        },
+
+        new()
+        {
+            Key = ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier,
+            Area = SettingAreas.Names,
+            Title = "Link a new person with a matching FBI number",
+            Description = "On: a new person whose FBI number exactly matches one existing person is linked to that person instead of being " +
+                          "created again, unless the surname, date of birth or sex differs. Off: a person decides each link. The agencies " +
+                          "of a region share one name index, so the region decides for all of them.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: link it to the existing person"), (AttachmentSettingValues.Off, "Off: a person decides")),
+            DefaultFor = _ => ConfigurationKeys.DefaultAutoLinkNamesOnDefinitiveIdentifier,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
         // ---- Property (1.10) ----
@@ -768,6 +820,24 @@ public static class SettingsCatalog
             Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
             ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
             Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.DigitalEvidenceLinkTemplates,
+            Area = SettingAreas.Evidence,
+            Title = "Links to digital evidence",
+            Description = "Where each system of the DigitalEvidenceSystem picklist shows a recording, as System=Address pairs separated by " +
+                          "|. The system is the picklist value's code (InCarVideo), not its label; one no value has links nothing. " +
+                          $"For example BodyWornCamera=https://video.example.gov/evidence/{DigitalEvidenceLinks.Placeholder}. The address starts with " +
+                          $"https:// and holds {DigitalEvidenceLinks.Placeholder} once, after the host, where the recording's id goes. A system not listed " +
+                          "shows its ids without a link. A change moves every link at once, those of earlier reports included. The other " +
+                          "system still asks for its own sign-in.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => DigitalEvidenceLinks.None,
+            ToCanonical = v => DigitalEvidenceLinks.TryParse(v, out var templates, out _) ? DigitalEvidenceLinks.Write(templates) : v,
+            Check = v => DigitalEvidenceLinks.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.DigitalEvidenceLinkTemplates}: {error}",
+            ResolveWith = (stored, _state) => DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)),
+            IdentifiesAgency = true, // its own evidence systems: another agency's file never points its officers at someone else's
         },
 
         // ---- Field contacts (1.17, Settings) ----
@@ -1362,6 +1432,22 @@ public static class SettingsCatalog
             // unlike the court order confirmation it lifts no two-person rule. Switched off, a correction is still kept
             // in the history and the audit trail with who and when, and the switch itself is a change row.
             ResolveWith = (stored, _state) => CitationCorrectionReasonModes.FromConfigValue(stored),
+        },
+
+        new()
+        {
+            // Nothing can switch this on: no screen or command wrote it as a column, and none does as a setting until PR 5. Its
+            // close policy refuses every citation, so what "on" should ask for has to be settled before PR 5 opens it.
+            Key = ConfigurationKeys.MustCloseAllCitations,
+            Area = SettingAreas.Citations,
+            Title = "Citation close rule",
+            Description = "On: closing a citation is refused, whatever it holds. Off: a citation closes as usual.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: refuse the close"), (AttachmentSettingValues.Off, "Off: close as usual")),
+            DefaultFor = _ => ConfigurationKeys.DefaultMustCloseAllCitations,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.MustCloseAllCitations, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
         // ---- Prints and exports (1.7) ----
@@ -2184,6 +2270,12 @@ public static class SettingsCatalog
             LegalBasisFor = _ => "CJIS Security Policy IA-5(1)(a)(5): a password has at least 8 characters.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
+
+        // ---- Keyboard shortcuts (roadmap 5.3 and 3.11, D12): the region's, and a person's own over them ----
+        Shortcut(ConfigurationKeys.HotkeyNew, "New", "start a new record", ClientHotkeysDto.Default.New),
+        Shortcut(ConfigurationKeys.HotkeyModify, "Modify", "open a record for editing", ClientHotkeysDto.Default.Modify),
+        Shortcut(ConfigurationKeys.HotkeySave, "Save", "save", ClientHotkeysDto.Default.Save),
+        Shortcut(ConfigurationKeys.HotkeyRelease, "Release", "stop editing and release the record's lock", ClientHotkeysDto.Default.Release),
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
         new()
