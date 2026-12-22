@@ -121,6 +121,7 @@ public static class DeletedRecordCatalog
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
         new("JurisdictionSetting", Kind.NotARecord, null, null, null, "A region's setting (3.11): deleting it restores the default for its agencies."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),
+        new("AgencyRoleSetting", Kind.NotARecord, null, null, null, "A role's setting (3.11): deleting it gives its people the agency's."),
         new("AgencyModule", Kind.NotARecord, null, null, null, "An agency's module state."),
         new("PermissionConflict", Kind.NotARecord, null, null, null,
             "An agency's pair of permissions kept apart (1.3 PR 7c): removed by its command, its change rows kept."),

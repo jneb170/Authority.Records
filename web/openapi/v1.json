@@ -13777,6 +13777,12 @@
           "key": {
             "type": "string"
           },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "value": {
             "type": "string"
           }
@@ -16197,6 +16203,12 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ImportRowKind"
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "reason": {
             "type": [
@@ -39920,6 +39932,87 @@
         ],
         "type": "object"
       },
+      "RoleRankDto": {
+        "properties": {
+          "isRetired": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "isRetired"
+        ],
+        "type": "object"
+      },
+      "RoleSettingDto": {
+        "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "ownValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "ownValue",
+          "locked",
+          "value",
+          "source",
+          "canOpen"
+        ],
+        "type": "object"
+      },
+      "RoleSettingsDto": {
+        "properties": {
+          "order": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRankDto"
+            },
+            "type": "array"
+          },
+          "orderIsOwn": {
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingByRoleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order",
+          "orderIsOwn",
+          "settings"
+        ],
+        "type": "object"
+      },
       "RoleSourceDto": {
         "properties": {
           "displayName": {
@@ -41474,6 +41567,44 @@
         ],
         "type": "object"
       },
+      "SetRoleOrderRequest": {
+        "properties": {
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "roles"
+        ],
+        "type": "object"
+      },
+      "SetRoleSettingRequest": {
+        "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "locked"
+        ],
+        "type": "object"
+      },
       "SetSeparationRuleRequest": {
         "properties": {
           "mode": {
@@ -41490,6 +41621,12 @@
       },
       "SetSettingRequest": {
         "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "value": {
             "type": [
               "null",
@@ -41601,6 +41738,65 @@
         ],
         "type": "object"
       },
+      "SettingByRoleDto": {
+        "properties": {
+          "agencySource": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "agencyValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "lockedAbove": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SettingSource"
+              }
+            ]
+          },
+          "mayLock": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSettingDto"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "choices",
+          "agencyValue",
+          "agencySource",
+          "lockedAbove",
+          "mayLock",
+          "roles"
+        ],
+        "type": "object"
+      },
       "SettingChoice": {
         "properties": {
           "code": {
@@ -41636,6 +41832,7 @@
           "State",
           "Region",
           "Agency",
+          "Role",
           "User"
         ]
       },
@@ -76068,6 +76265,63 @@
         ]
       }
     },
+    "/api/v1/roles/order": {
+      "delete": {
+        "description": "The default roles in the order the list gives them, then the agency's own as they were made.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Go back to the standard order of the roles",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "put": {
+        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Rank the agency's roles",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/settings": {
+      "get": {
+        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what its people have with nothing of their own. canOpen is false where value names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops every role's own value.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The role order, and the settings the agency gave each role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
     "/api/v1/roles/{role}": {
       "put": {
         "description": "The key and the grants never change, and a retired role may be renamed. On a default role a null or empty name or description puts back the code's; a role of the agency's own always has a name. The name follows the create's rules (another role's name: 422). Answers the role's new version; a change based on an old version is refused (422, refused). 404 for a key the agency does not have.",
@@ -76268,6 +76522,78 @@
           }
         },
         "summary": "Retire a role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role}/settings/{key}": {
+      "delete": {
+        "description": "Its people have the agency's again, and the lock goes with the value. 404 for a key the agency does not have; 422, role-retired, for a retired role.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take a role's value of a setting away",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "put": {
+        "description": "Only a setting GET /roles/settings lists. locked is asked for each time: true stops the own value of a person whose highest-ranked role this is. A value the agency's or the region's lock would keep out of use is a 400 under errors.Value. 404 for a key the agency does not have; 422, role-retired, for a retired role. Audited in the agency's trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Give the people of a role a value of a setting",
         "tags": [
           "Roles"
         ]

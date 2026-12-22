@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.ByRole;
 using Modules.Records.Application.Roles.Commands.CreateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRole;
@@ -110,6 +111,56 @@ public static class RoleApiEndpoints
                 + "gives needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not "
                 + "have; 422, role-retired, for a retired role. Answers the role's new version.");
 
+        roles.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetRoleSettingsQuery(), ct))
+            .WithSummary("The role order, and the settings the agency gave each role")
+            .WithDescription("Settings that say how the product starts for the people of a role (the starting screen), never what they may "
+                + "do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds "
+                + "several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue "
+                + "is what the agency gave it, locked says people can't choose their own over it, and value with source is what its people "
+                + "have with nothing of their own. canOpen is false where value names a screen the role alone does not open: it is passed "
+                + "over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops every role's own value.");
+
+        roles.MapPut("/order", async (SetRoleOrderRequest request, ISender sender, CancellationToken ct) =>
+                {
+                    await sender.Send(new SetRoleOrderCommand(request.Roles!), ct);
+                    return Results.NoContent();
+                })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Rank the agency's roles")
+            .WithDescription("roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings "
+                + "somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named "
+                + "twice, is a 400 under errors.Roles. Audited in the agency's trail.");
+
+        roles.MapDelete("/order", async (ISender sender, CancellationToken ct) =>
+                {
+                    await sender.Send(new ResetRoleOrderCommand(), ct);
+                    return Results.NoContent();
+                })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Go back to the standard order of the roles")
+            .WithDescription("The default roles in the order the list gives them, then the agency's own as they were made.");
+
+        roles.MapPut("/{role}/settings/{key}", async (string role, string key, SetRoleSettingRequest request, ISender sender, CancellationToken ct) =>
+                {
+                    await sender.Send(new SetRoleSettingCommand(role, key, request.Value!, request.Locked), ct);
+                    return Results.NoContent();
+                })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Give the people of a role a value of a setting")
+            .WithDescription("Only a setting GET /roles/settings lists. locked is asked for each time: true stops the own value of a person "
+                + "whose highest-ranked role this is. A value the agency's or the region's lock would keep out of use is a 400 under "
+                + "errors.Value. 404 for a key the agency does not have; 422, role-retired, for a retired role. Audited in the agency's trail.");
+
+        roles.MapDelete("/{role}/settings/{key}", async (string role, string key, ISender sender, CancellationToken ct) =>
+                {
+                    await sender.Send(new ResetRoleSettingCommand(role, key), ct);
+                    return Results.NoContent();
+                })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take a role's value of a setting away")
+            .WithDescription("Its people have the agency's again, and the lock goes with the value. 404 for a key the agency does not have; "
+                + "422, role-retired, for a retired role.");
+
         // Super's reset of any agency's role (roadmap 1.3 PR 7b): outside every agency, so the agency is the route's.
         api.MapPost("/agencies/{agencyId:guid}/roles/{role}/reset", async (Guid agencyId, string role, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(new ResetAgencyRoleAsSuperCommand(agencyId, role), ct)))
@@ -132,6 +183,15 @@ public static class RoleApiEndpoints
 
 /// <summary>Answer of <c>GET /api/v1/roles</c>: the roles, and the scopes each permission may be held at.</summary>
 public sealed record AgencyRolesResponse(IReadOnlyList<AgencyRoleDto> Roles, IReadOnlyList<PermissionScopeChoices> Scopes);
+
+/// <summary>Body of <c>PUT /api/v1/roles/order</c> (roadmap 3.11, D21): the roles' keys, highest-ranked first.</summary>
+public sealed record SetRoleOrderRequest(IReadOnlyList<string>? Roles);
+
+/// <summary>
+/// Body of <c>PUT /api/v1/roles/{role}/settings/{key}</c> (roadmap 3.11, D22): the role's value and whether it is locked. Both are
+/// asked for: a missing <c>locked</c> is refused, never taken as unlocked.
+/// </summary>
+public sealed record SetRoleSettingRequest(string? Value, bool? Locked);
 
 /// <summary>The scopes a role may hold <paramref name="Permission"/> at now, narrowest first.</summary>
 public sealed record PermissionScopeChoices(string Permission, IReadOnlyList<string> Scopes);

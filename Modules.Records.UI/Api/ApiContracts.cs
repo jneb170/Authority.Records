@@ -663,10 +663,13 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
     }
 }
 
-/// <summary>The new value of the setting named in the route.</summary>
-public sealed record SetSettingRequest(string? Value)
+/// <summary>
+/// The new value of the setting named in the route, and whether it is locked against the agency's roles and people (roadmap
+/// 3.11, D20), for a setting one of them may hold: a missing <c>locked</c> leaves the lock as it is.
+/// </summary>
+public sealed record SetSettingRequest(string? Value, bool? Locked = null)
 {
-    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!, Locked);
 }
 
 /// <summary>

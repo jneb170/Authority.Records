@@ -320,6 +320,70 @@ public sealed class ConfigurationImportLayersTests
         Refused([.. Enumerable.Range(0, AgencyConfigurationDocument.MaxSettings + 1).Select(i => new InheritedSetting($"Key{i}", "x", false))]);
     }
 
+    // ---- The agency's own lock and the order of its roles (PR 10) ----
+
+    [Theory]
+    // What the agency has, what the file says of the lock, and what the import does: a file from before locks says nothing.
+    [InlineData(null, null, ImportRowKind.Add, null, null)]
+    [InlineData(null, true, ImportRowKind.Add, true, "It is locked too")]
+    [InlineData(null, false, ImportRowKind.Add, false, null)]
+    [InlineData(true, null, ImportRowKind.Unchanged, null, null)]
+    [InlineData(true, true, ImportRowKind.Unchanged, null, null)]
+    [InlineData(true, false, ImportRowKind.Change, false, "Its lock is lifted")]
+    [InlineData(false, true, ImportRowKind.Change, true, "It is locked too")]
+    public void The_files_lock_comes_with_its_value_and_one_it_does_not_mention_stays(
+        bool? has, bool? inFile, ImportRowKind expected, bool? written, string? said)
+    {
+        const string key = ConfigurationKeys.HotkeySave;
+        var agency = AgencySettings.From(has is { } locked ? [new StoredSetting(key, "Alt+J", null, Locked: locked)] : []);
+
+        var row = Row(Plan(File() with { Settings = [new ExportedSetting(key, "Alt+J", inFile)] }, agency), key);
+
+        Assert.Equal((expected, written), (row.Kind, row.Locked));
+        if (said is null)
+            Assert.Null(row.Reason);
+        else
+            Assert.StartsWith(said, row.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>A file edited to lock a rule changes the value and locks nothing: nobody below the agency could hold one.</summary>
+    [Fact]
+    public void A_lock_on_a_setting_that_has_none_is_not_taken_from_a_file()
+    {
+        var row = Row(Plan(File() with { Settings = [new ExportedSetting(ConfigurationKeys.CaseStalledAfterDays, "21", Locked: true)] }, Agency([])), ConfigurationKeys.CaseStalledAfterDays);
+
+        Assert.Equal((ImportRowKind.Add, null, null), (row.Kind, row.Locked, row.Reason));
+    }
+
+    /// <summary>D21: another agency's own roles mean nothing here; the codes' keep the order the file gives them.</summary>
+    [Fact]
+    public void The_order_of_the_roles_is_imported_without_the_roles_the_files_agency_made()
+    {
+        const string key = ConfigurationKeys.RoleOrder, theirs = "custom-abcdef123456";
+
+        var part = Row(Plan(File((key, $"{theirs},Records,Officer")), Agency([], (key, "Officer,Records"))), key);
+        Assert.Equal((ImportRowKind.Change, "Records,Officer"), (part.Kind, part.IncomingValue));
+        Assert.Equal("The roles the file's agency made for itself are left out: your agency doesn't have them.", part.Reason);
+        Assert.Equal(ImportRowKind.Unchanged, Row(Plan(File((key, "Records,Officer")), Agency([], (key, "Records,Officer"))), key).Kind);
+
+        var none = Row(Plan(File((key, theirs)), Agency([])), key);
+        Assert.Equal((ImportRowKind.Skipped, "It names only roles the file's agency made for itself, which your agency doesn't have."), (none.Kind, none.Reason));
+
+        // It is changed with the permission to manage roles, in a file too.
+        var without = Row(Plan(File((key, "Records,Officer")), Agency([]), user: new Holding(Permissions.AdminConfig)), key);
+        Assert.Equal(ImportRowKind.Skipped, without.Kind);
+    }
+
+    [Fact]
+    public void The_fingerprint_follows_the_agencys_locks_and_the_files()
+    {
+        const string key = ConfigurationKeys.HotkeySave;
+        string Of(bool has, bool? inFile) => Plan(File() with { Settings = [new ExportedSetting(key, "Alt+J", inFile)] },
+            AgencySettings.From([new StoredSetting(key, "Alt+J", null, Locked: has)])).BaseFingerprint;
+
+        Assert.Equal(6, new[] { Of(false, null), Of(false, false), Of(false, true), Of(true, null), Of(true, false), Of(true, true) }.Distinct().Count());
+    }
+
     // ---- Setup
 
     [Fact]

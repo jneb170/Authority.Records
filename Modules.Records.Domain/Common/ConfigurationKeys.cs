@@ -1334,6 +1334,30 @@ public static class ConfigurationKeys
 
     /// <summary>How large the controls and rows are for a person: one of <see cref="DisplayDensities"/>. A choice made on a device comes first there.</summary>
     public const string Density = "Density";
+
+    // ---- By role (roadmap 3.11, D20 to D22): an agency's, one of its roles' (AgencyRoleSetting) or a person's own. ----
+
+    /// <summary>Where a person starts after signing in: one of <see cref="StartingScreens"/>. One they can't open is passed over for them.</summary>
+    public const string StartingScreen = "StartingScreen";
+
+    /// <summary>
+    /// The agency's roles from the highest-ranked down, by key: whose settings a person who holds several gets (D21). It says
+    /// nothing about access, and no permission check reads it.
+    /// </summary>
+    public const string RoleOrder = "RoleOrder";
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.StartingScreen"/>.</summary>
+public static class StartingScreens
+{
+    public const string Home = "Home";
+
+    /// <summary>The first record list of the menu that the person can read.</summary>
+    public const string FirstList = "FirstList";
+    public const string Search = "Search";
+    public const string Default = Home;
+
+    public static readonly IReadOnlyList<string> All = [Home, FirstList, Search];
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.Theme"/>, as the browser keeps a device's own choice (<c>preferences.ts</c>, <c>theme.js</c>).</summary>

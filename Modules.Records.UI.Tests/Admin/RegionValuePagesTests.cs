@@ -138,6 +138,41 @@ public sealed class RegionValuePagesTests : IDisposable
         Assert.Equal(new UpdateAgencyHotkeysCommand(sent, "Alt+M", null, null), Assert.Single(_sender.Sent));
     }
 
+    // ---- The agency's own lock (D20) ----
+
+    private static AngleSharp.Dom.IElement SameForEveryone(IRenderedComponent<HotkeySettings> page, string action) =>
+        page.FindAll("input[type=checkbox]").Single(c => c.GetAttribute("aria-label") == $"Everyone uses the agency's shortcut for {action}");
+
+    /// <summary>Ticking it sends that lock alone: another action's is left as it is, and the region's stays the region's.</summary>
+    [Fact]
+    public void An_administrator_locks_one_shortcut_for_the_agencys_people()
+    {
+        var page = _context.Render<HotkeySettings>();
+        Assert.True(SameForEveryone(page, "Save") is { } regions && regions.HasAttribute("checked") && regions.HasAttribute("disabled"));
+
+        SameForEveryone(page, "Modify / Edit").Change(true);
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null, new AgencyHotkeyLocks(Modify: true)), Assert.Single(_sender.Sent));
+    }
+
+    [Fact]
+    public void A_lock_is_shown_and_lifted_and_a_save_of_something_else_does_not_mention_it()
+    {
+        _sender.Hotkeys[1] = _sender.Hotkeys[1] with { LockedForPeople = true };
+        _sender.Hotkeys[3] = new AgencyHotkeyDto(HotkeyActions.Release, "Alt+X", "Escape", SettingSource.Agency, Locked: false);
+        var page = _context.Render<HotkeySettings>();
+        Assert.True(SameForEveryone(page, "Modify / Edit").HasAttribute("checked"));
+
+        page.FindAll("button").Single(b => b.GetAttribute("aria-label")?.StartsWith("Go back to Escape", StringComparison.Ordinal) == true).Click();
+        Button(page, "Save Changes").Click();
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null), _sender.Sent[^1]);
+
+        SameForEveryone(page, "Modify / Edit").Change(false);
+        Button(page, "Save Changes").Click();
+        Assert.Equal(new AgencyHotkeyLocks(Modify: false), Assert.IsType<UpdateAgencyHotkeysCommand>(_sender.Sent[^1]).Locks);
+    }
+
     [Fact]
     public void Somebody_working_in_no_agency_is_offered_nothing_the_server_would_refuse()
     {

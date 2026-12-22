@@ -66,7 +66,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             return await SettingWaits.SaveAsync(
                 _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), definition, value, cancellationToken);
 
-        return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken);
+        return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken, request.Locked);
     }
 
     /// <summary>
@@ -87,12 +87,16 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 
     /// <summary>
     /// Stores <paramref name="value"/> (already canonical and checked) as the agency's <paramref name="key"/> and saves: the
-    /// one write of a setting's row, for this command and for a separation rule listed over a setting (roadmap 1.3 PR 7c).
+    /// one write of a setting's row, for this command, for a separation rule listed over a setting (roadmap 1.3 PR 7c) and for the
+    /// role order (roadmap 3.11, D21).
     /// </summary>
+    /// <param name="locked">Whether the value is locked against the agency's roles and people (roadmap 3.11, D20); null leaves the lock as it is.</param>
     internal static async Task<Guid> StoreAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken,
+        bool? locked = null)
     {
         EnsureHeldByAgency(SettingsCatalog.Get(key));
+        EnsureMayLock(SettingsCatalog.Get(key), locked);
         if (SettingsCatalog.Get(key).Loosening is not null)
             throw new InvalidOperationException($"{key} is stored through {nameof(SettingWaits)}, so that what it loosens waits (roadmap 1.11, D27).");
 
@@ -107,14 +111,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         if (existing is not null)
         {
             if (existing.IsDeleted)
-                existing.RestoreWith(value, userId);
+                existing.RestoreWith(value, userId, locked);
             else
-                existing.Update(value);
+                existing.Update(value, locked);
             await db.SaveChangesAsync(cancellationToken);
             return existing.Id;
         }
 
-        var config = new AgencyConfiguration(jurisdictionId, agencyId, key, value);
+        var config = new AgencyConfiguration(jurisdictionId, agencyId, key, value, locked == true);
         db.AgencyConfigurations.Add(config);
         await db.SaveChangesAsync(cancellationToken);
         return config.Id;
@@ -186,6 +190,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         if (!SettingLayerRules.HeldByAgency(definition))
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
                 SettingWrites.NotTheAgencysRefusal(definition.Key))]);
+    }
+
+    /// <summary>Refuses a lock on a setting nobody below the agency may hold (<see cref="SettingLayerRules.AgencyMayLock"/>).</summary>
+    private static void EnsureMayLock(SettingDefinition definition, bool? locked)
+    {
+        if (locked == true && !SettingLayerRules.AgencyMayLock(definition))
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Locked),
+                SettingWrites.NothingToLockRefusal)]);
     }
 
     /// <summary>

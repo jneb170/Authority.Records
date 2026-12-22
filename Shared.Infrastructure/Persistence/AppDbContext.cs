@@ -173,6 +173,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
     public DbSet<JurisdictionSetting> JurisdictionSettings => Set<JurisdictionSetting>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
+    public DbSet<AgencyRoleSetting> AgencyRoleSettings => Set<AgencyRoleSetting>();
     public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
     public DbSet<PermissionConflict> PermissionConflicts => Set<PermissionConflict>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();

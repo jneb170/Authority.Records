@@ -133,6 +133,40 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Equal(regions, await RegionRowsAsync());
     }
 
+    /// <summary>Roadmap 3.11 PR 10 (D20): a lock over the roles' and people's own travels with its value, and only for a setting that can have one.</summary>
+    [Fact]
+    public async Task An_agencys_locks_travel_with_their_values()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.StartingScreen, StartingScreens.Search, locked: true);
+        await SetAsync(ConfigurationKeys.HotkeySave, "Alt+J", locked: false);
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        var json = System.Text.Json.JsonSerializer.Serialize(await ExportAsync(), Web);
+        Assert.Contains("""{"key":"CaseStalledAfterDays","value":"21"}""", json, StringComparison.Ordinal);
+        var document = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(json, Web)!;
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.StartingScreen, StartingScreens.Search, true), document.Settings!);
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.HotkeySave, "Alt+J", locked: true);
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        // A lock placed after the preview is a change like any other.
+        await SetAsync(ConfigurationKeys.HotkeyModify, "Alt+M", locked: true);
+        await Assert.ThrowsAnyAsync<Exception>(() => ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false));
+        preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
+
+        await using var db = CreateContext();
+        var stored = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking().Where(c => c.AgencyId == AgencyB).ToListAsync();
+        Assert.Equal(
+            [
+                (ConfigurationKeys.CaseStalledAfterDays, "21", false, false), (ConfigurationKeys.HotkeyModify, "Alt+M", false, true),
+                (ConfigurationKeys.HotkeySave, "Alt+J", false, false), (ConfigurationKeys.StartingScreen, StartingScreens.Search, true, false),
+            ],
+            stored.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => (c.Key, c.Value, c.Locked, c.IsDeleted)));
+        var again = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.All(again.Rows, r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+    }
+
     [Fact]
     public async Task A_file_from_before_the_regions_values_were_listed_imports_as_it_did_and_an_earlier_version_reads_a_new_one()
     {
@@ -634,11 +668,11 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             Task.CompletedTask;
     }
 
-    private async Task SetAsync(string key, string value, ICurrentUserContext? user = null)
+    private async Task SetAsync(string key, string value, ICurrentUserContext? user = null, bool? locked = null)
     {
         await using var db = CreateContext();
         await new SetAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user)
-            .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None);
+            .Handle(new SetAgencyConfigurationCommand(key, value, locked), CancellationToken.None);
     }
 
     private async Task<AgencyConfigurationDocument> ExportAsync(ICurrentUserContext? user = null)

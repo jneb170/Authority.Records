@@ -78,11 +78,11 @@ public sealed class SetMySettingsValidator : AbstractValidator<SetMySettingsComm
         : $"{definition.Title} is not a person's own to set.";
 }
 
-public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<GetMySettingsQuery, MySettingsDto>
 {
     public async Task<MySettingsDto> Handle(GetMySettingsQuery request, CancellationToken cancellationToken) =>
-        Describe(await MySettings.ReadMineAsync(db, tenant, cancellationToken), currentUser);
+        Describe(await MySettings.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken), currentUser);
 
     internal static MySettingsDto Describe(MySettings mine, ICurrentUserContext currentUser) => new(
         CanSave: !currentUser.IsSharedDemoAccount,
@@ -96,13 +96,13 @@ public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvid
         ]);
 }
 
-public sealed class SetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class SetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<SetMySettingsCommand, MySettingsDto>
 {
     public async Task<MySettingsDto> Handle(SetMySettingsCommand request, CancellationToken cancellationToken) =>
         GetMySettingsHandler.Describe(
             await OwnSettings.ChangeAsync(
-                db, tenant, currentUser, request.Settings,
+                db, tenant, currentUser, roles, request.Settings,
                 i => $"{nameof(SetMySettingsCommand.Settings)}[{i}].{nameof(MySettingChange.Value)}", cancellationToken),
             currentUser);
 }

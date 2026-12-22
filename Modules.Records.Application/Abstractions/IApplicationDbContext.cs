@@ -171,6 +171,12 @@ public interface IApplicationDbContext
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     /// <summary>Roles an agency changed from the default (roadmap 1.3); one row per changed role.</summary>
     DbSet<AgencyRole> AgencyRoles { get; }
+
+    /// <summary>
+    /// What an agency gave the people of a role (roadmap 3.11, D22), one row an agency, role and setting. Read the value in use
+    /// through <c>MySettings</c>, never the row.
+    /// </summary>
+    DbSet<AgencyRoleSetting> AgencyRoleSettings { get; }
     /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
     DbSet<AgencyModule> AgencyModules { get; }
     /// <summary>The pairs of permissions an agency keeps apart (roadmap 1.3 PR 7c, D27); one row per pair.</summary>
