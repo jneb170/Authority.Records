@@ -24,6 +24,7 @@ using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api;
 
@@ -440,6 +441,10 @@ public static class ApiProblems
         // A second count of a location one is already open of (roadmap 1.11, D19): open it when that one is completed or cancelled.
         DomainException { Code: Modules.Records.Application.Evidence.Inventories.EvidenceInventoryCodes.AlreadyOpen } counted =>
             Problem(StatusCodes.Status409Conflict, counted.Code, "Count already open", counted.Message),
+
+        // A suggestion somebody else answered, is accepting now, or that nothing waits for any more (roadmap 1G.0, D15): read it again.
+        DomainException { Code: InterfaceSuggestion.AnsweredCode or InterfaceSuggestion.BeingAcceptedCode or InterfaceSuggestion.SettledCode } answered =>
+            Problem(StatusCodes.Status409Conflict, answered.Code, "Answered meanwhile", answered.Message),
 
         // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
         IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,

@@ -55,6 +55,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     Reference = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     ByUserId = table.Column<Guid>(type: "uuid", nullable: true),
                     LineIds = table.Column<string>(type: "text", nullable: false),
+                    IsOfIncident = table.Column<bool>(type: "boolean", nullable: false),
                     OfIncidentId = table.Column<Guid>(type: "uuid", nullable: true),
                     Position = table.Column<int>(type: "integer", nullable: false)
                 },

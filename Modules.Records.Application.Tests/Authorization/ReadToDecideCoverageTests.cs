@@ -211,6 +211,10 @@ public sealed class ReadToDecideCoverageTests
                 + "is refused, with the count alone."),
 
             // Prints and exports.
+            ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,
+                "Whether a suggestion still waits (roadmap 1G.0 PR 5b): a report started from its call, or the report it is for, stands. The queue's count of those withheld is of the ones that wait."),
+            ["Interfaces/Suggestions/RejectOrUndoSuggestion.cs"] = (8,
+                "Whether anything was added to a draft since an accept made it (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying what."),
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),
             ["Printing/PrintPseudonyms.cs"] = (7,

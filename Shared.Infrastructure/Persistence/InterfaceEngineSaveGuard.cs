@@ -50,6 +50,9 @@ internal static class InterfaceEngineSaveGuard
         // Says which record a message was about, for a later search or hold (D36, PR 5a). It adds nothing to the record, and no
         // reader of the record reads it.
         typeof(InterfaceMessageRecord),
+        // Proposes a change to a report, or names the one a person made by accepting it (D14, PR 5b): it changes neither, and a worker
+        // that answered one would still make no report. Where a report came from is part of it, and is refused: InterfaceRecordSource.
+        typeof(InterfaceSuggestion),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation or case.</summary>

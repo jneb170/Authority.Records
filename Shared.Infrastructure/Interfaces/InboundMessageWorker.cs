@@ -238,7 +238,7 @@ public sealed class InboundMessageWorker(
             await GiveBackAsync(due, message.Attempts);
             throw;
         }
-        catch (DbUpdateConcurrencyException ex) when (!ex.Entries.Any(e => e.Entity is CallForService or CallRemarks))
+        catch (DbUpdateConcurrencyException ex) when (!ex.Entries.Any(e => e.Entity is CallForService or CallRemarks or InterfaceSuggestion))
         {
             // The try outlived its claim and another worker took the message: that try decides it.
             logger.LogWarning("Interface message {MessageId}: try {Try} outlived its claim, and another try took it over.", due.Id, message.Attempts);
@@ -321,7 +321,7 @@ public sealed class InboundMessageWorker(
                                            && m.AgencyId == connection.AgencyId && m.MessageTypeKey == type.Key
                                            && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
 
-        if (earlier is { Outcome: InterfaceMessageOutcome.Stored } && earlier.MappingVersion == mapping?.Number
+        if (earlier is { Outcome: InterfaceMessageOutcome.Stored or InterfaceMessageOutcome.Suggested } && earlier.MappingVersion == mapping?.Number
             && !await AnsweredSinceAsync(db, connection, earlier.ProcessedUtc, cancellationToken)
             && await CallForServiceWriter.StandsAsLeftByAsync(db, message, earlier.Id, cancellationToken))
         {
