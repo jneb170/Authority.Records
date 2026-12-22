@@ -55,6 +55,12 @@ describe('visibleNavigation', () => {
     expect(labels(['admin.org', 'admin.roles'])).toEqual(['Roles', 'Units', 'Shifts', 'Personnel', 'Modules']);
   });
 
+  it('shows Installation notice under System to Super only (roadmap 1.6, D32)', () => {
+    expect(labels(['super.jurisdictions'])).toEqual(['Jurisdictions', 'Installation notice']);
+    for (const other of ['jurisdiction.settings', 'admin.config', 'config.read', 'super.audit-read'])
+      expect(labels([other])).not.toContain('Installation notice');
+  });
+
   it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
     expect(labels(['interface.read'])).toEqual(['Interfaces']);
     expect(visibleNavigation(['interface.read'], false).map((s) => s.title)).toEqual(['Administration']);

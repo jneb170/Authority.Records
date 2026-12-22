@@ -123,13 +123,27 @@
                 <button type="button" class="btn-close demo-banner-close" aria-label="Dismiss the demo notice" @onclick="DismissDemoBannerAsync"></button>
             </div>
         }
-        @if (!_suppressBody)
+        @* Only for those who may read them (an account whose agency is gone holds nothing, D10, and an agency can take config.read from a
+           role): a refused read would be logged again on every page. Once the agency is known, which decides it. *@
+        @if (!_suppressBody && _clockReady)
         {
-            <AuthorizeView>
+            <AuthorizeView Policy="@(_isSuper ? Permissions.SuperJurisdictions : Permissions.ConfigRead)">
                 <Authorized>
-                    <MaintenanceBanner />
+                    @* The notice for every agency (roadmap 1.6, D32), beside the agency's own. Super works in no agency and has only the first. *@
+                    @if (_isSuper)
+                    {
+                        <MaintenanceBanner Of="MaintenanceBanner.NoticeOf.InstallationForSuper" />
+                    }
+                    else
+                    {
+                        <MaintenanceBanner Of="MaintenanceBanner.NoticeOf.Installation" />
+                        <MaintenanceBanner />
+                    }
                 </Authorized>
             </AuthorizeView>
+        }
+        @if (!_suppressBody)
+        {
             @* Open audit alerts (roadmap 1.4 PR 6c), for those who may read the Logs page it links to. *@
             <AuthorizeView Policy="@(_isSuper ? Permissions.SuperAuditRead : Permissions.AuditRead)" Context="auditAlerts">
                 <Authorized>

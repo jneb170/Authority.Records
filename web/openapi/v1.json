@@ -17497,6 +17497,39 @@
         ],
         "type": "object"
       },
+      "InstallationNoticeDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "setAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "setBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "atUtc",
+          "setAtUtc",
+          "setBy",
+          "version"
+        ],
+        "type": "object"
+      },
       "InterfaceAgreementDto": {
         "properties": {
           "destinationKind": {
@@ -39686,6 +39719,30 @@
         ],
         "type": "object"
       },
+      "SetInstallationNoticeRequest": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "atUtc",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "SetInterfaceCrosswalkEntryRequest": {
         "properties": {
           "disposition": {
@@ -48311,7 +48368,7 @@
     },
     "/api/v1/agency/maintenance-notice": {
       "get": {
-        "description": "Needs config.read, which every role holds. The notice the agency's administrator scheduled (the MaintenanceNoticeMessage and MaintenanceNoticeAtUtc settings): its message and atUtc, the UTC instant the maintenance begins. 204 when there is none or its time has passed. Per agency: there is no notice for every agency at once.",
+        "description": "Needs config.read, which every role holds. The notice the agency's administrator scheduled (the MaintenanceNoticeMessage and MaintenanceNoticeAtUtc settings): its message and atUtc, the UTC instant the maintenance begins. 204 when there is none or its time has passed. The agency's own: the one for every agency is GET /installation/maintenance-notice.",
         "responses": {
           "200": {
             "content": {
@@ -62816,6 +62873,106 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/installation/maintenance-notice": {
+      "get": {
+        "description": "Needs config.read, which every role holds. The notice Super set for the whole installation: its message and atUtc, the UTC instant the maintenance begins. The same for every agency, and shown beside the agency's own (GET /agency/maintenance-notice). 204 when none is set or its time has passed.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceNoticeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "The maintenance notice for every agency, for a banner",
+        "tags": [
+          "Installation"
+        ]
+      }
+    },
+    "/api/v1/installation/maintenance-notice/setting": {
+      "delete": {
+        "description": "Needs super.jurisdictions. expectedVersion is the version read; another notice there now, or none, is a 409 (concurrency). Audited.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Super: take the notice for every agency away",
+        "tags": [
+          "Installation"
+        ]
+      },
+      "get": {
+        "description": "Needs super.jurisdictions (the Super role), which no agency role holds. The notice stays here once its time has passed, until it is replaced or taken away. setAtUtc is when this message and time were set: a release checks how long ahead that was. 204 when none is set.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationNoticeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Super: the notice as it was set, by whom and when",
+        "tags": [
+          "Installation"
+        ]
+      },
+      "put": {
+        "description": "Needs super.jurisdictions. message is 1 to 300 characters of plain text; atUtc is a time still to come, with Z or an offset, and is kept to the minute. expectedVersion is the version of the notice being replaced, null when there was none: another one there now is a 409 (concurrency) and nothing changes. The same message and time again change nothing, when it was set included; any other change counts as told from now on. Audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInstallationNoticeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationNoticeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: set the notice for every agency, in place of the one there",
+        "tags": [
+          "Installation"
         ]
       }
     },
@@ -77676,6 +77833,9 @@
     },
     {
       "name": "Agency"
+    },
+    {
+      "name": "Installation"
     },
     {
       "name": "Configuration"

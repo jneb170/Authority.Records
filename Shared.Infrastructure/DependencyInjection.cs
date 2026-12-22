@@ -311,6 +311,8 @@ public static class DependencyInjection
         services.AddScoped<IUserRecordAccess, UserRecordAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IUserRoleStore, UserRoleStore>();
+        // Roadmap 1.6 (D32): the maintenance notice for every agency, in the accounts database.
+        services.AddScoped<IInstallationNoticeStore, InstallationNoticeStore>();
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();

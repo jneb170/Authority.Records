@@ -26,6 +26,7 @@ public static class AccountActions
     public const string AgencyMembershipChanged = "AgencyMembershipChanged";
     public const string AgencyChanged = "AgencyChanged";
     public const string JurisdictionChanged = "JurisdictionChanged";
+    public const string InstallationNoticeChanged = "InstallationNoticeChanged";
 }
 
 /// <summary>
@@ -385,6 +386,11 @@ internal sealed class AccountChangeReader(
             case Jurisdiction jurisdiction:
                 return await DescribeRecordAsync(entry, AccountActions.JurisdictionChanged, $"Jurisdiction {Text(jurisdiction.Code)}",
                     AuditSubject.ById(AuditSubjects.Jurisdiction, jurisdiction.Id), TargetKind.Jurisdiction, jurisdiction.Id.ToString(), cancellationToken);
+
+            // For every agency, so its row is no one agency's: Super's log holds it.
+            case InstallationNotice:
+                return await DescribeRecordAsync(entry, AccountActions.InstallationNoticeChanged, "Installation notice", subject: null,
+                    TargetKind.None, null, cancellationToken);
 
             case IdentityRole role:
                 return await DescribeRecordAsync(entry, AccountActions.RoleChanged, $"Role {role.Name}", subject: null,

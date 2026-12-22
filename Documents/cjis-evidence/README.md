@@ -68,9 +68,10 @@ AC-14 asks for this list. The agency's security plan has to carry it.
 | Load styles, scripts, icons and the empty shell of the React pages (`/app/`) | The browser needs them before sign-in. Every request for data needs a session |
 | Be redirected from the old change-password address | It leads to a page that needs a session |
 | Open the connection of the older pages (`/_blazor`) | It carries nothing until a page is opened, and every page checks the session |
+| Read `/.well-known/security.txt` | Anyone must be able to report a vulnerability. It gives the contact the installation publishes and a date, and is not there until one is set |
 | With the demo on only: enter the demo | Fictional data. Off for an agency |
 
-1.5 PR 4 adds the logon notice to this list and 1.6 PR 5 adds `/.well-known/security.txt`.
+1.5 PR 4 adds the logon notice to this list.
 
 ## To confirm in the policy PDF
 

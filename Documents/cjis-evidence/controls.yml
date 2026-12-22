@@ -914,12 +914,15 @@ controls:
     hands: [hosting, vendor]
     status: partly
     stops_at: >-
-      Every change is a pull request with required checks. The run logs that record each deploy expire, and nobody but
-      the author has to approve.
+      Every change is a pull request with required checks, and users can be told of a release before it, which can be
+      checked. No release is stopped for want of it yet. The run logs that record each deploy expire, and nobody but the
+      author has to approve.
     closed_by: [1.6 PR 9, O8, O12]
     evidence:
       - record: "2026-12-22, the rules of the master branch: pull requests and three required checks, no force push (GitHub, repository settings, Rules)"
       - code: .github/workflows/deploy.yml
+      - test: InstallationNoticeApiTests.Super_sets_a_notice_and_the_users_of_every_agency_read_it_until_its_time
+      - test: CheckNoticeCommandTests.Each_other_answer_has_an_exit_code_of_its_own
 
   - id: "CM-3(2), CM-3(4)"
     title: Changes are tested before they are final, and security staff take part
@@ -2333,9 +2336,16 @@ controls:
     title: A public channel for vulnerability reports
     cloud: both
     hands: [application, vendor]
-    status: not-met
-    stops_at: There is no security policy file, no security.txt and no mailbox.
-    closed_by: [1.6 PR 5, O11]
+    status: partly
+    stops_at: >-
+      The policy and the address that names the contact are built. No mailbox is set up, so no installation publishes one,
+      and reporting needs GitHub's private reporting to be on while the repository is public.
+    closed_by: [O11]
+    evidence:
+      - doc: SECURITY.md#How to report
+      - code: Modules.Records.UI/Endpoints/SecurityTxtEndpoints.cs
+      - test: SecurityTxtTests.Anyone_reads_the_contact_the_expiry_and_the_policy_and_nothing_else
+      - test: SecurityTxtHostTests.The_host_publishes_nothing_until_a_contact_is_set_and_never_asks_for_a_sign_in
 
   - id: "RA-7, RA-9"
     title: Findings are answered, and critical components identified
