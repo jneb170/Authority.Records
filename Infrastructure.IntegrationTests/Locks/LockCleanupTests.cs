@@ -493,6 +493,43 @@ public sealed class LockCleanupTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ReleaseExpiredLocks_FieldContacts_AuditInTheirAgencysTrailOnly()
+    {
+        // As a warrant's: a field contact is its agency's record alone (roadmap 1.17, D2).
+        var agency = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        Guid expiredId, liveId;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var place = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+            db.Locations.Add(place);
+            var expired = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+            var live = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.AddRange(expired, live);
+            await db.SaveChangesAsync();
+            (expiredId, liveId) = (expired.Id, live.Id);
+            foreach (var (id, lockedAt) in new[] { (expiredId, DateTime.UtcNow.AddHours(-2)), (liveId, DateTime.UtcNow) })
+                await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.LockedByUserId, userId).SetProperty(c => c.LockedAtUtc, lockedAt));
+        }
+
+        await _provider.GetRequiredService<LockCleanupService>()
+            .ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var holders = await db.FieldContacts.IgnoreQueryFilters().ToDictionaryAsync(c => c.Id, c => c.LockedByUserId);
+            Assert.Null(holders[expiredId]);
+            Assert.Equal(userId, holders[liveId]);
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "SystemLockExpired");
+            Assert.Equal((expiredId, agency, "FieldContact"), (row.AggregateId, row.AgencyId!.Value, row.RecordType));
+        }
+    }
+
     private static async Task BackdateNarrativeLockAsync(
         AppDbContext db, Guid userId, DateTime lockedAtUtc, params (Guid Id, Guid AgencyId)[] locks)
     {

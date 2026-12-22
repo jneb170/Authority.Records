@@ -4,6 +4,7 @@
 @inject IAgencyClock Clock
 @inject IAgencyStateService AgencyState
 @inject NavigationManager Nav
+@inject ICurrentUserContext CurrentUser
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Configurations.Queries.GetAgencySettings
 @using Modules.Records.Application.Configurations.Settings
@@ -19,6 +20,10 @@
             Every setting your agency can change, with its recommended default. A setting you have not changed follows your
             region's value or the default, which is the product's or your state's: "Set by" says which. Changes take effect
             immediately and are recorded in the audit log, a reset included, with who made them.
+            @if (CurrentUser.HasPermission(Permissions.JurisdictionSettings))
+            {
+                <text>What the region sets is changed under <a href="/app/region/settings">Region settings</a>.</text>
+            }
         </div>
     </div>
 </div>

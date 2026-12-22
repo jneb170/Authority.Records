@@ -8888,6 +8888,24 @@
         ],
         "type": "object"
       },
+      "CreateFieldContactRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactRequest"
+              }
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
       "CreateIncidentRequest": {
         "properties": {
           "cfsNum": {
@@ -12654,6 +12672,405 @@
           "ArrangementsPending",
           "PendingDetermination"
         ]
+      },
+      "FieldContactActionOptionDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "needsBasis": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "label",
+          "needsBasis"
+        ],
+        "type": "object"
+      },
+      "FieldContactActionRequest": {
+        "properties": {
+          "actionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "basis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "actionId"
+        ],
+        "type": "object"
+      },
+      "FieldContactKind": {
+        "enum": [
+          "Observation",
+          "Consensual",
+          "Detention",
+          "MotorVehicleStop"
+        ]
+      },
+      "FieldContactKindOptionDto": {
+        "properties": {
+          "goesToReview": {
+            "type": "boolean"
+          },
+          "needsLegalBasis": {
+            "type": "boolean"
+          },
+          "value": {
+            "$ref": "#/components/schemas/FieldContactKind"
+          }
+        },
+        "required": [
+          "value",
+          "needsLegalBasis",
+          "goesToReview"
+        ],
+        "type": "object"
+      },
+      "FieldContactOptionDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
+      "FieldContactOptionsDto": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactActionOptionDto"
+            },
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactKindOptionDto"
+            },
+            "type": "array"
+          },
+          "personRoles": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactRoleOptionDto"
+            },
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactOptionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "reasons",
+          "personRoles",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "FieldContactPersonRequest": {
+        "properties": {
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactPersonRole"
+              }
+            ]
+          },
+          "vehicleNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "FieldContactPersonRole": {
+        "enum": [
+          "Contacted",
+          "Driver",
+          "Passenger",
+          "Companion"
+        ]
+      },
+      "FieldContactRequest": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactActionRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "contactedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactKind"
+              }
+            ]
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrative": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactPersonRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reasonId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactVehicleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "contactedAt"
+        ],
+        "type": "object"
+      },
+      "FieldContactRoleOptionDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/FieldContactPersonRole"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
+      "FieldContactSavedDto": {
+        "properties": {
+          "awaitsReview": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isReviewed": {
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldContactStatus"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "status",
+          "isReviewed",
+          "awaitsReview",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FieldContactStatus": {
+        "enum": [
+          "Draft",
+          "Submitted"
+        ]
+      },
+      "FieldContactStepRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FieldContactVehicleRequest": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
       },
       "FileCaseRequest": {
         "properties": {
@@ -17534,6 +17951,34 @@
         },
         "required": [
           "vehicleId"
+        ],
+        "type": "object"
+      },
+      "LinkFieldContactRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId"
         ],
         "type": "object"
       },
@@ -35953,6 +36398,27 @@
         ],
         "type": "object"
       },
+      "ReturnFieldContactRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReturnReviewRequest": {
         "properties": {
           "comments": {
@@ -40184,6 +40650,37 @@
         "required": [
           "notes",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateFieldContactRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactRequest"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
         ],
         "type": "object"
       },
@@ -54431,6 +54928,570 @@
         ]
       }
     },
+    "/api/v1/field-contacts": {
+      "post": {
+        "description": "Needs fieldcontact.write. You are its reporting officer; officers may name the others present. A person, a vehicle and the place are records you can find (a 422 when one is not there), or for a person or vehicle a description. A draft may lack its legal basis, and a stop its reason, which submitting it asks for.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFieldContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Enter a field contact as a draft (201 with its id, record number and version)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/officer-choices": {
+      "get": {
+        "description": "canReport is true for one who may be the reporting officer (they hold fieldcontact.write); anyone listed may be named as present. You may always name yourself. Needs fieldcontact.write.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfficerChoiceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users a field contact can name as its officers, by name, with their badge or ID number",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/options": {
+      "get": {
+        "description": "needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a search, which needs its own basis before the contact is submitted. Needs fieldcontact.read.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactOptionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a field contact form offers the agency: the kinds, its reasons and actions, and its labels for the roles",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}": {
+      "delete": {
+        "description": "Needs fieldcontact.delete. Refused while another user is editing it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a field contact entered in error, with the reason (it can be restored)",
+        "tags": [
+          "Field contacts"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete (field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its review: return it first. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFieldContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change what a field contact says (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/links": {
+      "post": {
+        "description": "Its author or reporting officer links their own draft, and their own contact to a citation or arrest until it is reviewed. Anyone else, and any other link once it is submitted, needs fieldcontact.review and a reason (field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkFieldContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Tie the contact to an incident, arrest or citation you can read (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/links/{recordType}/{recordId}": {
+      "delete": {
+        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis. A tie to a record you cannot read is a 404, as none is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReasonRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take away a tie to an incident, arrest or citation (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Field contacts"
+        ]
+      },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The contact's edit lock as it stands, without taking it",
+        "tags": [
+          "Field contacts"
+        ]
+      },
+      "post": {
+        "description": "Only for who may change it now: its author or reporting officer until it is reviewed, or a reviewer.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the contact's edit lock",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you could take the lock were it free. expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the contact, with the reason",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/restore": {
+      "post": {
+        "description": "Needs fieldcontact.delete.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Restore a deleted field contact",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/return": {
+      "post": {
+        "description": "Needs fieldcontact.review.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnFieldContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Return a submitted contact to its officer as a draft, with the reason (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/review": {
+      "post": {
+        "description": "Needs fieldcontact.review. Your own contact is another reviewer's, unless the agency lets authors approve their own reports (field-contact.review.own).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FieldContactStepRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Mark a submitted contact reviewed (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/{id}/submit": {
+      "post": {
+        "description": "Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search; what is missing is a 422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FieldContactStepRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Submit a draft (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/filings/{filingId}": {
       "delete": {
         "parameters": [
@@ -61161,7 +62222,7 @@
     },
     "/api/v1/me/locks": {
       "get": {
-        "description": "Needs records.read. The incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders and warrants you hold a lock on that has not lapsed, the oldest lock first, each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
+        "description": "Needs records.read. The incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders, warrants and field contacts you hold a lock on that has not lapsed, the oldest lock first, each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
         "responses": {
           "200": {
             "content": {
@@ -73702,6 +74763,9 @@
     },
     {
       "name": "Warrants"
+    },
+    {
+      "name": "Field contacts"
     },
     {
       "name": "Lookups"

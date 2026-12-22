@@ -1,3 +1,7 @@
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Domain.FieldContacts;
 using System.Text.Json;
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -409,6 +413,40 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         var pass = await IndexAsync();
 
         Assert.Equal(0, pass.VehiclesRetired);
+        Assert.False((await VehiclesAsync()).Single(v => v.Id == vehicleId).IsDeleted);
+    }
+
+    /// <summary>
+    /// Roadmap 1.17 PR 4a: the stop an officer recorded with the vehicle the citation made. It holds the vehicle as a report
+    /// does: a corrected plate does not retire it, and it keeps its last identifier.
+    /// </summary>
+    [Fact]
+    public async Task AVehicleOnAFieldContact_IsNotRetired_AndKeepsItsLastIdentifier()
+    {
+        var citationId = await CitationAsync();
+        await IndexAsync();
+        var vehicleId = (await LinkAsync(citationId))!.VehicleId!.Value;
+        await using (var db = CreateDb())
+        {
+            var place = new Location(JurisdictionId, "100 Main St", "Austin");
+            db.Locations.Add(place);
+            await db.SaveChangesAsync();
+            var reason = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id;
+            await Send(new CreateFieldContactCommand(new FieldContactEntry
+            {
+                Kind = FieldContactKind.MotorVehicleStop, ReasonId = reason, LocationId = place.Id,
+                ContactedAt = new DateTimeOffset(2026, 7, 14, 22, 30, 0, TimeSpan.FromHours(-5)), Vehicles = [new() { VehicleId = vehicleId }],
+            }));
+        }
+
+        var plateId = Assert.Single((await VehiclesAsync()).Single(v => v.Id == vehicleId).Plates).Id;
+        await Send(new AcquireVehicleLockCommand(vehicleId));
+        Assert.Equal("vehicle.identity",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(vehicleId, plateId)))).Code);
+        await Send(new ReleaseVehicleLockCommand(vehicleId));
+
+        await CorrectPlateAsync(citationId, OtherPlate);
+        Assert.Equal(0, (await IndexAsync()).VehiclesRetired);
         Assert.False((await VehiclesAsync()).Single(v => v.Id == vehicleId).IsDeleted);
     }
 

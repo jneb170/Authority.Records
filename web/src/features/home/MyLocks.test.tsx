@@ -83,6 +83,7 @@ describe('releasing an open lock', () => {
     ['Vehicle', 'vehicles', true],
     ['ProtectionOrder', 'protection-orders', true],
     ['Warrant', 'warrants', true],
+    ['FieldContact', 'field-contacts', false],
   ])(
     'releases a %s lock through its own route and links only where the record has a screen',
     async (recordType, area, linked) => {

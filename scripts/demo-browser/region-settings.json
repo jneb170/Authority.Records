@@ -1,0 +1,334 @@
+{
+  "settings": [
+    {
+      "key": "MustCloseAllArrests",
+      "area": "Incidents",
+      "title": "Arrests closed before the incident",
+      "description": "On: an arrest closes only when it is marked final, and an incident closes only when every arrest linked to it is closed. Off: neither is asked for. A forced close goes past it either way.",
+      "kind": "Choice",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [
+        {
+          "code": "On",
+          "label": "On: close the arrests first"
+        },
+        {
+          "code": "Off",
+          "label": "Off: not asked for"
+        }
+      ],
+      "legalBasis": null,
+      "defaultValue": "Off",
+      "value": "Off",
+      "locked": true,
+      "canLock": true,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "OwnLockedOut",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "AutoLinkNamesOnDefinitiveIdentifier",
+      "area": "Names",
+      "title": "Link a new person with a matching FBI number",
+      "description": "On: a new person whose FBI number exactly matches one existing person is linked to that person instead of being created again, unless the surname, date of birth or sex differs. Off: a person decides each link. The agencies of a region share one name index, so the region decides for all of them.",
+      "kind": "Choice",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [
+        {
+          "code": "On",
+          "label": "On: link it to the existing person"
+        },
+        {
+          "code": "Off",
+          "label": "Off: a person decides"
+        }
+      ],
+      "legalBasis": null,
+      "defaultValue": "Off",
+      "value": null,
+      "locked": false,
+      "canLock": false,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "SessionAbsoluteLimitHours",
+      "area": "Sign-in and sessions",
+      "title": "Session limit (hours)",
+      "description": "How many hours after signing in a session ends, however active the user is; they then sign in again with their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. A change reaches sessions already open within a minute or two.",
+      "kind": "WholeNumber",
+      "minimum": 1,
+      "maximum": 12,
+      "allowedValues": [],
+      "legalBasis": "CJIS Security Policy IA-5 j (10) and IA-5 o (2): a session is re-authenticated at least every 12 hours.",
+      "defaultValue": "12",
+      "value": "10",
+      "locked": false,
+      "canLock": true,
+      "lockMeans": "Limit",
+      "stricter": "Lower",
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "SessionIdleLockMinutes",
+      "area": "Sign-in and sessions",
+      "title": "Idle lock (minutes)",
+      "description": "How many minutes without typing, clicking or scrolling lock a session. A locked session can do nothing until the user gives their password again, and their authenticator or recovery code too once they have been away 30 minutes. Someone who belongs to several agencies gets the shortest among them. The server applies a change to sessions already open within a minute or two; a page already open learns of it when it next checks.",
+      "kind": "WholeNumber",
+      "minimum": 5,
+      "maximum": 30,
+      "allowedValues": [],
+      "legalBasis": "CJIS Security Policy IA-5 j (11) and AC-11: a session locks after at most 30 minutes of inactivity.",
+      "defaultValue": "30",
+      "value": "20",
+      "locked": true,
+      "canLock": true,
+      "lockMeans": "Limit",
+      "stricter": "Lower",
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Own",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "OwnLockedOut",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "HotkeyNew",
+      "area": "Keyboard shortcuts",
+      "title": "Shortcut: New",
+      "description": "The keys that start a new record. A person may choose their own over them.",
+      "kind": "KeyCombination",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [],
+      "legalBasis": null,
+      "defaultValue": "Alt+N",
+      "value": null,
+      "locked": false,
+      "canLock": true,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Own",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "HotkeyModify",
+      "area": "Keyboard shortcuts",
+      "title": "Shortcut: Modify",
+      "description": "The keys that open a record for editing. A person may choose their own over them.",
+      "kind": "KeyCombination",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [],
+      "legalBasis": null,
+      "defaultValue": "F2",
+      "value": null,
+      "locked": false,
+      "canLock": true,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "HotkeySave",
+      "area": "Keyboard shortcuts",
+      "title": "Shortcut: Save",
+      "description": "The keys that save. A person may choose their own over them.",
+      "kind": "KeyCombination",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [],
+      "legalBasis": null,
+      "defaultValue": "Alt+S",
+      "value": null,
+      "locked": false,
+      "canLock": true,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    },
+    {
+      "key": "HotkeyRelease",
+      "area": "Keyboard shortcuts",
+      "title": "Shortcut: Release",
+      "description": "The keys that stop editing and release the record's lock. A person may choose their own over them.",
+      "kind": "KeyCombination",
+      "minimum": null,
+      "maximum": null,
+      "allowedValues": [],
+      "legalBasis": null,
+      "defaultValue": "Escape",
+      "value": null,
+      "locked": false,
+      "canLock": true,
+      "lockMeans": "Fixed",
+      "stricter": null,
+      "problem": null,
+      "agencies": [
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111111",
+          "name": "Allen Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111112",
+          "name": "Collin County Sheriff’s Office",
+          "use": "Inherited",
+          "regionValueRefused": false
+        },
+        {
+          "agencyId": "11111111-1111-4111-8111-111111111113",
+          "name": "Plano Police Department",
+          "use": "Inherited",
+          "regionValueRefused": false
+        }
+      ]
+    }
+  ],
+  "preview": {
+    "ownValueStops": [],
+    "ownValueResumes": [
+      "Collin County Sheriff’s Office"
+    ],
+    "regionValueRefused": [],
+    "keysAlreadyUsed": []
+  }
+}

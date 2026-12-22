@@ -26,6 +26,7 @@ import {
   Gavel,
   Home,
   KeyRound,
+  Landmark,
   ListChecks,
   MapPin,
   MapPinned,
@@ -200,6 +201,13 @@ export const navigation: NavSection[] = [
       },
       { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
       { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
+      // What the region's agencies start from (roadmap 3.11): a jurisdiction administrator's, never an agency role's.
+      {
+        label: 'Region settings',
+        icon: icon(Landmark),
+        anyOf: [Permissions.jurisdictionSettings],
+        to: '/region/settings',
+      },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).

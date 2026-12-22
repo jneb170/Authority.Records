@@ -78,14 +78,16 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, regionAdmin?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
-// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock. Record numbers are the fresh-database seed (see run-demo skill).
+// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
+// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json
+// (roadmap 3.11 PR 6): the demo has no such account. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -223,6 +225,10 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
+    // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
+    { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
+    { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
+    { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Reset"):has-text("Idle lock")'], waitFor: '[role="dialog"] h3:has-text("Check before you save")', as: 'region setting review' },
     { route: '/app/admin/modules', admin: true },
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
@@ -455,6 +461,23 @@ async function showLockScreen(page) {
       },
     });
   });
+}
+
+// A region administrator's page (roadmap 3.11 PR 6), for `regionAdmin` entries: the permission the server gives none of the
+// demo's accounts, and the region's settings as the server sends them. Nothing is saved.
+const REGION_ROUTES = ['**/api/v1/auth/me', '**/api/v1/region/settings', '**/api/v1/region/settings/*/preview'];
+async function actAsRegionAdmin(page) {
+  const { settings, preview } = require('./region-settings.json');
+  await page.route(REGION_ROUTES[0], async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'jurisdiction.settings'] } });
+  });
+  await page.route(REGION_ROUTES[1], (route) => route.fulfill({ json: settings }));
+  await page.route(REGION_ROUTES[2], (route) => route.fulfill({ json: preview }));
+}
+async function stopActingAsRegionAdmin(page) {
+  for (const url of REGION_ROUTES) await page.unroute(url);
 }
 
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
@@ -728,6 +751,7 @@ async function runAxe(page) {
             });
             continue;
           }
+          if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
             // waitFor holds the check until the lock screen shows.
@@ -758,6 +782,7 @@ async function runAxe(page) {
           }
           await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
+          if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -765,6 +790,7 @@ async function runAxe(page) {
           }
         } catch (e) {
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
+          if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

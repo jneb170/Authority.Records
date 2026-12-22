@@ -13,6 +13,7 @@ using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ProtectionOrders;
@@ -400,5 +401,34 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
         var none = await CandidatesAsync(logged.Id);
         Assert.Empty(none.OtherRecords);
         Assert.Equal((0, 0), (none.UndecidedCount, none.HiddenCount));
+    }
+
+    [Fact]
+    public async Task A_field_contact_that_names_nobody_is_listed_when_it_is_linked_to_the_persons_arrest()
+    {
+        var person = await NameRecordAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var other = await NameRecordAsync("Sample", "Jordan", new DateTime(1980, 1, 2));
+        var (theirs, others) = (await ArrestOfAsync(person.Id, DaysAgo(20)), await ArrestOfAsync(other.Id, DaysAgo(21)));
+
+        async Task<Guid> LinkedAsync(Guid arrestId)
+        {
+            var contact = await ContactAsync(TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver));
+            await using var db = CreateDb();
+            var stored = await db.FieldContacts.SingleAsync(c => c.Id == contact.Id);
+            stored.AcquireLock(new UserModificationContext(UserA), TimeSpan.FromMinutes(10));
+            stored.AddLink(InvolvementOwnerTypes.Arrest, arrestId, null, new UserModificationContext(UserA));
+            await db.SaveChangesAsync();
+            return contact.Id;
+        }
+
+        var stop = await LinkedAsync(theirs);
+        await LinkedAsync(others);
+        var logged = await LogAsync();
+
+        var found = await CandidatesAsync(logged.Id);
+        Assert.Contains(found.Candidates, c => c.RecordId == theirs);
+        var item = Assert.Single(found.OtherRecords);
+        Assert.Equal((CourtOrders.FieldContactRecord, stop), (item.RecordType, item.RecordId));
+        Assert.Empty(item.PersonNameIds);
     }
 }

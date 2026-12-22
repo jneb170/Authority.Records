@@ -139,6 +139,24 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             }
         }
 
+        // The people on field contacts (roadmap 1.17, D23) move back unless the contact has since been corrected so the person
+        // is gone or someone else, or already names the retired name. Left out of the counts the reviewer sees. (A contact
+        // disposed of since names nobody, so there is nothing on it to move: PR 6.)
+        var contactLineIds = Ids(merge, NameMergeEntryKinds.FieldContactPerson);
+        if (contactLineIds.Count > 0)
+        {
+            foreach (var contact in await _db.FieldContacts
+                         .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
+                         .Where(c => c.JurisdictionId == jurisdictionId && c.Persons.Any(p => contactLineIds.Contains(p.Id)))
+                         .ToListAsync(cancellationToken))
+            {
+                if (!contact.Persons.Any(p => contactLineIds.Contains(p.Id) && p.NameId == survivorId) || contact.Names(retiredId))
+                    continue;
+                var timeout = await locks.TimeoutForAsync(contact.AgencyId, cancellationToken);
+                locks.Move(contact.AgencyId, () => contact.MovePerson(survivorId, retiredId, merge.Id, null, userId, timeout));
+            }
+        }
+
         // An involvement unlinked since the merge stays as history with the survivor.
         var involvementIds = Ids(merge, NameMergeEntryKinds.Involvement);
         var involvements = await _db.NameInvolvements

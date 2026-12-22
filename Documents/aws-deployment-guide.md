@@ -241,7 +241,7 @@ who can until this account exists**. Make one at install, or when an existing in
 to a version with roadmap 3.11 PR 5: signed in as the Super user, open Jurisdictions, choose the
 jurisdiction, then Admins, and add an administrator there. It is an Admin account with no home agency.
 In a one-agency installation it may be the same person as the agency's administrator, with a second
-account.
+account. They set the region's values and locks under Region settings (`/app/region/settings`).
 
 ---
 
