@@ -46,6 +46,11 @@ public sealed class JurisdictionConfiguration
         HotkeyRelease = string.IsNullOrWhiteSpace(hotkeyRelease) ? null : hotkeyRelease.Trim();
     }
 
+    public void SetMustCloseAllArrests(bool enabled)
+    {
+        MustCloseAllArrests = enabled;
+    }
+
     public void SetNameAutoLinking(bool enabled)
     {
         AutoLinkNamesOnDefinitiveIdentifier = enabled;

@@ -232,6 +232,17 @@ your password, then **delete those two lines** (`sed -i '/^Bootstrap__/d' app.en
 `docker compose up -d` again. The step is
 a no-op once any Super user exists, so it never resets a password.
 
+### First region administrator
+
+Some settings belong to the whole region (the jurisdiction), not to one agency: automatic linking of
+names, the Google Maps key, and any value or lock the region sets for its agencies (roadmap 3.11).
+No agency's own administrator can change them, and **an installation with a single agency has nobody
+who can until this account exists**. Make one at install, or when an existing installation is upgraded
+to a version with roadmap 3.11 PR 5: signed in as the Super user, open Jurisdictions, choose the
+jurisdiction, then Admins, and add an administrator there. It is an Admin account with no home agency.
+In a one-agency installation it may be the same person as the agency's administrator, with a second
+account.
+
 ---
 
 ## Operations

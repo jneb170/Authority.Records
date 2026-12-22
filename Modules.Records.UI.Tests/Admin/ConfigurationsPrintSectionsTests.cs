@@ -36,7 +36,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, null, null, null, d.AllowedValues, null, d.Required,
             CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
             stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null,
-            stored is null ? SettingSource.Default : SettingSource.Agency, AtStateMinimum: false, ChangedBy: null);
+            stored is null ? SettingSource.Default : SettingSource.Agency, AtStateMinimum: false, ChangedBy: null,
+            InheritedValue: d.Default(StateProfile.Texas), InheritedSource: SettingSource.Default, RegionLock.None, StoredValueLockedOut: false);
     }
 
     private IRenderedComponent<Modules.Records.UI.Pages.Admin.Configurations> Render(params AgencySettingDto[] settings)

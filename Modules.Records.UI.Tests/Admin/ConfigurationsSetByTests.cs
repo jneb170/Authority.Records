@@ -31,12 +31,14 @@ public sealed class ConfigurationsSetByTests : IDisposable
 
     private static AgencySettingDto Setting(
         string key, string? stored, string? effective, SettingSource source, SettingStatus status,
-        DateTime? changedAtUtc = null, string? changedBy = null, bool atStateMinimum = false)
+        DateTime? changedAtUtc = null, string? changedBy = null, bool atStateMinimum = false,
+        string? regionsValue = null, RegionLock regionLock = RegionLock.None, bool lockedOut = false)
     {
         var d = SettingsCatalog.Get(key);
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(StateProfile.Texas), d.Maximum, null,
             d.AllowedValues, null, d.Required, CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
-            status, null, changedAtUtc, source, atStateMinimum, changedBy);
+            status, null, changedAtUtc, source, atStateMinimum, changedBy,
+            regionsValue ?? d.Default(StateProfile.Texas), regionsValue is null ? SettingSource.Default : SettingSource.Region, regionLock, lockedOut);
     }
 
     private string[] SetByCell(string state, AgencySettingDto setting)
@@ -97,6 +99,51 @@ public sealed class ConfigurationsSetByTests : IDisposable
         var (setBy, _) = Split(SetByCell("TX", Setting(ConfigurationKeys.AdultCriminalAge, "16", "17", SettingSource.State, SettingStatus.Refused,
             atStateMinimum: true)));
         Assert.Equal("Texas minimum Refused", Squeeze(setBy));
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 5 (D7, D8): the page says what the region set beside the agency's own, whether it locked it, and that an
+    /// own value under a lock is kept but not used; it offers no edit a fixed lock would refuse, and a reset by what it goes to.
+    /// </summary>
+    [Fact]
+    public void A_regions_value_and_its_lock_are_shown_with_what_the_agency_may_still_do()
+    {
+        const string key = ConfigurationKeys.MustCloseAllArrests;
+        var own = Row(Setting(key, "Off", "Off", SettingSource.Agency, SettingStatus.SetToDefault, regionsValue: "On"));
+        Assert.Contains("The region's: On", own.Value, StringComparison.Ordinal);
+        Assert.Contains("Reset to the region's", own.Actions, StringComparison.Ordinal);
+        Assert.Contains("Edit", own.Actions, StringComparison.Ordinal);
+
+        var inherited = Row(Setting(key, null, "On", SettingSource.Region, SettingStatus.Default, regionsValue: "On"));
+        Assert.Equal("The region", inherited.SetBy);
+        Assert.DoesNotContain("The region's:", inherited.Value, StringComparison.Ordinal);
+
+        var locked = Row(Setting(key, null, "On", SettingSource.Region, SettingStatus.Default, regionsValue: "On", regionLock: RegionLock.Fixed));
+        Assert.Equal("The region Locked by the region", locked.SetBy);
+        Assert.Equal("The region set this for every agency.", locked.Actions);
+
+        var lockedOut = Row(Setting(key, "Off", "On", SettingSource.Region, SettingStatus.SetToDefault, regionsValue: "On", regionLock: RegionLock.Fixed, lockedOut: true));
+        Assert.Contains("Your agency's own value is kept but not used while the region's lock stands: Off", lockedOut.Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("Edit", lockedOut.Actions, StringComparison.Ordinal);
+        Assert.Contains("Reset to the region's", lockedOut.Actions, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_regions_limit_still_lets_the_agency_be_stricter()
+    {
+        var limit = Row(Setting(ConfigurationKeys.SessionIdleLockMinutes, "10", "10", SettingSource.Agency, SettingStatus.Changed,
+            regionsValue: "15", regionLock: RegionLock.Limit));
+        Assert.Equal("This agency Region's limit Changed", limit.SetBy);
+        Assert.Contains("Edit", limit.Actions, StringComparison.Ordinal);
+    }
+
+    private (string SetBy, string Value, string Actions) Row(AgencySettingDto setting)
+    {
+        _settings.View = new AgencySettingsView("TX", [new AgencySettingAreaDto(SettingAreas.Cases, [setting])], []);
+        var row = _context.Render<Modules.Records.UI.Pages.Admin.Configurations>()
+            .FindAll("tbody tr").Single(r => r.TextContent.Contains(setting.Key, StringComparison.Ordinal));
+        return (Squeeze(string.Join(' ', row.Children[2].QuerySelectorAll("span").Select(e => e.TextContent))), Squeeze(row.Children[1].TextContent),
+            Squeeze(row.Children[3].TextContent));
     }
 
     [Fact]

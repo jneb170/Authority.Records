@@ -750,10 +750,10 @@ public sealed class SessionIdleLockTests : IDisposable
     {
         public TimeSpan Idle { get; set; } = TimeSpan.FromMinutes(30);
 
-        public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+        public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(TimeSpan.FromHours(12));
 
-        public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+        public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(Idle);
     }
 
