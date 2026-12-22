@@ -272,6 +272,25 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         AssertEverywhere(await NameSurfacesAsync(people), reader != Reader.Outsider, reader);
     }
 
+    /// <summary>
+    /// Another court's warrant or protection order is not this order's to empty, and cannot be served or enforced without the name
+    /// on it: it keeps saying whom it is on, and leads to no name record.
+    /// </summary>
+    [Fact]
+    public async Task A_warrant_and_a_protection_order_still_name_whoever_they_are_on_while_the_name_is_held()
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        var warrantId = await WarrantOnAsync(people.Juvenile);
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, people.Juvenile);
+
+        ActAsReader(Reader.Outsider);
+        Assert.Equal("YOUNG, KID", (await Send(new GetWarrantByIdQuery(warrantId)))!.Subject.NameAsOnWarrant);
+        Assert.Equal("YOUNG, " + people.JuvenileFirst,
+            (await Send(new GetProtectionOrderByIdQuery(orderId)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DisplayName);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
     [Fact]
     public async Task A_name_held_for_a_court_order_is_hidden_from_every_agency_that_shares_the_index()
     {

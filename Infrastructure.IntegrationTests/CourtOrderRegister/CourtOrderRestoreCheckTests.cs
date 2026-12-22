@@ -56,7 +56,8 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         var row = Assert.Single(await RowsOfTheCheckAsync());
         Assert.Equal((AuditCategories.Integrity, IntegrityActions.RestoredRecordsRemoved, (Guid?)orderId), (row.Category, row.ActionType, row.AggregateId));
         Assert.DoesNotContain(ids, id => $"{row.Message}{row.Payload}".Contains(id.ToString()!, StringComparison.OrdinalIgnoreCase));
-        Assert.Empty(await AlertsAsync());
+        // Records were deleted with nobody asking: somebody hears of it, also when nothing is left to do.
+        Assert.Single(await AlertsAsync());
         Assert.False(Status.Failed || Status.Last!.NeedsAttention);
 
         // And the next check finds nothing to do.
@@ -64,6 +65,48 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
         Assert.Equal(content, await ContentAsync());
         Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+    }
+
+    [Theory]
+    [InlineData("the order's agency")]
+    [InlineData("another agency")]
+    public async Task On_whoevers_request_it_runs_it_acts_as_nobody(string from)
+    {
+        var (_, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        var caller = new SignedIn(Guid.NewGuid(), from == "another agency" ? AgencyB : AgencyA);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync(caller));
+
+        // Theirs is not what decides whether the order is found, and nothing says that they did it.
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Empty(await TracesAsync([caller.UserId]));
+    }
+
+    [Fact]
+    public async Task A_check_that_does_not_end_says_so_once_and_the_next_one_that_does_clears_it()
+    {
+        await RemovedAsync();
+        await RestoreAsync();
+        Executor.JournalUnreadable = new IOException("The volume is not there.");
+
+        await Assert.ThrowsAsync<IOException>(() => CheckAsync());
+        await Assert.ThrowsAsync<IOException>(() => CheckAsync());
+
+        Assert.True(Status.Failed);
+        Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+
+        Executor.JournalUnreadable = null;
+        using (var stopping = new CancellationTokenSource())
+        {
+            // The application stopping is no failure.
+            stopping.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Check.RunAsync(stopping.Token));
+        }
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        Assert.False(Status.Failed);
     }
 
     [Fact]
@@ -163,7 +206,7 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         Assert.Empty(RecordFiles.Files);
         Assert.DoesNotContain(StoredFiles.Files.Keys, k => k.Contains(r.PhotoId.ToString("N"), StringComparison.Ordinal));
         Assert.Contains("\"files\":2", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
-        Assert.Empty(await AlertsAsync());
+        Assert.Single(await AlertsAsync());
     }
 
     [Theory]
@@ -264,29 +307,148 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
     [InlineData("format")]
     [InlineData("table")]
     [InlineData("store")]
-    public async Task An_entry_this_version_does_not_know_hides_its_record(string unknown)
+    [InlineData("a table no removal deletes from")]
+    [InlineData("a column that says nothing of what a row goes with")]
+    [InlineData("no row")]
+    [InlineData("not its own record")]
+    [InlineData("no file")]
+    [InlineData("a file outside the store")]
+    public async Task An_entry_this_version_would_not_write_hides_its_record_and_deletes_nothing(string unknown)
     {
-        var (r, orderId, _) = await RemovedAsync();
+        var (r, orderId, ids) = await RemovedAsync();
         await RewriteAsync(
             json =>
             {
-                if (unknown == "table")
-                    json["rows"]!["TableOfALaterVersion"] = new JsonArray(Guid.NewGuid().ToString("D"));
-                if (unknown == "store")
-                    json["files"]!.AsArray().Add(new JsonObject { ["store"] = "Tape", ["key"] = "1" });
+                var (rows, files) = (json["rows"]!, json["files"]!.AsArray());
+                switch (unknown)
+                {
+                    case "table":
+                        rows["TableOfALaterVersion"] = new JsonArray(Guid.NewGuid().ToString("D"));
+                        break;
+                    case "store":
+                        files.Add(new JsonObject { ["store"] = "Tape", ["key"] = "1" });
+                        break;
+                    case "a table no removal deletes from":
+                        rows["CourtOrders"] = new JsonArray(orderId.ToString("D"));
+                        break;
+                    case "a column that says nothing of what a row goes with":
+                        rows["Arrests"]!.AsArray().Add($"AgencyId={AgencyA:D}");
+                        break;
+                    case "no row":
+                        rows["Narratives"] = new JsonArray((JsonNode?)null);
+                        break;
+                    case "not its own record":
+                        rows.AsObject().Remove("Arrests");
+                        break;
+                    case "no file":
+                        files.Add(null);
+                        break;
+                    case "a file outside the store":
+                        files.Add(new JsonObject { ["store"] = "RecordFile", ["key"] = "../../etc/passwd" });
+                        break;
+                }
             },
             unknown == "disposition" ? CourtOrders.Obliterate : null, unknown == "format" ? 7 : null);
         // Nothing is back: there is nothing to hide.
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
         await RestoreAsync();
+        var there = (await TracesAsync(ids, MayNameIt)).Count;
 
         Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
 
         await AssertHeldAsync(r.ArrestId, orderId);
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count >= there);
         // Said once, however often it is asked.
         await CheckAsync();
         Assert.Single(await RowsOfTheCheckAsync());
         Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+    }
+
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("of another entry")]
+    [InlineData("without its beginning")]
+    public async Task An_end_that_cannot_be_relied_on_hides_the_record_and_deletes_nothing(string end)
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        var entry = await EntryAsync();
+        // What an attempt that was undone leaves, but for a second file.
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, (DateTime?)null));
+        if (end == "without its beginning")
+            File.Delete(IntentPath(entry.Id));
+        else
+            await File.WriteAllTextAsync(CompletionPath(entry.Id),
+                end == "unreadable" ? "{ \"id\"" : $"{{\"id\":\"{entry.Id}\",\"contentSha256\":\"{new string('0', 64)}\",\"completedAtUtc\":\"2026-12-01T00:00:00Z\"}}");
+        await RestoreAsync();
+        var there = (await TracesAsync(ids, MayNameIt)).Count;
+
+        var report = await CheckAsync();
+
+        Assert.Equal((0, 1, 1), (report.RemovedAgain, report.Unresolved, report.Held));
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count >= there);
+        await AssertHeldAsync(r.ArrestId, orderId);
+        // Nor does the check make the end good by writing it where it was missing.
+        Assert.Null((await EntryAsync()).CompletedAtUtc);
+        Assert.Equal(report, await CheckAsync());
+    }
+
+    [Theory]
+    [InlineData("is another agency's")]
+    [InlineData("was closed with nothing removed")]
+    [InlineData("removed another record")]
+    public async Task An_entry_the_register_contradicts_hides_the_record_and_deletes_nothing(string order)
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        await using (var db = CreateDb())
+        {
+            var orders = db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == orderId);
+            await (order switch
+            {
+                "is another agency's" => orders.ExecuteUpdateAsync(s => s.SetProperty(o => o.AgencyId, AgencyB)),
+                "was closed with nothing removed" => orders.ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, CourtOrders.NoRecords)),
+                _ => orders.ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, CourtOrders.CarriedOut).SetProperty(o => o.CarriedOutAtUtc, DateTime.UtcNow)),
+            });
+            if (order == "removed another record")
+                Assert.Equal(1, await db.Database.ExecuteSqlAsync($"UPDATE \"CourtOrderScopeLines\" SET \"RecordId\" = {Guid.NewGuid()}"));
+        }
+        var there = (await TracesAsync(ids, MayNameIt)).Count;
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count >= there);
+        await AssertHeldAsync(r.ArrestId, orderId);
+    }
+
+    [Fact]
+    public async Task An_entry_hides_no_record_of_another_agency()
+    {
+        var (r, orderId, _) = await RemovedAsync();
+        await RestoreAsync();
+        ActAs(UserB, AgencyB);
+        var others = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        await RewriteAsync(json => json["rows"]!["Incidents"] = new JsonArray(others.ToString("D"), "of a later version"));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(others));
+        await AssertHeldAsync(r.ArrestId, orderId);
+        Assert.Contains(Executor.Said.Lines, l => l.Level == LogLevel.Error && l.Message.Contains("names 1 records of another agency", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task One_file_that_cannot_be_read_keeps_no_other_entry_from_being_looked_at()
+    {
+        var (_, _, ids) = await RemovedAsync();
+        await RestoreAsync();
+        // A file that is listed and does not open.
+        File.CreateSymbolicLink(IntentPath(Guid.NewGuid()), Path.Combine(Executor.JournalFolder, "nowhere"));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 1, 0, 0, Damaged: 1), await CheckAsync());
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
     }
 
     [Fact]
@@ -324,7 +486,8 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
 
         Assert.Empty(await TracesAsync(ids, MayNameIt));
         Assert.True(Status.Last!.NeedsAttention);
-        Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+        // One alert, seen twice: the copy, and then the records.
+        Assert.Equal(2, Assert.Single(await AlertsAsync()).Count);
     }
 
     [Fact]
@@ -401,15 +564,58 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
     {
         var (r, _, ids) = await RemovedAsync();
         await RestoreAsync();
-        RecordFiles.FailDelete = _ => new IOException("The disk is read-only.");
+        RecordFiles.FailDelete = key => new IOException($"Access to the path '/data/files/{key}' is denied.");
 
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 1, 1, 0), await CheckAsync());
         Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+        // The log says that a store failed, and beside the order nothing of which file.
+        Assert.Contains(Executor.Said.Lines, l => l.Message.Contains("The RecordFile file store failed (IOException", StringComparison.Ordinal));
+        Assert.DoesNotContain(Executor.Said.Lines, l => RecordFiles.Files.Keys.Any(key => l.Message.Contains(key, StringComparison.Ordinal)));
 
         RecordFiles.FailDelete = null;
         Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
         Assert.Empty(await TracesAsync(ids, MayNameIt));
         Assert.Empty(RecordFiles.Files);
+    }
+
+    [Fact]
+    public async Task A_file_alone_that_cannot_be_deleted_is_told_although_there_is_no_record_to_hide()
+    {
+        await RemovedAsync();
+        await RestoreFilesAsync();
+        RecordFiles.FailDelete = _ => new IOException("The disk is read-only.");
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 0, 0), await CheckAsync());
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 0, 0), await CheckAsync());
+
+        var alert = Assert.Single(await AlertsAsync());
+        Assert.Equal(1, alert.Count);
+        Assert.Contains("there is no whole record to hide", alert.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_looked_for_keeps_no_other_order_back()
+    {
+        var (_, _, ids) = await RemovedAsync();
+        var second = await ArrestAsync("AR-26-RS2", "Thistledown", "Perrin", new DateTime(1987, 3, 2));
+        await WithoutTextAsync(second.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, second.ArrestId));
+        await using (var db = CreateDb())
+            Assert.True(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == second.ArrestId));
+        BackUpRecords();
+        await CarryOutAsync(orderId);
+        await RestoreAsync(files: false);
+        RecordFiles.FailOpen = _ => new IOException("The disk does not answer.");
+
+        // The first order's files cannot be looked for, and none of its rows came back: it is not known to be gone.
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 1, Unresolved: 1, Held: 0, 0), await CheckAsync());
+
+        await using (var db = CreateDb())
+            Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == second.ArrestId));
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+
+        RecordFiles.FailOpen = null;
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
     }
 
     [Fact]

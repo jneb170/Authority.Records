@@ -591,7 +591,8 @@ internal static class AuditLogQueryExecutor
                     .Concat(await db.CaseActivities.AsNoTracking().Where(a => partIds.Contains(a.Id))
                         .Select(a => new { a.Id, a.CaseId, a.IncidentId }).ToListAsync(cancellationToken))
                     .ToList();
-                owners.AddRange(caseOfTaskOrActivity.Select(p => (p.Id, p.IncidentId)));
+                // The case itself too: one can be held for a court order whose incident is not (roadmap 1.20, D29).
+                owners.AddRange(caseOfTaskOrActivity.SelectMany(p => new[] { (p.Id, p.IncidentId), (p.Id, p.CaseId) }));
                 var ofTheirCases = caseOfTaskOrActivity.Select(p => p.CaseId).Distinct().ToList();
                 var assignedCases = ofTheirCases.Count == 0 ? [] : await db.Cases.ReadToDecide(access)
                     .Where(c => ofTheirCases.Contains(c.Id) && c.AssignedUnitId != null)
@@ -606,7 +607,7 @@ internal static class AuditLogQueryExecutor
             var filings = await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(f => filingIds.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId, f.CaseId }).ToListAsync(cancellationToken);
-            owners.AddRange(filings.Select(f => (f.Id, f.IncidentId)));
+            owners.AddRange(filings.SelectMany(f => new[] { (f.Id, f.IncidentId), (f.Id, f.CaseId) }));
             var filingCases = filings.Select(f => f.CaseId).Distinct().ToList();
             if (ownAgency && filingCases.Count > 0)
             {
@@ -662,7 +663,7 @@ internal static class AuditLogQueryExecutor
             {
                 if (cases.FirstOrDefault(c => c.Id == f.OwnerId) is not { } c)
                     continue;
-                owners.Add((f.Id, c.IncidentId));
+                owners.AddRange([(f.Id, c.IncidentId), (f.Id, c.Id)]);
                 if (c.AssignedUnitId is { } unit)
                     caseOfPart[f.Id] = (c.IncidentId, unit);
             }

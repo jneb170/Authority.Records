@@ -132,34 +132,55 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     /// <summary>Deletes the file and looks again: only a file that is no longer there is taken off the list.</summary>
     internal static async Task DeleteAsync(IServiceProvider services, CourtOrderPendingFile file, CancellationToken cancellationToken)
     {
-        switch (file.Store)
+        await InStoreAsync(file.Store, async () =>
         {
-            case CourtOrderPendingFile.MugshotStore:
-                await services.GetRequiredService<IMugshotStorageService>().DeleteAsync(file.Key, cancellationToken);
-                break;
-            case CourtOrderPendingFile.RecordFileStore:
-                await services.GetRequiredService<IRecordFileStore>().DeleteAsync(file.Key, cancellationToken);
-                break;
-            default:
-                throw new InvalidOperationException("A store this version does not know.");
-        }
+            switch (file.Store)
+            {
+                case CourtOrderPendingFile.MugshotStore:
+                    await services.GetRequiredService<IMugshotStorageService>().DeleteAsync(file.Key, cancellationToken);
+                    break;
+                case CourtOrderPendingFile.RecordFileStore:
+                    await services.GetRequiredService<IRecordFileStore>().DeleteAsync(file.Key, cancellationToken);
+                    break;
+                default:
+                    throw new InvalidOperationException("A store this version does not know.");
+            }
+            return true;
+        });
         if (await ExistsAsync(services, file.Store, file.Key, cancellationToken))
             throw new IOException("The file is still there after it was deleted.");
     }
 
     /// <summary>Whether the file is in its store.</summary>
-    internal static async Task<bool> ExistsAsync(IServiceProvider services, string store, string key, CancellationToken cancellationToken)
-    {
-        var file = store switch
+    internal static Task<bool> ExistsAsync(IServiceProvider services, string store, string key, CancellationToken cancellationToken) =>
+        InStoreAsync(store, async () =>
         {
-            CourtOrderPendingFile.MugshotStore => await services.GetRequiredService<IMugshotStorageService>().OpenReadAsync(key, cancellationToken),
-            CourtOrderPendingFile.RecordFileStore => await services.GetRequiredService<IRecordFileStore>().OpenReadAsync(key, cancellationToken),
-            _ => throw new InvalidOperationException("A store this version does not know."),
-        };
-        if (file is null)
-            return false;
-        await file.DisposeAsync();
-        return true;
+            var file = store switch
+            {
+                CourtOrderPendingFile.MugshotStore => await services.GetRequiredService<IMugshotStorageService>().OpenReadAsync(key, cancellationToken),
+                CourtOrderPendingFile.RecordFileStore => await services.GetRequiredService<IRecordFileStore>().OpenReadAsync(key, cancellationToken),
+                _ => throw new InvalidOperationException("A store this version does not know."),
+            };
+            if (file is null)
+                return false;
+            await file.DisposeAsync();
+            return true;
+        });
+
+    /// <summary>
+    /// What a store throws names the file's path, and with it the record it was of: a log that also names the order must not (D21).
+    /// Only the kind of failure goes on.
+    /// </summary>
+    private static async Task<bool> InStoreAsync(string store, Func<Task<bool>> work)
+    {
+        try
+        {
+            return await work();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new IOException($"The {store} file store failed ({exception.GetType().Name}, 0x{exception.HResult:X8}).");
+        }
     }
 
     /// <summary>

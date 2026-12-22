@@ -514,6 +514,9 @@ internal sealed partial class CourtOrderRemoval(
 
         _entries = _lines.ToDictionary(l => l.Id, l => new CourtOrderLineRemoval(l.Journaled?.EntryId ?? Guid.NewGuid(), _restricted.Contains(l.Id)));
         _journaled = _lines.ToDictionary(l => l.Id, JournalOf);
+        // Before anything is gone for good: what the check after a restore could not read, it could not remove again (D29).
+        if (!order.Again && _journaled.Values.Any(content => !CourtOrderJournalForm.IsKnown(content, _tables)))
+            throw new InvalidOperationException("The journal could not say what this order takes in a form that can be read back. Nothing was deleted.");
         return new CourtOrderRemovalResult(
             counts.OrderBy(c => c.Key.Table, StringComparer.Ordinal)
                 .Select(c => new CourtOrderStoreCount(order.OrderId, c.Key.Line, c.Key.Table, c.Value.Found, c.Value.Cleared)).ToList(),

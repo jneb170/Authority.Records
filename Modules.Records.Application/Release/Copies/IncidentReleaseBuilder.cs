@@ -20,6 +20,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Copies;
@@ -123,6 +124,9 @@ public sealed class IncidentReleaseBuilder(
         var incident = await sender.Send(new GetIncidentByIdQuery(incidentId) { AsRecorded = true }, cancellationToken);
         if (incident is null || incident.IsDeleted)
             throw new InvalidOperationException("Incident record not found.");
+        // Only those who carry court orders out can still open such a report (roadmap 1.20, D29), and nobody gives it to the public.
+        if (await db.HeldForCourtOrder().AnyAsync(r => r.RecordId == incident.Id, cancellationToken))
+            throw new DomainException("release.held", "This report is held for a court order and cannot be released to the public.");
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
@@ -299,6 +303,8 @@ public sealed class IncidentReleaseBuilder(
     private async Task<IEnumerable<ReleaseElement>> ArrestsAsync(Guid incidentId, ReleaseProtections protections, ReportPrinter p, CancellationToken cancellationToken)
     {
         var arrests = await sender.Send(new GetArrestsByIncidentQuery(incidentId) { AsRecorded = true }, cancellationToken);
+        var released = await db.NotHeldForCourtOrderAsync(arrests.Select(a => a.Id).ToList(), cancellationToken);
+        arrests = arrests.Where(a => released.Contains(a.Id)).ToList();
         var labels = await PicklistLabelsAsync(arrests.SelectMany(a => new[] { a.AtTimeOfName?.SexId, a.AtTimeOfName?.RaceId }), cancellationToken);
         var elements = new List<ReleaseElement>();
         var n = 0;
@@ -525,6 +531,9 @@ internal sealed class ReleaseProtections
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
         // its linked arrests and citations).
         var recordIds = arrests.Select(a => a.Id).Concat(citations.Select(c => c.Id)).ToList();
+        // One held for a court order (roadmap 1.20, D29) is no part of the report any more: nothing is asked or decided about it,
+        // which would say that it is there. Who it was about is still taken out of the text.
+        var held = recordIds.Except(await db.NotHeldForCourtOrderAsync(recordIds, cancellationToken)).ToHashSet();
         var onRecords = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
             .Where(x => (x.OwnerType == InvolvementOwnerTypes.Arrest || x.OwnerType == InvolvementOwnerTypes.Citation)
                         && recordIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
@@ -645,7 +654,7 @@ internal sealed class ReleaseProtections
             }
         }
 
-        foreach (var x in onRecords)
+        foreach (var x in onRecords.Where(x => !held.Contains(x.OwnerId)))
         {
             var role = roles.GetValueOrDefault(x.RoleId);
             var name = NameOf(x.NameId);
@@ -722,6 +731,13 @@ internal sealed class ReleaseProtections
                 result._protectedStreetLines.Add(NormaliseStreet(StreetPart(address)));
             }
         }
+        foreach (var (recordId, nameId) in arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, c.DefendantNameId))).Where(r => held.Contains(r.Id)))
+        {
+            if ((arrestSnapshots.GetValueOrDefault(recordId) ?? citationSnapshots.GetValueOrDefault(recordId)) is { } snapshot)
+                result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
+            if (NameOf(nameId) is { } name)
+                result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
+        }
         foreach (var (nameId, snapshot) in arrests.Where(a => a.NameId is not null).Select(a => (a.NameId!.Value, arrestSnapshots.GetValueOrDefault(a.Id)))
                      .Concat(citations.Where(c => c.DefendantNameId is not null).Select(c => (c.DefendantNameId!.Value, citationSnapshots.GetValueOrDefault(c.Id)))))
         {
@@ -756,7 +772,7 @@ internal sealed class ReleaseProtections
         }
 
         // ---- Linked arrests and citations: a juvenile refuses the copy (D12(a)); a protected person stays protected ----
-        foreach (var arrest in arrests)
+        foreach (var arrest in arrests.Where(a => !held.Contains(a.Id)))
         {
             var name = NameOf(arrest.NameId);
             var snapshot = arrestSnapshots.GetValueOrDefault(arrest.Id);
@@ -787,7 +803,7 @@ internal sealed class ReleaseProtections
                 _ => Open,
             };
         }
-        foreach (var citation in citations)
+        foreach (var citation in citations.Where(c => !held.Contains(c.Id)))
         {
             var name = NameOf(citation.DefendantNameId);
             var snapshot = citationSnapshots.GetValueOrDefault(citation.Id);

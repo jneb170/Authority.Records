@@ -50,6 +50,9 @@ public sealed class CourtOrderExecutorServices : IDisposable
     /// <summary>When set, writing the journal's intent throws it, as a full or read-only disk does.</summary>
     public Exception? JournalFails { get; set; }
 
+    /// <summary>When set, the journal's files cannot be read at all.</summary>
+    public Exception? JournalUnreadable { get; set; }
+
     /// <summary>Run after an entry's intent is on disk and before the transaction is committed.</summary>
     public Action<CourtOrderJournalEntry>? AfterIntent { get; set; }
 
@@ -110,7 +113,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
             inner.WriteCompletionAsync(entry, cancellationToken);
 
         public bool HasIntent(Guid entryId) => inner.HasIntent(entryId);
-        public Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken) => inner.ReadAsync(cancellationToken);
+        public Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken) =>
+            test.JournalUnreadable is { } fails ? Task.FromException<CourtOrderJournalObjects>(fails) : inner.ReadAsync(cancellationToken);
     }
 
     /// <summary>The real executor, with a moment between its deletes and its commit for a test to write in.</summary>
@@ -146,8 +150,9 @@ public sealed class CourtOrderExecutorServices : IDisposable
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            // With what the exception says, as the console writes it.
             lock (Lines)
-                Lines.Add((logLevel, formatter(state, exception)));
+                Lines.Add((logLevel, exception is null ? formatter(state, exception) : $"{formatter(state, exception)}\n{exception}"));
         }
     }
 

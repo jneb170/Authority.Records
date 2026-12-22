@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
@@ -24,7 +26,52 @@ public abstract class CourtOrderRestoreHarness : CourtOrderExecutorHarness
     protected CourtOrderRestoreCheck Check => Provider.GetRequiredService<CourtOrderRestoreCheck>();
     protected CourtOrderRestoreStatus Status => Provider.GetRequiredService<CourtOrderRestoreStatus>();
 
-    protected Task<CourtOrderRestoreReport> CheckAsync() => Check.RunAsync(CancellationToken.None);
+    /// <summary>Whoever is signed in, as the application finds them: by the call that is running, and not by the scope it is in.</summary>
+    private readonly AsyncLocal<SignedIn?> _caller = new();
+    private bool _checking;
+
+    protected sealed record SignedIn(Guid UserId, Guid AgencyId);
+
+    /// <summary>The check, on the request of <paramref name="caller"/>, which opened a maintenance window, or at start-up, on nobody's.</summary>
+    protected async Task<CourtOrderRestoreReport> CheckAsync(SignedIn? caller = null)
+    {
+        (_checking, _caller.Value) = (true, caller);
+        try
+        {
+            return await Check.RunAsync(CancellationToken.None);
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddScoped<ITenantProvider>(_ => new CallersTenant(this));
+        services.AddScoped<IModificationContext>(sp =>
+        {
+            // As the application registers it.
+            try { return new UserModificationContext(sp.GetRequiredService<ITenantProvider>().GetUserId()); }
+            catch (InvalidOperationException) { return new UserModificationContext(Guid.Empty); }
+        });
+    }
+
+    /// <summary>What <c>HttpTenantProvider</c> answers: the caller's while a check runs, or nothing, and otherwise the test's own user's.</summary>
+    private sealed class CallersTenant(CourtOrderRestoreHarness test) : ITenantProvider
+    {
+        private Guid? _jurisdictionId;
+
+        private SignedIn Caller => test._checking
+            ? test._caller.Value ?? throw new InvalidOperationException("Nobody is signed in.")
+            : new SignedIn(test.Acting.UserId, test.Acting.AgencyId);
+
+        public Guid GetJurisdictionId() => _jurisdictionId ?? (Caller is null ? Guid.Empty : test.JurisdictionId);
+        public Guid GetAgencyId() => Caller.AgencyId;
+        public Guid GetUserId() => Caller.UserId;
+        public void SetJurisdictionId(Guid jurisdictionId) => _jurisdictionId = jurisdictionId;
+    }
 
     public override void Dispose()
     {

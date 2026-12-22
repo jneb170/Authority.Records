@@ -332,13 +332,17 @@ protect it as you protect the backups. After each order that is carried out, and
 off the host to a place of its own:
 
 ```bash
-(umask 077; docker run --rm -v authority-records_app-court-orders:/v:ro alpine tar czf - -C /v . > court-orders.tgz)
+(umask 077; docker run --rm -v authority-records_app-court-orders:/v:ro alpine tar czf - -C /v . > court-orders.tgz.new \
+  && tar tzf court-orders.tgz.new > /dev/null && mv court-orders.tgz.new court-orders.tgz)
 ```
 
-- Keep only the newest copy: an entry is never changed, so the newest holds every earlier one.
+- Keep only the newest copy that is complete: an entry is never changed, so the newest holds every earlier one. The command
+  replaces the copy you have only when the new one could be written and read back, and so should whatever takes it off the host.
 - **It is not part of the set above, and is never put back to the day of a database backup.** An instance snapshot holds
   the journal as it was when the snapshot was taken, both homes of it, so after an order was carried out the snapshots
   from before it know nothing of it. The copy taken since is then the only thing that does.
+- Keep it where few can write. The check after a restore removes records on its word, and its digests show damage, not
+  who wrote an entry: they are made without a key.
 - Lose the journal in both homes and nothing in the system knows what an old backup must not bring back, and the agency
   cannot simply ask for the order again: the clerk of court gives a copy of an expunction order only to the person it is
   about, unless the court orders otherwise (Code of Criminal Procedure 55A.356(c-1)).
@@ -460,12 +464,18 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    docker compose start app
    ```
 
+   That keeps each file's owner and mode. A file put there any other way must be readable by the app's user (uid 1654):
+   one it cannot read is reported, and the copy of that entry in the accounts database is used.
+
 2. **Read the answer.** `docker compose exec -T caddy wget -q -O - http://app:8080/health/ready` lists `restore`.
    `Healthy`: nothing is back, or what was back is removed again. `Degraded` (the answer is still 200, so it never
    undoes a deploy): something waits for a person, or the check did not end.
    `docker compose logs app | grep -i "court order"` says what was done and what is left, by the order's id and in counts,
-   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`) and, when
-   somebody has to act, in the audit alert "Records a court order removed are back".
+   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`). The audit
+   alert "Records a court order removed are back" is raised for every order the check removed records for again, also when
+   nothing is left to do (records the system deletes by itself are something a person should know of), and once for
+   each order something is left of. If you restored nothing, an alert means that somebody changed the database, the files or
+   the journal: treat it as a suspected security incident.
 3. **Do what is left.** The check tries again in each maintenance window and at each start (restart the app to have it
    check now), and `restore` is `Healthy` once nothing is left:
 
@@ -475,7 +485,8 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
    | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person. Read them |
    | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, its records are hidden, and whoever reads the entry decides |
-   | The check did not end | The log has the error. Until a check ends, treat the restored records as if some of them should not be there |
+   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed without being carried out, or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
+   | The check did not end | The alert says so once, and the log has the error. Until a check ends, treat the restored records as if some of them should not be there |
 
    **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not
    understand (written by a newer image, before a rollback) hides its records until the newer image runs again.

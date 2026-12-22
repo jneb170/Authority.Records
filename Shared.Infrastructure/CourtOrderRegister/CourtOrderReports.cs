@@ -129,7 +129,7 @@ internal sealed partial class CourtOrderRemoval
             if (!i.Held)
                 reached.TryAdd(i.SubmissionId, line);
             if (!i.Held && i.Status == NibrsSubmissionStatus.Prepared)
-                Refuse(line, "It is in a monthly report to the state that was made and not sent. Send or discard that one first.");
+                Refuse(line, $"It is in a monthly report to the state that was made and not sent. {(order.Again ? "Discard" : "Send or discard")} that one first.");
 
             if (own || i.SourceKind != NibrsReportSourceKind.Incident)
             {

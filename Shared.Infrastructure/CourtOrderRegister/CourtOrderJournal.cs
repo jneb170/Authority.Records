@@ -124,7 +124,7 @@ public interface ICourtOrderJournalStore
     bool HasIntent(Guid entryId);
 
     /// <summary>
-    /// Everything the store holds. An object that cannot be read is named, never left out. Throws when the store itself cannot be
+    /// Everything the store holds. An object that cannot be read, or opened, is named, never left out. Throws when the store itself cannot be
     /// read: an empty answer means that it is empty.
     /// </summary>
     Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken);
@@ -207,14 +207,15 @@ public sealed class CourtOrderJournalFileStore(IHostEnvironment environment, IOp
         return new CourtOrderJournalObjects([.. entries.Values], unreadable, withoutIntent);
     }
 
+    /// <summary>The object, or null when it cannot be opened or is not one: one file copied back with the wrong owner hides no other.</summary>
     private static async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {
-        await using var file = File.OpenRead(path);
         try
         {
+            await using var file = File.OpenRead(path);
             return await JsonSerializer.DeserializeAsync<T>(file, Json, cancellationToken);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
             return null;
         }

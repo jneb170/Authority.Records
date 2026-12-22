@@ -21,6 +21,12 @@ internal sealed class CourtOrderJournaled
     /// <summary>When it was completed, by either home; null for an intent.</summary>
     public DateTime? CompletedAtUtc { get; private init; }
 
+    /// <summary>
+    /// One home says, in a form that can be read and that belongs to this entry, that it was completed. Anything less is a sign
+    /// that it was, and not enough to delete records for: the attempt may have been undone.
+    /// </summary>
+    public bool IsCompletionSound { get; private init; }
+
     /// <summary>One home does not hold it as it was written, or the two differ: somebody has to look at the journal itself.</summary>
     public bool Damaged { get; private init; }
 
@@ -49,6 +55,7 @@ internal sealed class CourtOrderJournaled
             Entry = agree ? sound.FirstOrDefault() : null,
             Copies = copies,
             CompletedAtUtc = completed,
+            IsCompletionSound = row?.CompletedAtUtc is not null || (file?.CompletedAtUtc is not null && !files.Unreadable.Contains(id)),
             Damaged = copies.Count == 0 || sound.Count < copies.Count || !agree || files.Unreadable.Contains(id),
             AccountsLack = row is null || (row.CompletedAtUtc is null && completed is not null),
             FilesLack = !files.Unreadable.Contains(id) && (file is null || (file.CompletedAtUtc is null && completed is not null)),
