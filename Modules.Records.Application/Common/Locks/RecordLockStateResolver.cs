@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -52,6 +53,8 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         typeof(PagedResult<VehicleListItemDto>),
         // The agency's protection orders (1.18) and warrants (1.16): the record reads, which the lock routes read too.
         typeof(ProtectionOrderDto), typeof(WarrantDto),
+        // The agency's field contacts (1.17): one, a page, and those linked to a report.
+        typeof(FieldContactDto), typeof(PagedResult<FieldContactListItemDto>), typeof(IReadOnlyList<FieldContactListItemDto>),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -96,6 +99,19 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Warrants, narrative: false, ct);
+
+    public Task<IReadOnlyList<FieldContactDto>> ApplyAsync(IReadOnlyList<FieldContactDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.FieldContacts, narrative: false, ct);
+
+    public Task<IReadOnlyList<FieldContactListItemDto>> ApplyAsync(IReadOnlyList<FieldContactListItemDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.FieldContacts, narrative: false, ct);
+
+    public async Task<PagedResult<FieldContactListItemDto>> ApplyAsync(PagedResult<FieldContactListItemDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
 
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };

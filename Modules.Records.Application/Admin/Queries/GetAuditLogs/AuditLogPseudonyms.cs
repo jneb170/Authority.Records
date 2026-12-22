@@ -40,9 +40,10 @@ internal sealed record AuditRowRecords(
 /// </summary>
 /// <remarks>
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
-/// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), or is about
+/// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
-/// arrest's incidents. A name's own rows keep their text, and so do an arrest's and a citation's unless they name the
+/// arrest's incidents, or names a field contact linked to it (roadmap 1.17), whose own screen shows its texts and the reasons
+/// typed on it under the incident's pseudonyms. A name's own rows keep their text, and so do an arrest's and a citation's unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
 /// 7 December 2026).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
@@ -125,16 +126,20 @@ internal sealed class AuditLogPseudonyms
                 withheld.Add(row.Id);
 
         // Each row's incidents: those it names, and, for a row that is not an arrest's or a citation's own, the incidents of
-        // an arrest it names (a person, narrative or vehicle on the arrest is shown under them).
+        // an arrest it names (a person, narrative or vehicle on the arrest is shown under them) and of a field contact it names.
         var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids) ? new HashSet<Guid>(ids) : []);
         var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation).ToList();
-        var maybeArrests = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
-        if (maybeArrests.Count > 0)
+        var maybeLinked = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
+        if (maybeLinked.Count > 0)
         {
-            var arrestIncidents = await IncidentsOfArrestsAsync(db, maybeArrests, cancellationToken);
+            var arrestIncidents = await IncidentsOfArrestsAsync(db, maybeLinked, cancellationToken);
+            var contactIncidents = await IncidentsOfFieldContactsAsync(db, maybeLinked, cancellationToken);
             foreach (var row in partRows)
                 foreach (var id in incidentsOf[row.Id].ToList())
+                {
                     incidentsOf[row.Id].UnionWith(arrestIncidents[id]);
+                    incidentsOf[row.Id].UnionWith(contactIncidents[id]);
+                }
         }
 
         var candidates = incidentsOf.Values.SelectMany(v => v).Distinct().ToList();
@@ -207,4 +212,15 @@ internal sealed class AuditLogPseudonyms
             result[link.Id].Add(link.IncidentId);
         return result;
     }
+
+    /// <summary>As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is linked to as a field contact.</summary>
+    private static async Task<ILookup<Guid, Guid>> IncidentsOfFieldContactsAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
+        (await db.FieldContacts.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+            .Where(c => ids.Contains(c.Id))
+            .SelectMany(c => c.Links, (c, l) => new { c.Id, l.RecordType, l.RecordId })
+            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident)
+            .ToListAsync(cancellationToken))
+        .ToLookup(l => l.Id, l => l.RecordId);
 }

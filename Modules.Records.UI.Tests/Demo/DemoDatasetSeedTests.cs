@@ -11,6 +11,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Identity;
@@ -350,6 +351,39 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var module = await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
             .SingleOrDefaultAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
         Assert.True(module?.IsEnabled ?? true);
+    }
+
+    [Fact]
+    public async Task Four_field_contacts_are_seeded_one_of_each_case_a_reader_meets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var contacts = await db.FieldContacts.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.Equal(4, contacts.Count);
+        Assert.All(contacts, c => Assert.Equal(FieldContactStatus.Submitted, c.ContactStatus));
+        Assert.All(contacts, c => Assert.False(c.IsLocked));
+        var detention = Assert.Single(contacts, c => c.Kind == FieldContactKind.Detention);
+        Assert.Equal(2, detention.Persons.Count);
+        Assert.Contains(detention.Actions, a => a.Basis is not null);
+
+        // The stop is the one the stop sign citation was written on: its driver, its place, linked to it, before it was issued.
+        var stop = Assert.Single(contacts, c => c.Kind == FieldContactKind.MotorVehicleStop);
+        var link = Assert.Single(stop.Links);
+        var citation = await db.Citations.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == link.RecordId);
+        Assert.Equal((InvolvementOwnerTypes.Citation, citation.DefendantNameId, citation.LocationId),
+            (link.RecordType, Assert.Single(stop.Persons).NameId, stop.LocationId));
+        Assert.True(stop.ContactedAtUtc < citation.IssuedAtUtc);
+
+        // Each was submitted by its reporting officer (whose it is, with whoever seeded it), and its row is there to be listed.
+        var officers = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().Where(o => o.OwnerType == RestrictableRecordTypes.FieldContact).ToListAsync();
+        Assert.All(contacts, c => Assert.Equal(c.SubmittedByUserId, Assert.Single(officers, o => o.OwnerId == c.Id).UserId));
+        Assert.Equal(contacts.Select(c => c.Id).Order(), (await db.FieldContactReadModels.IgnoreQueryFilters().AsNoTracking().Select(c => c.Id).ToListAsync()).Order());
+
+        // The teenager's is restricted though nobody knows who it was, and it alone.
+        var restricted = await db.RestrictedRecords.IgnoreQueryFilters().AsNoTracking().Where(r => r.RecordType == RestrictableRecordTypes.FieldContact).ToListAsync();
+        Assert.Equal(RecordRestrictions.Juvenile, Assert.Single(restricted).Flags);
+        Assert.Equal(15, contacts.Single(c => c.Id == restricted[0].RecordId).Persons.Single().EstimatedAgeHigh);
     }
 
     /// <summary>

@@ -129,4 +129,17 @@ public static class AgencyTimeZone
             return false;
         }
     }
+
+    /// <summary>The agency's day <paramref name="day"/> begins at this UTC instant; a midnight the clocks skip reads as the hour after.</summary>
+    public static DateTime DayStartUtc(DateOnly day, TimeZoneInfo zone)
+    {
+        var local = DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+        for (var hour = 0; hour < 3; hour++)
+        {
+            var candidate = local.AddHours(hour);
+            if (!zone.IsInvalidTime(candidate))
+                return TimeZoneInfo.ConvertTimeToUtc(candidate, zone);
+        }
+        return DateTime.SpecifyKind(local, DateTimeKind.Utc);
+    }
 }
