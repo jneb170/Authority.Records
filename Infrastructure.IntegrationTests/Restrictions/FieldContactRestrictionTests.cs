@@ -728,7 +728,7 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         AsReader(RoleNames.Supervisor);
         var found = (await Send(new GetJurisdictionAuditLogsQuery(search))).Items;
         Assert.Contains(found, i => i.AggregateId == deleted.Id && i.RecordNumber == deletedNumber && i.Payload.Contains("Entered twice"));
-        Assert.All(found, i => Assert.Null(i.NavigationUrl)); // no screen shows a contact yet
+        Assert.All(found, i => Assert.Equal($"/app/field-contacts/by-number/{deletedNumber}", i.NavigationUrl));
     }
 
     [Fact]

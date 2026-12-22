@@ -780,7 +780,7 @@ records the arrest link and clears it.
 
 ### 1.17 Field interviews and field contacts
 
-Effort L · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`; the record, its module (`field-contacts`), permissions, picklists and settings are built (PR 2), and so are its restrictions (PR 3) and, over the API, entry, review, links and name merges (PR 4a), the view, the list, the review queue and the contacts on reports (PR 4b), and Texas stop data (PR 5); the React screens for them (PR 8a), which completes the stop data slice; the search, the index sections, retention and disposal, and the search box follow (PRs 4c, 6, 8b and 9) · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
+Effort L · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`; the record, its module (`field-contacts`), permissions, picklists and settings are built (PR 2), and so are its restrictions (PR 3) and, over the API, entry, review, links and name merges (PR 4a), the view, the list, the review queue and the contacts on reports (PR 4b), Texas stop data (PR 5), and the React screens for them (PR 8a), which completes the stop data slice; the search, the index sections, retention and disposal, and the search box follow (PRs 4c, 6, 8b and 9) · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
 
 Person, location, vehicle, reason, time and officer for a contact that is not an incident,
 searchable from the name index. Keep the data separable for intelligence retention rules

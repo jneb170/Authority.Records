@@ -116,7 +116,9 @@ export const fieldContactSchema = (ctx: FormContext) =>
   shape.superRefine((v, z) => {
     const issue = (path: (string | number)[], message: string) => z.addIssue({ code: 'custom', path, message });
 
-    if (!v.reasonId && v.kind !== 'MotorVehicleStop') issue(['reasonId'], 'Choose the reason for the contact.');
+    // The kind first: until it is chosen the reason is not on the form.
+    if (!v.reasonId && v.kind && v.kind !== 'MotorVehicleStop')
+      issue(['reasonId'], 'Choose the reason for the contact.');
 
     // The times: typed on the contact's clock; a time the clocks skip or repeat follows the agency's settings.
     for (const [field, label] of [
@@ -319,7 +321,8 @@ export function toDetails(
   };
   return {
     kind: v.kind as FieldContactKind,
-    reasonId: blank(v.reasonId),
+    // A reason chosen before the contact was made a stop is no longer on the form; one a stop was recorded with stays.
+    reasonId: asksReason(v.kind, ctx) || stored?.kind === v.kind ? blank(v.reasonId) : null,
     contactedAt: time('contactedAt'),
     endedAt: time('endedAt'),
     locationId: v.locationId,

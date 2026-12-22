@@ -255,6 +255,11 @@ function RecordStop({
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
 
+  // Only the results that agree with the record the stop led to (A8): the server refuses the others.
+  const offered = {
+    ...questions,
+    results: questions.results.filter((r) => (isArrest ? r.includesArrest : r.includesCitation)),
+  };
   const ask = asked(stop, questions);
   // A citation says why the vehicle was stopped, so the basis is asked only where the server wants the officer's own
   // words (A7 b); an arrest says what was found, not why.
@@ -463,7 +468,7 @@ function RecordStop({
       )}
       <StopDataFields
         formId={formId}
-        options={questions}
+        options={offered}
         value={stop}
         onChange={(change) => setStop((v) => ({ ...v, ...change }))}
         errors={refused}

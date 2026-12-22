@@ -16,7 +16,10 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
 }));
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', permissions: ['name.read', 'vehicle.read'] }),
+  useCurrentUser: () => ({
+    userId: 'me',
+    permissions: ['name.read', 'vehicle.read', 'incident.read', 'arrest.read', 'citation.read'],
+  }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
 vi.mock('../../api/client', async (original) => {
@@ -101,6 +104,7 @@ it('does not offer to unlink an incident whose protected victim is on the contac
   const page = (heldByPseudonym: boolean) =>
     show(
       <ContactLinks
+        stopData={null}
         contact={contact({
           links: [{ ...link, heldByPseudonym }] as never,
           steps: steps({ linkIncident: { allowed: true, needsReason: false } }),
@@ -112,6 +116,30 @@ it('does not offer to unlink an incident whose protected victim is on the contac
   free.unmount();
   page(true);
   expect(screen.queryByRole('button', { name: /^Unlink/ })).toBeNull();
+});
+
+it('offers to link only the reports a stop’s result agrees with', async () => {
+  const allowed = { allowed: true, needsReason: false };
+  const kindsOffered = async (result: string | null) => {
+    const { unmount } = show(
+      <ContactLinks
+        stopData={contactOptions().stopData ?? null}
+        contact={contact({
+          kind: 'MotorVehicleStop',
+          stopData: { answers: { result }, textWithheld: false } as never,
+          steps: steps({ linkIncident: allowed, linkCitationOrArrest: allowed }),
+        })}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Link a report…' }));
+    await userEvent.click(screen.getByRole('button', { name: /Kind of report/ }));
+    const offered = screen.getAllByRole('option').map((o) => o.textContent);
+    unmount();
+    return offered;
+  };
+  expect(await kindsOffered('CITE')).toEqual(['Citation', 'Incident']);
+  expect(await kindsOffered('WARN')).toEqual(['Incident']);
+  expect(await kindsOffered(null)).toEqual(['Citation', 'Arrest', 'Incident']);
 });
 
 describe('what a contact says', () => {

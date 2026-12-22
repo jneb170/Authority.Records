@@ -329,6 +329,7 @@ const DEFAULT_PAGES = [
     { route: '/app/field-contacts?kind=MotorVehicleStop', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Stop data")', as: 'motor vehicle stop' },
     { route: '/app/field-contacts?kind=Detention', clicks: ['[role="row"][data-href]', 'button:has-text("Link a report")'], waitFor: '[role="dialog"]', as: 'field contact link dialog' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'arrest record stop data' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Link a stop already recorded")'], waitFor: '[role="dialog"]', as: 'arrest link stop dialog' },
     { route: '/app/nibrs/queue' },
     { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
     { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },

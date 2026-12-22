@@ -186,10 +186,10 @@ export function FieldContactEditor({
         const contactChanged = formState.isDirty || officers !== undefined;
         const stopChanged = isStop && stopData !== null && stop !== undefined;
         // Both go on the version the edit began from, then on the one the step before answered.
-        const saveContact = async () => {
+        const saveContact = async (sent = values) => {
           const s = await contactCalls.save(
             contact.id,
-            toDetails(values, context, { stored: contact, officers: officers ?? null }),
+            toDetails(sent, context, { stored: contact, officers: officers ?? null }),
             baseVersion.current ?? null,
             why,
           );
@@ -207,15 +207,23 @@ export function FieldContactEditor({
         };
         try {
           if (contactChanged && stopChanged) {
-            try {
-              await saveContact();
-              await saveStop();
-            } catch (e) {
-              // A submitted stop is never left incomplete (field-contact.incomplete), and one half may need the other
-              // (a search's basis and the answer that a search was made): the answers go first then.
-              if (!(e instanceof ApiProblem && e.code === 'field-contact.incomplete')) throw e;
-              await saveStop();
-              await saveContact();
+            // A submitted stop is never left incomplete (field-contact.incomplete), and one half may need the other: a
+            // search action needs the answer that a search was made, and that answer may need the legal basis. So the
+            // contact goes first, else the answers, else the contact without its new actions, the answers and the rest.
+            const orders = [
+              [saveContact, saveStop],
+              [saveStop, saveContact],
+              [() => saveContact({ ...values, actions: defaults.actions }), saveStop, saveContact],
+            ];
+            for (const [i, order] of orders.entries()) {
+              try {
+                for (const step of order) await step();
+                break;
+              } catch (e) {
+                const incomplete = e instanceof ApiProblem && e.code === 'field-contact.incomplete';
+                // Once a step is saved, what the next one is refused for is the user's to correct.
+                if (!incomplete || baseVersion.current !== from || i === orders.length - 1) throw e;
+              }
             }
           } else if (contactChanged) await saveContact();
           else if (stopChanged) await saveStop();

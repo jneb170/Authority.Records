@@ -751,6 +751,15 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
         await Send(new LinkStopContactCommand(Citation, citation, number));
         Assert.Equal(citation, Assert.Single((await StoredAsync(stop)).Links).RecordId);
+
+        // The contact's own page links by another request, with the same answer.
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var other = await DraftStopAsync();
+        var (second, _, _) = await CitedAsync();
+        await RefusedAsync(FieldContact.StopResultCode, () => LinkAsync(other, Citation, second));
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await LinkAsync(other, Citation, second);
+        Assert.Equal(second, Assert.Single((await StoredAsync(other)).Links).RecordId);
     }
 
     [Fact]

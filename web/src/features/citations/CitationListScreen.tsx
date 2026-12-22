@@ -352,7 +352,7 @@ function Filters({
           values.issued === 'correction' ? 'Issued citations that lack something a citation must carry.' : undefined
         }
       />
-      {(asksOfStops || values.stopDataMissing) && (
+      {asksOfStops && (
         <CheckboxField
           label="Stop data missing"
           isSelected={values.stopDataMissing ?? false}

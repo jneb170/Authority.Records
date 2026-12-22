@@ -133,9 +133,13 @@ function CreateForm({ settings, options }: { settings: AgencySettings; options: 
           if (!fresh || answers || andSubmit)
             await underLock(id, false, async () => {
               let now = saved as FieldContactSaved;
-              if (!fresh) now = await contactCalls.save(id, details, now.version, null);
-              if (answers) now = await contactCalls.saveStopData(id, answers, now.version, null);
-              setDraft(now);
+              // Kept after each step, so that a next press goes on from the version of the last one saved.
+              const kept = (s: FieldContactSaved) => {
+                now = s;
+                setDraft(s);
+              };
+              if (!fresh) kept(await contactCalls.save(id, details, now.version, null));
+              if (answers) kept(await contactCalls.saveStopData(id, answers, now.version, null));
               if (!andSubmit) return;
               try {
                 await contactCalls.submit(id, now.version);

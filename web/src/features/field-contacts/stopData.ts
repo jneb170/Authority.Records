@@ -102,7 +102,6 @@ export function asked(v: StopValues, options: StopDataOptions) {
     injury: v.forceUsed === 'yes',
     /** The officer says in words what justified it: a search on this reason, or force (A7 b). */
     typedBasis: (searched && searchReason?.needsTypedBasis === true) || v.forceUsed === 'yes',
-    includesCitation: options.results.find((r) => r.code === v.result)?.includesCitation ?? false,
   };
 }
 

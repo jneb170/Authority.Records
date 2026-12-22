@@ -73,7 +73,7 @@ export function FieldContactScreen({ id }: { id: string }) {
       <ContactPeople contact={contact} options={options} mayOpen={hasPermission(user, Permissions.nameRead)} />
       <ContactVehicles contact={contact} mayOpen={hasPermission(user, Permissions.vehicleRead)} />
       <ContactActionsTaken contact={contact} />
-      <ContactLinks contact={contact} />
+      <ContactLinks contact={contact} stopData={stopData} />
       <ContactRecord contact={contact} clock={clock} />
     </div>
   );

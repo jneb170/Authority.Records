@@ -52,7 +52,9 @@ describe('the rules that need no server', () => {
   it('asks for the kind, the reason, the time, the place and somebody or something', () => {
     expect(
       problems(values({ kind: '', reasonId: '', contactedAt: '', locationId: null, persons: [], vehicles: [] })),
-    ).toEqual(expect.arrayContaining(['kind', 'reasonId', 'contactedAt', 'locationId', 'persons']));
+    ).toEqual(['kind', 'contactedAt', 'locationId', 'persons']);
+    // The reason once there is a kind, since it is on the form only then.
+    expect(problems(values({ reasonId: '' }))).toEqual(['reasonId']);
   });
 
   it('asks no reason of a stop, whose reason is among the state’s questions (A7)', () => {
@@ -106,6 +108,16 @@ describe('what is sent', () => {
     const v = values();
     expect(toDetails({ ...v, vehicles: v.vehicles.slice(1) }, ctx).persons?.[0]?.vehicleNumber).toBe(1);
     expect(toDetails({ ...v, vehicles: v.vehicles.slice(0, 1) }, ctx).persons?.[0]?.vehicleNumber).toBeNull();
+  });
+
+  it('sends no agency reason of a contact made a stop, whose reason is the state’s question', () => {
+    expect(values().reasonId).toBe('r1');
+    expect(toDetails(values({ kind: 'MotorVehicleStop' }), ctx, { stored }).reasonId).toBeNull();
+    // One a stop was recorded with stays, and where the state asks nothing it is the stop's reason.
+    const stop = { ...stored, kind: 'MotorVehicleStop' as const };
+    expect(toDetails(values({ kind: 'MotorVehicleStop' }), ctx, { stored: stop }).reasonId).toBe('r1');
+    const elsewhere = { ...ctx, stopHasOwnReason: false };
+    expect(toDetails(values({ kind: 'MotorVehicleStop' }), elsewhere, { stored }).reasonId).toBe('r1');
   });
 
   it('sends no state without a plate, and no estimated age of a person whose birth date is known', () => {

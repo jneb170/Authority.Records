@@ -152,6 +152,26 @@ describe('recording a contact', () => {
     expect(steps()).toEqual(['POST /lock', 'PUT /', 'PUT /stop-data', 'POST /submit', 'DELETE /lock']);
   });
 
+  it('goes on from the last step saved, however often the answers are refused', async () => {
+    const refused = () => invalid({ 'StopData.Reason': ['Not one of the state’s reasons.'] });
+    server.refuse['PUT /stop-data'] = [refused(), refused()];
+    await aStop();
+    await choose('Reason for the stop', 'MOVING words');
+    const press = () => userEvent.click(screen.getByRole('button', { name: 'Save and submit' }));
+    await press();
+    await screen.findByText(/#70010 is saved as a draft/);
+    await press();
+    await waitFor(() => expect(steps().filter((s) => s === 'DELETE /lock')).toHaveLength(2));
+    await press();
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    // The contact's version after each save of it: the server refuses any older one.
+    const answered = server.sent.filter((s) => s.step === 'PUT /stop-data').map((s) => s.body.expectedVersion);
+    const contacts = server.sent.filter((s) => s.step === 'PUT /').map((s) => s.body.expectedVersion);
+    expect(contacts[0]).toBe('v1');
+    expect(contacts[1]).toBe(answered[1]);
+    expect(steps().filter((s) => s === 'POST /')).toHaveLength(1);
+  });
+
   it('opens the contact’s page when only the submit is refused: everything is saved there', async () => {
     server.refuse['POST /submit'] = [incomplete()];
     await aStop();
@@ -206,6 +226,41 @@ describe('changing a contact', () => {
     expect(steps()).toEqual(['PUT /', 'PUT /stop-data', 'PUT /']);
     expect(server.sent[1]?.body).toMatchObject({ expectedVersion: 'v1' });
     expect(server.sent[2]?.body).toMatchObject({ expectedVersion: 'v2' });
+  });
+
+  it('saves a new search in three steps when its basis, the answers and the action each need the other', async () => {
+    server.refuse['PUT /'] = [incomplete()];
+    server.refuse['PUT /stop-data'] = [incomplete()];
+    edit(stop);
+    await choose('Was a search made?', 'Yes');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Released' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Legal basis' }), 'Smell of marijuana.');
+    await save();
+    await waitFor(() => expect(stopEditing).toHaveBeenCalled());
+    expect(steps()).toEqual(['PUT /', 'PUT /stop-data', 'PUT /', 'PUT /stop-data', 'PUT /']);
+    const basisFirst = server.sent[2]?.body.details as { actions: unknown[]; legalBasis: string };
+    expect(basisFirst).toMatchObject({ legalBasis: 'Matched a description.Smell of marijuana.', actions: [] });
+    expect(server.sent[4]?.body).toMatchObject({ expectedVersion: 'v3', details: { actions: [{ actionId: 'a2' }] } });
+  });
+
+  it('offers no change the server would refuse: a submitted contact made a stop, or withheld words taken off', () => {
+    const line = { role: 'Contacted', snapshot: { displayName: 'Doe, Jo' } };
+    edit(
+      contact({
+        status: 'Submitted',
+        textWithheld: true,
+        locationDetail: 'By [name withheld]',
+        persons: [
+          { ...line, lineId: 'p1', nameId: 'n1' },
+          { ...line, lineId: 'p2', nameId: 'n2', descriptionWithheld: true, descriptionAtTime: 'With [name withheld]' },
+        ] as never,
+        vehicles: [{ lineId: 'v1', description: 'Of [name withheld]', descriptionWithheld: true }] as never,
+      }),
+    );
+    expect(screen.queryByRole('radio', { name: 'Motor vehicle stop' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Observation' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Where exactly' })).toHaveAttribute('readonly');
+    expect(screen.getAllByRole('button', { name: /^Remove/ }).map((b) => b.textContent)).toEqual(['Remove person 1']);
   });
 
   it('keeps the rest typed when one half is refused, and says a part was saved', async () => {

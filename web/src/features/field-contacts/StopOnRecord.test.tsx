@@ -149,6 +149,10 @@ describe('recording the stop', () => {
         .some((r) => (r as HTMLInputElement).checked),
     ).toBe(false);
     expect(within(form).getByRole('status')).toHaveTextContent('9 answers are still open');
+    // A citation is no part of a warning: the server refuses such a result here.
+    const results = screen.getByRole('radiogroup', { name: 'Result of the stop' });
+    expect(within(results).getAllByRole('radio')).toHaveLength(1);
+    expect(within(results).getByRole('radio', { name: 'CITE words' })).toBeInTheDocument();
   });
 
   it('sends the answers alone where the record has the rest, and says the stop is submitted', async () => {
@@ -203,12 +207,12 @@ describe('recording the stop', () => {
     );
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Record stop data' }));
-    await choose('Result of the stop', 'WARN words');
+    await choose('Result of the stop', 'CITE words');
     await userEvent.click(screen.getByRole('button', { name: 'Record the stop' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('the result must include one');
     const result = screen.getByRole('radiogroup', { name: 'Result of the stop' });
     expect(result).toBeInvalid();
-    expect(within(result).getByRole('radio', { name: 'WARN words' })).toBeChecked();
+    expect(within(result).getByRole('radio', { name: 'CITE words' })).toBeChecked();
   });
 
   it('keeps the keyboard focus in the section as the form opens and closes', async () => {

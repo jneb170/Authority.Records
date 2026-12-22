@@ -112,6 +112,15 @@ export function FieldContactFields({
   const isStop = kind === 'MotorVehicleStop';
   const kindField = useController({ name: 'kind', control });
   const location = useController({ name: 'locationId', control });
+  // A submitted contact is made a stop only once it is returned (FieldContact.Update): it would have no stop data.
+  const mayBecomeStop = !(
+    context.stopHasOwnReason &&
+    stored?.status === 'Submitted' &&
+    stored.kind !== 'MotorVehicleStop'
+  );
+  const kindsOffered = kinds.filter(
+    (k) => options.kinds.some((o) => o.value === k.id) && (mayBecomeStop || k.id !== 'MotorVehicleStop'),
+  );
   const kindRules = options.kinds.find((k) => k.value === kind);
   const reasons = [
     { id: '', label: 'Choose the reason' },
@@ -167,7 +176,7 @@ export function FieldContactFields({
             label={contactLabels.kind ?? ''}
             isRequired
             isReadOnly={isReadOnly}
-            options={kinds.filter((k) => options.kinds.some((o) => o.value === k.id)).map((k) => ({ ...k }))}
+            options={kindsOffered.map((k) => ({ ...k }))}
             value={kind}
             onChange={(k) => {
               kindField.field.onChange(k);
@@ -223,8 +232,8 @@ export function FieldContactFields({
             control={control}
             label={contactLabels.locationDetail ?? ''}
             maxLength={limits.locationDetail}
-            isReadOnly={isReadOnly}
-            description="Such as a direction of travel or a parking lot."
+            isReadOnly={isReadOnly || Boolean(stored?.textWithheld)}
+            description={stored?.textWithheld ? withheldText : 'Such as a direction of travel or a parking lot.'}
           />
         </div>
       </section>
@@ -342,7 +351,8 @@ function Vehicles({
               <h3>
                 Vehicle {i + 1}: {title}
               </h3>
-              {!isReadOnly && (
+              {/* A line whose words are withheld is kept by the server (FieldContactPseudonyms), so it is not taken off. */}
+              {!isReadOnly && !line.descriptionWithheld && (
                 <Button variant="quiet" onPress={() => remove(i)}>
                   <Trash2 aria-hidden="true" />
                   Remove vehicle {i + 1}
@@ -471,7 +481,7 @@ function People({
               <h3>
                 Person {i + 1}: {line.label}
               </h3>
-              {!isReadOnly && !line.nameWithheld && (
+              {!isReadOnly && !line.nameWithheld && !line.descriptionWithheld && (
                 <Button variant="quiet" onPress={() => list.remove(i)}>
                   <Trash2 aria-hidden="true" />
                   Remove person {i + 1}

@@ -26,6 +26,7 @@ import {
   type FieldContact,
   type FieldContactLink,
   type LinkedRecordType,
+  type StopDataOptions,
 } from './api';
 import { limits } from './fieldContactForm';
 import styles from './field-contacts.module.css';
@@ -224,13 +225,17 @@ function LinkedRecord({ link }: { link: FieldContactLink }) {
 }
 
 /** The reports the contact is tied to: the incident it belongs with, and the citation or arrest a stop led to. */
-export function ContactLinks({ contact }: { contact: FieldContact }) {
+export function ContactLinks({ contact, stopData }: { contact: FieldContact; stopData: StopDataOptions | null }) {
   const user = useCurrentUser();
   const { run, busy, messages } = useStep(contact);
   const { linkIncident, linkCitationOrArrest } = contact.steps;
   const stepFor = (type: string) => (type === 'Incident' ? linkIncident : linkCitationOrArrest);
   const [removing, setRemoving] = useState<FieldContactLink>();
   const [adding, setAdding] = useState(false);
+  // A stop is tied to a citation or an arrest its result agrees with (A8), so the others are not offered.
+  const result = stopData?.results.find((r) => r.code === contact.stopData?.answers.result);
+  const agrees = (type: LinkedRecordType) =>
+    !result || type === 'Incident' || (type === 'Citation' ? result.includesCitation : result.includesArrest);
   const types = (
     [
       ['Citation', Permissions.citationRead],
@@ -238,7 +243,7 @@ export function ContactLinks({ contact }: { contact: FieldContact }) {
       ['Incident', Permissions.incidentRead],
     ] as const
   )
-    .filter(([type, read]) => stepFor(type)?.allowed && hasPermission(user, read))
+    .filter(([type, read]) => stepFor(type)?.allowed && agrees(type) && hasPermission(user, read))
     .map(([type]) => type);
   const name = (l: FieldContactLink) =>
     `${(linkWord[l.recordType] ?? l.recordType).toLowerCase()} ${l.number ?? `#${l.recordNumber ?? ''}`}`;

@@ -104,6 +104,20 @@ const only =
     fields.includes(f);
 
 describe('the citation save body', () => {
+  it('sends the answer to "from a motor vehicle stop" only when it was given here, no as well as yes', () => {
+    const sent = (answer: string, ...changed: (keyof CitationFormValues)[]) =>
+      toUpdateCitationRequest(
+        { ...citationValues(stored, zone), fromMotorVehicleStop: answer },
+        stored,
+        only(...changed),
+        { zone, modes },
+        'v7',
+      ).fromMotorVehicleStop;
+    expect(sent('yes', 'fromMotorVehicleStop')).toBe(true);
+    expect(sent('no', 'fromMotorVehicleStop')).toBe(false);
+    expect(sent('yes')).toBeNull();
+  });
+
   it('sends every part back exactly as read, so a change to one field deletes nothing', () => {
     const values = { ...citationValues(stored, zone), description: 'Speeding in a school zone' };
     const body = toUpdateCitationRequest(values, stored, only('description'), { zone, modes }, 'v7');

@@ -31,16 +31,11 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 const None = ({ children }: { children: ReactNode }) => <span className={styles.muted}>{children}</span>;
 const Withheld = () => <span className={styles.muted}>Shown in part: it names someone who is not shown to you.</span>;
 
-function Text({ title, value, withheld }: { title: string; value: string | null | undefined; withheld?: boolean }) {
+function Text({ title, value }: { title: string; value: string | null | undefined }) {
   return (
     <>
       <h3 className={styles.subTitle}>{title}</h3>
       {value ? <p className={styles.prose}>{value}</p> : <None>Not given</None>}
-      {withheld && (
-        <p>
-          <Withheld />
-        </p>
-      )}
     </>
   );
 }
@@ -64,7 +59,7 @@ export function ContactFacts({
       </h2>
       <dl className={styles.facts}>
         <Fact label="Kind">{kindLabel(c.kind)}</Fact>
-        <Fact label="Reason">{c.reason ?? stopReason ?? <None>Not given</None>}</Fact>
+        <Fact label="Reason">{stopReason ?? c.reason ?? <None>Not given</None>}</Fact>
         <Fact label="Began">{when(c.contactedAt, own)}</Fact>
         <Fact label="Ended">{c.endedAt ? when(c.endedAt, own) : <None>Not given</None>}</Fact>
         <Fact label="Location">
@@ -89,7 +84,10 @@ export function ContactFacts({
             : null)
         }
       />
-      <Text title="Narrative" value={c.narrative} withheld={c.textWithheld ?? false} />
+      <Text title="Narrative" value={c.narrative} />
+      {c.textWithheld && (
+        <p className={styles.muted}>Shown in part: the words here name someone who is not shown to you.</p>
+      )}
     </section>
   );
 }

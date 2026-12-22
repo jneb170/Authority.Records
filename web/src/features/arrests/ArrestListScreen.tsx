@@ -344,7 +344,7 @@ function Filters({
         selectedKey={values.status ?? ''}
         onSelectionChange={(status) => setValues((v) => ({ ...v, status: status || undefined }))}
       />
-      {(asksOfStops || values.stopDataMissing) && (
+      {asksOfStops && (
         <CheckboxField
           label="Stop data missing"
           isSelected={values.stopDataMissing ?? false}
