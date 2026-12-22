@@ -66,7 +66,7 @@ Arrest and citation links to incidents are projected to `IncidentArrestLinkReadM
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 
-`LockExpiryBehavior<TRequest, TResponse>` — innermost behavior. For queries returning an incident, arrest, citation, name, location, narrative, protection order or warrant DTO (or a list of the first six), reports the lock as it stands now, so an expired lock reads as not held (`Common/Locks/RecordLockStateResolver`).
+`LockExpiryBehavior<TRequest, TResponse>` — innermost behavior. For queries returning an incident, arrest, citation, name, location, narrative, protection order, warrant or field contact DTO (or a list of the first six, or of field contacts), reports the lock as it stands now, so an expired lock reads as not held (`Common/Locks/RecordLockStateResolver`).
 
 ### Assembly Registration (`AssemblyReference.cs`)
 

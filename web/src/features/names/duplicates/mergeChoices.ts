@@ -51,6 +51,7 @@ export function linkedCounts(side: MergeSide): string {
     [side.nibrsSegments, 'NIBRS victim or offender', 'NIBRS victims and offenders'],
     [side.protectionOrders, 'protection order'],
     [side.warrants, 'warrant'],
+    [side.fieldContacts, 'field contact'],
   ];
   return counts
     .filter((c): c is [number, string, string?] => typeof c[0] === 'number')
