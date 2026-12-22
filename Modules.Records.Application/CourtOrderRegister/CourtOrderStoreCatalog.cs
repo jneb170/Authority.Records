@@ -357,11 +357,20 @@ public static class CourtOrderStoreCatalog
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared
         // by their own rules (a test message after 7 days); the content of a received message is a log too, encrypted and
         // deleted after the agency's content period. What is sent keeps its content in a table of its own, class Sent (PR 12b).
-        // A message names no record or person by column until PR 4 maps one (InterfaceMessageRecords, D36); its summary
-        // counts items and fields and quotes nothing.
+        // A message names no record or person by column until a message type is applied to one (InterfaceMessageRecords,
+        // D36, from PR 5a); its summary counts items and names our fields, and quotes nothing.
         new("InterfaceMessages", CourtOrderStoreClass.Log),
         new("InterfaceMessageAttempts", CourtOrderStoreClass.Log),
         new("InterfaceMessageContents", CourtOrderStoreClass.Log),
+        // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with
+        // constants an administrator typed; a crosswalk entry is a code of theirs and its answer, held only up to 100
+        // characters (a longer value is not listed). An officer crosswalk (a later message type's) names users, as other
+        // reference data does. Neither names a record or a person in one.
+        new("InterfaceMappings", CourtOrderStoreClass.NoPersonData),
+        new("InterfaceCrosswalkEntries", CourtOrderStoreClass.NoPersonData),
+        // A mapping's sample (D32): a real export of the other system, a log of set-up: encrypted, and deleted when a mapping of
+        // its type goes live or after 30 days. It names no record of ours.
+        new("InterfaceMappingSamples", CourtOrderStoreClass.Log),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =
