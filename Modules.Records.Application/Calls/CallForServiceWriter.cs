@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces.Mapping;
+using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Calls;
@@ -9,7 +10,8 @@ namespace Modules.Records.Application.Calls;
 /// <summary>
 /// Applies a mapped <c>call-for-service</c> message to the agency's calls (roadmap 1G.0 PR 5a, D10): adds the call, or replaces
 /// it by the newer message, and names it on the message (D36). The only writer of a call. It never saves an incident, a link
-/// to one or any other record (D24), and makes no report from a call that needs one (D17): PR 5b makes a suggestion.
+/// to one or any other record (D24), and makes no report from a call that needs one (D17): it makes a suggestion a person
+/// accepts (<see cref="CallSuggestionWriter"/>, PR 5b).
 /// </summary>
 /// <remarks>
 /// The inbound worker calls it inside the message's own save, so the call and the message's outcome are kept together or not
@@ -19,8 +21,9 @@ public static class CallForServiceWriter
 {
     /// <summary>
     /// Adds or replaces the call <paramref name="item"/> tells of, and the caller and remarks kept apart from it, without
-    /// saving. Answers <see cref="InterfaceMessageOutcome.Stored"/>, or <see cref="InterfaceMessageOutcome.Superseded"/> when a
-    /// newer message of the call was applied already.
+    /// saving. Answers <see cref="InterfaceMessageOutcome.Stored"/>, <see cref="InterfaceMessageOutcome.Suggested"/> when it also made
+    /// a suggestion or changed what one proposes (D13), or <see cref="InterfaceMessageOutcome.Superseded"/> when a newer message of
+    /// the call was applied already.
     /// </summary>
     /// <exception cref="CallFieldMissingException">A field a call needs held nothing a call can keep.</exception>
     public static async Task<InterfaceMessageOutcome> ApplyAsync(
@@ -39,6 +42,7 @@ public static class CallForServiceWriter
             .ToListAsync(cancellationToken);
         var call = CallForService.Match(sameKey, details)
                    ?? CallForService.MatchAcrossKeys(await SameNumberAsync(db, message, details, cancellationToken), details);
+        var before = call is null ? null : CallAsHeld.Of(call);
         if (call is null)
         {
             var use = sameKey.Count == 0 ? 1 : sameKey.Max(c => c.SourceKeyUse) + 1;
@@ -53,7 +57,9 @@ public static class CallForServiceWriter
 
         await KeepApartAsync(db, protector, call, apart, nowUtc, cancellationToken);
         db.InterfaceMessageRecords.Add(InterfaceMessageRecord.For(message, InterfaceMessageRecord.CallForServiceType, call.Id));
-        return InterfaceMessageOutcome.Stored;
+        return await CallSuggestionWriter.ApplyAsync(db, message, call, before, nowUtc, cancellationToken)
+            ? InterfaceMessageOutcome.Suggested
+            : InterfaceMessageOutcome.Stored;
     }
 
     /// <summary>

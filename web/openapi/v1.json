@@ -19,6 +19,95 @@
         },
         "type": "object"
       },
+      "AcceptSuggestionRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AcceptSuggestionValues"
+              }
+            ]
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "type": "object"
+      },
+      "AcceptSuggestionValues": {
+        "properties": {
+          "callNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "keepPlace": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AcceptedSuggestionDto": {
+        "properties": {
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceSuggestionKind"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "suggestionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggestionId",
+          "kind",
+          "incidentId",
+          "recordNumber"
+        ],
+        "type": "object"
+      },
       "AcknowledgeAuditAlertBody": {
         "properties": {
           "reason": {
@@ -17243,6 +17332,13 @@
         ],
         "type": "object"
       },
+      "InterfaceReportField": {
+        "enum": [
+          "CallNumber",
+          "ReportedOn",
+          "Location"
+        ]
+      },
       "InterfaceSampleFieldDto": {
         "properties": {
           "examples": {
@@ -17260,6 +17356,46 @@
           "examples"
         ],
         "type": "object"
+      },
+      "InterfaceSuggestionKind": {
+        "enum": [
+          "NewReport",
+          "ReportChange"
+        ]
+      },
+      "InterfaceSuggestionRefusal": {
+        "enum": [
+          "NotPermitted",
+          "Locked",
+          "WaitingForReview",
+          "NeedsAmendment",
+          "ChangedMeanwhile",
+          "NotValid",
+          "LimitReached",
+          "RuleRefused",
+          null
+        ]
+      },
+      "InterfaceSuggestionRejection": {
+        "enum": [
+          "NoReportNeeded",
+          "AlreadyReported",
+          "DuplicateCall",
+          "OtherAgency",
+          "ReportStands",
+          "WrongInformation",
+          null
+        ]
+      },
+      "InterfaceSuggestionStatus": {
+        "enum": [
+          "Waiting",
+          "BeingAccepted",
+          "Accepted",
+          "Rejected",
+          "Undone",
+          "Withdrawn"
+        ]
       },
       "InterfaceSystemKind": {
         "enum": [
@@ -17730,6 +17866,18 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "LinkCallRequest": {
+        "properties": {
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId"
         ],
         "type": "object"
       },
@@ -32085,6 +32233,72 @@
         ],
         "type": "object"
       },
+      "RecordSourceDto": {
+        "properties": {
+          "acceptedBy": {
+            "type": "string"
+          },
+          "acceptedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReportField"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "madeReport": {
+            "type": "boolean"
+          },
+          "messageId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "suggestionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "undoneBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "undoneUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "madeReport",
+          "fields",
+          "connectionId",
+          "connectionName",
+          "messageId",
+          "suggestionId",
+          "acceptedBy",
+          "acceptedUtc",
+          "undoneBy",
+          "undoneUtc"
+        ],
+        "type": "object"
+      },
       "RecordVehiclePlateResult": {
         "properties": {
           "crossReferences": {
@@ -32375,6 +32589,22 @@
         },
         "required": [
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "RejectSuggestionRequest": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/InterfaceSuggestionRejection"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "reason"
         ],
         "type": "object"
       },
@@ -38326,6 +38556,413 @@
           "approveNow"
         ],
         "type": "object"
+      },
+      "SuggestedPlaceDto": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "locationId",
+          "recordNumber",
+          "address",
+          "commonPlaceName"
+        ],
+        "type": "object"
+      },
+      "SuggestedReportDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callNumber": {
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reportedOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewStatus": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "status",
+          "reviewStatus",
+          "version",
+          "callNumber",
+          "reportedOnUtc",
+          "locationId",
+          "address"
+        ],
+        "type": "object"
+      },
+      "SuggestedValueDto": {
+        "properties": {
+          "earlier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "earlier"
+        ],
+        "type": "object"
+      },
+      "SuggestionCountsDto": {
+        "properties": {
+          "open": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overdue": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "withheld": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "overdue",
+          "withheld"
+        ],
+        "type": "object"
+      },
+      "SuggestionDto": {
+        "properties": {
+          "possiblePlaces": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedPlaceDto"
+            },
+            "type": "array"
+          },
+          "possibleReports": {
+            "items": {
+              "$ref": "#/components/schemas/PossibleDuplicateIncidentDto"
+            },
+            "type": "array"
+          },
+          "rejectionReasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSuggestionRejection"
+            },
+            "type": "array"
+          },
+          "report": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SuggestedReportDto"
+              }
+            ]
+          },
+          "suggestion": {
+            "$ref": "#/components/schemas/SuggestionListItemDto"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestion",
+          "values",
+          "report",
+          "rejectionReasons",
+          "possibleReports",
+          "possiblePlaces"
+        ],
+        "type": "object"
+      },
+      "SuggestionListItemDto": {
+        "properties": {
+          "answeredBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answeredUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "callNumber": {
+            "type": "string"
+          },
+          "callReceivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "callType": {
+            "type": "string"
+          },
+          "canAnswer": {
+            "type": "boolean"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceSuggestionKind"
+          },
+          "lastRefusal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceSuggestionRefusal"
+              }
+            ]
+          },
+          "lastRefusedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastRefusedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "madeUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "refreshedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rejection": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceSuggestionRejection"
+              }
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InterfaceSuggestionStatus"
+          },
+          "undoneBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "undoneUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "canAnswer",
+          "revision",
+          "connectionId",
+          "connectionName",
+          "callId",
+          "callNumber",
+          "callReceivedUtc",
+          "callType",
+          "callAddress",
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "fields",
+          "madeUtc",
+          "refreshedUtc",
+          "overdue",
+          "lastRefusal",
+          "lastRefusedBy",
+          "lastRefusedUtc",
+          "rejection",
+          "answeredBy",
+          "answeredUtc",
+          "undoneBy",
+          "undoneUtc"
+        ],
+        "type": "object"
+      },
+      "SuggestionPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionListItemDto"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "withheld": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "withheld"
+        ],
+        "type": "object"
+      },
+      "SuggestionQueueView": {
+        "enum": [
+          "Open",
+          "Accepted",
+          "Rejected",
+          "Undone",
+          "Settled",
+          null
+        ]
       },
       "SupplementQueueItemDto": {
         "properties": {
@@ -48953,6 +49590,41 @@
         ]
       }
     },
+    "/api/v1/calls/{id}/links": {
+      "post": {
+        "description": "Needs incident.write on the report, and the call visible to you. Only for a report that carries the call's own number (422 call.link.other-number otherwise) and is not voided (call.link.voided): a link is never taken off, and from then on only who may read the report sees the call. Nothing of the call goes into the report. Linked already is a 204 too.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Say that a report written already is of this call",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
     "/api/v1/calls/{id}/remarks": {
       "get": {
         "description": "Needs call.remarks, and the call visible to you. Remarks can hold criminal justice information and a caller's identity is confidential: each reading is recorded in the audit log, and nothing of them is copied into a report.",
@@ -58687,6 +59359,41 @@
         "summary": "Withdraw the pending submission (its creator or submitter only)",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/sources": {
+      "get": {
+        "description": "Needs incident.read, and the report visible to you. One for each suggestion accepted for it, the oldest first, with who accepted it and, when undone, who undid it. Empty for a report written here.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordSourceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which outside systems' messages a report, and changes to it, came from",
+        "tags": [
+          "Suggestions"
         ]
       }
     },
@@ -70552,6 +71259,230 @@
         ]
       }
     },
+    "/api/v1/suggestions": {
+      "get": {
+        "description": "Needs interface.review. view is Open (the default: those that wait, the longest waiting first), Accepted, Rejected, Undone or Settled (nobody has to answer any more). kind, connectionId and callId narrow it. withheld is how many of the agency's suggestions wait that you may not see, whatever the filters. overdue marks one that has waited longer than the agency's setting. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "$ref": "#/components/schemas/SuggestionQueueView"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceSuggestionKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connectionId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "callId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the review queue: what outside systems' messages propose for the agency's records",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
+    "/api/v1/suggestions/counts": {
+      "get": {
+        "description": "Needs interface.review. open is those you can answer, overdue how many of them have waited longer than the agency's setting, withheld those you may not see.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionCountsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How many suggestions wait",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
+    "/api/v1/suggestions/{id}": {
+      "get": {
+        "description": "Needs interface.review, and the call visible to you. values are the call's own fields. For a change, report is the report as it stands; send its version back with the accept. possibleReports have the call's number and possiblePlaces are at its address: found now, by the searches the report's own screens make, as you, and kept nowhere. Each is empty when you may not read those records.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One suggestion, with what of the agency's own records may be the same",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
+    "/api/v1/suggestions/{id}/accept": {
+      "post": {
+        "description": "Needs interface.review, and what the report's own screen needs to do the same: incident.write, the lock, no review or approval in the way. A new report is started from the call and counts toward a demo visitor's records. A change saves the report with the values suggested, and needs expectedVersion. values replaces those suggested: callNumber, reportedOn, and locationId, the place you chose for the call's address; for a change of the address, choose one or send keepPlace. revision is the one you read: when dispatch has changed the suggestion since, a 409 concurrency. A refusal is the one the report's screen gets, and why stays on the suggestion. Sent again after it went through, it answers the same report. 409 interface.suggestion.answered, interface.suggestion.being-accepted or interface.suggestion.settled when somebody else came first.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedSuggestionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Accept a suggestion, with your own values if you give any",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
+    "/api/v1/suggestions/{id}/reject": {
+      "post": {
+        "description": "Needs interface.review. reason is one of the suggestion's rejectionReasons. Nothing is changed but the suggestion.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reject a suggestion",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
+    "/api/v1/suggestions/{id}/undo": {
+      "post": {
+        "description": "Needs interface.review, and what the report's own screen needs to do the same: incident.write for a change, incident.delete for a report it made. A change puts back what the fields held, refused (422) once one of them was changed since (interface.suggestion.undo-changed), the report was approved (interface.suggestion.undo-approved) or the place it had was deleted (interface.suggestion.undo-place-gone). A report it made is deleted while it is a draft nothing was added to (interface.suggestion.undo-added-to).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Undo an accept",
+        "tags": [
+          "Suggestions"
+        ]
+      }
+    },
     "/api/v1/units": {
       "get": {
         "parameters": [
@@ -73731,6 +74662,12 @@
       "name": "Victim pseudonyms"
     },
     {
+      "name": "Suggestions"
+    },
+    {
+      "name": "Calls"
+    },
+    {
       "name": "Attachments"
     },
     {
@@ -73801,9 +74738,6 @@
     },
     {
       "name": "Interfaces"
-    },
-    {
-      "name": "Calls"
     }
   ]
 }
