@@ -262,8 +262,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   screen that focuses a notice itself claims focus (`claimFocus`); `document.title` is
   "{Page} — Authority Records".
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
-  compact) controls, sign-out. Theme and density are per-browser preferences in
-  `localStorage` (they hold no record data).
+  compact) controls, sign-out. Theme and density are this device's choice, else the user's default from the server,
+  both kept in `localStorage` (they hold no record data; `Documents/specs/3.11-customization-layers.md`, "As built: PR 8").
 - Primary navigation (`<nav aria-label="Primary">`), the same entries and permissions as
   `NavMenu.razor`. Entries without a React screen are plain links to the Blazor page
   (full page load, same cookie); they move into the app as screens land. Collapses to a

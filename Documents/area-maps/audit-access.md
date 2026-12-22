@@ -68,7 +68,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 14-398 | `RestrictedAccess` (289), `For` (331), `ScopeFor` (339), `LockedFor` (343) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
-| `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
+| `Common/Behaviors/AuthorizationBehavior.cs` | 14-62 | `Handle` (26) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings (`OwnAccountRequestAttribute`, roadmap 3.11 PR 8). |
 | `Common/Scopes/RecordScopeCheck.cs` | 29-102 | `EnsureCoversAsync` (37), `CoversAsync` (71) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
 | `Common/AgencyRecordAccess.cs`, `Attachments/AttachmentReads.cs`, `Attachments/AttachmentOwnerRules.cs` | The owner check every part of a record asks (a narrative, person, photo or attachment; an owner type with no arm is refused), and an attachment's reads and writers through it (roadmap 1.8, D10, D6 with A9). |
 | `Narratives/IncidentNarrativeGuard.cs`, `Narratives/SupplementWriting.cs` | Who writes a report's narratives, and who its supplements: the agency's `SupplementWriting` choice (post-MVP item 3, `Documents/specs/supplements-from-the-incident.md`), the case's workers always; never past what the writer can see. |
@@ -84,7 +84,7 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 681-827 | `SaveChangesAsync` (681), `Collect` (807), `ApplyAsync` (820) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 685-831 | `SaveChangesAsync` (685), `Collect` (811), `ApplyAsync` (824) | The save stamps restrictions in its transaction. Digest. |
 | `Persistence/AppDbContext.cs` | 1469-1513 | `ApplyGlobalFilters` (1469) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 141-300 | `Collect` (141), `ApplyAsync` (300) | Digest. |

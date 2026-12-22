@@ -201,7 +201,8 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      The application checks a permission, the agency and the record's restrictions on every request. On the hosting,
+      The application checks a permission, the agency and the record's restrictions on every request (a person's own
+      theme and density ask only for a signed-in user). On the hosting,
       one SSH key and the cloud console's account open everything, and no approved list says who may hold them.
     closed_by: [1.6 PR 7]
     evidence:
