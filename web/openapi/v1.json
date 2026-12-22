@@ -1774,6 +1774,9 @@
               "string"
             ]
           },
+          "trackingMissing": {
+            "type": "boolean"
+          },
           "updatedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -1847,6 +1850,12 @@
               "null",
               "string"
             ]
+          },
+          "trackingMissing": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "type": "object"
@@ -1909,6 +1918,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "trackingMissing": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -2315,6 +2330,13 @@
           "labels": {
             "$ref": "#/components/schemas/ArrestTrackingLabels"
           },
+          "missingDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sameNumber": {
             "items": {
               "$ref": "#/components/schemas/ArrestSameNumberDto"
@@ -2348,7 +2370,8 @@
           "chargeNumbers",
           "version",
           "labels",
-          "sameNumber"
+          "sameNumber",
+          "missingDueOn"
         ],
         "type": "object"
       },
@@ -2356,6 +2379,12 @@
         "properties": {
           "chargeNumber": {
             "type": "string"
+          },
+          "chargeNumberHint": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "shortChargeNumber": {
             "type": "string"
@@ -2366,8 +2395,20 @@
           "stateIdNumber": {
             "type": "string"
           },
+          "stateIdNumberHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "stateTrackingNumber": {
             "type": "string"
+          },
+          "stateTrackingNumberHint": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -2375,7 +2416,10 @@
           "shortStateTrackingNumber",
           "stateIdNumber",
           "chargeNumber",
-          "shortChargeNumber"
+          "shortChargeNumber",
+          "stateTrackingNumberHint",
+          "stateIdNumberHint",
+          "chargeNumberHint"
         ],
         "type": "object"
       },
@@ -7443,6 +7487,9 @@
           "ambiguousLocalTime": {
             "type": "string"
           },
+          "arrestNumberAsked": {
+            "type": "boolean"
+          },
           "attachmentFileKinds": {
             "items": {
               "type": "string"
@@ -7534,7 +7581,8 @@
           "evidenceTagsPrePrinted",
           "evidenceSeizureBases",
           "evidenceRecordsPawnshop",
-          "organizationRequiredFields"
+          "organizationRequiredFields",
+          "arrestNumberAsked"
         ],
         "type": "object"
       },
@@ -50651,6 +50699,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "TrackingMissing",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -50881,6 +50936,13 @@
           {
             "in": "query",
             "name": "StopDataMissing",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "TrackingMissing",
             "schema": {
               "type": "boolean"
             }
