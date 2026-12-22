@@ -47,8 +47,9 @@ def migration(name: str, up: list[str], down: list[str], extra: str = "") -> str
 class FakeEf:
     """`migrations add` writes what EF would, and `has-pending-model-changes` reads the snapshot."""
 
-    def __init__(self, up=(ADD,), down=(DROP,), stamp="20260104000000", fail=False):
+    def __init__(self, up=(ADD,), down=(DROP,), stamp="20260104000000", fail=False, pending=False):
         self.up, self.down, self.stamp, self.fail = list(up), list(down), stamp, fail
+        self.pending = pending
         self.snapshot_given_to_add = None
 
     def __call__(self, root: pathlib.Path, *args: str) -> None:
@@ -61,6 +62,8 @@ class FakeEf:
             (folder / f"{self.stamp}_{name}.cs").write_text(migration(name, self.up, self.down), encoding="utf-8")
             (folder / f"{self.stamp}_{name}.Designer.cs").write_text(f'[Migration("{self.stamp}_{name}")]\n')
             snapshot.write_text(self.snapshot_given_to_add + "Mine\n")
+        elif self.pending:
+            raise rm.Refusal("the model has pending changes")
 
 
 class Redo(unittest.TestCase):
@@ -175,6 +178,29 @@ class Redo(unittest.TestCase):
             self.run_it(FakeEf(fail=True))
 
         self.assertEqual(rm.Repo(self.root).lines("status", "--porcelain"), [])
+
+    def test_a_failed_snapshot_check_leaves_the_tree_as_it_was(self):
+        self.stack(migration("AddMine", [ADD], [DROP]))
+
+        with self.assertRaisesRegex(rm.Refusal, "pending changes"):
+            self.run_it(FakeEf(pending=True))
+
+        self.assertEqual(rm.Repo(self.root).lines("status", "--porcelain"), [])
+
+    def test_refuses_a_base_that_does_not_exist(self):
+        with self.assertRaisesRegex(rm.Refusal, "no commit called nowhere"):
+            self.run_it(FakeEf(), onto="nowhere")
+
+    def test_openapi_counts_when_a_conflict_kept_the_bases_copy(self):
+        self.git("checkout", "-q", "-b", "theirs")
+        self.write(rm.OPENAPI, "theirs\n")
+        self.commit("theirs")
+        self.git("checkout", "-q", "-b", "mine", "master")
+        self.write(rm.OPENAPI, "mine\n")
+        self.commit("mine")
+        self.git("merge", "-q", "--no-ff", "-X", "theirs", "theirs", "-m", "stack")
+
+        self.assertTrue(rm.changes_openapi(rm.Repo(self.root), "theirs", "master"))
 
     def test_refuses_a_dirty_tree(self):
         self.stack(migration("AddMine", [ADD], [DROP]))

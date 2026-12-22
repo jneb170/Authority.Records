@@ -199,7 +199,8 @@ def plan(repo: Repo, onto: str, master: str) -> list[Redo]:
     if repo.git("status", "--porcelain", "--untracked-files=all").stdout.strip():
         raise Refusal("the tree is not clean: commit or stash first (finish a merge by committing it)")
     for ref in (onto, master):
-        repo.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if repo.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).returncode != 0:
+            raise Refusal(f"there is no commit called {ref} here: fetch it, or check the spelling")
     if repo.git("merge-base", "--is-ancestor", onto, "HEAD", check=False).returncode != 0:
         raise Refusal(f"merge {onto} into this branch first (on a model snapshot conflict keep either side: it is "
                       "replaced), commit, and run this again")
@@ -311,6 +312,14 @@ def names_of_base_migrations(repo: Repo, redo: Redo, onto: str) -> list[str]:
     return found
 
 
+def changes_openapi(repo: Repo, onto: str, master: str) -> bool:
+    """Whether the tree differs from the base there, or a commit of the branch's own wrote it: a conflict settled by
+    keeping the base's copy leaves no difference."""
+    if repo.git("diff", "--quiet", f"{onto}...HEAD", "--", OPENAPI, check=False).returncode == 1:
+        return True
+    return bool(repo.lines("rev-list", "--first-parent", "--no-merges", f"{master}..HEAD", "--", OPENAPI))
+
+
 def shorten(statement: str) -> str:
     return statement if len(statement) <= 200 else statement[:197] + "..."
 
@@ -329,17 +338,31 @@ def run(root: pathlib.Path, onto: str, master: str, *, dry_run: bool = False, op
         return 0
 
     check_these = False
+    renamed_in: list[str] = []
     try:
         results = [(redo, *regenerate(repo, redo, onto, ef)) for redo in redos]
+        for redo, new_id, _, _ in results:
+            renamed_in += move_references(repo, redo.old_id, new_id)
+
+        say("Checking both snapshots against the model...")
+        for migrations in SETS:
+            ef(root, "migrations", "has-pending-model-changes", "--context", migrations.context)
+        for redo, new_id, _, _ in results:
+            later = {i for i in repo.ids("HEAD", redo.migrations) - {redo.old_id} if i >= new_id}
+            if later:
+                raise Refusal(f"{new_id} does not sort last: {', '.join(sorted(later))}")
     except BaseException:
-        repo.git("checkout", "-q", "HEAD", "--", MIGRATIONS)
+        # The tree was clean at the start, so all of this is the script's own. Files under MIGRATIONS may be new.
+        outside = [name for name in renamed_in if not name.startswith(MIGRATIONS)]
+        repo.git("checkout", "-q", "HEAD", "--", MIGRATIONS, *outside)
         repo.git("clean", "-qfd", "--", MIGRATIONS)
         raise
+    say("Both snapshots match the model, and the new migration sorts last.")
+    for name in sorted(set(renamed_in)):
+        say(f"Renamed the id in {name}")
 
     for redo, new_id, comparison, fresh in results:
         say(f"\n{redo.old_id} is now {redo.migrations.path}/{new_id}.cs, the old file's text unchanged.")
-        for name in move_references(repo, redo.old_id, new_id):
-            say(f"  Renamed the id in {name}")
         if comparison.by_hand:
             say(f"  Carried over {len(comparison.by_hand)} hand-written statement(s); they now run after the base's "
                 "migrations, so read them against what those change:")
@@ -362,16 +385,7 @@ def run(root: pathlib.Path, onto: str, master: str, *, dry_run: bool = False, op
             for line in lines:
                 say(f"    {line}")
 
-    say("\nChecking both snapshots against the model...")
-    for migrations in SETS:
-        ef(root, "migrations", "has-pending-model-changes", "--context", migrations.context)
-    for redo, new_id, _, _ in results:
-        later = {i for i in repo.ids("HEAD", redo.migrations) - {redo.old_id} if i >= new_id}
-        if later:
-            raise Refusal(f"{new_id} does not sort last: {', '.join(sorted(later))}")
-    say("Both snapshots match the model, and the new migration sorts last.")
-
-    if openapi and repo.git("diff", "--quiet", f"{onto}...HEAD", "--", OPENAPI, check=False).returncode == 1:
+    if openapi and changes_openapi(repo, onto, master):
         say(f"\nThe branch changes {OPENAPI}: regenerating it (scripts/regen-snapshots.sh)...")
         if subprocess.run(["scripts/regen-snapshots.sh"], cwd=root).returncode != 0:
             say(f"  CHECK BEFORE COMMITTING: scripts/regen-snapshots.sh failed; {OPENAPI} is as it was or half done.")
