@@ -118,8 +118,8 @@ public static class EvidenceApiEndpoints
                 return TypedResults.Created((string?)null, new CreatedIdResponse(referenceId));
             })
             .WithSummary("Name a recording another system holds on an incident; 201 with the reference's id")
-            .WithDescription("Needs records.write and the incident itself. Allowed on a closed incident and while its report waits for review; "
-                + "422 on a voided one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and "
+            .WithDescription("Needs records.write and the incident itself. Allowed on a closed incident, and while its report waits for review "
+                + "or once it is approved; 422 on a voided or archived one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and "
                 + $"DigitalEvidenceCategory picklists. externalId is the system's own id, at most {DigitalEvidenceReference.ExternalIdMaxLength} "
                 + "characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not "
                 + "in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in "
@@ -131,7 +131,7 @@ public static class EvidenceApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithSummary("Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)")
-            .WithDescription($"Needs records.write and the incident itself; 422 on a voided one. reason is {DigitalEvidenceReference.ReasonMinLength} to "
+            .WithDescription($"Needs records.write and the incident itself; 422 on a voided or archived one. reason is {DigitalEvidenceReference.ReasonMinLength} to "
                 + $"{DigitalEvidenceReference.ReasonMaxLength} characters. 422 digital-evidence.withdrawn when it already was.");
     }
 

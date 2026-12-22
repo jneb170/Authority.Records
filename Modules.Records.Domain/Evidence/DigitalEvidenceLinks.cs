@@ -122,6 +122,8 @@ public static class DigitalEvidenceLinks
             return "write the host as letters, digits, dots and dashes (an IP address in full), with a port if it needs one, and no user name.";
         if (HasDotSegment(PathOf(template)))
             return "its path cannot hold a . or .. segment.";
+        if (HasUnfinishedEscape(template))
+            return "a % in it starts an escape of two hexadecimal digits, such as %20.";
         return Uri.TryCreate(template.Replace(Placeholder, "0", StringComparison.Ordinal), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
             ? null
             : "it is not an address.";
@@ -171,6 +173,10 @@ public static class DigitalEvidenceLinks
     private static bool IsWholeIpv4(string[] labels) =>
         labels.Length == 4 && labels.All(label => byte.TryParse(label, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)
             && (label.Length == 1 || label[0] != '0'));
+
+    /// <summary>A % the id could finish as an escape of its own (<c>a%{id}</c> with <c>2F../x</c>).</summary>
+    private static bool HasUnfinishedEscape(string template) =>
+        template.Select((c, at) => c == '%' && !(at + 2 < template.Length && char.IsAsciiHexDigit(template[at + 1]) && char.IsAsciiHexDigit(template[at + 2]))).Any(bad => bad);
 
     /// <summary>An id with a slash or backslash whose parts are not all names: an empty one, "." or "..".</summary>
     private static bool HoldsStep(string id) => id.Split('/', '\\').Any(part => part.Trim() is "" or "." or "..");

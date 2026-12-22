@@ -18,10 +18,10 @@ namespace Modules.Records.Application.Evidence.DigitalEvidence;
 
 /// <summary>
 /// Names on an incident a recording, a set of photographs or an extraction that another system holds (roadmap 1.11, D22):
-/// <c>records.write</c> at a scope that covers the incident, on one the caller can read, refused once it is voided and allowed on a
-/// closed or archived one and while the report waits for review (owner, 22 December 2026): footage is often exported after the
-/// report is written, and naming it changes nothing the report says. No address is taken: the link is built when the reference is
-/// read, from the agency's template for the system.
+/// <c>records.write</c> at a scope that covers the incident, on one the caller can read. Refused once it is voided or archived, as
+/// the report's people and vehicles are; allowed on a closed or approved one, and while the report waits for review (owner, 22
+/// December 2026): footage is often exported after the report is written, and naming it changes nothing the report says. No address
+/// is taken: the link is built when the reference is read, from the agency's template for the system.
 /// </summary>
 /// <param name="ExternalId">The system's id for it, at most 100 characters: never repeated in an audit row.</param>
 /// <param name="CapturedAtUtc">When it was captured, a UTC instant.</param>
@@ -135,10 +135,15 @@ internal static class DigitalEvidenceRules
 
     /// <summary>
     /// The incident's agency, when the caller may write to its report: not found for another agency's incident or one the caller
-    /// cannot read, refused once voided (the report's own guard).
+    /// cannot read, refused once voided (the report's own guard) or archived.
     /// </summary>
-    public static Task<Guid> WritableIncidentAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
-        InvolvementRules.ResolveWritableOwnerAgencyAsync(db, InvolvementOwnerTypes.Incident, incidentId, cancellationToken);
+    public static async Task<Guid> WritableIncidentAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(db, InvolvementOwnerTypes.Incident, incidentId, cancellationToken);
+        if (await db.Incidents.AsNoTracking().AnyAsync(i => i.Id == incidentId && i.Status == RecordStatus.Archived, cancellationToken))
+            throw new InvalidOperationException("The incident is archived and can no longer be changed.");
+        return agencyId;
+    }
 
     public static DomainException Duplicate(Exception? inner = null)
     {
@@ -227,15 +232,16 @@ public sealed class GetDigitalEvidenceReferencesHandler(IApplicationDbContext db
         // who may not see the name. An id is withheld whole, and its link with it: what is left of it would find nothing.
         var screened = (await ScreenPseudonyms.LoadAsync(db, currentUser, [request.IncidentId], cancellationToken)).For(request.IncidentId);
 
+        var hidden = rows.Select(r => r.ExternalId).Where(screened.HidesCode).ToHashSet(StringComparer.Ordinal);
         return rows.Select(r =>
         {
-            var withheld = screened.HidesCode(r.ExternalId);
+            var withheld = hidden.Contains(r.ExternalId);
             return new DigitalEvidenceReferenceDto(
                 r.Id, r.SystemCode, withheld ? null : r.ExternalId, withheld, r.CategoryCode, r.CapturedAtUtc, r.Sha256,
                 withheld || r.IsWithdrawn ? null : DigitalEvidenceLinks.LinkFor(templates, r.SystemCode, r.ExternalId),
                 r.RecordedAtUtc, r.RecordedByUserId, names.GetValueOrDefault(r.RecordedByUserId),
                 r.WithdrawnAtUtc, r.WithdrawnByUserId, r.WithdrawnByUserId is { } by ? names.GetValueOrDefault(by) : null,
-                screened.TextWithCodes(r.WithdrawalReason));
+                screened.TextWithCodes(r.WithdrawalReason, hidden));
         }).ToList();
     }
 }

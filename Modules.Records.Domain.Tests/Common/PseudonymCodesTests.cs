@@ -35,6 +35,12 @@ public sealed class PseudonymCodesTests
     [InlineData("An", "Li", "LI0012")]
     [InlineData("An", "Li", "ALi-7")]
     [InlineData("An", "Li", "interviewLi")]
+    [InlineData("Max", "Müller", "MULLER_0012")]
+    [InlineData("Max", "Müller", "MUELLER_0012")]
+    [InlineData("Max", "Mu\u0308ller", "MMueller7")]
+    [InlineData("Eva", "Weiß", "WEISS-0012")]
+    [InlineData("Ali", "Yılmaz", "YILMAZ-0012")]
+    [InlineData("Una", "Æsir", "AESIR-1")]
     public void An_id_that_runs_the_name_into_other_characters_holds_it(string first, string last, string code)
         => Assert.True(PseudonymCodes.Holds(code, Named(first, last)));
 
@@ -54,6 +60,7 @@ public sealed class PseudonymCodesTests
     [InlineData("DOB19800601")]
     [InlineData("06011980-a")]
     [InlineData("060180")]
+    [InlineData("010680")]
     [InlineData("1980-6-1")]
     [InlineData("01JUN1980")]
     [InlineData("4418LarkspurLn.mp4")]
@@ -61,6 +68,25 @@ public sealed class PseudonymCodesTests
     public void A_phone_a_date_of_birth_and_a_street_line_are_found_in_an_id(string code)
         => Assert.True(PseudonymCodes.Holds(code,
             [new("512-555-0147", IsPhone: true, null), new("1980-06-01", false, null, IsDate: true), new("4418 Larkspur Ln", IsPhone: false, null)]));
+
+    [Theory]
+    [InlineData("12 E St", "ARREST-2026-0012")]
+    [InlineData("12 E St", "WEST-CAM-7")]
+    [InlineData("12 Oak St", "POST-0012")]
+    [InlineData("100 Main St", "DOMAINS-1")]
+    [InlineData("12 E St", "2012EST-CAM")]
+    public void A_street_line_is_found_with_its_number_only(string street, string code)
+        => Assert.False(PseudonymCodes.Holds(code, [new(street, IsPhone: false, null)]));
+
+    [Theory]
+    [InlineData("APseudovictim.mov")]
+    [InlineData("almapseudovictim.wav")]
+    [InlineData("ALMAPSEUDOVICTIM")]
+    [InlineData("apseudovictim,")]
+    [InlineData("PSEUDOVICTIMA-interview")]
+    [InlineData("clips/pseudovictim-interview")]
+    public void A_file_name_without_a_digit_is_withheld_in_a_text(string code)
+        => Assert.Equal("Not [Withheld] here", PseudonymCodes.Substitute($"Not {code} here", Named("Alma", "Pseudovictim")));
 
     [Fact]
     public void In_a_text_only_the_codes_that_hold_a_name_are_withheld()

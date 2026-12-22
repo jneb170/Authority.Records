@@ -30,7 +30,8 @@ public static class PseudonymCodes
         {
             if (term.IsPhone ? HoldsPhone(digits, term.Text)
                 : term.IsDate ? HoldsDate(digits, term.Text)
-                : HoldsName(letters, words, term.Text))
+                : term.IsExact ? HoldsName(letters, words, term.Text)
+                : HoldsStreet(folded, term.Text))
                 return true;
         }
 
@@ -43,7 +44,9 @@ public static class PseudonymCodes
 
     /// <summary>
     /// A text with each code in it that holds a victim's details replaced by <see cref="PseudonymText.Withheld"/>: a word with a
-    /// digit, an underscore or a capital inside it, as an id or a file name has. The rest is <see cref="PseudonymText"/>'s.
+    /// digit, an underscore, a capital, or a dot, dash or slash inside it, as an id or a file name has. Any other word is one only
+    /// when it is the whole name run together (<c>janedoe</c>, <c>JDOE</c>), so an ordinary word with a name inside it stays. The
+    /// rest is <see cref="PseudonymText"/>'s.
     /// </summary>
     public static string Substitute(string text, IReadOnlyCollection<ProtectedTerm> terms)
     {
@@ -57,27 +60,71 @@ public static class PseudonymCodes
             while (end < text.Length && char.IsWhiteSpace(text[end]) == char.IsWhiteSpace(text[at]))
                 end++;
             var run = text[at..end];
-            builder.Append(LooksLikeCode(run) && Holds(run, terms) ? PseudonymText.Withheld : run);
+            builder.Append((LooksLikeCode(run) ? Holds(run, terms) : IsNameRunTogether(run, terms)) ? PseudonymText.Withheld : run);
             at = end;
         }
         return builder.ToString();
     }
 
-    private static bool LooksLikeCode(string run) =>
-        run.Any(c => char.IsDigit(c) || c == '_') || run.Zip(run.Skip(1)).Any(p => char.IsLower(p.First) && char.IsUpper(p.Second));
-
-    private static bool HoldsName(string letters, IReadOnlyList<string> words, string name)
+    private static bool LooksLikeCode(string run)
     {
-        var parts = Fold(name).Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries).Select(Letters).Where(p => p.Length > 0).ToList();
-        if (parts.Count == 0)
-            return false;
-        // The name run together, and with its first or last part as an initial: JANEDOE, JDOE, DOEJ.
-        IEnumerable<string> forms = [string.Concat(parts)];
-        if (parts.Count > 1)
-            forms = [.. forms, parts[0][..1] + string.Concat(parts.Skip(1)), string.Concat(parts.SkipLast(1)) + parts[^1][..1]];
-        return forms.Any(form => form.Length >= FoundAnywhereLength
+        for (var i = 0; i < run.Length; i++)
+        {
+            if (char.IsDigit(run[i]) || run[i] == '_')
+                return true;
+            if (i == 0 || i == run.Length - 1)
+                continue;
+            if ((char.IsLower(run[i - 1]) && char.IsUpper(run[i])) || (char.IsLower(run[i]) && char.IsUpper(run[i + 1]))
+                || (run[i] is '.' or '-' or '/' or '\\' && char.IsLetter(run[i - 1]) && char.IsLetter(run[i + 1])))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsNameRunTogether(string word, IReadOnlyCollection<ProtectedTerm> terms)
+    {
+        var letters = Letters(Fold(word));
+        return terms.Any(t => t.IsExact && NameForms(t.Text) is { Count: > 1 } forms && forms.Contains(letters, StringComparer.Ordinal));
+    }
+
+    private static bool HoldsName(string letters, IReadOnlyList<string> words, string name) =>
+        NameForms(name).Any(form => form.Length >= FoundAnywhereLength
             ? letters.Contains(form, StringComparison.Ordinal)
             : form.Length > 1 && words.Any(w => string.Equals(w, form, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// A name's letters run together, and, when it has more than one part, with the first or last as an initial: JANEDOE, JDOE,
+    /// JANED. An umlaut is looked for as a plain letter and as the two letters it is often written with (MULLER, MUELLER).
+    /// </summary>
+    private static List<string> NameForms(string name)
+    {
+        var forms = new List<string>();
+        foreach (var spelled in new[] { name, SpellUmlauts(name) }.Distinct(StringComparer.Ordinal))
+        {
+            var parts = Fold(spelled).Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries).Select(Letters).Where(p => p.Length > 0).ToList();
+            if (parts.Count == 0)
+                continue;
+            forms.Add(string.Concat(parts));
+            if (parts.Count > 1)
+                forms.AddRange([parts[0][..1] + string.Concat(parts.Skip(1)), string.Concat(parts.SkipLast(1)) + parts[^1][..1]]);
+        }
+        return forms;
+    }
+
+    private static string SpellUmlauts(string name) =>
+        string.Concat(name.Normalize(NormalizationForm.FormC).Select(c => char.ToLowerInvariant(c) switch { 'ä' => "ae", 'ö' => "oe", 'ü' => "ue", _ => c.ToString() }));
+
+    /// <summary>A street line's number and name run together (4418LARKSPURLN), not after another digit; without a number it is no address.</summary>
+    private static bool HoldsStreet(string folded, string street)
+    {
+        var line = LettersAndDigits(Fold(street));
+        if (!line.Any(char.IsDigit) || !line.Any(char.IsLetter))
+            return false;
+        var code = LettersAndDigits(folded);
+        for (var at = code.IndexOf(line, StringComparison.Ordinal); at >= 0; at = code.IndexOf(line, at + 1, StringComparison.Ordinal))
+            if (at == 0 || !char.IsDigit(code[at - 1]) || !char.IsDigit(line[0]))
+                return true;
+        return false;
     }
 
     /// <summary>The last seven digits, as a phone is compared elsewhere: the area code is often left out.</summary>
@@ -90,7 +137,7 @@ public static class PseudonymCodes
     /// <summary>A date of birth in figures with nothing between them: year first, month first or day first, the year in four digits or two.</summary>
     private static bool HoldsDate(string digits, string date) =>
         DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birth)
-        && new[] { "yyyyMMdd", "MMddyyyy", "ddMMyyyy", "yyMMdd", "MMddyy" }
+        && new[] { "yyyyMMdd", "MMddyyyy", "ddMMyyyy", "yyMMdd", "MMddyy", "ddMMyy" }
             .Any(form => digits.Contains(birth.ToString(form, CultureInfo.InvariantCulture), StringComparison.Ordinal));
 
     /// <summary>The words a code runs together, split at anything that is not a letter or digit, between the two, and at a capital after a small letter.</summary>
@@ -117,9 +164,11 @@ public static class PseudonymCodes
         return words;
     }
 
+    private static string LettersAndDigits(string folded) => new string(folded.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+
     private static string Letters(string folded) => new string(folded.Where(char.IsLetter).ToArray()).ToUpperInvariant();
 
-    /// <summary>The text without accents, in plain forms of its letters: Muñoz is Munoz, Đinh is Dinh.</summary>
+    /// <summary>The text without accents, in plain forms of its letters: Muñoz is Munoz, Đinh is Dinh, Weiß is Weiss.</summary>
     private static string Fold(string value)
     {
         var builder = new StringBuilder(value.Length);
@@ -127,7 +176,11 @@ public static class PseudonymCodes
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.Format)
                 continue;
-            builder.Append(c switch { 'đ' => 'd', 'Đ' => 'D', 'ł' => 'l', 'Ł' => 'L', 'ø' => 'o', 'Ø' => 'O', _ => c });
+            builder.Append(c switch
+            {
+                'đ' => "d", 'Đ' => "D", 'ł' => "l", 'Ł' => "L", 'ø' => "o", 'Ø' => "O", 'ı' => "i",
+                'ß' => "ss", 'ẞ' => "SS", 'æ' => "ae", 'Æ' => "AE", 'œ' => "oe", 'Œ' => "OE", _ => c.ToString(),
+            });
         }
         return builder.ToString();
     }

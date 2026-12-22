@@ -134,7 +134,10 @@ public sealed class DigitalEvidenceLinksTests
     [InlineData("https://10.0.300.1/{id}")]
     [InlineData("https://10.0.0.010/{id}")]
     [InlineData("https://video.1/{id}")]
-    public void A_host_a_browser_would_read_as_another_address_is_refused(string template)
+    [InlineData("https://video.example.gov/files/a%{id}")] // 2F../admin would finish the escape
+    [InlineData("https://video.example.gov/files/a%2{id}")]
+    [InlineData("https://video.example.gov/{id}?q=100%")]
+    public void A_host_or_an_escape_that_could_come_out_as_something_else_is_refused(string template)
         => Assert.NotNull(DigitalEvidenceLinks.TemplateProblem(template));
 
     [Fact]
