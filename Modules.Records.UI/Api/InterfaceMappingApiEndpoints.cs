@@ -49,7 +49,9 @@ public static class InterfaceMappingApiEndpoints
                 sender.Send(new GetInterfaceMappingQuery(id, mappingId), ct))
             .Produces<InterfaceMappingDto>()
             .WithSummary("One version of a connection's mapping, with its lines")
-            .WithDescription("Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live.");
+            .WithDescription("Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live. "
+                + "fields are our fields in its message type, each with the changes that can make it; sample is the type's stored sample by "
+                + "size and count (null when none is stored), never what it holds.");
 
         connection.MapPut("/mappings/{mappingId:guid}/lines", (Guid id, Guid mappingId, SaveInterfaceMappingLinesRequest body, ISender sender, CancellationToken ct) =>
                 ChangeAsync(id, mappingId, new SaveInterfaceMappingDraftCommand(id, mappingId, body.Lines ?? [], body.ExpectedRevision), sender, ct))
@@ -79,9 +81,9 @@ public static class InterfaceMappingApiEndpoints
             .Produces<InterfaceMappingPreviewDto>()
             .WithSummary("Run a mapping version on the sample")
             .WithDescription("Needs interface.configure and interface.content: it shows what the sample holds. What the inbound worker "
-                + "would do with a message holding the sample's items (held and why, skipped, or mapped), and the first 25 items as "
-                + "mapped. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight "
-                + "saving as the first. Refused when no sample is stored (interface.sample.none).");
+                + "would do with a message holding the sample's items (held and why, skipped, or mapped), and 25 of its items as "
+                + "mapped, those with a problem taken first. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight "
+                + "saving as the first. unmatchedCodes lists the values of the whole sample no crosswalk answers, at most 500. Refused when no sample is stored (interface.sample.none).");
 
         connection.MapPut("/samples/{messageTypeKey}/{messageTypeVersion:int}", UploadSampleAsync)
             .Accepts<byte[]>("text/csv", "text/plain", "application/json", "application/xml", "text/xml")

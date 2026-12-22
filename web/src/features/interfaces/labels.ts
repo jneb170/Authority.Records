@@ -135,3 +135,6 @@ export function reviewIsComing(agreement: Agreement, today: string): boolean {
   const days = daysBetween(today, agreement.reviewDue);
   return days >= 0 && days <= reviewNoticeDays;
 }
+
+/** The message type whose code answers say who sees a record it brought (CallForServiceMessage.Key), also after retiring. */
+export const callForService = 'call-for-service';

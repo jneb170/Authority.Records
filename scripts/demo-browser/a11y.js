@@ -234,7 +234,7 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
     // The interface engine (roadmap 1G.0 PR 6), for interface.read, which the demo admin holds. The crawl makes no
-    // connection: a connection's own page is checked by its Vitest tests and web/e2e/interfaces.spec.ts.
+    // connection: a connection's own pages are checked by their Vitest tests and web/e2e/interfaces.spec.ts.
     { route: '/app/admin/interfaces', admin: true },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },

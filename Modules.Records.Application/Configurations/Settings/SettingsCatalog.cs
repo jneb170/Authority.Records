@@ -1469,8 +1469,9 @@ public static class SettingsCatalog
 
         new()
         {
-            // Nothing can switch this on (SettingLayerRules.NotOpenYet): its close policy refuses every citation, so what "on"
-            // should ask for has to be settled first.
+            // Nothing can switch this on (SettingLayerRules.NotOpenYet), and the text below says what its close policy does today.
+            // What it is to ask for is settled, but waits until citations can be closed: Documents/specs/3.11-customization-layers.md,
+            // "The citation close rule waits for closing citations".
             Key = ConfigurationKeys.MustCloseAllCitations,
             Area = SettingAreas.Citations,
             Title = "Citation close rule",

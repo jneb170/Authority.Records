@@ -103,7 +103,7 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// D15: name linking is the region's alone, and what the citation close rule asks for is not settled, so nobody can set
+    /// D15: name linking is the region's alone, and the citation close rule waits until citations can be closed, so nobody can set
     /// either for an agency. A row under an agency all the same (a hand edit of the table) changes nothing for it, is not on
     /// its settings page, and does not leave with its export.
     /// </summary>

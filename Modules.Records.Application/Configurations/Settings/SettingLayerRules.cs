@@ -65,12 +65,13 @@ public static class SettingLayerRules
         new HashSet<SettingKind> { SettingKind.Choice, SettingKind.ChoiceList, SettingKind.WholeNumber, SettingKind.KeyCombination };
 
     /// <summary>
-    /// The settings nobody may set yet, at any layer, each with why. The citation close rule was never switched on by anyone,
-    /// and what "on" should ask for is the owner's to settle: as built, it would refuse the close of every citation.
+    /// The settings nobody may set yet, at any layer, each with why. The citation close rule is to
+    /// ask that an incident's linked citations are closed before it closes (<c>Documents/rulings/3.11.md</c>), but nothing in the
+    /// application closes a citation, so on, it would stop every incident with one from closing.
     /// </summary>
     public static IReadOnlyDictionary<string, string> NotOpenYet { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [ConfigurationKeys.MustCloseAllCitations] = "what it asks for is not settled",
+        [ConfigurationKeys.MustCloseAllCitations] = "it asks for closed citations, and a citation can't be closed yet",
     };
 
     /// <summary>

@@ -18052,6 +18052,14 @@
           "Both"
         ]
       },
+      "InterfaceFieldKind": {
+        "enum": [
+          "Text",
+          "Instant",
+          "WholeNumber",
+          "Code"
+        ]
+      },
       "InterfaceFileConnectionDto": {
         "properties": {
           "connectorName": {
@@ -18143,11 +18151,27 @@
             },
             "type": "array"
           },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceMappingFieldDto"
+            },
+            "type": "array"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/InterfaceMappingLineDto"
             },
             "type": "array"
+          },
+          "sample": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceMappingSampleSummaryDto"
+              }
+            ]
           },
           "secondPersonRequired": {
             "type": "boolean"
@@ -18160,7 +18184,81 @@
           "version",
           "lines",
           "beforeLive",
-          "secondPersonRequired"
+          "secondPersonRequired",
+          "fields",
+          "sample"
+        ],
+        "type": "object"
+      },
+      "InterfaceMappingFieldDto": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceMappingChangeKind"
+            },
+            "type": "array"
+          },
+          "codeListKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceCodeDto"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceFieldKind"
+          },
+          "maxLength": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "requiredWith": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "kind",
+          "required",
+          "requiredWith",
+          "maxLength",
+          "minimum",
+          "maximum",
+          "codeListKey",
+          "codes",
+          "changes"
         ],
         "type": "object"
       },
@@ -18291,6 +18389,14 @@
             },
             "type": "array"
           },
+          "itemsSkipped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsWithProblems": {
+            "format": "int32",
+            "type": "integer"
+          },
           "mappingId": {
             "format": "uuid",
             "type": "string"
@@ -18307,6 +18413,16 @@
           },
           "summary": {
             "type": "string"
+          },
+          "unmatchedCodeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unmatchedCodes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfacePreviewUnmatchedDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -18317,6 +18433,10 @@
           "reason",
           "summary",
           "itemCount",
+          "itemsWithProblems",
+          "itemsSkipped",
+          "unmatchedCodeCount",
+          "unmatchedCodes",
           "items"
         ],
         "type": "object"
@@ -18594,6 +18714,26 @@
           "problems",
           "unmatched",
           "skipped"
+        ],
+        "type": "object"
+      },
+      "InterfacePreviewUnmatchedDto": {
+        "properties": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "listKey": {
+            "type": "string"
+          },
+          "theirValue": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listKey",
+          "theirValue",
+          "items"
         ],
         "type": "object"
       },
@@ -54566,7 +54706,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, and not what the file's agency had from its region or by default where this agency's region gives another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -62966,7 +63106,7 @@
     },
     "/api/v1/interfaces/connections/{id}/mappings/{mappingId}": {
       "get": {
-        "description": "Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live.",
+        "description": "Needs interface.read. beforeLive lists, in plain words, what stands between a draft and going live. fields are our fields in its message type, each with the changes that can make it; sample is the type's stored sample by size and count (null when none is stored), never what it holds.",
         "parameters": [
           {
             "in": "path",
@@ -63109,7 +63249,7 @@
     },
     "/api/v1/interfaces/connections/{id}/mappings/{mappingId}/preview": {
       "get": {
-        "description": "Needs interface.configure and interface.content: it shows what the sample holds. What the inbound worker would do with a message holding the sample's items (held and why, skipped, or mapped), and the first 25 items as mapped. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight saving as the first. Refused when no sample is stored (interface.sample.none).",
+        "description": "Needs interface.configure and interface.content: it shows what the sample holds. What the inbound worker would do with a message holding the sample's items (held and why, skipped, or mapped), and 25 of its items as mapped, those with a problem taken first. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight saving as the first. unmatchedCodes lists the values of the whole sample no crosswalk answers, at most 500. Refused when no sample is stored (interface.sample.none).",
         "parameters": [
           {
             "in": "path",
