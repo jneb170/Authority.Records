@@ -77,9 +77,9 @@ Policies are pure domain objects injected into aggregates (no infrastructure dep
 | `ILockExpirationStrategy<T>` | `IsLockActive` — determines if a lock is still valid given a timeout |
 
 Concrete close policies:
-- `IncidentClosePolicy` — delegates to `IJurisdictionRulesService` to check if arrests/citations must be closed/finalized first
-- `ArrestClosePolicy` — checks `IsFinalized` if required by jurisdiction rules
-- `CitationClosePolicy` — checks `IsIssued` if required by jurisdiction rules
+- `IncidentClosePolicy` — asks `IJurisdictionRulesService`, for the incident's own jurisdiction and agency, whether its arrests must be closed first
+- `ArrestClosePolicy` — checks `IsFinalized` if that rule is on
+- `CitationClosePolicy` — refuses every close if the citation rule is on; nothing can switch it on (roadmap 3.11, "Left for PR 5")
 - `CompositeClosePolicy<T>` — chains multiple policies with AND semantics
 
 ### Specifications (`Common/Specifications/`)

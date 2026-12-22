@@ -65,7 +65,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
 
         var a = await ReadAsync(AgencyA);
         var b = await ReadAsync(AgencyB);
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
+        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency && SettingLayerRules.HeldByAgency(d)))
             Assert.Equal(a.Effective(definition.Key), b.Effective(definition.Key));
         Assert.Null(b.StoredValue(ConfigurationKeys.LockTimeoutSeconds));
 

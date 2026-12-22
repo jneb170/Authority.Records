@@ -36,6 +36,10 @@ public sealed class ResetAgencySettingCommandValidator : AbstractValidator<Reset
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
         RuleFor(x => x.Key)
+            .Must(key => !SettingWrites.IsTheRegions(key))
+            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
+
+        RuleFor(x => x.Key)
             .Must(key => !SettingsCatalog.RequiredKeys.Contains(key))
             .WithMessage(x => $"{x.Key} is a required setting and can't be deleted. Change its value instead.");
     }
