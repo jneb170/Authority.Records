@@ -33,6 +33,8 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceItem)] = "the agency's custody of an item on the report, its own record (roadmap 1.11, D1): taking it in and every custody act never change what the report says, and the property room's work goes on while a report waits for review",
         [typeof(Modules.Records.Domain.Entities.Interfaces.CallIncidentLink)] = "which call for service the report was started from (roadmap 1G.0, D12), made with the report and never changed: the call is dispatch's record, not what the report says",
         [typeof(Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference)] = "names a recording another system holds (roadmap 1.11, D22), its own record: footage is often exported after the report is written, so it is added or withdrawn while the report waits for review (owner, 22 December 2026) and once it is approved",
+        [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceHold)] = "why the agency keeps the report's evidence, its own record (roadmap 1.11, D11): a hold is placed and lifted whatever state the report is in, and never changes what it says",
+        [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease)] = "that a hold was lifted, or that a report no longer holds its evidence (roadmap 1.11, D11), its own record, as the hold is",
         // The report facts (roadmap 1.21, D33) are copies, written from the records by the fact builder as read models are.
         [typeof(Modules.Records.Application.Reports.Facts.IncidentFact)] = "a report fact: a copy of the incident, written by the fact builder, never by a user",
         [typeof(Modules.Records.Application.Reports.Facts.OffenseFact)] = "a report fact: a copy of the incident's offenses, written by the fact builder",
@@ -77,6 +79,8 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(VictimPseudonym)] = "a victim protection recorded on an incident (CCP ch. 58, roadmap 1.19), never on an arrest",
         [typeof(WarrantService)] = "a warrant's service, its own record: naming the arrest that served it never changes the arrest (roadmap 1.16)",
         [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceItem)] = "the agency's custody of an item on the arrest report, its own record (roadmap 1.11, D1): custody acts never change what the arrest says",
+        [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceHold)] = "why the agency keeps the arrest's evidence, its own record (roadmap 1.11, D11): it never changes what the arrest says",
+        [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease)] = "that a hold was lifted, or that the arrest no longer holds its evidence (roadmap 1.11, D11), its own record, as the hold is",
         [typeof(Modules.Records.Application.Reports.Facts.ArrestFact)] = "a report fact: a copy of the arrest, written by the fact builder, never by a user",
         [typeof(Modules.Records.Application.Reports.Facts.ArrestChargeFact)] = "a report fact: a copy of the arrest's charges, written by the fact builder",
     };

@@ -161,7 +161,8 @@ public sealed class PlaceEvidenceHoldValidator : AbstractValidator<PlaceEvidence
         RuleFor(c => c.ItemId).NotEqual(Guid.Empty);
         RuleFor(c => c.ItemId).Null().When(c => c.OwnerId is not null || c.OwnerType is not null)
             .WithMessage("Hold an item or a report, not both.");
-        RuleFor(c => c.OwnerId).NotEmpty().When(c => c.ItemId is null).WithMessage("Name the item or the report to hold.");
+        RuleFor(c => c.OwnerId).Must(id => id is { } owner && owner != Guid.Empty).When(c => c.ItemId is null)
+            .WithMessage("Name the item or the report to hold.");
         RuleFor(c => c.OwnerType).Must(InvolvementOwnerTypes.IsSupported).When(c => c.ItemId is null)
             .WithMessage("The report is an incident, arrest or citation.");
         this.AddLine(c => c.Court, EvidenceHold.CourtMaxLength, "court's name");

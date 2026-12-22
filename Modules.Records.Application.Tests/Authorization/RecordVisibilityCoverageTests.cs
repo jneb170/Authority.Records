@@ -198,6 +198,9 @@ public sealed class RecordVisibilityCoverageTests
         // WhereVisibleTo (D24). An audit's independence check answers with a rule's code.
         ["Evidence/Inventories/EvidenceInventoryRequests.cs"] = 2,
         ["Evidence/Inventories/EvidenceInventoryRules.cs"] = 2,
+        // A filing sent to the prosecutor holds the evidence (1.11 PR 4a, D11), whoever may see its case: ids and dates only, and a reader is
+        // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24).
+        ["Evidence/Holds/EvidenceHoldFacts.cs"] = 1,
         // The incident, arrest, citation and field contact read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.

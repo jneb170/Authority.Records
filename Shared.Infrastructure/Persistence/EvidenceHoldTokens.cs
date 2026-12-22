@@ -38,10 +38,11 @@ internal static class EvidenceHoldTokens
         if (starts.Orders.Count > 0)
         {
             var orders = starts.Orders;
-            foreach (var line in await db.Set<CourtOrderScopeLine>().IgnoreQueryFilters().AsNoTracking()
-                         .Where(l => orders.Contains(l.OrderId)
-                                     && (l.Disposition == CourtOrders.Remove || l.Disposition == CourtOrders.Obliterate))
-                         .Select(l => new { l.RecordType, l.RecordId })
+            foreach (var line in await db.Set<CourtOrder>().IgnoreQueryFilters().AsNoTracking()
+                         .Where(o => orders.Contains(o.Id))
+                         .SelectMany(o => o.ScopeLines
+                             .Where(l => l.Disposition == CourtOrders.Remove || l.Disposition == CourtOrders.Obliterate)
+                             .Select(l => new { l.RecordType, l.RecordId }))
                          .ToListAsync(cancellationToken))
                 starts.AddRecord(line.RecordType, line.RecordId);
         }
