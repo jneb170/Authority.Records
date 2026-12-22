@@ -12,8 +12,9 @@ Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one, 
 - [x] **PR 1: charges and tracking numbers, on the server.** Counts, order, offense date and family violence on each
       charge; the same charge on more than one line; booking number, TRN, SID and a TRS per charge, entered after the
       report too; the arrest print and the filing packet. One additive migration. Opus `xhigh`, 3 rounds.
-- [ ] **PR 2: the screens for PR 1**, "tracking number missing", finding an arrest by its numbers, the demo's
-      numbers. Packet [arrest-to-court-pr2.md](../build-packets/arrest-to-court-pr2.md). Opus `high`, 2 rounds.
+- [x] **PR 2: the screens for PR 1.** Each charge's counts, order, offense date and family violence on the arrest and
+      the new-arrest form; the "Booking and tracking numbers" section; "tracking number missing", by a setting of days;
+      finding an arrest by its numbers; the filing form's counts; the demo's numbers. Opus `high`, 2 rounds.
 - [ ] **PR 3: the custody section and the arrest types, on the server.** Packet
       [arrest-to-court-pr3.md](../build-packets/arrest-to-court-pr3.md). Opus `xhigh`, 3 rounds.
 - [ ] **PR 4: the custody and arrest type screens.** Packet
@@ -124,6 +125,45 @@ officers of record, and says "Not named" where there is none. A charge on two li
 with its counts added up (at most 99).
 
 **Expunction.** Both tables are in the court order catalog as part of the arrest, so an order's Remove deletes them.
+
+### PR 2: the screens for charges and tracking numbers
+
+**Charges.** `ArrestChargeLines.tsx` is the charge list of both the arrest and the new-arrest form, over
+`chargeLines.ts`, which holds the lines as typed. A line has its counts, an offense date when it is not the arrest's,
+family violence (Not answered, Yes, No), Move up, Move down, "Add again" (the same charge on another date) and Remove.
+A save sends the whole list as `charges`, or null when nothing changed, and never `chargeIdsToAdd` again.
+
+- The whole list is sent, so it must have been changed from the charges the arrest has now: the save reads them again,
+  and charges someone else changed meanwhile are the version conflict, not a merge.
+- The counts, a date after the arrest and a repeated charge are checked on the line before anything is sent. A server
+  error on `Charges[i]` goes on the i-th line sent, and into the error summary with the form's own.
+- A charge taken off with a TRS says "A001 goes with this charge.", and counts lowered below the suffixes say so.
+- The picker lists the charges in force on the arrest's date, or on the offense date typed beside it. "Not in effect"
+  is asked for a line's own date when it has one.
+- The new-arrest form still creates first and saves the type and charges in a second step.
+
+**Booking and tracking numbers.** `ArrestTracking.tsx` is a section with its own Edit and Save, offered to `arrest.write`
+on any arrest that is not archived, without Modify, also while the arrest is being edited (D4). What each number is
+called and looks like comes from the answer's `labels` (three hints were added to it), so no Texas word reaches another
+state. A stale save keeps what was typed, read only, until "Show the newest numbers". A charge added in Modify has its
+TRS field once the report is saved. Other arrests with the same TRN are linked (D8).
+
+**Tracking number missing.** `ArrestsLackingNumber` is the one rule: not archived, no TRN, and a charge that is Class B or
+above, or is answered yes on family violence. A misdemeanor whose class is not on file counts, so it is looked at. It is
+a tag and a filter on the arrests list (`trackingMissing`, also in the export) and a line on the section with the day the
+report is due. It stops nothing. It tells a reader without `charge.read` only that the arrest lacks a number.
+
+- **Setting "Days to report an arrest"** (`ArrestReportDays`, 1 to 60): 7 in Texas (CCP art. 66.252(b)), which an agency may
+  shorten and not lengthen. No other state has a default, so nothing is said to be missing there until the agency sets it.
+  It is the first bounded setting that can have no value in a state: a region's value then counts, since any deadline is
+  stricter than none (`SettingDefinition.RegionCounts`).
+
+**Finding an arrest.** The search box finds one by its booking number, TRN or SID, whole, as typed with spaces, hyphens or
+"TX"; the answer says which number matched. A match on the SID takes the typed term out of the audit row, which keeps a
+token of it. **Limit:** a SID typed that matches no arrest stays readable in the log, as any other typed word.
+
+**Filing form.** Each charge starts with the arrest's counts. **Demo:** every arrest has made-up numbers in the DPS forms, but
+the newest, whose TRN is missing.
 
 **Left for later items:** attempt or conspiracy (DPS's General Offense Character), the warrant and the bond of a charge,
 the incident a charge belongs to when an arrest covers several, proposing the SID to the person's record, and the queue

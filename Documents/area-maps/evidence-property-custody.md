@@ -84,7 +84,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-323 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (289) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 760-970 | `EvidenceTagSource` (763), `EvidenceCategoryClasses` (845), `EvidenceRetentionRules` (880), `DigitalEvidenceLinkTemplates` (953) | The ten declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 793-1003 | `EvidenceTagSource` (796), `EvidenceCategoryClasses` (878), `EvidenceRetentionRules` (913), `DigitalEvidenceLinkTemplates` (987) | The ten declarations. |
 | `Configurations/Settings/SettingWaits.cs` | 13-275 | `WaitingChange` (13), `FormerState` (34), `SettingWaits` (74), `Read` (115), `Plan` (157), `PlanTogether` (178), `Refusal` (193), `SaveAsync` (203) | PR 4b (D27): the 30 days a loosening waits, for the set, reset, delete and import paths. A setting opts in with `SettingDefinition.Loosening`; `AgencySettings` takes a change whose time has come, on read. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 

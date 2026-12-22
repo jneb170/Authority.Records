@@ -154,6 +154,8 @@ const DEFAULT_PAGES = [
     // Classic B11a: the arrest's NIBRS fields and its photo dialog, open in Modify.
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Edit NIBRS fields")'], waitFor: '#arrestee-nibrs', as: 'arrest nibrs fields' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'arrest add photo' },
+    // Arrest to court PR 2: the booking and tracking numbers, open for editing (no lock is taken).
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the numbers")'], waitFor: '#arrest-numbers', as: 'arrest numbers' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
