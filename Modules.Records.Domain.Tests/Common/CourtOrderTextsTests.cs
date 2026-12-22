@@ -126,14 +126,17 @@ public sealed class CourtOrderTextsTests
         Assert.NotEqual(CourtOrderTextReview.IdOf(order, "Narratives", row, "Title"), review.Id);
         Assert.NotEqual(CourtOrderTextReview.IdOf(Guid.NewGuid(), "Narratives", row, "Content"), review.Id);
 
-        review.Decide(review.LineId, CourtOrderTexts.Redact, Text, Spans((0, 20)), scope, Guid.NewGuid(), DateTime.UtcNow);
-        Assert.True(review.Answers(scope, Text));
-        Assert.False(review.Answers(scope, Text + " "));
-        Assert.False(review.Answers(Guid.NewGuid(), Text));
+        var digest = CourtOrderTexts.Digest(Text);
+        review.Decide(review.LineId, CourtOrderTexts.Redact, digest, Spans((0, 20)), scope, Guid.NewGuid(), DateTime.UtcNow);
+        Assert.True(review.Answers(scope, digest));
+        Assert.False(review.Answers(scope, CourtOrderTexts.Digest(Text + " ")));
+        Assert.False(review.Answers(Guid.NewGuid(), digest));
+        var first = review.Version;
         Assert.DoesNotContain("Marlowe", string.Join(' ', typeof(CourtOrderTextReview).GetProperties().Select(p => p.GetValue(review))), StringComparison.Ordinal);
 
         // Decided again, the other way.
-        review.Decide(review.LineId, CourtOrderTexts.NoReference, Text, [], scope, Guid.NewGuid(), DateTime.UtcNow);
+        review.Decide(review.LineId, CourtOrderTexts.NoReference, digest, [], scope, Guid.NewGuid(), DateTime.UtcNow);
+        Assert.NotEqual(first, review.Version);
         Assert.Equal((CourtOrderTexts.NoReference, string.Empty), (review.Decision, review.Spans));
     }
 
@@ -141,7 +144,7 @@ public sealed class CourtOrderTextsTests
     public void A_decision_that_says_two_things_is_refused()
     {
         var review = new CourtOrderTextReview(Guid.NewGuid(), Guid.NewGuid(), "Incidents", Guid.NewGuid(), "Description");
-        void Decide(string decision, CourtOrderTextSpan[] spans) => review.Decide(review.LineId, decision, Text, spans, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+        void Decide(string decision, CourtOrderTextSpan[] spans) => review.Decide(review.LineId, decision, CourtOrderTexts.Digest(Text), spans, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
         Refused(() => Decide(CourtOrderTexts.Redact, []));
         Refused(() => Decide(CourtOrderTexts.NoReference, Spans((0, 2))));
         Refused(() => Decide(CourtOrderTexts.DeleteRequest, Spans((0, 2))));

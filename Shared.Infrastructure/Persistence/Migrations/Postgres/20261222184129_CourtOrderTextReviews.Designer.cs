@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222175628_CourtOrderTextReviews")]
+    [Migration("20261222184129_CourtOrderTextReviews")]
     partial class CourtOrderTextReviews
     {
         /// <inheritdoc />
@@ -3122,35 +3122,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("AutoLinkNamesOnDefinitiveIdentifier")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("GoogleMapsApiKey")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyModify")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyNew")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyRelease")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeySave")
                         .HasColumnType("text");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
-
-                    b.Property<bool>("MustCloseAllArrests")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseAllCitations")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseArrestsBeforeIncidentClose")
-                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -5724,10 +5700,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(63)
                         .HasColumnType("character varying(63)");
 
-                    b.Property<string>("TextSha256")
+                    b.Property<string>("TextDigest")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 

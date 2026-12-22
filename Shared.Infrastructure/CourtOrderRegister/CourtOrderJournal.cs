@@ -116,7 +116,8 @@ public sealed record CourtOrderJournalContent(
 
 /// <summary>One text as the order left it: where it is, what was taken out, and the digest of what remained. It quotes nothing.</summary>
 /// <param name="Spans">The parts taken out, in the text as it was (<see cref="CourtOrderTexts.Write"/>); empty when nothing in it spoke of the person.</param>
-public sealed record CourtOrderJournalText(string Table, string Column, string Id, string Spans, string Sha256);
+/// <param name="Digest">Of what remained (<see cref="CourtOrderProtectedTexts.DigestAsync"/>).</param>
+public sealed record CourtOrderJournalText(string Table, string Column, string Id, string Spans, string Digest);
 
 public sealed record CourtOrderJournalEmptied(string Table, string Column, IReadOnlyList<string> Ids);
 

@@ -1,6 +1,11 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -11,6 +16,20 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
 {
+    private readonly TestFieldKeys _keys = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IFieldProtector>(_ => _keys.Protector);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _keys.Dispose();
+    }
+
     private const string Was = "The heron man, Marlowe Quillfeather, hid in the shed.";
     private const string Is = "[redacted] hid in the shed.";
 
@@ -81,6 +100,36 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(Is, await ContentOfAsync());
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.Single(await AlertsAsync());
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>What a caller told dispatch is kept under a key: it is known again without a digest anybody could guess at.</summary>
+    [Fact]
+    public async Task A_calls_remarks_that_came_back_are_redacted_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var call = await PlantAsync("CallsForService", ("CallNumber", "K-1"));
+        await PlantAsync("CallIncidentLinks", ("CallId", call), ("IncidentId", r.IncidentId));
+        var context = CallRemarks.ProtectionContext(call);
+        await PlantAsync("CallRemarks", ("CallId", call), ("Protected", await _keys.Protector.ProtectAsync(
+            new CallRemarksContent("Benedek Bystander", null, null, "The heron man is on the roof.").ToJson(), context, CancellationToken.None)));
+        async Task<string?> RemarksAsync()
+        {
+            await using var db = CreateDb();
+            return CallRemarksContent.FromJson(await _keys.Protector.RevealAsync(await db.CallRemarks.Select(c => c.Protected).SingleAsync(), context, CancellationToken.None)).Remarks;
+        }
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Equal("[redacted] is on the roof.", await RemarksAsync());
+        await RestoreAsync();
+        Assert.Equal("The heron man is on the roof.", await RemarksAsync());
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        Assert.Equal("[redacted] is on the roof.", await RemarksAsync());
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
     }
 

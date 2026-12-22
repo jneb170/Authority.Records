@@ -1,6 +1,4 @@
-using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
@@ -17,7 +15,9 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 internal sealed partial class CourtOrderRemoval
 {
     /// <summary>A text that holds something, in a row that stays.</summary>
-    private sealed record HeldText(Guid Line, string Table, Guid Row, string Column, string Text);
+    private sealed record HeldText(Guid Line, string Table, Guid Row, string Column, string Text, string Digest);
+
+    private readonly CourtOrderProtectedTexts _kept = new(scopes);
 
     private static readonly CourtOrderKeyRule[] Holds = [CourtOrderKeyRule.GoesWith, CourtOrderKeyRule.Stops];
 
@@ -25,8 +25,14 @@ internal sealed partial class CourtOrderRemoval
     private static readonly HashSet<string> OpenedWhole =
         ["Incidents", "Arrests", "Citations", "Cases", "Warrants", "ProtectionOrders", "FieldContacts", "ReleaseRequests", "CallsForService"];
 
+    /// <summary>The records a text is said to belong to. An evidence item has readers of its own beside the report's.</summary>
+    private static readonly HashSet<string> Belonging = [.. OpenedWhole, "EvidenceItems"];
+
     private List<(string Table, Guid Id, Guid Line)> _textSeeds = [];
     private List<CourtOrderText>? _texts;
+
+    /// <summary>The descriptions of the requests that go whole: listed with the texts, so that somebody can take the decision back.</summary>
+    private readonly List<CourtOrderText> _requestsDecided = [];
 
     /// <summary>The digest each text has once this is done: asked again before the commit.</summary>
     private readonly Dictionary<(string Table, Guid Row, string Column), string> _textsAfter = [];
@@ -40,8 +46,8 @@ internal sealed partial class CourtOrderRemoval
     public int TextsRedactedAgain { get; private set; }
 
     /// <summary>
-    /// The texts: of the rows that stay and were joined to a removed one, through their children, a report's narratives and the requests
-    /// about it. A name record and an index entry did not point at the record, and what each learned from it is deleted; the state's
+    /// The texts: of the rows that stay and were joined to a removed one, through their children, a report's narratives, the requests
+    /// about it and its dispatch calls. A name record and an index entry did not point at the record, and what each learned from it is deleted; the state's
     /// reports are cut by their own rule.
     /// </summary>
     private async Task ReadTextsAsync(List<(string Table, Guid Id, Guid Line)> neighbours, CancellationToken cancellationToken)
@@ -55,21 +61,21 @@ internal sealed partial class CourtOrderRemoval
             return;
         }
 
-        _texts = [];
+        _texts = [.. _requestsDecided];
         var decided = await ReviewsAsync(cancellationToken);
         var above = await AboveAsync(texts.Select(t => (t.Table, t.Row)), cancellationToken);
         foreach (var text in texts)
         {
             var table = _tables[text.Table];
             var reviewed = decided.GetValueOrDefault(CourtOrderTextReview.IdOf(order.OrderId, text.Table, text.Row, text.Column)) is { } review
-                           && review.Answers(order.ScopeVersion, text.Text)
+                           && review.Answers(order.ScopeVersion, text.Digest)
                            && await TakeDecisionAsync(text, review, above[(text.Table, text.Row)], cancellationToken);
             _texts.Add(new CourtOrderText(
-                text.Line, text.Table, text.Row, text.Column, text.Text,
+                text.Line, text.Table, text.Row, text.Column, text.Text, text.Digest,
                 table.MaxLengths.TryGetValue(text.Column, out var length) ? length : null,
                 CanRedact: !table.IsAppendOnly,
                 CanDeleteRequest: text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
-                above[(text.Table, text.Row)].Where(r => OpenedWhole.Contains(r.Table)).ToList(),
+                above[(text.Table, text.Row)].Where(r => Belonging.Contains(r.Table)).ToList(),
                 reviewed));
         }
     }
@@ -82,20 +88,20 @@ internal sealed partial class CourtOrderRemoval
     private async Task<bool> TakeDecisionAsync(
         HeldText text, CourtOrderTextReview review, IReadOnlyCollection<(string Table, Guid Id)> above, CancellationToken cancellationToken)
     {
-        var after = text.Text;
+        var left = text.Digest;
         if (review.Decision == CourtOrderTexts.Redact)
         {
             if (_tables[text.Table].IsAppendOnly || CourtOrderTexts.Read(review.Spans) is not { Count: > 0 } spans
                 || CourtOrderTexts.Apply(text.Text, spans) is not { } redacted)
                 return false;
-            after = redacted;
-            CourtOrderTexts.EnsureStorable(text.Text, after, _tables[text.Table].MaxLengths.TryGetValue(text.Column, out var length) ? length : null);
-            await RedactAsync(text, after, above, cancellationToken);
+            CourtOrderTexts.EnsureStorable(text.Text, redacted, _tables[text.Table].MaxLengths.TryGetValue(text.Column, out var length) ? length : null);
+            await RedactAsync(text, redacted, above, cancellationToken);
+            left = await _kept.DigestAsync(text.Table, text.Row, redacted, cancellationToken);
         }
         else if (review.Decision != CourtOrderTexts.NoReference)
             return false; // a request to delete whole is among the rows taken, unless something kept it
-        _textsAfter[(text.Table, text.Row, text.Column)] = CourtOrderTexts.Digest(after);
-        _textsJournaled.Add((text.Line, new CourtOrderJournalText(text.Table, text.Column, text.Row.ToString("D"), review.Spans, CourtOrderTexts.Digest(after))));
+        _textsAfter[(text.Table, text.Row, text.Column)] = left;
+        _textsJournaled.Add((text.Line, new CourtOrderJournalText(text.Table, text.Column, text.Row.ToString("D"), review.Spans, left)));
         return true;
     }
 
@@ -107,7 +113,7 @@ internal sealed partial class CourtOrderRemoval
         HeldText text, string after, IReadOnlyCollection<(string Table, Guid Id)> above, CancellationToken cancellationToken)
     {
         _edits.Add(new CourtOrderEdit(text.Table, text.Row, text.Line, [text.Column],
-            new Dictionary<string, object?>(StringComparer.Ordinal) { [text.Column] = await StoredAsync(text, after, cancellationToken) }, IsRedaction: true));
+            new Dictionary<string, object?>(StringComparer.Ordinal) { [text.Column] = await _kept.StoredAsync(text.Table, text.Row, after, cancellationToken) }, IsRedaction: true));
         foreach (var record in above)
         {
             if (!_changedByText.TryAdd(record, text.Line))
@@ -130,11 +136,12 @@ internal sealed partial class CourtOrderRemoval
             return texts;
         var held = new CourtOrderRows();
         await _walk.FollowAsync(held, _textSeeds, _taken, Holds, cancellationToken);
-        // Through a link the walk reaches the link's row, not what it links to: a report's narratives, and the requests about it.
-        foreach (var link in new[] { "NarrativeLinks", "ReleaseRequestRecordLinks" })
+        // Through a link the walk reaches the link's row, not what it links to: a report's narratives, the requests about it, and the dispatch
+        // calls it was written from, which tell of the same event.
+        foreach (var link in new[] { "NarrativeLinks", "ReleaseRequestRecordLinks", "CallIncidentLinks" })
             await _walk.FollowAsync(held,
                 (await _walk.NamedByAsync(link, held.In(link).Values.ToList(), cancellationToken))
-                    .Where(n => n.Table is "Narratives" or "ReleaseRequests" && !_taken.Has(n.Table, n.Id)).ToList(),
+                    .Where(n => n.Table is "Narratives" or "ReleaseRequests" or "CallsForService" && !_taken.Has(n.Table, n.Id)).ToList(),
                 _taken, Holds, cancellationToken);
 
         foreach (var name in held.Tables.Order(StringComparer.Ordinal).ToList())
@@ -150,48 +157,21 @@ internal sealed partial class CourtOrderRemoval
                 for (var i = 0; i < columns.Count; i++)
                     if (await PlainAsync(name, id, held.LineOf(name, id), row[table.KeyColumns.Count + i], cancellationToken) is { } text
                         && !string.IsNullOrWhiteSpace(text))
-                        texts.Add(new HeldText(held.LineOf(name, id), name, id, columns[i], text));
+                        texts.Add(new HeldText(held.LineOf(name, id), name, id, columns[i], text, await _kept.DigestAsync(name, id, text, cancellationToken)));
             }
         }
         return texts;
     }
 
-    /// <summary>The text as a person reads it. A call's remarks are kept under the field key.</summary>
-    private async Task<string?> PlainAsync(string table, Guid row, Guid line, object? stored, CancellationToken cancellationToken)
-    {
-        switch (stored)
+    /// <summary>The text as a person reads it. One nobody can open stops the order, and is counted when the check repeats it.</summary>
+    private Task<string?> PlainAsync(string table, Guid row, Guid line, object? stored, CancellationToken cancellationToken) =>
+        _kept.ReadAsync(table, row, stored, closed: () =>
         {
-            case null:
-                return null;
-            case string text:
-                return text;
-            case byte[] bytes when table == "CallRemarks":
-                try
-                {
-                    await using var scope = scopes.CreateAsyncScope();
-                    return Encoding.UTF8.GetString(await scope.ServiceProvider.GetRequiredService<IFieldProtector>()
-                        .RevealAsync(bytes, CallRemarks.ProtectionContext(row), cancellationToken));
-                }
-                catch (FieldProtectionException)
-                {
-                    break;
-                }
-        }
-        if (order.Again)
-            TextsToRead++;
-        else
-            Refuse(line, "A text of a record that stays cannot be opened, so nobody can read whether it speaks of the person.");
-        return null;
-    }
-
-    private async Task<object> StoredAsync(HeldText text, string after, CancellationToken cancellationToken)
-    {
-        if (text.Table != "CallRemarks")
-            return after;
-        await using var scope = scopes.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IFieldProtector>()
-            .ProtectAsync(Encoding.UTF8.GetBytes(after), CallRemarks.ProtectionContext(text.Row), cancellationToken);
-    }
+            if (order.Again)
+                TextsToRead++;
+            else
+                Refuse(line, "A text of a record that stays cannot be opened, so nobody can read whether it speaks of the person.");
+        }, cancellationToken);
 
     /// <summary>For each row: itself, and every row that stays which it belongs to, up to the records a reader opens as one.</summary>
     private async Task<Dictionary<(string Table, Guid Id), IReadOnlyCollection<(string Table, Guid Id)>>> AboveAsync(
@@ -243,13 +223,23 @@ internal sealed partial class CourtOrderRemoval
         if (order.Again)
             return; // the journal names those that went
         var requests = new List<(string, Guid, Guid)>();
-        foreach (var review in (await ReviewsAsync(cancellationToken)).Values.Where(r => r.Decision == CourtOrderTexts.DeleteRequest))
+        var table = _tables["ReleaseRequests"];
+        var decided = (await ReviewsAsync(cancellationToken)).Values.Where(r => r.Decision == CourtOrderTexts.DeleteRequest).ToDictionary(r => r.RowId);
+        // Held until the end, as the texts are: the request that goes is the one somebody decided on, made by the same person.
+        foreach (var row in await _tables.SelectAsync(table, "Id", decided.Keys,
+                     [nameof(ReleaseRequest.AgencyId), nameof(ReleaseRequest.RequesterName), nameof(ReleaseRequest.Description)], cancellationToken, forUpdate: !order.OnlyLook))
         {
-            var description = await db.ReleaseRequests.IgnoreQueryFilters().AsNoTracking()
-                .Where(r => r.Id == review.RowId && r.AgencyId == order.AgencyId).Select(r => r.Description).FirstOrDefaultAsync(cancellationToken);
+            var review = decided[CourtOrderTables.ToGuid(row[0])];
             // One that has changed, or has come to be about a record that stays, is listed again as a text to read.
-            if (description is not null && review.Answers(order.ScopeVersion, description) && await IsOnlyAboutRemovedAsync(review.RowId, cancellationToken))
-                requests.Add(("ReleaseRequests", review.RowId, review.LineId));
+            if (CourtOrderTables.ToGuid(row[^3]) != order.AgencyId || row[^2] is not string requester || row[^1] is not string description
+                || !review.Answers(order.ScopeVersion, CourtOrderTexts.DigestOfRequest(requester, description))
+                || !await IsOnlyAboutRemovedAsync(review.RowId, cancellationToken))
+                continue;
+            requests.Add((table.Name, review.RowId, review.LineId));
+            _requestsDecided.Add(new CourtOrderText(
+                review.LineId, table.Name, review.RowId, nameof(ReleaseRequest.Description), description, CourtOrderTexts.Digest(description),
+                table.MaxLengths.TryGetValue(nameof(ReleaseRequest.Description), out var length) ? length : null,
+                CanRedact: true, CanDeleteRequest: true, [(table.Name, review.RowId)], Reviewed: true));
         }
         await _walk.FollowAsync(_taken, requests, null, Follows, cancellationToken);
     }
@@ -284,37 +274,38 @@ internal sealed partial class CourtOrderRemoval
     {
         var known = new HashSet<(string Table, Guid Row, string Column)>();
         foreach (var line in _lines)
-            foreach (var (text, spans, was) in await JournaledTextsAsync(
+            foreach (var (text, row, spans, was) in await JournaledTextsAsync(
                          _tables, line.Journaled?.Texts ?? [], (table, id, value) => PlainAsync(table, id, line.Id, value, cancellationToken), cancellationToken))
             {
-                var at = (text.Table, Row: Guid.Parse(text.Id), text.Column);
+                var at = (text.Table, Row: row, text.Column);
                 if (_taken.Has(at.Table, at.Row))
                     continue;
-                if (CourtOrderTexts.Digest(was) == text.Sha256)
+                var digest = await _kept.DigestAsync(at.Table, at.Row, was, cancellationToken);
+                if (digest == text.Digest)
                     known.Add(at);
-                else if (CanRedactAgain(text, spans, was, out var after))
+                else if (await RedactedAgainAsync(_kept, text, row, spans, was, cancellationToken) is { } after)
                 {
                     known.Add(at);
                     TextsRedactedAgain++;
-                    await RedactAsync(new HeldText(line.Id, at.Table, at.Row, at.Column, was), after,
+                    await RedactAsync(new HeldText(line.Id, at.Table, at.Row, at.Column, was, digest), after,
                         (await AboveAsync([(at.Table, at.Row)], cancellationToken))[(at.Table, at.Row)], cancellationToken);
                 }
             }
         TextsToRead += texts.Where(t => !known.Contains((t.Table, t.Row, t.Column))).DistinctBy(t => (t.Table, t.Row)).Count();
     }
 
-    /// <summary>Whether taking the same parts out of the text gives what the journal says was left: then it is the text that was read.</summary>
-    internal static bool CanRedactAgain(CourtOrderJournalText text, IReadOnlyList<CourtOrderTextSpan> spans, string was, out string after)
-    {
-        after = spans.Count == 0 ? was : CourtOrderTexts.Apply(was, spans) ?? was;
-        return spans.Count > 0 && CourtOrderTexts.Digest(after) == text.Sha256;
-    }
+    /// <summary>The text without the same parts, when that is what the journal says was left: then it is the text that was read. Null otherwise.</summary>
+    internal static async Task<string?> RedactedAgainAsync(
+        CourtOrderProtectedTexts kept, CourtOrderJournalText text, Guid row, IReadOnlyList<CourtOrderTextSpan> spans, string was, CancellationToken cancellationToken) =>
+        spans.Count > 0 && CourtOrderTexts.Apply(was, spans) is { } after && await kept.DigestAsync(text.Table, row, after, cancellationToken) == text.Digest
+            ? after
+            : null;
 
     /// <summary>The texts the journal names that are there, each with its spans and as it reads now.</summary>
-    internal static async Task<List<(CourtOrderJournalText Text, IReadOnlyList<CourtOrderTextSpan> Spans, string Was)>> JournaledTextsAsync(
+    internal static async Task<List<(CourtOrderJournalText Text, Guid Row, IReadOnlyList<CourtOrderTextSpan> Spans, string Was)>> JournaledTextsAsync(
         CourtOrderTables tables, IEnumerable<CourtOrderJournalText> texts, Func<string, Guid, object?, Task<string?>> plain, CancellationToken cancellationToken)
     {
-        var there = new List<(CourtOrderJournalText, IReadOnlyList<CourtOrderTextSpan>, string)>();
+        var there = new List<(CourtOrderJournalText, Guid, IReadOnlyList<CourtOrderTextSpan>, string)>();
         foreach (var by in texts.GroupBy(t => (t.Table, t.Column)))
         {
             var table = tables[by.Key.Table];
@@ -323,10 +314,34 @@ internal sealed partial class CourtOrderRemoval
             {
                 var id = CourtOrderTables.ToGuid(row[0]);
                 if (await plain(by.Key.Table, id, row[^1]) is { } was && CourtOrderTexts.Read(named[id].Spans) is { } spans)
-                    there.Add((named[id], spans, was));
+                    there.Add((named[id], id, spans, was));
             }
         }
         return there;
+    }
+
+    /// <summary>
+    /// What still has a text as it was before it was redacted, and is not reached here: the file of a release copy issued of the record
+    /// (PR 5b), and what dispatch sent, which its own retention deletes. Counted as found and not cleared.
+    /// </summary>
+    private async Task CountCopiesOfTextsAsync(CancellationToken cancellationToken)
+    {
+        var lines = _changedByText.GroupBy(c => c.Key.Id).ToDictionary(g => g.Key, g => g.First().Value);
+        var ids = lines.Keys.ToList();
+        if (ids.Count == 0)
+            return;
+        var files = await (from copy in db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking()
+                           where ids.Contains(copy.RecordId) && copy.Status == ReleaseCopies.Issued
+                           join file in db.ReleaseCopyFiles.IgnoreQueryFilters() on copy.Id equals file.CopyId
+                           select new { file.Id, copy.RecordId }).ToListAsync(cancellationToken);
+        foreach (var file in files.Where(f => !_taken.Has("ReleaseCopyFiles", f.Id)))
+            NotCleared("ReleaseCopyFiles", lines[file.RecordId], 1);
+        var messages = await (from named in db.Set<InterfaceMessageRecord>().IgnoreQueryFilters().AsNoTracking()
+                              where ids.Contains(named.RecordId)
+                              join content in db.InterfaceMessageContents.IgnoreQueryFilters() on named.MessageId equals content.MessageId
+                              select new { named.MessageId, named.RecordId }).ToListAsync(cancellationToken);
+        foreach (var message in messages.DistinctBy(m => m.MessageId))
+            NotCleared("InterfaceMessageContents", lines[message.RecordId], 1);
     }
 
     /// <summary>
@@ -338,7 +353,7 @@ internal sealed partial class CourtOrderRemoval
         if (order.Again)
             return;
         foreach (var text in await GatherTextsAsync(hold: false, cancellationToken))
-            if (!_textsAfter.TryGetValue((text.Table, text.Row, text.Column), out var digest) || digest != CourtOrderTexts.Digest(text.Text))
+            if (!_textsAfter.TryGetValue((text.Table, text.Row, text.Column), out var digest) || digest != text.Digest)
                 throw Moved();
     }
 }

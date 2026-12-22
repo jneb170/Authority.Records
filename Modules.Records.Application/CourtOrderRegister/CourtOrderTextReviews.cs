@@ -31,10 +31,11 @@ public sealed record CourtOrderTextReviewDto(Guid ScopeVersion, int HiddenUnread
 /// <param name="Digest">Says which text was read: a decision about another is refused.</param>
 /// <param name="Suggested">Where the text says one of the person's recorded names, dates or numbers. It misses nicknames, misspellings and descriptions.</param>
 /// <param name="Decision">Null while nobody has decided it, or since it changed.</param>
+/// <param name="DecisionVersion">The last decision there is, one that no longer holds among them: a new one says that this is the one it replaces.</param>
 public sealed record CourtOrderTextDto(
     Guid ItemId, int Line, string Store, string Field, IReadOnlyList<CourtOrderTextRecordDto> Records, string Text, string Digest, int? MaxLength,
     bool CanRedact, bool CanDeleteRequest, IReadOnlyList<CourtOrderTextSpan> Suggested, string? Decision, IReadOnlyList<CourtOrderTextSpan> Marked,
-    Guid? ReviewedByUserId, DateTime? ReviewedAtUtc);
+    Guid? ReviewedByUserId, DateTime? ReviewedAtUtc, Guid? DecisionVersion);
 
 public sealed record CourtOrderTextRecordDto(string Table, Guid Id);
 
@@ -46,6 +47,7 @@ public sealed record RedactCourtOrderTextCommand(
     Guid ScopeVersion,
     [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
     [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion,
     [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<CourtOrderTextSpan> Spans) : IRequest, ICourtOrderTextDecision;
 
 /// <summary>Says that somebody read a text and nothing in it speaks of the person.</summary>
@@ -55,7 +57,8 @@ public sealed record ConfirmCourtOrderTextCommand(
     Guid Id,
     Guid ScopeVersion,
     [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
-    [property: AuditRedact(AuditMask.Omit)] string Digest) : IRequest, ICourtOrderTextDecision;
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
 
 /// <summary>
 /// Says that a records request goes whole with the order: the person made it, about nothing but records the order removes (D23).
@@ -67,7 +70,8 @@ public sealed record DeleteCourtOrderTextRequestCommand(
     Guid Id,
     Guid ScopeVersion,
     [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
-    [property: AuditRedact(AuditMask.Omit)] string Digest) : IRequest, ICourtOrderTextDecision;
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
 
 /// <summary>A decision about one text: which order, against which scope, and which text as it was read.</summary>
 public interface ICourtOrderTextDecision
@@ -76,6 +80,9 @@ public interface ICourtOrderTextDecision
     Guid ScopeVersion { get; }
     Guid ItemId { get; }
     string Digest { get; }
+
+    /// <summary>The decision the caller was shown, null when there was none: nobody replaces one they have not seen.</summary>
+    Guid? DecisionVersion { get; }
 }
 
 public sealed class GetCourtOrderTextReviewValidator : AbstractValidator<GetCourtOrderTextReviewQuery>
@@ -103,7 +110,7 @@ public sealed class DeleteCourtOrderTextRequestValidator : AbstractValidator<Del
     public DeleteCourtOrderTextRequestValidator() => CourtOrderTextReading.Decision(this);
 }
 
-public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading, ICurrentUserContext currentUser)
+public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading)
     : IRequestHandler<GetCourtOrderTextReviewQuery, CourtOrderTextReviewDto>
 {
     public async Task<CourtOrderTextReviewDto> Handle(GetCourtOrderTextReviewQuery request, CancellationToken cancellationToken)
@@ -112,20 +119,20 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
         return new CourtOrderTextReviewDto(
             read.Order.ScopeVersion,
             read.Texts.Count(t => !t.Text.Reviewed && !t.Readable),
-            read.Texts.Where(t => t.Readable).Select(t => Dto(read, t, currentUser.HasPermission(Permissions.NameRead))).OrderBy(t => t.Line).ThenBy(t => t.Store, StringComparer.Ordinal)
+            read.Texts.Where(t => t.Readable).Select(t => Dto(read, t)).OrderBy(t => t.Line).ThenBy(t => t.Store, StringComparer.Ordinal)
                 .ThenBy(t => t.Records.Select(r => r.Id).FirstOrDefault()).ThenBy(t => t.Field, StringComparer.Ordinal).ThenBy(t => t.ItemId).ToList());
     }
 
-    /// <param name="showsPerson">Whether the caller reads name records: a mark on a number says that it is this person's.</param>
-    private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t, bool showsPerson)
+    private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t)
     {
         var text = t.Text;
-        var review = text.Reviewed ? read.Reviews.GetValueOrDefault(t.ItemId) : null;
+        var last = read.Reviews.GetValueOrDefault(t.ItemId);
+        var review = text.Reviewed ? last : null;
         return new CourtOrderTextDto(
             t.ItemId, read.LineOf(text.LineId), text.Store, text.Field, text.Records.Select(r => new CourtOrderTextRecordDto(r.Table, r.Id)).ToList(),
-            text.Text, CourtOrderTexts.Digest(text.Text), text.MaxLength, text.CanRedact, text.CanDeleteRequest,
-            showsPerson ? read.Terms.In(text.Text) : [],
-            review?.Decision, CourtOrderTexts.Read(review?.Spans) ?? [], review?.ReviewedByUserId, review?.ReviewedAtUtc);
+            text.Text, text.Digest, text.MaxLength, text.CanRedact, text.CanDeleteRequest,
+            read.Terms.In(text.Text),
+            review?.Decision, CourtOrderTexts.Read(review?.Spans) ?? [], review?.ReviewedByUserId, review?.ReviewedAtUtc, last?.Version);
     }
 }
 
@@ -139,14 +146,15 @@ public sealed class RedactCourtOrderTextHandler(CourtOrderTextReading reading) :
                     "This text is part of a chain of custody, which the system cannot change yet. It can only be confirmed as not speaking of the person.");
             var spans = CourtOrderTexts.Normalize(text.Text, request.Spans);
             CourtOrderTexts.EnsureStorable(text.Text, CourtOrderTexts.Apply(text.Text, spans)!, text.MaxLength);
-            return Task.FromResult(spans);
+            return Task.FromResult((text.Digest, spans));
         }, cancellationToken);
 }
 
 public sealed class ConfirmCourtOrderTextHandler(CourtOrderTextReading reading) : IRequestHandler<ConfirmCourtOrderTextCommand>
 {
     public Task Handle(ConfirmCourtOrderTextCommand request, CancellationToken cancellationToken) =>
-        reading.DecideAsync(request, CourtOrderTexts.NoReference, (_, _) => Task.FromResult<IReadOnlyList<CourtOrderTextSpan>>([]), cancellationToken);
+        reading.DecideAsync(request, CourtOrderTexts.NoReference,
+            (text, _) => Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, [])), cancellationToken);
 }
 
 public sealed class DeleteCourtOrderTextRequestHandler(CourtOrderTextReading reading, IApplicationDbContext db)
@@ -163,7 +171,7 @@ public sealed class DeleteCourtOrderTextRequestHandler(CourtOrderTextReading rea
             if (requester is null || !terms.Names(requester))
                 throw new DomainException(CourtOrderTexts.InvalidCode,
                     "The request does not say that the person the order is about made it, so it is not deleted. Read its texts instead.");
-            return [];
+            return (CourtOrderTexts.DigestOfRequest(requester, text.Text), []);
         }, cancellationToken);
 }
 
@@ -204,17 +212,18 @@ public sealed class CourtOrderTextReading(
         var readableLines = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         var removed = lines.Where(l => l.Disposition == CourtOrders.Remove).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
 
+        var state = (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).State;
         CourtOrderRemovalPlan plan;
         ILookup<Guid, Guid> personNames;
-        CourtOrderPersonTerms terms;
         await using (var removal = await executor.BeginAsync(db, order, onlyLook: true, cancellationToken))
         using (SystemAccess.Begin())
         {
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken);
             plan = await removal.PlanAsync(personNames, cancellationToken);
-            terms = await CourtOrderPersonTerms.ReadAsync(
-                db, access, order, personNames.SelectMany(n => n), (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).State, cancellationToken);
         }
+        // A mark on a number says that it is the person's: made only of what the caller may open of them.
+        var terms = await CourtOrderPersonTerms.ReadAsync(
+            db, access, order, removed.Where(r => readableLines.Contains(r.LineId)).ToList(), personNames, state, cancellationToken);
         if (plan.Texts is not { } texts)
         {
             CarryOutCourtOrderHandler.Refuse(lines, readableLines, plan.Obstacles, "The texts cannot be listed.");
@@ -230,39 +239,91 @@ public sealed class CourtOrderTextReading(
                 CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms);
     }
 
-    /// <param name="check">Refuses the decision, or gives the spans it takes out.</param>
+    /// <param name="check">Refuses the decision, or gives the digest of what it is about and the spans it takes out.</param>
     internal async Task DecideAsync(
-        ICourtOrderTextDecision request, string decision, Func<CourtOrderText, CourtOrderPersonTerms, Task<IReadOnlyList<CourtOrderTextSpan>>> check,
+        ICourtOrderTextDecision request, string decision, Func<CourtOrderText, CourtOrderPersonTerms, Task<(string Digest, IReadOnlyList<CourtOrderTextSpan> Spans)>> check,
         CancellationToken cancellationToken)
     {
         var read = await ReadAsync(request.Id, request.ScopeVersion, cancellationToken);
         // One the caller may not open answers as one that is not there.
         var text = read.Texts.FirstOrDefault(t => t.ItemId == request.ItemId && t.Readable)?.Text
                    ?? throw new DomainException(CourtOrderTexts.InvalidCode, "That text is not one this order waits for.");
-        if (!string.Equals(CourtOrderTexts.Digest(text.Text), request.Digest, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(text.Digest, request.Digest, StringComparison.OrdinalIgnoreCase))
             throw new DomainException(CourtOrderTexts.InvalidCode, "The text has changed since it was read. Read it again.");
-        var spans = await check(text, read.Terms);
+        var (digest, spans) = await check(text, read.Terms);
 
+        // The order is read again and its version moves with the decision: one carried out, or decided on by somebody else, meanwhile
+        // refuses this, whichever of the two is saved first.
+        db.DetachAllTracked();
+        var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        order.EnsureTextsCanBeReviewed(request.ScopeVersion);
         var review = await db.CourtOrderTextReviews.FirstOrDefaultAsync(r => r.Id == request.ItemId, cancellationToken);
+        if (review?.Version != request.DecisionVersion)
+            throw new DomainException(CourtOrderTexts.InvalidCode, "Somebody else decided about this text since you read it. Read it again.");
+        db.TouchConcurrencyToken(order);
         if (review is null)
-            db.CourtOrderTextReviews.Add(review = new CourtOrderTextReview(read.Order.Id, text.LineId, text.Store, text.RowId, text.Field));
-        review.Decide(text.LineId, decision, text.Text, spans, read.Order.ScopeVersion, tenant.GetUserId(), DateTime.UtcNow);
+            db.CourtOrderTextReviews.Add(review = new CourtOrderTextReview(order.Id, text.LineId, text.Store, text.RowId, text.Field));
+        review.Decide(text.LineId, decision, digest, spans, order.ScopeVersion, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>What a kind of text asks of its reader besides the record it is on, as the screen that shows it does.</summary>
-    private static readonly IReadOnlyDictionary<string, string> AsksAlso = new Dictionary<string, string>(StringComparer.Ordinal)
+    /// <summary>
+    /// What each kind of text asks of its reader besides the records it belongs to, as what shows it elsewhere does. A kind that is not here
+    /// is shown to nobody; <c>CourtOrderTextReaderTests</c> fails until it is.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> Asks = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["CallRemarks"] = Permissions.CallRemarks,
-        ["InterfaceSuggestions"] = Permissions.InterfaceReview,
-        ["NameInvolvements"] = Permissions.NameRead,
-        ["NameScarsMarksTattoos"] = Permissions.NameRead,
-        ["FieldContactPersons"] = Permissions.NameRead,
-        ["ProtectionOrderParties"] = Permissions.NameRead,
-        ["PropertyInvolvements"] = Permissions.PropertyRead,
-        ["VehicleInvolvements"] = Permissions.VehicleRead,
-        ["VehiclePersonLinks"] = Permissions.VehicleRead,
-        ["FieldContactVehicles"] = Permissions.VehicleRead,
+        // The record's own words, and what was said of it at its review, its corrections and its closing.
+        ["ArrestAmendments"] = [], ["ArrestReviews"] = [], ["CallsForService"] = [], ["CitationCorrections"] = [], ["CitationOffenseDetails"] = [],
+        ["Citations"] = [], ["Cases"] = [], ["Incidents"] = [],
+        ["CaseActivities"] = [], ["CaseAssignments"] = [], ["CaseClosureRequests"] = [], ["CaseFilingChecklistAnswers"] = [], ["CaseFilings"] = [],
+        ["CaseStatusChanges"] = [], ["CaseTasks"] = [],
+        ["FieldContactActions"] = [], ["FieldContacts"] = [], ["FieldContactStopData"] = [],
+        ["IncidentAmendments"] = [], ["IncidentReopenRequests"] = [], ["IncidentReviews"] = [],
+        ["ProtectionOrderConditionLines"] = [], ["ProtectionOrderCustodyNotices"] = [], ["ProtectionOrderExpiryChanges"] = [],
+        ["ProtectionOrderModifications"] = [], ["ProtectionOrderRelatedOrders"] = [], ["ProtectionOrders"] = [],
+        ["ProtectionOrderServiceEntries"] = [], ["ProtectionOrderTerminations"] = [],
+        ["ReleaseRequestEntries"] = [], ["ReleaseRequests"] = [],
+        ["WarrantConfirmations"] = [], ["WarrantLocates"] = [], ["Warrants"] = [], ["WarrantSecondPartyChecks"] = [], ["WarrantServiceAttempts"] = [],
+        ["WarrantServices"] = [], ["WarrantStateFileEntries"] = [], ["WarrantStatusEntries"] = [], ["WarrantSubjectRelinks"] = [], ["WarrantValidations"] = [],
+        // What hangs on a report and has a read of its own.
+        ["Attachments"] = [Permissions.RecordsRead],
+        ["DigitalEvidenceReferences"] = [Permissions.RecordsRead],
+        ["Narratives"] = [Permissions.RecordsRead],
+        ["RecordRestrictionLedger"] = [Permissions.RecordsRead],
+        ["SupplementReviews"] = [Permissions.RecordsRead],
+        // The indexes.
+        ["FieldContactPersons"] = [Permissions.NameRead],
+        ["NameInvolvements"] = [Permissions.NameRead],
+        ["NameMergeEntries"] = [Permissions.NameRead],
+        ["NameMerges"] = [Permissions.NameRead],
+        ["NameProposedUpdates"] = [Permissions.NameRead],
+        ["Names"] = [Permissions.NameRead],
+        ["NameScarsMarksTattoos"] = [Permissions.NameRead],
+        ["PropertyInvolvements"] = [Permissions.PropertyRead],
+        ["FieldContactVehicles"] = [Permissions.VehicleRead],
+        ["VehicleInvolvements"] = [Permissions.VehicleRead],
+        // Evidence: a text of an item is for whoever sees the item too.
+        ["EvidenceCustodyEvents"] = [Permissions.EvidenceRead],
+        ["EvidenceDispositionDecisions"] = [Permissions.EvidenceRead],
+        ["EvidenceDispositionRequests"] = [Permissions.EvidenceRead],
+        ["EvidenceDispositionTerms"] = [Permissions.EvidenceRead],
+        ["EvidenceHoldReleases"] = [Permissions.EvidenceRead],
+        ["EvidenceHolds"] = [Permissions.EvidenceRead],
+        ["EvidenceInventories"] = [Permissions.EvidenceRead],
+        ["EvidenceItems"] = [Permissions.EvidenceRead],
+        ["EvidenceSignOffs"] = [Permissions.EvidenceRead],
+        // What is kept apart: where a protected person can be found, who is behind a pseudonym, what a caller told dispatch.
+        ["ProtectionOrderPlaces"] = [Permissions.ProtectionOrderConfidential],
+        ["VictimPseudonymDuties"] = [Permissions.RecordsPseudonym],
+        ["VictimPseudonyms"] = [Permissions.RecordsPseudonym],
+        ["CallRemarks"] = [Permissions.CallRemarks],
+        ["InterfaceRecordSources"] = [Permissions.InterfaceReview],
+        ["InterfaceSuggestions"] = [Permissions.InterfaceReview],
+        // The state's reports are cut by a rule of their own, and nobody reads their texts here.
+        ["NibrsReportStates"] = [Permissions.NibrsReport],
+        ["NibrsSubmissionItems"] = [Permissions.NibrsReport],
+        ["NibrsSubmissionResults"] = [Permissions.NibrsReport],
     };
 
     /// <summary>
@@ -286,8 +347,7 @@ public sealed class CourtOrderTextReading(
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         return texts.Select(t =>
             (t.Records.Count > 0 ? t.Records.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
-            && (!t.Store.StartsWith("Evidence", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.EvidenceRead))
-            && (!AsksAlso.TryGetValue(t.Store, out var also) || currentUser.HasPermission(also))
+            && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
             && pseudonyms.For(t.Records.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
     }
@@ -333,6 +393,8 @@ public sealed class CourtOrderTextReading(
         return table switch
         {
             "ReleaseRequests" => (await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(access).Where(r => ids.Contains(r.Id)).Select(r => r.Id)
+                .ToListAsync(cancellationToken)).ToHashSet(),
+            "EvidenceItems" => (await db.EvidenceItems.AsNoTracking().WhereVisibleTo(access).Where(i => ids.Contains(i.Id)).Select(i => i.Id)
                 .ToListAsync(cancellationToken)).ToHashSet(),
             "CallsForService" => (await db.CallsForService.AsNoTracking().WhereVisibleTo(access, db).Where(c => ids.Contains(c.Id)).Select(c => c.Id)
                 .ToListAsync(cancellationToken)).ToHashSet(),

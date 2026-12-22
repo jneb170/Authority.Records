@@ -63,7 +63,7 @@ public sealed class CourtOrderTextReviewConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Store).HasMaxLength(63).IsRequired();
         builder.Property(x => x.Field).HasMaxLength(63).IsRequired();
-        builder.Property(x => x.TextSha256).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.TextDigest).HasMaxLength(64).IsRequired();
         builder.Property(x => x.Decision).HasMaxLength(20).IsRequired();
         builder.Property(x => x.Spans).IsRequired();
         builder.HasOne<CourtOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Cascade);

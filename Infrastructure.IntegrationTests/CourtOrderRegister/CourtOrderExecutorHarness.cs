@@ -232,9 +232,9 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         {
             var spans = marked.SelectMany(m => PlacesOf(text.Text, m)).ToList();
             if (spans.Count > 0)
-                await Send(new RedactCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, spans));
+                await Send(new RedactCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion, spans));
             else
-                await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest));
+                await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
         }
     }
 

@@ -27,7 +27,7 @@ internal static class CourtOrderJournalForm
 
     /// <summary>A free text of the catalog, in a row with an id, with spans and a digest that can be read.</summary>
     private static bool IsText(CourtOrderTables tables, CourtOrderJournalText? text) =>
-        text is { Table: not null, Column: not null, Spans: not null, Sha256.Length: 64 }
+        text is { Table: not null, Column: not null, Spans: not null, Digest.Length: 64 }
         && Guid.TryParse(text.Id, out _)
         && tables.Find(text.Table) is { HasOwnId: true, IsAppendOnly: var fixedRows } table
         && (!fixedRows || text.Spans.Length == 0)

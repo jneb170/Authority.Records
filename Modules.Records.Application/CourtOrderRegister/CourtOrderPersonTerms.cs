@@ -19,16 +19,27 @@ internal sealed partial class CourtOrderPersonTerms
 
     private CourtOrderPersonTerms(StateProfile state) => _state = state;
 
-    /// <param name="access">Reads the person's own records to decide what to look for; nothing of them is shown.</param>
+    /// <summary>
+    /// Of the caller's own reading: the order's subject, and of the records on it only what they could open themselves, since a mark on a
+    /// number says whose it is. Without <c>name.read</c> that is the subject alone.
+    /// </summary>
+    /// <param name="readable">The records the order removes that the caller may open.</param>
+    /// <param name="personNames">For each line, the name records of its person.</param>
     public static async Task<CourtOrderPersonTerms> ReadAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<Guid> personNames, StateProfile state, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyList<CourtOrderRemovedRecord> readable, ILookup<Guid, Guid> personNames,
+        StateProfile state, CancellationToken cancellationToken)
     {
         var terms = new CourtOrderPersonTerms(state);
         terms.AddSubject(order.SubjectName);
         terms.AddBirth(order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue));
 
-        List<Guid> Of(string type) => order.ScopeLines.Where(l => l.RecordType == type && l.Disposition == CourtOrders.Remove).Select(l => l.RecordId).ToList();
-        var (names, _) = await ReleaseDecideReads.NamesAsync(db, access, personNames.Concat(Of(CourtOrders.NameRecord)).Distinct().ToList(), cancellationToken);
+        if (!access.CanReadNames)
+            return terms;
+
+        List<Guid> Of(string type) => readable.Where(r => r.RecordType == type).Select(r => r.RecordId).ToList();
+        var theirs = await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.NameRecord,
+            readable.SelectMany(r => personNames[r.LineId]).Concat(Of(CourtOrders.NameRecord)).Distinct().ToList(), cancellationToken);
+        var (names, _) = await ReleaseDecideReads.NamesAsync(db, access, theirs.ToList(), cancellationToken);
         foreach (var name in names.Values)
         {
             terms.AddName(name.LastOrBusinessName, name.FirstName, name.MiddleName);

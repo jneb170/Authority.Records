@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
@@ -64,10 +65,10 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
 
     private async Task RedactAsync(Guid orderId, CourtOrderTextDto text, params string[] words) =>
         await Send(new RedactCourtOrderTextCommand(
-            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, words.SelectMany(w => PlacesOf(text.Text, w)).ToList()));
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion, words.SelectMany(w => PlacesOf(text.Text, w)).ToList()));
 
     private async Task ConfirmTextAsync(Guid orderId, CourtOrderTextDto text) =>
-        await Send(new ConfirmCourtOrderTextCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest));
+        await Send(new ConfirmCourtOrderTextCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
 
     private static async Task RefusedAsync(string code, Func<Task> act) => Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(act)).Code);
 
@@ -189,9 +190,113 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER"], Marked(content));
         Assert.Empty(Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Title")));
 
-        // A mark says that a word is this person's: a clerk who may not read name records is shown the text without one.
+        // A mark on a number or another name says that it is this person's: a clerk who may not read name records is shown what the order itself
+        // says of them, and no more.
         ActWith(Clerk.Where(p => p != Permissions.NameRead).ToHashSet());
-        Assert.All((await TextsAsync(orderId)).Texts, t => Assert.Empty(t.Suggested));
+        content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
+        Assert.Equal(["Quillfeather", "QUILLFEATHER"], Marked(content).Except(["04/12/1990"]));
+    }
+
+    /// <summary>What only a record the clerk cannot open says of the person is not given away by a mark on a report they can.</summary>
+    [Fact]
+    public async Task A_mark_says_nothing_of_a_record_the_clerk_may_not_open()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather, whom some call Odo Larkspur, ran.");
+        var other = await ArrestAsync("AR-26-CO2", "Larkspur", "Odo");
+        await WithoutTextAsync(other.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.ArrestRecord, other.ArrestId));
+        Assert.Equal(["Quillfeather", "Odo Larkspur"], Marked(await OnlyTextAsync(orderId)));
+
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, other.ArrestId, RestrictionCategories.Sensitive, "Officer involved."));
+        ActAs(UserB, AgencyA);
+        ActWith(Clerk.Where(p => p != Permissions.RestrictedSensitive).ToHashSet());
+        Assert.Equal(["Quillfeather"], Marked((await TextsAsync(orderId)).Texts.Single(t => t.Records.Contains(new CourtOrderTextRecordDto("Incidents", r.IncidentId)))));
+    }
+
+    /// <summary>Two people read the same order: the second is told that the first has decided, and does not undo it unseen.</summary>
+    [Fact]
+    public async Task A_decision_replaces_only_the_one_that_was_seen()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather ran.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var both = await OnlyTextAsync(orderId);
+        Assert.Null(both.DecisionVersion);
+        async Task<byte[]> OrderVersionAsync()
+        {
+            await using var db = CreateDb();
+            return await db.CourtOrders.Where(o => o.Id == orderId).Select(o => o.RowVersion).SingleAsync();
+        }
+        var version = await OrderVersionAsync();
+        await RedactAsync(orderId, both, "Quillfeather");
+        // Whoever is carrying the order out at that moment read another version of it, and is refused.
+        Assert.NotEqual(version, await OrderVersionAsync());
+
+        ActAs(UserB, AgencyA);
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => ConfirmTextAsync(orderId, both));
+        var seen = await OnlyTextAsync(orderId);
+        Assert.Equal((CourtOrderTexts.Redact, (Guid?)UserA), (seen.Decision, seen.ReviewedByUserId));
+        await ConfirmTextAsync(orderId, seen);
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => RedactAsync(orderId, seen, "Quillfeather"));
+        Assert.Equal((CourtOrderTexts.NoReference, (Guid?)UserB), ((await OnlyTextAsync(orderId)).Decision, (await OnlyTextAsync(orderId)).ReviewedByUserId));
+    }
+
+    /// <summary>A case says how its incident's description begins, so it is written again when that is redacted, though nothing joins it to the arrest.</summary>
+    [Fact]
+    public async Task What_is_taken_out_of_a_report_is_gone_from_its_case()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "The heron man ran.");
+        var caseId = await Send(new OpenCaseCommand(r.IncidentId));
+        await DeliverOutboxAsync();
+        await using (var db = CreateDb())
+            Assert.Equal("The heron man ran.", await db.CaseReadModels.Where(c => c.Id == caseId).Select(c => c.IncidentSummary).SingleAsync());
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        await CarryOutAsync(orderId);
+
+        Assert.DoesNotContain("CaseReadModels.IncidentSummary", await TracesAsync(["heron man"]));
+        await using var after = CreateDb();
+        Assert.Equal("[redacted] ran.", await after.CaseReadModels.Where(c => c.Id == caseId).Select(c => c.IncidentSummary).SingleAsync());
+    }
+
+    /// <summary>What was given out before, and what dispatch sent, still say it as it was: the order says that it found them and did not clear them.</summary>
+    [Fact]
+    public async Task What_still_says_the_text_as_it_was_is_counted_as_not_cleared()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "The heron man ran.");
+        var copy = await DraftReleaseCopyAsync(r.IncidentId, key => !key.StartsWith("arrest", StringComparison.Ordinal));
+        await IssueReleaseCopyAsync(copy);
+        var (call, message) = await CallAsync(r.IncidentId, "The heron man is on the roof.");
+        await PlantAsync("InterfaceMessages", ("Id", message));
+        await PlantAsync("InterfaceMessageContents", ("MessageId", message));
+        await PlantAsync("InterfaceMessageRecords", ("MessageId", message), ("RecordType", InterfaceMessageRecord.CallForServiceType), ("RecordId", call));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync());
+        Assert.Equal((1, 0), await CountAsync(orderId, "ReleaseCopyFiles"));
+        Assert.Equal((1, 0), await CountAsync(orderId, "InterfaceMessageContents"));
+    }
+
+    /// <summary>Where a protected person can be found is read under a permission of its own, here as anywhere.</summary>
+    [Fact]
+    public async Task A_text_kept_apart_asks_for_its_own_permission()
+    {
+        var r = await WithoutTextArrestAsync();
+        var order = await PlantAsync("ProtectionOrders", ("RecordNumber", 9001L), ("ArrestId", r.ArrestId));
+        await PlantAsync("ProtectionOrderPlaces", ("ProtectionOrderId", order), ("Description", "The shelter on Elm Street."));
+        await PlantAsync("ProtectionOrderConditionLines", ("ProtectionOrderId", order), ("Details", "Stay away."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal(["ProtectionOrderConditionLines", "ProtectionOrderPlaces"], (await TextsAsync(orderId)).Texts.Select(t => t.Store));
+
+        ActWith(Clerk.Where(p => p != Permissions.ProtectionOrderConfidential).ToHashSet());
+        var review = await TextsAsync(orderId);
+        Assert.Equal(("ProtectionOrderConditionLines", 1), (Assert.Single(review.Texts).Store, review.HiddenUnread));
     }
 
     [Fact]
@@ -266,7 +371,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Null((await OnlyTextAsync(orderId)).Decision);
         await WaitsForAsync(orderId, "Line 1: 1.");
         await RefusedAsync("court-order.scope.stale", () =>
-            Send(new ConfirmCourtOrderTextCommand(orderId, shown.ScopeVersion, shown.Texts[0].ItemId, shown.Texts[0].Digest)));
+            Send(new ConfirmCourtOrderTextCommand(orderId, shown.ScopeVersion, shown.Texts[0].ItemId, shown.Texts[0].Digest, null)));
         await ConfirmTextAsync(orderId, await OnlyTextAsync(orderId));
         await CarryOutAsync(orderId);
     }
@@ -283,9 +388,9 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await RefusedAsync(CourtOrderTexts.InvalidCode, () => ConfirmTextAsync(
             orderId, text with { ItemId = CourtOrderTextReview.IdOf(orderId, "Incidents", other.IncidentId, "Description") }));
         await RefusedAsync(CourtOrderTexts.InvalidCode, async () => await Send(new RedactCourtOrderTextCommand(
-            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, [new CourtOrderTextSpan(0, 5000)])));
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, null, [new CourtOrderTextSpan(0, 5000)])));
         await RefusedAsync(CourtOrderTexts.InvalidCode, async () => await Send(new DeleteCourtOrderTextRequestCommand(
-            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest)));
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, null)));
         await using var db = CreateDb();
         Assert.Empty(await db.CourtOrderTextReviews.ToListAsync());
 
@@ -305,7 +410,8 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
             await db.AuditLogReadModels.ExecuteDeleteAsync();
         var text = await OnlyTextAsync(orderId);
         await RedactAsync(orderId, text, "Quillfeather");
-        await ConfirmTextAsync(orderId, text);
+        var decided = await OnlyTextAsync(orderId);
+        await ConfirmTextAsync(orderId, decided);
 
         await using var after = CreateDb();
         var rows = await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
@@ -314,7 +420,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Contains(rows, x => x.RequestName == nameof(ConfirmCourtOrderTextCommand));
         Assert.All(rows, x => Assert.Equal([orderId], Named(x)));
         var said = JsonSerializer.Serialize(rows);
-        Assert.All((string[])[r.IncidentId.ToString(), r.ArrestId.ToString(), text.ItemId.ToString(), text.Digest, "Quillfeather"],
+        Assert.All((string[])[r.IncidentId.ToString(), r.ArrestId.ToString(), text.ItemId.ToString(), text.Digest, decided.DecisionVersion.ToString()!, "Quillfeather"],
             s => Assert.DoesNotContain(s, said, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -405,11 +511,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
     public async Task A_calls_remarks_are_opened_redacted_and_kept_under_the_key_again()
     {
         var r = await WithoutTextArrestAsync();
-        var call = await PlantAsync("CallsForService", ("CallNumber", "K-1"));
-        await PlantAsync("CallIncidentLinks", ("CallId", call), ("IncidentId", r.IncidentId));
-        var context = CallRemarks.ProtectionContext(call);
-        await PlantAsync("CallRemarks", ("CallId", call), ("Protected", await _keys.Protector.ProtectAsync(
-            new CallRemarksContent("Benedek Bystander", null, null, "Quillfeather is on the roof.").ToJson(), context, CancellationToken.None)));
+        var context = CallRemarks.ProtectionContext((await CallAsync(r.IncidentId, "Quillfeather is on the roof.")).Call);
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
 
         ActWith(Clerk.Where(p => p != Permissions.CallRemarks).ToHashSet());
@@ -420,6 +522,10 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         // Its own marks around it must stay: without them nothing could open it again.
         await RefusedAsync(CourtOrderTexts.InvalidCode, () => RedactAsync(orderId, text, "\"Quillfeather"));
         await RedactAsync(orderId, text, "Quillfeather");
+        // A plain digest of what a caller said can be guessed at by whoever has the database and not the key.
+        var plain = CourtOrderTexts.Digest(text.Text);
+        Assert.NotEqual(plain, text.Digest, StringComparer.OrdinalIgnoreCase);
+        Assert.Empty(await TracesAsync([plain, plain.ToLowerInvariant()]));
         await CarryOutAsync(orderId);
 
         await using var db = CreateDb();
@@ -427,6 +533,19 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.DoesNotContain("roof", System.Text.Encoding.UTF8.GetString(stored), StringComparison.Ordinal);
         var kept = CallRemarksContent.FromJson(await _keys.Protector.RevealAsync(stored, context, CancellationToken.None));
         Assert.Equal(new CallRemarksContent("Benedek Bystander", null, null, "[redacted] is on the roof."), kept);
+        await using var accounts = CreateAccountsDb();
+        var left = CourtOrderTexts.Digest(System.Text.Encoding.UTF8.GetString(kept.ToJson()));
+        Assert.All(await accounts.CourtOrderJournalEntries.ToListAsync(), e => Assert.DoesNotContain(left, e.Content, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A call of the incident, with what its caller said, and the id of a message it could have come in.</summary>
+    private async Task<(Guid Call, Guid Message)> CallAsync(Guid incidentId, string remarks)
+    {
+        var call = await PlantAsync("CallsForService", ("CallNumber", "K-1"));
+        await PlantAsync("CallIncidentLinks", ("CallId", call), ("IncidentId", incidentId));
+        await PlantAsync("CallRemarks", ("CallId", call), ("Protected", await _keys.Protector.ProtectAsync(
+            new CallRemarksContent("Benedek Bystander", null, null, remarks).ToJson(), CallRemarks.ProtectionContext(call), CancellationToken.None)));
+        return (call, Guid.NewGuid());
     }
 
     private async Task<Guid> RequestAsync(string requester, params Guid[] incidents) =>
@@ -434,7 +553,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
             DateTime.UtcNow.AddMinutes(-5), IncidentIds: incidents))).Id;
 
     private async Task DeleteRequestAsync(Guid orderId, CourtOrderTextDto text) =>
-        await Send(new DeleteCourtOrderTextRequestCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest));
+        await Send(new DeleteCourtOrderTextRequestCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
 
     [Theory]
     [InlineData("Marlowe Quillfeather")]
@@ -448,7 +567,12 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal(("ReleaseRequests", "Description", true), (text.Store, text.Field, text.CanDeleteRequest));
 
         await DeleteRequestAsync(orderId, text);
-        Assert.Empty((await TextsAsync(orderId)).Texts); // it is among what goes now
+        // Somebody can still say otherwise.
+        var decided = await OnlyTextAsync(orderId);
+        Assert.Equal((text.ItemId, (string?)CourtOrderTexts.DeleteRequest, true), (decided.ItemId, decided.Decision, decided.CanDeleteRequest));
+        await ConfirmTextAsync(orderId, decided);
+        Assert.Equal(CourtOrderTexts.NoReference, (await OnlyTextAsync(orderId)).Decision);
+        await DeleteRequestAsync(orderId, await OnlyTextAsync(orderId));
         await CarryOutAsync(orderId);
 
         Assert.Empty(await TracesAsync([request], MayNameIt));
@@ -474,6 +598,27 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using var db = CreateDb();
         Assert.Equal(1, await db.ReleaseRequests.CountAsync());
         Assert.False(await db.ReleaseRequests.SelectMany(x => x.RecordLinks).AnyAsync());
+    }
+
+    /// <summary>A clerk corrects who made the request after somebody decided that the person did.</summary>
+    [Fact]
+    public async Task A_request_that_turns_out_to_be_somebody_elses_is_not_deleted()
+    {
+        var r = await WithoutTextArrestAsync();
+        await RequestAsync("Marlowe Quillfeather", r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        await DeleteRequestAsync(orderId, await OnlyTextAsync(orderId));
+        await using (var db = CreateDb())
+            await db.ReleaseRequests.ExecuteUpdateAsync(s => s.SetProperty(x => x.RequesterName, "Aaron Quillfeather"));
+
+        await WaitsForAsync(orderId, "Line 1: 1.");
+        var text = await OnlyTextAsync(orderId);
+        Assert.Null(text.Decision);
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => DeleteRequestAsync(orderId, text));
+        await ConfirmTextAsync(orderId, text);
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.Equal("Aaron Quillfeather", await after.ReleaseRequests.Select(x => x.RequesterName).SingleAsync());
     }
 
     [Fact]

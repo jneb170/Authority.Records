@@ -43,6 +43,12 @@ public static class CourtOrderTexts
     public static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     /// <summary>
+    /// What a decision to delete a records request is about: who made it, and what they asked. Somebody else's name on it since makes it
+    /// another request.
+    /// </summary>
+    public static string DigestOfRequest(string requesterName, string description) => Digest($"{requesterName}\n{description}");
+
+    /// <summary>
     /// The spans in order, those that touch or overlap made one, and none that cuts a character in two. Refused when there is none, or
     /// one that is not inside the text.
     /// </summary>

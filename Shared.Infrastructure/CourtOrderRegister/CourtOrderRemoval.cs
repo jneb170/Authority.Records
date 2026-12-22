@@ -102,10 +102,11 @@ internal sealed partial class CourtOrderRemoval(
             var emptied = await EmptyPointersAsync(cancellationToken);
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
-            _survivors = SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value))).ToList());
+            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value))).ToList()), cancellationToken);
             await CourtOrderGather.TakeMessagesAsync(
                 _tables, _taken, _changedByText.GroupBy(c => c.Key.Id).ToDictionary(g => g.Key, g => g.First().Value), cancellationToken);
             await CountNotClearedAsync(cancellationToken);
+            await CountCopiesOfTextsAsync(cancellationToken);
             _restricted = await RestrictedAsync(_lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }
@@ -385,6 +386,13 @@ internal sealed partial class CourtOrderRemoval(
         return new CourtOrderSurvivors(
             Of("Incidents").Union(_incidents.Keys).Union(_reported).ToList(), Of("Arrests"), Of("Citations"), Of("Cases"), Of("Names"), Of("Vehicles"),
             Of("FieldContacts"), Of("Narratives"));
+    }
+
+    /// <summary>The cases of a surviving incident with it: a case's read model says the start of the incident's description.</summary>
+    private async Task<CourtOrderSurvivors> WithCasesAsync(CourtOrderSurvivors survivors, CancellationToken cancellationToken)
+    {
+        var cases = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => survivors.Incidents.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken);
+        return survivors with { Cases = survivors.Cases.Union(cases.Where(id => !_taken.Has("Cases", id))).ToList() };
     }
 
     /// <summary>
