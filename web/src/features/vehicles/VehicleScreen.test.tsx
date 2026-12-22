@@ -4,7 +4,7 @@
 // offered only under the lock; the people section is withheld without name.read; the reports name what is withheld.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
@@ -97,6 +97,14 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -196,6 +204,28 @@ describe('VehicleScreen', () => {
     expect(screen.getByText('ABC1234 (Texas)')).toBeInTheDocument();
     expect(await screen.findByText(/Stolen, Arlington PD/)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
+    record = base;
+    show();
+    const files = await screen.findByRole('region', { name: 'Attachments' });
+    expect(files).toHaveTextContent(`Files of vehicles ${base.id}, changeable`);
+    cleanup();
+    record = { ...base, isLocked: true, lockedByUserId: 'someone-else' } as Vehicle;
+    show();
+    expect(await screen.findByText(/^Files of vehicles .*, read only$/)).toBeInTheDocument();
+    cleanup();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      record = base;
+      show();
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('offers plates and person links only under the lock', async () => {

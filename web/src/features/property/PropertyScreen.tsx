@@ -14,9 +14,11 @@ import { api, unwrap } from '../../api/client';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -433,6 +435,23 @@ function PropertyEditor({
           <CrossReferences id={item.id} />
           {/* The reports query needs records.read as well; without it the list is withheld, not shown empty. */}
           {canReadNames && <Reports id={item.id} />}
+          {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+          {canReadNames && (
+            <section className={styles.card} aria-labelledby="property-attachments">
+              <h2 id="property-attachments" tabIndex={-1} className={styles.cardTitle}>
+                Attachments
+              </h2>
+              <AttachmentsSection
+                owner={indexAttachmentOwner('property', item.id, user, {
+                  heldByOther,
+                  onActivity: () => lock.noteActivity(),
+                })}
+                user={user}
+                settings={settings}
+                headingId="property-attachments"
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.side} aria-label="About this record">

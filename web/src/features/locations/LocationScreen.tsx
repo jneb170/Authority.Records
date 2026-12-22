@@ -14,10 +14,12 @@ import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -479,6 +481,27 @@ function LocationEditor({
           )}
         </aside>
       </div>
+
+      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+      {canReadNames && (
+        <section className={styles.card} aria-labelledby="location-attachments">
+          <h2 id="location-attachments" tabIndex={-1} className={styles.cardTitle}>
+            Attachments
+          </h2>
+          {/* Keyed: this editor is not remounted for another location, and an open upload must not follow to it. */}
+          <AttachmentsSection
+            key={location.id}
+            owner={indexAttachmentOwner('locations', location.id, user, {
+              heldByOther,
+              onActivity: () => lock.noteActivity(),
+              enabled: unlessDeleted(location.id),
+            })}
+            user={user}
+            settings={settings}
+            headingId="location-attachments"
+          />
+        </section>
+      )}
 
       {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
       {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
