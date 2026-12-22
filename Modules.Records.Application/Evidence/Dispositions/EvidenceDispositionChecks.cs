@@ -49,6 +49,7 @@ internal sealed class EvidenceDispositionChecks
             return new EvidenceDispositionChecks(new Dictionary<Guid, EvidenceDispositionFacts>(), new Dictionary<Guid, EvidenceItemPeople>());
 
         var signOffs = EvidenceDispositionSignOffs.FromSetting(settings.Effective(ConfigurationKeys.EvidenceDispositionSignOffs));
+        var laws = settings.EvidenceDispositionLaws;
         var eligibility = await EvidenceEligibility.ReadAsync(db, timeZones, agencyId, cancellationToken);
         var standings = await eligibility.StandingsAsync(items, cancellationToken);
         var holds = await EvidenceHoldFacts.ForItemsAsync(db, items, cancellationToken);
@@ -74,7 +75,8 @@ internal sealed class EvidenceDispositionChecks
                 EverHeldAsEvidence: i.CustodyReason == EvidenceCustodyReason.Evidence
                     || chains[i.Id].Any(e => e.OldCustodyReason == EvidenceCustodyReason.Evidence),
                 (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(h.Reason, h.IsDerived, h.CourtOrderId)).ToList(),
-                standings[i.Id], eligibility.TakenInOn(i), eligibility.Floors, signOffs, eligibility.Today)),
+                standings[i.Id], eligibility.TakenInOn(i), eligibility.Floors, signOffs, eligibility.Today,
+                i.CustodyReason, i.SeizureBasis, laws)),
             items.ToDictionary(i => i.Id, i => new EvidenceItemPeople(
                 EvidenceSeparation.HandledBy(chains[i.Id]), signedOff[i.Id].ToHashSet(), releasedBy[i.Id].ToHashSet())));
     }

@@ -118,6 +118,7 @@ public sealed record DecideEvidenceDispositionCommand(
 /// <param name="WitnessUserId">For a destruction: the second person who watched it, needed unless the agency's
 /// <c>EvidenceDestructionWitness</c> says otherwise.</param>
 /// <param name="Receipt">For an item that goes to an outside party: who took it for them. Left out for one already with the party.</param>
+/// <param name="Attestations">What the state's law has whoever does it say is so (<see cref="EvidenceDispositionItemDto.AttestationsNeeded"/>).</param>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change)]
 public sealed record CarryOutEvidenceDispositionCommand(
@@ -125,7 +126,8 @@ public sealed record CarryOutEvidenceDispositionCommand(
     Guid? WitnessUserId = null,
     [property: AuditRedact(AuditMask.Omit)] EvidencePartyReceipt? Receipt = null,
     DateTime? OccurredAtUtc = null,
-    [property: AuditRedact(AuditMask.Omit)] string? Reason = null) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
+    [property: AuditRedact(AuditMask.Omit)] string? Reason = null,
+    IReadOnlyList<EvidenceAttestation>? Attestations = null) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
 {
     /// <summary>The most items one act carries out: each is a custody act (D9).</summary>
     public const int MaxItems = RecordCustodyEventsCommand.MaxItems;
@@ -271,6 +273,7 @@ public sealed class CarryOutEvidenceDispositionValidator : AbstractValidator<Car
         RuleFor(c => c.ItemIds).Must(ids => ids is { Count: > 0 and <= CarryOutEvidenceDispositionCommand.MaxItems })
             .WithMessage($"Name 1 to {CarryOutEvidenceDispositionCommand.MaxItems} items.");
         RuleForEach(c => c.ItemIds).NotEmpty();
+        RuleForEach(c => c.Attestations).IsInEnum();
         RuleFor(c => c.WitnessUserId).NotEqual(Guid.Empty).WithMessage("Name the witness.");
         RuleFor(c => c.Receipt!.PersonName).NotEmpty().When(c => c.Receipt?.PersonNumber is not null)
             .WithMessage("Name the person the number is of.");
@@ -315,10 +318,10 @@ internal static class EvidenceDispositionBatch
             refusals.Add(new EvidenceBatchRefusal(item.TagNumber, AlreadyRequestedCode, $"The item is already on disposition request {open[item.Id]}."));
     }
 
-    /// <summary>A kind the agency cannot use yet is refused before anything else is asked.</summary>
-    public static void RequireAvailable(EvidenceDispositionKind kind, AgencySettings settings)
+    /// <summary>A kind that is not offered yet is refused before anything else is asked.</summary>
+    public static void RequireAvailable(EvidenceDispositionKind kind)
     {
-        if (EvidenceDispositionRules.NotAvailable(kind, settings.EvidenceStates) is { } problem)
+        if (EvidenceDispositionRules.NotAvailable(kind) is { } problem)
             throw new DomainException(problem.Code, problem.Message);
     }
 }
@@ -334,10 +337,10 @@ public sealed class RequestEvidenceDispositionHandler(
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(request.Kind, settings);
+        EvidenceDispositionBatch.RequireAvailable(request.Kind);
         var now = DateTime.UtcNow;
         var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
-        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, agencyId, request.Kind, request.Terms, null, today, cancellationToken);
+        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, settings, agencyId, request.Kind, request.Terms, null, today, cancellationToken);
 
         var (items, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, items, cancellationToken);
@@ -370,10 +373,10 @@ public sealed class ChangeDispositionRequestHandler(
         access.RequireNoneAwaitWitness();
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(disposition.Kind, settings);
+        EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
         var now = DateTime.UtcNow;
         var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
-        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, agencyId, disposition.Kind, request.Terms, disposition.Terms, today, cancellationToken);
+        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, settings, agencyId, disposition.Kind, request.Terms, disposition.Terms, today, cancellationToken);
 
         var (added, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.AddItemIds, request.AddTags, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, added, cancellationToken);
@@ -531,7 +534,10 @@ public sealed class RecordProsecutorSignOffHandler(
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         DateOnly DateOf(DateTime atUtc) => EvidenceItemRules.AgencyDate(timeZones, agencyId, atUtc);
         if (request.Prosecutor.Problem(DateOf(DateTime.UtcNow)) is { } problem)
-            throw new ValidationException([new FluentValidation.Results.ValidationFailure($"{nameof(request.Prosecutor)}.{problem.Field}", problem.Message)]);
+            throw new ValidationException([new ValidationFailure($"{nameof(request.Prosecutor)}.{problem.Field}", problem.Message)]);
+        if (request.Prosecutor.AttestsGround && (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EvidenceDispositionLaws.Count == 0)
+            throw new ValidationException([new ValidationFailure($"{nameof(request.Prosecutor)}.{nameof(request.Prosecutor.AttestsGround)}",
+                "The law of the agency's state asks nothing more of the prosecutor's document.")]);
         var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         var refusals = new List<EvidenceBatchRefusal>();
@@ -561,7 +567,7 @@ public sealed class DecideEvidenceDispositionHandler(
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         if (request.Approve)
-            EvidenceDispositionBatch.RequireAvailable(disposition.Kind, settings);
+            EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
 
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
@@ -606,10 +612,12 @@ public sealed class CarryOutEvidenceDispositionHandler(
         access.RequireSeesAll();
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(disposition.Kind, settings);
+        EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
         RequireFields(request, disposition.Kind, EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness)));
 
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
+        var doneAt = act.OccurredAtUtc ?? act.NowUtc;
+        var doneOn = EvidenceItemRules.AgencyDate(timeZones, agencyId, doneAt);
         var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
         var witness = request.WitnessUserId is { } witnessId
             ? await people.NamedAsync(witnessId, EvidenceNamedRole.Witness, actor.UserId, cancellationToken)
@@ -620,11 +628,16 @@ public sealed class CarryOutEvidenceDispositionHandler(
         // After the items, which were read tracked: a hold that starts from here on moves an item's token, and the save below fails. And before
         // the act, which puts whoever carries the item out in its chain.
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
+        var verdicts = items.ToDictionary(i => i.Id, i => checks.Verdict(i.Id, disposition.Kind, disposition.Terms));
+        var attested = request.Attestations ?? [];
+        // Only what the law asks of an item is said of it, and nothing it asks of none of them is silently dropped.
+        if (refusals.Count == 0 && attested.Except(verdicts.Values.SelectMany(v => v.Attestations)).Any())
+            throw new ValidationException([new ValidationFailure(nameof(request.Attestations), "The law asks for no such confirmation of these items.")]);
         var acts = new List<EvidenceCarriedOut>();
         foreach (var item in items)
         {
-            var (verdict, handled) = (checks.Verdict(item.Id, disposition.Kind, disposition.Terms), checks.People[item.Id]);
-            var problems = disposition.CarryOutProblems(item.Id, actor.UserId, witness?.UserId, act.OccurredAtUtc ?? act.NowUtc, verdict, handled);
+            var (verdict, handled) = (verdicts[item.Id], checks.People[item.Id]);
+            var problems = disposition.CarryOutProblems(item.Id, new EvidenceCarryOutAct(actor.UserId, witness?.UserId, doneAt, doneOn, attested), verdict, handled);
             if (problems.Count > 0)
             {
                 refusals.Refuse(item, problems);
@@ -635,7 +648,8 @@ public sealed class CarryOutEvidenceDispositionHandler(
                 if (witness is not null)
                     await people.EnsureCanSeeAsync(witness, EvidenceNamedRole.Witness, item.OwnerId, cancellationToken);
                 acts.Add(new EvidenceCarriedOut(
-                    item.CarryOut(disposition.Id, disposition.Kind, disposition.Terms, request.Receipt, witness, act), null, verdict, handled));
+                    item.CarryOut(disposition.Id, disposition.Kind, disposition.Terms, request.Receipt, witness, act, [.. verdict.Attestations]),
+                    null, verdict, handled, doneOn));
             }
             catch (DomainException refusal)
             {
@@ -679,10 +693,12 @@ internal sealed class EvidenceDestructionConfirmation
     private readonly EvidenceDispositionRequest _request;
     private readonly EvidenceDispositionVerdict _verdict;
     private readonly EvidenceItemPeople _people;
+    private readonly DateOnly _doneOn;
     private readonly bool _orderUnseen;
 
-    private EvidenceDestructionConfirmation(EvidenceDispositionRequest request, EvidenceDispositionVerdict verdict, EvidenceItemPeople people, bool orderUnseen)
-        => (_request, _verdict, _people, _orderUnseen) = (request, verdict, people, orderUnseen);
+    private EvidenceDestructionConfirmation(
+        EvidenceDispositionRequest request, EvidenceDispositionVerdict verdict, EvidenceItemPeople people, DateOnly doneOn, bool orderUnseen)
+        => (_request, _verdict, _people, _doneOn, _orderUnseen) = (request, verdict, people, doneOn, orderUnseen);
 
     /// <summary>Reads what the confirmation is checked with. Before the confirmation is recorded: it is judged by what was so until then.</summary>
     /// <param name="item">The item, read tracked before this (<see cref="EvidenceDispositionChecks"/>).</param>
@@ -693,9 +709,10 @@ internal sealed class EvidenceDestructionConfirmation
         var request = await EvidenceDispositionAccess.LoadAsync(db, agencyId, destruction.DispositionRequestId ?? Guid.Empty, cancellationToken)
             ?? throw new InvalidOperationException(EvidenceDispositionAccess.NotFoundMessage);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(request.Kind, settings);
+        EvidenceDispositionBatch.RequireAvailable(request.Kind);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
+            EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),
             orderUnseen: request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders);
     }
 
@@ -703,13 +720,13 @@ internal sealed class EvidenceDestructionConfirmation
     public void CarryOut(EvidenceCustodyEvent destruction, EvidenceCustodyEvent confirmation, DateTime nowUtc)
     {
         _request.RequireOpen();
-        var problems = _request.CarryOutProblems(destruction.EvidenceItemId, destruction.RecordedByUserId, destruction.WitnessUserId,
-            destruction.OccurredAtUtc, _verdict, _people);
+        var carriedOut = new EvidenceCarriedOut(destruction, confirmation, _verdict, _people, _doneOn);
+        var problems = _request.CarryOutProblems(destruction.EvidenceItemId, carriedOut.Asked, _verdict, _people);
         // What is wrong with an order is for those who may know that there is one.
         if (_orderUnseen && problems.Any(p => p.Code == EvidenceDispositionCodes.Order))
             throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         if (problems.Count > 0)
             throw new DomainException(problems[0].Code, string.Join(" ", problems.Select(p => p.Message)));
-        _request.CarryOut(null, [new EvidenceCarriedOut(destruction, confirmation, _verdict, _people)], nowUtc);
+        _request.CarryOut(null, [carriedOut], nowUtc);
     }
 }

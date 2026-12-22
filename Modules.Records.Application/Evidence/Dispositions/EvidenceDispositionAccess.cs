@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -153,14 +154,17 @@ internal static class EvidenceDispositionTermsCheck
 {
     /// <summary>
     /// <paramref name="terms"/> as they may be saved, or a refusal: complete for the kind, naming values of the agency's lists and an order of
-    /// the register the caller may open. A kept item with no day given is looked at again in a year (the owner, 6 December 2026).
+    /// the register the caller may open. A kept item with no day given is looked at again in a year (the owner, 6 December 2026). What only a
+    /// state's law asks for is taken only from an agency such a law applies to.
     /// </summary>
     /// <param name="current">The terms they replace: a value switched off since may stay.</param>
-    public static async Task<EvidenceDispositionTerms> CheckedAsync(IApplicationDbContext db, Guid agencyId, EvidenceDispositionKind kind,
+    public static async Task<EvidenceDispositionTerms> CheckedAsync(IApplicationDbContext db, AgencySettings settings, Guid agencyId, EvidenceDispositionKind kind,
         EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, DateOnly today, CancellationToken cancellationToken)
     {
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn is null)
             terms = terms with { ReviewOn = today.AddYears(1) };
+        if (terms.State is { IsEmpty: false } && settings.EvidenceDispositionLaws.Count == 0)
+            throw new ValidationException([new ValidationFailure($"Terms.{nameof(terms.State)}", "The law of the agency's state asks for none of this.")]);
         if (terms.ProblemFor(kind, today) is { } problem)
             throw new ValidationException([new ValidationFailure($"Terms.{problem.Term}", problem.Message)]);
 

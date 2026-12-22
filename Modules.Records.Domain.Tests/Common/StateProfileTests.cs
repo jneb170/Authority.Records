@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Domain.Tests.Common;
 
@@ -124,7 +125,7 @@ public class StateProfileTests
     [Fact]
     public void Texas_records_why_a_firearm_was_seized_and_the_pawnshop_flag_and_another_or_an_unknown_state_neither()
     {
-        // Roadmap 1.11 PR 3a, D2: the intake fields PR 3b enforces and PR 5b hangs the Texas disposal rules on.
+        // Roadmap 1.11 PR 3a, D2: the intake fields PR 3b enforces and PR 5b-1 hangs the Texas disposal rules on.
         Assert.Equal(
             [EvidenceSeizureBasis.WeaponOffense, EvidenceSeizureBasis.EmergencyDetention, EvidenceSeizureBasis.Other],
             StateProfile.Texas.EvidenceSeizureBases);
@@ -135,5 +136,26 @@ public class StateProfileTests
             Assert.Empty(other.EvidenceSeizureBases);
             Assert.False(other.RecordsEvidencePawnshopFlag);
         }
+    }
+
+    /// <summary>Roadmap 1.11 PR 5b-1, D18: each number as the statute has it, with its article (the law table of the specification).</summary>
+    [Fact]
+    public void Texas_has_its_law_on_the_disposal_of_evidence_and_another_or_an_unknown_state_none()
+    {
+        var law = StateProfile.Texas.EvidenceDispositionLaw!;
+        Assert.Equal(("Code of Criminal Procedure art. 18.18", "Health and Safety Code sec. 481.159", "Code of Criminal Procedure art. 18.19"),
+            (law.ContrabandAuthority, law.DrugAuthority, law.OffenseWeaponAuthority));
+        Assert.Equal(("Code of Criminal Procedure art. 18.191(h)", 121), (law.DetentionFirearmAuthority, law.DetentionFirearmSaleDays));
+        Assert.Equal(new EvidenceUnclaimedPropertyLaw("Code of Criminal Procedure art. 18.17", 30, 90, 31, 14, 500m, new DateOnly(2025, 9, 1)), law.Unclaimed);
+        Assert.Equal(new EvidenceBiologicalLaw("Code of Criminal Procedure art. 38.43", 40, 91, "Code of Criminal Procedure art. 38.50", 2), law.Biological);
+
+        foreach (var other in new[] { StateProfile.FromConfigValue("OK"), StateProfile.Unknown })
+        {
+            Assert.Null(other.EvidenceDispositionLaw);
+            Assert.False(other.HasEvidenceRules);
+        }
+        // A floor no passing of time ends has the law's grounds to end it, or nothing of its class could ever go.
+        foreach (var state in new[] { StateProfile.Texas, StateProfile.FromConfigValue("OK"), StateProfile.Unknown })
+            Assert.True(state.EvidenceDispositionLaw is not null || state.EvidenceRetentionFloors.All(f => f.YearsFromIntake is not null));
     }
 }

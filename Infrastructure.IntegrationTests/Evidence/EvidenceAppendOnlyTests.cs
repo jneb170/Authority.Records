@@ -476,16 +476,21 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
 
-        // An event digested before the review day and the method of destruction were columns is checked under its own version, and one of
-        // the two set on it since, which that version does not cover, is no less a change.
-        newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, 1)), key.Id, 1)));
-        Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
-        foreach (var (column, value) in new (string, object)[] { (nameof(EvidenceCustodyEvent.ReviewOn), new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), "Shredding") })
+        // An event digested before the review day, the method of destruction or the attestations were columns is checked under its own
+        // version, and one of them set on it since, which that version does not cover, is no less a change.
+        var (review, method, attested) = ((nameof(EvidenceCustodyEvent.ReviewOn), (object)new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), (object)"Shredding"),
+            (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.LicensedDealer)));
+        foreach (var (version, uncovered) in new[] { (1, new[] { review, method, attested }), (2, [attested]) })
         {
-            var set = typeof(EvidenceCustodyEvent).GetProperty(column)!;
-            set.SetValue(chain[2], value);
-            Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
-            set.SetValue(chain[2], null);
+            newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, version)), key.Id, version)));
+            Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+            foreach (var (column, value) in uncovered)
+            {
+                var set = typeof(EvidenceCustodyEvent).GetProperty(column)!;
+                set.SetValue(chain[2], value);
+                Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+                set.SetValue(chain[2], null);
+            }
         }
     }
 

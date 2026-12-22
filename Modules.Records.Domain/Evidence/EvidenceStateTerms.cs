@@ -1,0 +1,204 @@
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Domain.Evidence;
+
+/// <summary>
+/// The ground of the state's law on which evidence it has kept may go (roadmap 1.11, D18; <see cref="EvidenceDispositionLaw"/>): in Texas the
+/// conditions of Code of Criminal Procedure arts. 38.43 and 38.50. Whoever asks names it, and the prosecutor's document says that it is met.
+/// Stored by name.
+/// </summary>
+public enum EvidenceReleaseGround
+{
+    /// <summary>Nobody was caught for the offense, the years the law names have passed, and the limitation period has run (art. 38.43(c)(1)).</summary>
+    LimitationExpired = 0,
+
+    /// <summary>The sentence, supervision or commitment is over, and the defendant, their last attorney and the court had notice (art. 38.43(c)(2), (d)).</summary>
+    SentenceServed = 1,
+
+    /// <summary>Blood or urine of an intoxication case with no charge, or one dismissed without prejudice (art. 38.50(c)(1)).</summary>
+    SpecimenNoCharge = 2,
+
+    /// <summary>Blood or urine of an intoxication case whose sentence or supervision is over (art. 38.50(c)(2)).</summary>
+    SpecimenSentenceServed = 3,
+
+    /// <summary>Blood or urine of an intoxication case that ended in an acquittal or a dismissal with prejudice (art. 38.50(c)(3)).</summary>
+    SpecimenAcquitted = 4,
+}
+
+/// <summary>
+/// How the owner of unclaimed property was told of it (roadmap 1.11, D18), where the state's law asks for it: in Texas, Code of Criminal
+/// Procedure art. 18.17(b) to (d-2). Stored by name.
+/// </summary>
+public enum EvidenceOwnerNotice
+{
+    /// <summary>By certified mail to the owner's last known address.</summary>
+    CertifiedMail = 0,
+
+    /// <summary>Published once in a newspaper, for an owner or an address nobody knows.</summary>
+    Newspaper = 1,
+
+    /// <summary>Posted once on the agency's website and its social media.</summary>
+    AgencyWebsites = 2,
+
+    /// <summary>Given to a person arrested for a fine-only offense, on their release.</summary>
+    AtRelease = 3,
+
+    /// <summary>None: the owner or their address is unknown, and the property is worth less than the law asks a notice for.</summary>
+    OwnerUnknownLowValue = 4,
+}
+
+/// <summary>What the custodian says is so when they carry a disposition out, where the state's law depends on it (roadmap 1.11, D18). Kept by name in the event.</summary>
+public enum EvidenceAttestation
+{
+    /// <summary>No written objection to the destruction came within the time the law gives for one.</summary>
+    NoObjectionReceived = 0,
+
+    /// <summary>A federally licensed firearms dealer bought the weapon, or sold it for the agency, as the law has it.</summary>
+    LicensedDealer = 1,
+
+    /// <summary>Nobody claimed the property in the time the notice to its owner gave.</summary>
+    NotClaimed = 2,
+}
+
+/// <summary>How the custodian is asked for an attestation, and how an event keeps those given.</summary>
+public static class EvidenceAttestations
+{
+    /// <summary>The width of the event's column: every one of them, and room for more.</summary>
+    public const int MaxLength = 200;
+
+    /// <summary>What to confirm, as a refusal and the screen say it.</summary>
+    public static string Asks(EvidenceAttestation attestation) => attestation switch
+    {
+        EvidenceAttestation.NoObjectionReceived => "Confirm that no written objection to the destruction came in the time the law gives for one.",
+        EvidenceAttestation.LicensedDealer => "Confirm that the sale was to or through a federally licensed firearms dealer, as the law asks.",
+        EvidenceAttestation.NotClaimed => "Confirm that nobody claimed the property in the time the notice to its owner gave.",
+        _ => throw new ArgumentOutOfRangeException(nameof(attestation), attestation, null),
+    };
+
+    /// <summary>Their names in one order, separated by commas; null for none.</summary>
+    public static string? Write(IReadOnlyCollection<EvidenceAttestation> attested) =>
+        attested.Count == 0 ? null : string.Join(",", attested.Distinct().Order());
+
+    /// <summary>What <see cref="Write"/> wrote, but for a name a later version of this application wrote.</summary>
+    public static IReadOnlyList<EvidenceAttestation> Read(string? stored) =>
+        Enum.GetValues<EvidenceAttestation>().Where(a => stored?.Split(',').Contains(a.ToString()) == true).ToList();
+}
+
+/// <summary>
+/// What a request records because the law of the agency's state asks for it (roadmap 1.11, D18). Which item needs which of them is
+/// <see cref="EvidenceDispositionLaw"/>'s, at every step; here only that they go together and with the kind. Taken only from an agency whose
+/// state has such rules.
+/// </summary>
+/// <param name="Ground">The ground on which kept evidence may go.</param>
+/// <param name="DefendantNoticeProvedOn">When proof came that the defendant had the notice of the destruction.</param>
+/// <param name="AttorneyNoticeMailedOn">When the notice was mailed to their last attorney of record.</param>
+/// <param name="CourtNoticeMailedOn">When it was mailed to the convicting court.</param>
+/// <param name="RetentionNoticeOn">When the person a specimen was taken from had notice of how long it is kept.</param>
+/// <param name="OwnerNotice">How the owner of unclaimed property was told.</param>
+/// <param name="OwnerNoticeOn">When, but for <see cref="EvidenceOwnerNotice.OwnerUnknownLowValue"/>.</param>
+/// <param name="FairMarketValue">What the item is worth, in dollars; of several, the one worth the most.</param>
+/// <param name="SaleNoticeOn">When the notice of the sale was published.</param>
+/// <param name="ReturnNoticeOn">When the agency gave written notice of how a firearm taken in an emergency detention is returned.</param>
+public sealed record EvidenceStateTerms(
+    EvidenceReleaseGround? Ground = null,
+    DateOnly? DefendantNoticeProvedOn = null,
+    DateOnly? AttorneyNoticeMailedOn = null,
+    DateOnly? CourtNoticeMailedOn = null,
+    DateOnly? RetentionNoticeOn = null,
+    EvidenceOwnerNotice? OwnerNotice = null,
+    DateOnly? OwnerNoticeOn = null,
+    decimal? FairMarketValue = null,
+    DateOnly? SaleNoticeOn = null,
+    DateOnly? ReturnNoticeOn = null)
+{
+    public const decimal MaxFairMarketValue = 99_999_999.99m;
+
+    /// <summary>The scale of the value's column.</summary>
+    public const int FairMarketValueScale = 2;
+
+    private static readonly EvidenceStateTerms Nothing = new();
+
+    /// <summary>Nothing is recorded.</summary>
+    public bool IsEmpty => this == Nothing;
+
+    /// <summary>The first thing wrong with these for a disposition of this kind, with the term it is about, or null.</summary>
+    public (string Term, string Message)? ProblemFor(EvidenceDispositionKind kind, DateOnly today)
+    {
+        foreach (var (term, day) in new[]
+                 {
+                     (nameof(DefendantNoticeProvedOn), DefendantNoticeProvedOn), (nameof(AttorneyNoticeMailedOn), AttorneyNoticeMailedOn),
+                     (nameof(CourtNoticeMailedOn), CourtNoticeMailedOn), (nameof(RetentionNoticeOn), RetentionNoticeOn), (nameof(OwnerNoticeOn), OwnerNoticeOn),
+                     (nameof(SaleNoticeOn), SaleNoticeOn), (nameof(ReturnNoticeOn), ReturnNoticeOn),
+                 })
+        {
+            if (day > today)
+                return (term, "A notice is recorded once it was given, not before.");
+            if (day < EvidenceHoldRelease.EarliestConclusion)
+                return (term, "Check the year of the notice.");
+        }
+        return GroundProblem(kind) ?? OwnerProblem(kind) ?? SaleProblem(kind);
+    }
+
+    private (string Term, string Message)? GroundProblem(EvidenceDispositionKind kind)
+    {
+        if (Ground is { } ground && !Enum.IsDefined(ground))
+            return (nameof(Ground), "Choose the ground on which the evidence may go.");
+        if (Ground is not null && !EvidenceDispositionRules.TakesAnOrder(kind))
+            return (nameof(Ground), "A ground goes with evidence that is let go.");
+
+        var served = Ground == EvidenceReleaseGround.SentenceServed;
+        foreach (var (term, day, what) in new[]
+                 {
+                     (nameof(DefendantNoticeProvedOn), DefendantNoticeProvedOn, "proof came that the defendant had the notice"),
+                     (nameof(AttorneyNoticeMailedOn), AttorneyNoticeMailedOn, "the notice was mailed to the defendant's last attorney"),
+                     (nameof(CourtNoticeMailedOn), CourtNoticeMailedOn, "the notice was mailed to the convicting court"),
+                 })
+        {
+            if (served && day is null)
+                return (term, $"Give the day {what}. Where there was no defendant to notify, this is not the ground.");
+            if (!served && day is not null)
+                return (term, "This notice goes with evidence kept until a sentence was served.");
+        }
+        var specimenOfACharge = Ground is EvidenceReleaseGround.SpecimenSentenceServed or EvidenceReleaseGround.SpecimenAcquitted;
+        if (specimenOfACharge != (RetentionNoticeOn is not null))
+            return (nameof(RetentionNoticeOn), specimenOfACharge
+                ? "Give the day the person had notice of how long the specimen is kept."
+                : "This notice goes with a blood or urine specimen of a case that was charged.");
+        return null;
+    }
+
+    private (string Term, string Message)? OwnerProblem(EvidenceDispositionKind kind)
+    {
+        if (OwnerNotice is null)
+            return OwnerNoticeOn is null ? null : (nameof(OwnerNotice), "Say how the owner was told.");
+        if (!Enum.IsDefined(OwnerNotice.Value))
+            return (nameof(OwnerNotice), "Say how the owner was told.");
+        // The city's or county's officer tells the owner of what is delivered to them, but for the notice given at a release.
+        var takes = kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.Sale or EvidenceDispositionKind.ConvertToAgencyUse
+            || (kind == EvidenceDispositionKind.DeliverForDisposition && OwnerNotice == EvidenceOwnerNotice.AtRelease);
+        if (!takes)
+            return (nameof(OwnerNotice), "A notice to the owner goes with property the agency sells, destroys or keeps; one given at a release, with a delivery too.");
+        var dated = OwnerNotice != EvidenceOwnerNotice.OwnerUnknownLowValue;
+        if (dated != (OwnerNoticeOn is not null))
+            return (nameof(OwnerNoticeOn), dated ? "Give the day the owner was told." : "No notice was given, so it has no day.");
+        if (!dated && FairMarketValue is null)
+            return (nameof(FairMarketValue), "Say what the property is worth.");
+        return null;
+    }
+
+    private (string Term, string Message)? SaleProblem(EvidenceDispositionKind kind)
+    {
+        if (FairMarketValue is { } value)
+        {
+            if (kind is not (EvidenceDispositionKind.Sale or EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ConvertToAgencyUse))
+                return (nameof(FairMarketValue), "A value goes with property the agency sells, destroys or keeps.");
+            if (value is < 0 or > MaxFairMarketValue || decimal.Round(value, FairMarketValueScale) != value)
+                return (nameof(FairMarketValue), "Give the value in dollars and cents.");
+        }
+        if (SaleNoticeOn is not null && kind != EvidenceDispositionKind.Sale)
+            return (nameof(SaleNoticeOn), "A notice of the sale goes with a sale.");
+        if (ReturnNoticeOn is not null && kind != EvidenceDispositionKind.Sale)
+            return (nameof(ReturnNoticeOn), "The notice of how the firearm is returned goes with its sale.");
+        return null;
+    }
+}

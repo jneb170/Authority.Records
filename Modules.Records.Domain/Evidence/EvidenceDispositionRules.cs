@@ -26,8 +26,11 @@ public static class EvidenceDispositionCodes
     public const string State = "evidence.state";
     public const string UnlawfulReturn = "evidence.unlawful-return";
 
-    /// <summary>A kind whose state rules or recipient come with PR 5b.</summary>
+    /// <summary>A return to the owner, whose recipient and rules come with PR 5b-2.</summary>
     public const string NotAvailable = "evidence.disposition.not-available";
+
+    /// <summary>The state's law has the custodian say something when they carry it out, and they did not (<see cref="EvidenceAttestation"/>).</summary>
+    public const string AttestationRequired = "evidence.disposition.attestation";
 
     /// <summary>The order named does not hold the item, is not in the register, or is one the caller may not read.</summary>
     public const string Order = "evidence.disposition.order";
@@ -54,6 +57,9 @@ public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerive
 /// <param name="EverHeldAsEvidence">Held as <see cref="EvidenceCustodyReason.Evidence"/> now or at any time (the owner, 9 December 2026).</param>
 /// <param name="Floors">The law's floors that apply to the agency, of any class.</param>
 /// <param name="AgencySignOffs">What the agency asks for every item that is or was evidence (<see cref="EvidenceDispositionSignOffs"/>).</param>
+/// <param name="CustodyReason">What it is held for now.</param>
+/// <param name="SeizureBasis">Why a firearm or weapon was seized, where the agency's state asks it.</param>
+/// <param name="Laws">The laws on disposal that apply to the agency: none in a state whose law is not on file.</param>
 public sealed record EvidenceDispositionFacts(
     EvidenceStatus Status,
     string? HolderPartyCode,
@@ -65,11 +71,26 @@ public sealed record EvidenceDispositionFacts(
     DateOnly TakenInOn,
     IReadOnlyList<EvidenceRetentionFloor> Floors,
     IReadOnlyList<EvidenceSignOffKind> AgencySignOffs,
-    DateOnly Today);
+    DateOnly Today,
+    EvidenceCustodyReason CustodyReason,
+    EvidenceSeizureBasis? SeizureBasis,
+    IReadOnlyList<EvidenceAppliedLaw> Laws);
 
 /// <summary>What stands in a disposition's way for one item, and the sign-offs it needs before it may be approved.</summary>
 public sealed record EvidenceDispositionVerdict(
-    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs);
+    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs)
+{
+    /// <summary>
+    /// The first day the state's law lets the item go, or null where it counts none. Asked of the day it goes, not of the request or its approval.
+    /// </summary>
+    public DateOnly? NotBefore { get; init; }
+
+    /// <summary>What the prosecutor's document must say, or null where their sign-off is enough.</summary>
+    public string? ProsecutorAttests { get; init; }
+
+    /// <summary>What the custodian says is so when they carry it out.</summary>
+    public IReadOnlySet<EvidenceAttestation> Attestations { get; init; } = new HashSet<EvidenceAttestation>();
+}
 
 /// <summary>
 /// Whether one item may be disposed of in one way (roadmap 1.11, D11, D12, D14, D16 to D18), but for who decides it, which is
@@ -89,15 +110,13 @@ public static class EvidenceDispositionRules
         or EvidenceDispositionKind.KeptByParty or EvidenceDispositionKind.WriteOff);
 
     /// <summary>
-    /// Why the kind is not offered yet, or null. The rules of a state that has some (<see cref="StateProfile.EvidenceSeizureBases"/>)
-    /// and the recipient of a return come with PR 5b: until then nothing they would check is let through.
+    /// Why the kind is not offered yet, or null. Who an item is returned to, and what the law asks of a return, come with PR 5b-2: until then
+    /// nothing they would check is let through.
     /// </summary>
-    /// <param name="states">The states whose evidence rules apply to the agency, one it left lately included.</param>
-    public static EvidenceDispositionProblem? NotAvailable(EvidenceDispositionKind kind, IEnumerable<StateProfile> states) =>
-        kind != EvidenceDispositionKind.Retain
-        && (kind == EvidenceDispositionKind.ReturnToOwner || states.Any(s => s.EvidenceSeizureBases.Count > 0))
+    public static EvidenceDispositionProblem? NotAvailable(EvidenceDispositionKind kind) =>
+        kind == EvidenceDispositionKind.ReturnToOwner
             ? new EvidenceDispositionProblem(EvidenceDispositionCodes.NotAvailable,
-                "This kind of disposition is not available yet. An item can be kept, with a date to review it again.")
+                "Returning an item to its owner is not available yet. It can be kept, with a date to review it again.")
             : null;
 
     public static EvidenceDispositionVerdict Check(EvidenceDispositionKind kind, EvidenceDispositionTerms terms, EvidenceDispositionFacts item)
@@ -167,15 +186,29 @@ public static class EvidenceDispositionRules
 
         var floorAsks = WaitsForRetention(kind) || kind == EvidenceDispositionKind.ReturnToOwner
             || (kind == EvidenceDispositionKind.TransferPermanently && !toCourtOrLaboratory);
+        // A floor no passing of time ends is answered by the law's own grounds, which the law's check asks for.
+        var groundAnswers = item.Laws.Count > 0 && kind != EvidenceDispositionKind.ReturnToOwner;
         if (floorAsks && !orderDirects && item.Floors.Any(f => f.RetentionClass == item.RetentionClass
-                && !(f.HasRunOn(item.TakenInOn) <= item.Today)))
+                && !(f.YearsFromIntake is null && groundAnswers) && !(f.HasRunOn(item.TakenInOn) <= item.Today)))
             Refuse(EvidenceDispositionCodes.NotEligible, "The law has this kind of evidence kept longer.");
 
         // Asked for with a later day, and decided on or after it: the item would be due again the moment it is kept.
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn <= item.Today)
             Refuse(EvidenceDispositionCodes.ReviewDay, "The day to look at the item again has come. Give a later one.");
 
-        return new EvidenceDispositionVerdict(problems, signOffs);
+        var laws = item.Laws.Select(law => EvidenceLawCheck.Run(law, kind, terms, item, orderDirects)).ToList();
+        // The law of the state it is in, and of one it left lately, may say the same in the same words.
+        problems.AddRange(laws.SelectMany(l => l.Problems).Except(problems));
+        var attests = laws.Select(l => l.ProsecutorAttests).FirstOrDefault(a => a is not null);
+        if (attests is not null)
+            signOffs.Add(EvidenceSignOffKind.Prosecutor);
+
+        return new EvidenceDispositionVerdict(problems, signOffs)
+        {
+            NotBefore = laws.Max(l => l.NotBefore),
+            ProsecutorAttests = attests,
+            Attestations = laws.SelectMany(l => l.Attestations).ToHashSet(),
+        };
     }
 
     /// <summary>What is wrong with where the item is, or null: a disposition ends the custody of an item the agency can account for.</summary>
@@ -204,12 +237,17 @@ public static class EvidenceParties
     public const string CrimeLaboratory = "CrimeLaboratory";
     public const string StateCrimeLaboratory = "StateCrimeLaboratory";
     public const string Court = "Court";
+    public const string ProsecutorsOffice = "ProsecutorsOffice";
+    public const string OtherAgency = "OtherAgency";
 
     /// <summary>
     /// A court or a crime laboratory, the state's included, which a held item may go to for good. A party the agency added itself is not
     /// one: nobody said what it is, so the transfer needs the prosecutor's sign-off.
     /// </summary>
     public static bool IsCourtOrLaboratory(string? partyCode) => partyCode is CrimeLaboratory or StateCrimeLaboratory or Court;
+
+    /// <summary>One that takes an item for a case, not for itself: a court, a laboratory, the prosecutor or another agency.</summary>
+    public static bool IsPublicOffice(string? partyCode) => IsCourtOrLaboratory(partyCode) || partyCode is ProsecutorsOffice or OtherAgency;
 }
 
 /// <summary>

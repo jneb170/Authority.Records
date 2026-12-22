@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
@@ -268,7 +269,8 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         return missing.Count == 0
             ? verdict.Problems
             : verdict.Problems.Append(new EvidenceDispositionProblem(EvidenceDispositionCodes.SignOffRequired,
-                $"The item still needs {string.Join(" and ", missing.Select(k => k == EvidenceSignOffKind.CaseOfficer ? "the case officer's sign-off" : "the prosecutor's sign-off"))}."));
+                $"The item still needs {string.Join(" and ", missing.Select(k => k == EvidenceSignOffKind.CaseOfficer ? "the case officer's sign-off" : "the prosecutor's sign-off"))}."
+                + (missing.Contains(EvidenceSignOffKind.Prosecutor) && verdict.ProsecutorAttests is { } attests ? $" The prosecutor's document must say that {attests}." : string.Empty)));
     }
 
     /// <summary>
@@ -301,24 +303,26 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// sign-off they ask for, no approval that counts, or one given only after the act. Whoever approved the item, or recorded the prosecutor's
     /// sign-off on it, one set aside included, neither carries it out nor witnesses it. Whoever asked for it may do both.
     /// </summary>
-    /// <param name="carriedOutBy">Who does it; at a witness's confirmation, who recorded it.</param>
-    /// <param name="witness">The second person at a destruction, or null.</param>
-    /// <param name="atUtc">When it was done.</param>
-    public IReadOnlyList<EvidenceDispositionProblem> CarryOutProblems(Guid itemId, Guid carriedOutBy, Guid? witness, DateTime atUtc,
+    public IReadOnlyList<EvidenceDispositionProblem> CarryOutProblems(Guid itemId, EvidenceCarryOutAct act,
         EvidenceDispositionVerdict verdict, EvidenceItemPeople people)
     {
         var problems = new List<EvidenceDispositionProblem>();
-        if (LetItGo(itemId, carriedOutBy))
+        if (LetItGo(itemId, act.By))
             problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SeparationOfDuties,
                 "Whoever approved the item or recorded the prosecutor's sign-off on it does not carry it out."));
-        if (witness is { } second && LetItGo(itemId, second))
+        if (act.Witness is { } second && LetItGo(itemId, second))
             problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SeparationOfDuties,
                 "Whoever approved the item or recorded the prosecutor's sign-off on it is not the witness."));
         problems.AddRange(RuleProblems(itemId, verdict));
+        if (act.On < verdict.NotBefore)
+            problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.State,
+                $"The time the law gives before the item may go has not passed. The first day is {verdict.NotBefore.Value.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}."));
+        foreach (var attestation in verdict.Attestations.Except(act.Attested).Order())
+            problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.AttestationRequired, EvidenceAttestations.Asks(attestation)));
         if (!IsApproved(itemId, people))
             problems.Add(new EvidenceDispositionProblem(NotApprovedCode, "The item has no approval that counts now. It must be approved again."));
         // The event's time is kept to the millisecond, an approval's is not.
-        else if (atUtc.AddMilliseconds(1) <= StandingDecision(itemId)!.DecidedAtUtc)
+        else if (act.AtUtc.AddMilliseconds(1) <= StandingDecision(itemId)!.DecidedAtUtc)
             problems.Add(new EvidenceDispositionProblem(BeforeApprovalCode, "It cannot have been done before it was approved."));
         return problems;
     }
@@ -341,15 +345,16 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
             throw new DomainException(ItemCode, "Name each item once.");
         var awaited = new List<Guid>();
         var done = new List<Guid>();
-        foreach (var (act, witnessConfirmed, verdict, people) in acts)
+        foreach (var carriedOut in acts)
         {
+            var (act, witnessConfirmed, verdict, people, _) = carriedOut;
             if (act.DispositionRequestId != Id || act.Kind != EvidenceDisposals.KindOf(Kind))
                 throw new ArgumentException("The event does not carry this request out.", nameof(acts));
             if (witnessConfirmed is not null && (witnessConfirmed.Kind != EvidenceCustodyKind.WitnessConfirmed
                     || witnessConfirmed.RefersToEventId != act.Id || witnessConfirmed.RecordedByUserId != act.WitnessUserId))
                 throw new ArgumentException("The confirmation is not the witness's of that event.", nameof(acts));
             var item = Named([act.EvidenceItemId]).Single();
-            if (CarryOutProblems(item.EvidenceItemId, act.RecordedByUserId, act.WitnessUserId, act.OccurredAtUtc, verdict, people) is [var problem, ..])
+            if (CarryOutProblems(item.EvidenceItemId, carriedOut.Asked, verdict, people) is [var problem, ..])
                 throw new DomainException(problem.Code, problem.Message);
             if (act.WitnessUserId is not null && witnessConfirmed is null)
             {
@@ -421,9 +426,12 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     private bool Stands(Guid itemId, int termsVersion, DateTime madeAtUtc) =>
         termsVersion == TermsVersion && !(madeAtUtc <= RowOf(itemId)?.SetAsideAtUtc);
 
-    /// <summary>The sign-offs <paramref name="verdict"/> asks for that the item does not have, or no longer (<see cref="Stands(EvidenceDispositionSignOff)"/>).</summary>
-    public IReadOnlyList<EvidenceSignOffKind> MissingSignOffs(Guid itemId, EvidenceDispositionVerdict verdict) =>
-        verdict.SignOffs.Where(k => !HasSignOff(itemId, k)).Order().ToList();
+    /// <summary>
+    /// The sign-offs <paramref name="verdict"/> asks for that the item does not have, or no longer (<see cref="Stands(EvidenceDispositionSignOff)"/>).
+    /// The prosecutor's is missing too while no document of theirs says what the law asks it to.
+    /// </summary>
+    public IReadOnlyList<EvidenceSignOffKind> MissingSignOffs(Guid itemId, EvidenceDispositionVerdict verdict) => verdict.SignOffs
+        .Where(k => !HasSignOff(itemId, k, attesting: k == EvidenceSignOffKind.Prosecutor && verdict.ProsecutorAttests is not null)).Order().ToList();
 
     /// <summary>
     /// The last approval of an item that still counts, or null. A denied item is no longer on the request. Whether its approver may still be the
@@ -442,7 +450,8 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// <summary>The approval of the item that counts is this person's, who then signs nothing off on it (D15).</summary>
     public bool HasApproved(Guid itemId, Guid userId) => StandingDecision(itemId)?.DecidedByUserId == userId;
 
-    private bool HasSignOff(Guid itemId, EvidenceSignOffKind kind) => _signOffs.Any(s => s.EvidenceItemId == itemId && s.Kind == kind && Stands(s));
+    private bool HasSignOff(Guid itemId, EvidenceSignOffKind kind, bool attesting) =>
+        _signOffs.Any(s => s.EvidenceItemId == itemId && s.Kind == kind && (s.AttestsGround || !attesting) && Stands(s));
 
     /// <summary>The item's place on the request: the open one, else the last it had.</summary>
     private EvidenceDispositionItem? RowOf(Guid itemId) => _items.Where(i => i.EvidenceItemId == itemId)
@@ -469,7 +478,8 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
 
     private void SignOff(Guid itemId, EvidenceSignOffKind kind, bool forOfficerWhoLeft, EvidenceProsecutorSignOff? prosecutor, EvidencePerson by, DateTime nowUtc)
     {
-        if (HasSignOff(itemId, kind))
+        // A second document of the prosecutor's says what the first did not.
+        if (HasSignOff(itemId, kind, attesting: prosecutor?.AttestsGround ?? false))
             throw new DomainException(SignedOffCode, "The item already has this sign-off.");
         if (HasApproved(itemId, by.UserId))
             throw new DomainException(EvidenceDispositionCodes.SeparationOfDuties, "You approved this item, so someone else signs it off.");

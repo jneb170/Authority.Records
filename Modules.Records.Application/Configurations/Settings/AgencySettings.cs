@@ -65,6 +65,15 @@ public sealed class AgencySettings
         EvidenceStates.SelectMany(s => s.EvidenceRetentionFloors).Distinct().ToList();
 
     /// <summary>
+    /// The law on the disposal of evidence of each of <see cref="EvidenceStates"/> that has one: the agency's own state's, cited to it, and for
+    /// 30 days that of a state it left, applied without a citation (D18, D27).
+    /// </summary>
+    public IReadOnlyList<EvidenceAppliedLaw> EvidenceDispositionLaws => EvidenceStates
+        .Where(s => s.EvidenceDispositionLaw is not null)
+        .Select(s => new EvidenceAppliedLaw(s.EvidenceDispositionLaw!, IsCited: s.Code == State.Code))
+        .ToList();
+
+    /// <summary>
     /// The class each evidence category gives an item, with none taken out from under the law (<see cref="EvidenceCategoryClasses.AtLeast"/>):
     /// a mapping stored before the agency came to the state is no way round it.
     /// </summary>

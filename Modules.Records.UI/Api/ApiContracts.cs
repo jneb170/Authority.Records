@@ -894,7 +894,7 @@ public sealed record EvidenceDispositionListParameters(
 
 /// <summary>
 /// What a disposition request asks for besides its kind (roadmap 1.11, D14): why, who receives the items, how they are destroyed, when a
-/// kept item is reviewed again, and the order of the register that is the basis.
+/// kept item is reviewed again, and the court's order that is the basis; and, in a state whose law asks for more, <paramref name="State"/>.
 /// </summary>
 public sealed record EvidenceDispositionTermsRequest(
     string? Reason,
@@ -903,10 +903,13 @@ public sealed record EvidenceDispositionTermsRequest(
     string? DestructionMethodCode = null,
     DateOnly? ReviewOn = null,
     Guid? CourtOrderId = null,
-    bool? OrderDirectsDisposition = null)
+    bool? OrderDirectsDisposition = null,
+    string? OrderCourt = null,
+    string? OrderNumber = null,
+    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null)
 {
     public Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTerms ToTerms() => new(
-        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false);
+        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State);
 }
 
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions</c>: the kind, its terms, and up to 500 items by id, by tag or both.</summary>
@@ -925,7 +928,8 @@ public sealed record RemoveEvidenceDispositionItemsRequest(IReadOnlyList<Guid>? 
 
 /// <summary>
 /// Body of <c>POST /api/v1/evidence-dispositions/{id}/sign-offs</c> (roadmap 1.11, D15): <c>CaseOfficer</c>, your own sign-off of the items,
-/// or <c>Prosecutor</c>, the prosecutor's by the document they sent, with who signed, their office, the day and the document.
+/// or <c>Prosecutor</c>, the prosecutor's by the document they sent, with who signed, their office, the day and the document, and whether it says
+/// what the state's law asks of it.
 /// </summary>
 public sealed record SignOffEvidenceDispositionRequest(
     Modules.Records.Domain.Evidence.EvidenceSignOffKind? Kind,
@@ -934,14 +938,16 @@ public sealed record SignOffEvidenceDispositionRequest(
     string? ProsecutorName = null,
     string? ProsecutorOffice = null,
     DateOnly? SignedOn = null,
-    string? DocumentReference = null);
+    string? DocumentReference = null,
+    bool? AttestsGround = null);
 
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/decisions</c>: approve or deny the items; a denial says why.</summary>
 public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Approve, IReadOnlyList<Guid>? ItemIds, string? Note = null);
 
 /// <summary>
 /// Body of <c>POST /api/v1/evidence-dispositions/{id}/carry-out</c> (roadmap 1.11, D14 to D16): the approved items; for a destruction the
-/// witness, and for items that go to an outside party who took them; when it was done, if not now, and then why it is recorded late.
+/// witness, and for items that go to an outside party who took them; when it was done, if not now, and then why it is recorded late; and what
+/// the state's law has whoever does it confirm.
 /// </summary>
 public sealed record CarryOutEvidenceDispositionRequest(
     int TermsVersion,
@@ -949,7 +955,8 @@ public sealed record CarryOutEvidenceDispositionRequest(
     Guid? WitnessUserId = null,
     EvidencePartyReceiptRequest? Receipt = null,
     DateTimeOffset? OccurredAt = null,
-    string? Reason = null);
+    string? Reason = null,
+    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null);
 
 /// <summary>Who took an item for the outside party: their name and staff or badge number, never a government identity document's, and the party's reference.</summary>
 public sealed record EvidencePartyReceiptRequest(string? PersonName, string? PersonNumber = null, string? Reference = null)
