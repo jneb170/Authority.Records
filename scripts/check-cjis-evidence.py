@@ -10,8 +10,9 @@ The control ids are the first cells of the tables headed "| Control | Requiremen
   * a status claims more than its hands and its evidence allow (`check_status` holds the rules);
   * an evidence pointer does not resolve: the test exists and is not skipped, the file holds the member, the
     document has the heading, the owner's checklist has the line;
-  * a `closed_by` item does not exist, or is a pull request its specification has already ticked: the pull request
-    that closes a row updates the row. (A ticked line of the owner's checklist stays: it says whose part the rest is.)
+  * a `closed_by` item does not exist, or is a pull request its specification has already ticked, or a row of the
+    classic retirement plan struck through as built: the pull request that closes a row updates the
+    row. (A ticked line of the owner's checklist stays: it says whose part the rest is.)
   * a VERIFY note of the digest that names a control is on none of the rows it names.
 
 What the fields mean is in Documents/cjis-evidence/README.md. The file is YAML, read here without a dependency, so
@@ -37,6 +38,7 @@ MATRIX = "Documents/cjis-evidence/controls.yml"
 DIGEST = ".claude/skills/ncic-cjis/references/cjis-security-policy.md"
 SPEC = "Documents/specs/1.6-production-readiness.md"
 ROADMAP = "Documents/rms-feature-roadmap.md"
+CLASSIC = "Documents/classic-retirement-plan.md"
 # Roadmap items whose pull requests are listed in another item's specification.
 SPEC_OF_ITEM = {"1.20": "3.3"}
 
@@ -71,6 +73,7 @@ WEB_SKIPPED_GROUP = re.compile(r"^\s*describe\.(?:skip|skipIf|runIf|todo)\b")
 CONTROL_ID = re.compile(r"^(?:[A-Z]{2}-\d|\d+\.\d)")
 CLASS_LINE = re.compile(r"^(\s*)(?:[a-z]+\s+)*(?:class|record)\s+(\w+)")
 TEST_ATTRIBUTE = re.compile(r"\[(?:\w+, )*\w*(?:Fact|Theory)\b")
+COMMENT = re.compile(r"/\*.*?\*/|(?:(?<=\s)|^)(?:#|//)[^\n]*", re.DOTALL | re.MULTILINE)
 RECORD = re.compile(r"^(\d{4}-\d{2}-\d{2}), \S")
 
 
@@ -391,7 +394,7 @@ def check_pointer(tree: Tree, kind: str, value: str, status: str) -> str | None:
         return None if member in tree.headings(rel) else f"no heading “{member}” in {rel}"
     text = tree.text(rel)
     if kind == "infra":  # a resource named only in a comment is not declared
-        text = "\n".join(line for line in tree.lines(rel) if not line.lstrip().startswith(("#", "//")))
+        text = COMMENT.sub("", text)
     return None if not member or has_word(text, member) else f"“{member}” is not in {rel}"
 
 
@@ -401,10 +404,16 @@ def check_closer(tree: Tree, token: str) -> str | None:
         return None
     if re.fullmatch(r"O\d+", token):
         return None if token in tree.owner_lines else f"{token} is not a line of the owner's checklist in {SPEC}"
+    if token.startswith("classic "):
+        row = token.removeprefix("classic ")
+        starts = tree.lines(CLASSIC) if CLASSIC in tree.files else []
+        if any(line.startswith(f"| ~~{row}~~ |") for line in starts):
+            return f"{token} is built in {CLASSIC}: update the row for what it did"
+        return None if any(line.startswith(f"| {row} |") for line in starts) else f"{token} is not a row of {CLASSIC}"
     pr = PR_TOKEN.match(token)
     if not pr:
         listed = token[0].isdigit() and any(line.startswith(f"| {token} |") for line in tree.lines(ROADMAP))
-        return None if listed else f"{token} is not `<item> PR <n>`, a roadmap item, an owner's checklist line or `unplanned`"
+        return None if listed else f"{token} is not `<item> PR <n>`, a roadmap item, `classic <row>`, an owner's checklist line or `unplanned`"
     item, number, part = pr.groups()
     spec = tree.spec_of(item)
     if spec is None:

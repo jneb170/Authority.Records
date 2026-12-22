@@ -25,7 +25,7 @@ specification fails the check until every row it was to close has been looked at
 | `hands` | Who answers here ("Whose work each control is" in the specification): `application`, `hosting`, `provider` (AWS), `vendor`, `agency`, `csa` |
 | `status` | `met`, `partly`, `not-met`, `duty` (no software closes it) or `not-applicable` |
 | `stops_at` | What is missing; for `not-applicable`, when it would apply |
-| `closed_by` | What closes the rest: a pull request (`1.5 PR 4`), a roadmap item (`1G.1`), a line of the owner's checklist (`O12`), or `unplanned` when nothing does yet |
+| `closed_by` | What closes the rest: a pull request (`1.5 PR 4`), a roadmap item (`1G.1`), a row of the classic retirement plan (`classic C2`), a line of the owner's checklist (`O12`), or `unplanned` when nothing does yet |
 | `evidence` | Pointers, by kind, below |
 | `verify` | What the digest says must still be confirmed in the policy PDF |
 

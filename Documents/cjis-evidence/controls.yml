@@ -552,8 +552,8 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      The application logs all five kinds. Actions of the privileged accounts of the host and its database (root, the
-      database superuser) are not logged, and no log of what is done in the database itself is planned.
+      The application logs all five kinds. What the privileged accounts of the host and its database (root, the
+      database superuser) do is in no audit log that is kept, and none is planned for the database itself.
     closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
@@ -566,7 +566,9 @@ controls:
     cloud: provider
     hands: [application, hosting]
     status: partly
-    stops_at: The application's records say all of it. The host, its database and the cloud account keep no such record.
+    stops_at: >-
+      The application's records say all of it. What the host, its database and the cloud account log is not kept as an
+      audit record, and nobody has checked what it says.
     closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: AuditBehaviorTests.A_view_writes_one_row_naming_its_record_and_the_actor
@@ -672,8 +674,8 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      The application's records have them. The host, its database and the cloud account keep no audit records, and
-      nobody has checked the time stamps of the logs they do write.
+      The application's records have them. What the host, its database and the cloud account log is not kept as an
+      audit record, and nobody has checked its time stamps.
     closed_by: [1.6I PR 5, 1.6 PR 7, unplanned]
     evidence:
       - test: AuditIntegrityTests.Rows_are_MACd_when_saved_sealed_into_their_chains_and_verify
@@ -711,8 +713,8 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      The application keeps its trail for the agency's time, 365 days at least. The logs of the host and its containers
-      are kept until they reach a size, not for a time.
+      The application keeps its trail for the agency's time, 365 days at least. The logs of the host,
+      its containers and the cloud account are kept for some weeks or up to a size, and none for a year.
     closed_by: [1.6I PR 5, 1.6 PR 7, 1.6 PR 8a]
     evidence:
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
@@ -1349,10 +1351,11 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      A new or reset account gets a generated temporary password, shown once and changed at first use. Authenticator
+      A new or reset account gets a generated temporary password, shown once and changed at first use. (For a
+      jurisdiction's administrator the Super user types it, and it is changed at first use too.) Authenticator
       keys and recovery codes are stored in clear in the accounts database, and checking who the person is before a
       reset is the agency's procedure.
-    closed_by: [1.5 PR 5, O15]
+    closed_by: [1.5 PR 5, classic B13, O15]
     evidence:
       - test: UserAdministrationApiTests.A_new_account_gets_a_temporary_password_shown_once_never_in_a_later_read_the_list_or_the_audit_trail
       - test: UserAdministrationApiTests.No_route_takes_a_password_an_administrator_chose
@@ -2294,9 +2297,8 @@ controls:
     hands: [hosting]
     status: partly
     stops_at: >-
-      A build of the server or the front end fails on high and critical advisories for its packages, and the nightly
-      run builds both when the code has changed. Nothing scans the images, the host or the database, and nothing runs
-      on a schedule against what is deployed.
+      A build of the server or the front end fails on high and critical advisories for its packages. Nothing scans the
+      images, the host or the database, and nothing runs on a schedule: the nightly run is switched off.
     closed_by: [1.6I PR 5, 1.6 PR 11]
     evidence:
       - code: .github/workflows/deploy.yml#NuGetAuditMode=all
@@ -2593,7 +2595,7 @@ controls:
     hands: [hosting]
     status: not-met
     stops_at: The application and the host connect out directly.
-    closed_by: [1.6 PR 8a, unplanned]
+    closed_by: [unplanned]
 
   - id: "SC-7(24)"
     title: Rules for processing personal information at the boundary
@@ -2637,7 +2639,7 @@ controls:
     stops_at: >-
       A page left open loses its user after an hour without activity and its requests are refused. Its network
       connection is not itself closed.
-    closed_by: [unplanned]
+    closed_by: [classic C2]
     evidence:
       - test: SessionLockTests.A_circuit_keeps_its_user_while_locked_and_loses_it_after_an_hour_without_activity
       - test: ServerSessionTests.An_open_circuit_of_an_ended_session_fails_its_next_revalidation
@@ -2798,7 +2800,7 @@ controls:
     stops_at: >-
       The host installs Ubuntu's security updates by itself. Docker's are not among them, and a new kernel waits for a
       monthly reboot by hand. Dependabot opens a pull request for a known flaw in a package. The images are rebuilt
-      only when the code changes, so a flaw in a base image can stay.
+      only for a deploy, which is started by hand, so a flaw in a base image can stay.
     closed_by: [1.6 PR 11, O12, O16]
     evidence:
       - code: deploy/aws/cloud-init.sh#unattended-upgrades
@@ -2936,7 +2938,7 @@ controls:
     stops_at: >-
       The API and the health checks say what went wrong without internal detail. The older administration pages show
       the message of any exception as it is, so a database failure can name a host or a table to an administrator.
-    closed_by: [unplanned]
+    closed_by: [classic C2]
     evidence:
       - test: ApiProblemsTests.ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage
       - test: HealthEndpointTests.EmptyDatabase_Returns503WithoutDetails

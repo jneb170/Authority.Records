@@ -273,8 +273,11 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertEqual(self.check(self.ac3(**row), MOBILE), [])
         self.write("infra/main.tf", "\n")
         self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE))
-        self.write("infra/main.tf", "# aws_kms_key comes later\n  // aws_kms_key\n")
-        self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE))
+        for comment in ("# aws_kms_key comes later", "  // aws_kms_key", "a = 1 # aws_kms_key", "/* one\n aws_kms_key */"):
+            self.write("infra/main.tf", f"{comment}\n")
+            self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE), comment)
+        self.write("infra/main.tf", 'url = "https://x" # why\nresource "aws_kms_key" "db" {} # the key\n')
+        self.assertEqual(self.check(self.partly(**row), MOBILE), [])
         for value in ("infra/main.tf", "Documents/runbook.md#Back"):
             self.assertIn("infra evidence is a file under infra/", self.one(self.partly(hands="[hosting]", evidence=f"infra: {value}"), MOBILE))
 
@@ -341,6 +344,13 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         for token in ("soon", "Item"):
             self.assertIn(f"{token} is not `<item> PR <n>`", self.one(self.partly(closed_by=f"[{token}]"), MOBILE))
         self.assertIn("O99 is not a line", self.one(self.partly(closed_by="[O99]"), MOBILE))
+
+    def test_a_row_of_the_classic_plan_closes_until_it_is_built(self):
+        self.assertIn("classic C2 is not a row of", self.one(self.partly(closed_by="[classic C2]"), MOBILE))
+        self.write(cce.CLASSIC, "| ~~B1~~ | ~~Users~~ Built (#1) | M |\n| C2 | The rest | L |\n")
+        self.assertEqual(self.check(self.partly(closed_by="[classic C2]"), MOBILE), [])
+        self.assertIn("classic B1 is built in", self.one(self.partly(closed_by="[classic B1]"), MOBILE))
+        self.assertIn("classic C9 is not a row of", self.one(self.partly(closed_by="[classic C9]"), MOBILE))
 
     def test_two_specifications_of_one_item_are_reported(self):
         self.write("Documents/specs/1.6-another.md", SPEC_16)
