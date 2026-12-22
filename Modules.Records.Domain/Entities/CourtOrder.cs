@@ -705,6 +705,21 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     }
 
     /// <summary>
+    /// Refuses the review of the texts of records that stay (D23) unless the scope is confirmed and is the one shown: until then
+    /// nobody knows which records go, so nobody can say which texts are left to read. An order on hold may be read for: it changes nothing.
+    /// </summary>
+    public void EnsureTextsCanBeReviewed(Guid? scopeVersion = null)
+    {
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has already been carried out.");
+        EnsureNotFinishedBySystem();
+        if (Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "The texts are read once the scope is confirmed.");
+        if (scopeVersion is { } shown)
+            EnsureScopeAsShown(shown);
+    }
+
+    /// <summary>
     /// Records that every line was carried out, in the transaction that did it (D31): all of them or none. With files still to
     /// delete the order stays <see cref="CourtOrders.Confirmed"/> until <see cref="FilesDeleted"/>. The one event says that the
     /// order was carried out, its effect and how many lines it had, and names no record (D25).

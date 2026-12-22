@@ -326,9 +326,15 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
     [InlineData("not its own record")]
     [InlineData("no file")]
     [InlineData("a file outside the store")]
+    [InlineData("a text named twice")]
+    [InlineData("a text of what was recorded at intake, redacted")]
     public async Task An_entry_this_version_would_not_write_hides_its_record_and_deletes_nothing(string unknown)
     {
         var (r, orderId, ids) = await RemovedAsync();
+        static JsonNode Text(string table, string column, string spans) => new JsonObject
+        {
+            ["table"] = table, ["column"] = column, ["id"] = "6b1c5f0e-3f0a-4c55-9d43-0f6a2a7f9b11", ["spans"] = spans, ["digest"] = new string('A', 64),
+        };
         await RewriteAsync(
             json =>
             {
@@ -359,9 +365,15 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
                     case "a file outside the store":
                         files.Add(new JsonObject { ["store"] = "RecordFile", ["key"] = "../../etc/passwd" });
                         break;
+                    case "a text named twice":
+                        json["texts"] = new JsonArray(Text("Narratives", "Content", "0:5"), Text("Narratives", "Content", ""));
+                        break;
+                    case "a text of what was recorded at intake, redacted":
+                        json["texts"] = new JsonArray(Text("EvidenceItems", "IntakeCopy_Description", "0:5"));
+                        break;
                 }
             },
-            unknown == "disposition" ? CourtOrders.Obliterate : null, unknown == "format" ? 7 : null);
+            unknown == "disposition" ? CourtOrders.Obliterate : null, unknown == "format" ? 7 : unknown.StartsWith("a text", StringComparison.Ordinal) ? 2 : null);
         // Nothing is back: there is nothing to hide.
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
         await RestoreAsync();

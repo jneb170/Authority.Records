@@ -43,19 +43,6 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     }
 
     [Fact]
-    public async Task Text_on_a_report_that_stays_refuses_the_order_until_somebody_can_read_it()
-    {
-        var described = await ArrestAsync(); // the incident's own description
-        Assert.Contains("Line 1: A record that stays has text", await LineRefusedAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, described.ArrestId))),
-            StringComparison.Ordinal);
-
-        var told = await WithoutTextArrestAsync("AR-26-CO2", "Fennimore", "Fenn");
-        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, told.IncidentId, "Report", "Fennimore ran."));
-        Assert.Contains("Line 1: A record that stays has text", await LineRefusedAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, told.ArrestId))),
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task A_line_that_asks_for_something_not_built_refuses_the_whole_order_and_is_named_by_its_place()
     {
         var r = await WithoutTextArrestAsync();
@@ -205,11 +192,12 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     [Fact]
     public async Task What_stands_in_the_way_of_a_record_is_told_to_whoever_can_open_it()
     {
-        var r = await ArrestAsync(); // its incident has a description
+        var r = await WithoutTextArrestAsync();
+        await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Arrest, r.ArrestId));
         await Send(new RestrictRecordCommand(
             RestrictableRecordTypes.Arrest, r.ArrestId, RestrictionCategories.Sensitive, "Officer involved."));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        Assert.Contains("Line 1: A record that stays has text", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
         // Somebody else who carries orders out, who did not write the arrest.
         ActAs(UserB, AgencyA);
@@ -217,7 +205,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.False(Assert.Single((await GetAsync(orderId)).ScopeLines).Readable);
         var said = await LineRefusedAsync(orderId);
         Assert.Contains("Line 1: Something stands in its way.", said, StringComparison.Ordinal);
-        Assert.DoesNotContain("text", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("evidence", said, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -422,21 +410,31 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await ProposeAsync(r.NameId);
         await using (var db = CreateDb())
         {
-            (await db.NameProposedUpdates.OrderBy(p => p.Id).FirstAsync()).Dismiss(UserA, DateTime.UtcNow);
+            var answered = await db.NameProposedUpdates.ToListAsync();
+            answered[0].Dismiss(UserA, DateTime.UtcNow);
+            answered[1].MarkApplied(UserA, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
         await ProposeAsync(r.NameId);
         await ProposeAsync(r.NameId, AgencyB); // from a report of its own: the name record is the jurisdiction's
+        await ProposeAsync(r.NameId, AgencyB);
+        await using (var db = CreateDb())
+        {
+            (await db.NameProposedUpdates.FirstAsync(p => p.ProposedByAgencyId == AgencyB)).Dismiss(UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await CarryOutAsync(orderId);
 
         await using (var db = CreateDb())
         {
-            Assert.Equal(new[] { (AgencyA, NameProposedUpdateStatuses.Dismissed), (AgencyB, NameProposedUpdateStatuses.Pending) }.Order(),
-                (await db.NameProposedUpdates.ToListAsync()).Select(p => (p.ProposedByAgencyId, p.Status)).Order());
-            // One somebody turned down before stays, and the order says that it does.
+            // Another agency's stay, whether somebody has answered them or not: the ruling is about the order's own agency.
+            Assert.Equal([NameProposedUpdateStatuses.Dismissed, NameProposedUpdateStatuses.Pending],
+                (await db.NameProposedUpdates.Where(p => p.ProposedByAgencyId == AgencyB).Select(p => p.Status).ToListAsync()).Order(StringComparer.Ordinal));
+            Assert.Equal(2, await db.NameProposedUpdates.CountAsync());
+            // The three this agency entered went, the one waiting and the two answered, and the order says so.
             var count = await db.CourtOrderStoreCounts.SingleAsync(c => c.OrderId == orderId && c.Store == "NameProposedUpdates");
-            Assert.Equal((3, 2), (count.Found, count.Cleared));
+            Assert.Equal((3, 3), (count.Found, count.Cleared));
         }
 
         // And the name record is not removed over it.

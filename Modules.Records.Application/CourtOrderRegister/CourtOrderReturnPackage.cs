@@ -2,11 +2,9 @@ using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
-using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
@@ -61,9 +59,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     IUserLookupService users,
     IMugshotStorageService storage,
     IAgencyModules modules,
-    IRestrictedRecordAccessLog restrictedAccess,
-    IAuditWriter auditWriter,
-    ILogger<PrintCourtOrderReturnPackageHandler> logger) : IRequestHandler<PrintCourtOrderReturnPackageCommand, RecordReport>
+    CourtOrderRecordTrail trail) : IRequestHandler<PrintCourtOrderReturnPackageCommand, RecordReport>
 {
     /// <summary>The most records in one part of a package: each is a whole report with its photo, all in memory at once.</summary>
     public const int MaxRecords = 50;
@@ -121,7 +117,6 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     public async Task<RecordReport> Handle(PrintCourtOrderReturnPackageCommand request, CancellationToken cancellationToken)
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
-        var userId = tenant.GetUserId();
         var access = db.Access;
         var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access)
             .FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
@@ -153,7 +148,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         {
             // What a report shows of a protected victim is named on the audit row of the request that shows it (1.27), and the
             // order's row may name nothing of the kind: each report is built in a scope of its own, whose rows follow below.
-            var scope = OpenScope(agencyId, userId);
+            var scope = trail.OpenScope();
             using (AuditScope.Enter(scope))
                 bodies.Add(await BodyAsync(p, recordType, recordId, cancellationToken));
             opened.Add((bodies[^1], scope));
@@ -161,7 +156,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
         // Only once every report is built: a package that is refused has shown nothing.
         foreach (var (body, scope) in opened)
-            await RecordOpenAsync(body, scope, cancellationToken);
+            await trail.RecordOpenAsync(AuditSubject.ById(body.RecordType, body.RecordId), OpenedAs(body.RecordType), scope, cancellationToken);
 
         // The output log keeps the order alone: no court, no record and no list of what kinds of record were in it (D25).
         var reservation = await p.LogAsync(RecordOutputs.CourtOrderReturnPackage, AuditSubjects.CourtOrder, order.Id, order.Number,
@@ -322,70 +317,6 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
     private static DomainException Unreadable() => new("court-order.scope.unreadable",
         "This order's scope holds a record you cannot open in full, so you cannot print its return package.");
-
-    /// <summary>
-    /// The audit scope one record's report is built in: the caller and where they are, as the request's own, under a correlation
-    /// id of its own, so that nothing leads from the record's rows to the order's (D25).
-    /// </summary>
-    private AuditScope OpenScope(Guid agencyId, Guid userId)
-    {
-        var request = AuditScope.Current;
-        return new AuditScope(Guid.NewGuid(), request?.Source ?? AuditSources.System, request?.ClientAddress, request?.SessionId,
-            (tenant.GetJurisdictionId(), agencyId, userId));
-    }
-
-    /// <summary>
-    /// What the trail must hold of one record in the package, apart from the order's row and with nothing of the order on it: that
-    /// a restricted record was opened (1.3, D22), and each victim pseudonym whose protected files the report listed (1.27). A
-    /// record that is neither gets no row. As for any such open, a row that cannot be written refuses the print.
-    /// </summary>
-    private async Task RecordOpenAsync(RecordReportBody body, AuditScope scope, CancellationToken cancellationToken)
-    {
-        var (requestName, kind) = OpenedAs(body.RecordType);
-        var record = AuditSubject.ById(body.RecordType, body.RecordId);
-        var (jurisdictionId, agencyId, userId) = scope.Actor;
-        await restrictedAccess.RecordOpenedAsync(
-            new RestrictedAccessAttempt(requestName, kind, jurisdictionId, agencyId, userId,
-                scope.Source, scope.ClientAddress, scope.SessionId, scope.CorrelationId),
-            [record], cancellationToken);
-
-        var shown = scope.ProtectedShown;
-        if (shown.Count == 0)
-            return;
-        IReadOnlyList<AuditSubject> subjects = [record, .. shown];
-        var entry = new AuditAccessEntry
-        {
-            Category = AuditCategories.Of(kind),
-            ActionType = kind.ToString(),
-            EventType = requestName,
-            RequestName = requestName,
-            Outcome = AuditOutcomes.Succeeded,
-            Severity = "Information",
-            OccurredOnUtc = DateTime.UtcNow,
-            JurisdictionId = jurisdictionId,
-            AgencyId = agencyId,
-            UserId = userId,
-            Source = scope.Source,
-            ClientAddress = scope.ClientAddress,
-            SessionId = scope.SessionId,
-            CorrelationId = scope.CorrelationId,
-            Subjects = subjects,
-            Message = AuditMessages.For(kind, requestName, subjects, null, AuditOutcomes.Succeeded),
-        };
-        try
-        {
-            // Not the request's token: a user who navigates away must not leave what was shown unrecorded.
-            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
-            await auditWriter.WriteAsync(entry, timeout.Token);
-        }
-        catch (Exception exception)
-        {
-            logger.LogCritical(exception,
-                "Audit logging of a protected detail shown in a print failed; correlation {CorrelationId}. CJIS AU-5 requires audit staff to be alerted.",
-                scope.CorrelationId);
-            throw new AuditUnavailableException(exception);
-        }
-    }
 
     /// <summary>The first page: the order as the court wrote it, the records that follow, and what is not in the package.</summary>
     private static ReportSection Cover(CourtOrder order, IReadOnlyList<RecordReportBody> bodies, PackagePart part) =>

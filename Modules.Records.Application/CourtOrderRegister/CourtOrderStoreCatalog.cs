@@ -474,6 +474,8 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderStoreCounts", CourtOrderStoreClass.Register, "CourtOrders"),
         Row("CourtOrderCopiesLeft", CourtOrderStoreClass.Register, "CourtOrders").Empties("OfIncidentId", null, Incidents),
         new("CourtOrderPendingFiles", CourtOrderStoreClass.Register, "CourtOrders"),
+        // What was decided about each text of a record that stays (PR 5a): ids and positions, never a text.
+        new("CourtOrderTextReviews", CourtOrderStoreClass.Register, "CourtOrders"),
 
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),

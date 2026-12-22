@@ -60,6 +60,9 @@ public sealed class CourtOrderRepeat
         db.CourtOrderStoreCounts.AddRange(done.Counts.Where(c => !counted.Contains(c.LineId)));
         await StoreCopiesAsync(db, cancellationToken);
         _order.CarryOutAgain(_removedLines, done.Lines, restricted.Union(gone.Except(counted)).ToHashSet(), carriedOutAtUtc);
+        // The backup has what was decided about the texts as well, and the finished order is done with it (PR 5a).
+        if (IsFinished)
+            db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == _order.Id).ToListAsync(cancellationToken));
     }
 
     /// <summary>Whether the order is carried out: nothing of it is left to do.</summary>
