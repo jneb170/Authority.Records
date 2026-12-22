@@ -364,6 +364,14 @@ public static partial class AuditCriteria
         return type != typeof(bool) && type != typeof(Guid) && !type.IsEnum;
     }
 
+    /// <summary>
+    /// An identifier of a domain event as its change row keeps it, by the rule a request's is masked by: its token under
+    /// <paramref name="kind"/>, or "provided" when it has no kind (<see cref="AuditIdentifierNames.KindOf"/>).
+    /// </summary>
+    public static string MaskIdentifier(AuditIdentifier kind, object value, IAuditIdentifierTokenizer tokenizer) =>
+        Redact(kind == AuditIdentifier.None ? UnmarkedIdentifier : ChosenTokens.GetOrAdd(kind, static k => new AuditRedactAttribute(AuditMask.Token, k)),
+            value, tokenizer);
+
     private static string Redact(AuditRedactAttribute redact, object value, IAuditIdentifierTokenizer tokenizer)
     {
         var text = value switch

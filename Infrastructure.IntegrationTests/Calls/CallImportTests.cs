@@ -29,7 +29,8 @@ public sealed class CallImportTests : CallHarness
         });
 
         Assert.Equal((1, true, false), (batch.Messages, batch.Finished, batch.TestMode));
-        Assert.Equal(1, Of(batch, InterfaceMessageOutcome.Stored));
+        // Kept, and a report suggested for it: its disposition says it needs one (PR 5b).
+        Assert.Equal(1, Of(batch, InterfaceMessageOutcome.Suggested));
         var call = Assert.Single(await StoredCallsAsync());
         Assert.Equal((AgencyA, connection.Id, "26-1001", "2026-000777"), (call.AgencyId, call.ConnectionId, call.CallNumber, call.DispatchReportNumber));
         // US Central in December: six hours behind UTC.
@@ -50,7 +51,7 @@ public sealed class CallImportTests : CallHarness
         Assert.DoesNotContain("Zanzibarred", bytes);
 
         var message = await db.InterfaceMessages.Include(m => m.AttemptHistory).SingleAsync();
-        Assert.Equal((InterfaceMessageOutcome.Stored, 1, batch.BatchId, 1),
+        Assert.Equal((InterfaceMessageOutcome.Suggested, 1, batch.BatchId, 1),
             (message.Outcome, message.AttemptHistory.Single().MappingVersion, message.BatchId, message.BatchPosition));
         Assert.DoesNotContain("26-1001", message.Summary ?? "");
         var named = await db.InterfaceMessageRecords.SingleAsync();

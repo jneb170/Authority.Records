@@ -602,14 +602,18 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      What a user searched for is stored without identifiers, and a Social Security number is in no audit row. The row
-      of a change to a name holds its new details in clear, among them the driver's license and FBI numbers, the date
-      of birth and the phone numbers.
+      In the rows of searches and of changes, a person's identifiers are stored as keyed tokens, or as the word
+      "provided". In a reason, a description or other free text, only a number shaped like a Social Security or phone
+      number is masked, so a license number typed there stays, and a number typed into a field meant for something else,
+      such as a person's name, is not looked for. A location's own change rows keep its street address. Rows of changes
+      written before this was deployed (built 22 December 2026) keep what they held.
     closed_by: [unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
+      - test: ChangeRowIdentifierTests.No_event_puts_an_identifier_in_its_row
+      - test: NameMergeFlowTests.An_edit_a_merge_and_its_undoing_keep_every_identifier_out_of_the_audit_trail
       - test: SsnPayloadTests.Ssn_is_not_stored_in_outbox_or_audit_payloads
-      - code: Modules.Records.Domain/DomainEvents/NameDetailsUpdatedDomainEvent.cs#DriversLicenseNumber
+      - test: TypedTextAuditTests.Typed_text_in_a_change_rows_payload_is_masked
 
   - id: "AU-4"
     title: Storage for the audit log meets the retention requirement
@@ -2951,8 +2955,9 @@ controls:
     status: partly
     stops_at: >-
       Audit records have a retention floor, and calls for service a period the agency may set (with a floor in Texas).
-      There is no retention schedule for the other records, and its periods are the agency's and the state's.
-    closed_by: [1.20R PR 2, 1.20R PR 5, O15]
+      There is no retention schedule for the other records, and its periods are the agency's and the state's. Nothing
+      starts the cleanup of delivered outbox messages, which hold a person's identifiers as they were typed.
+    closed_by: [1.20R PR 2, 1.20R PR 5, unplanned, O15]
     evidence:
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
 

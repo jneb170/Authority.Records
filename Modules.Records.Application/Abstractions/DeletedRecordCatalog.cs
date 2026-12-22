@@ -153,6 +153,10 @@ public static class DeletedRecordCatalog
             "Dispatch's call for service (1G.0 PR 5a, D10): dispatch's record, replaced by its newer messages, never deleted by a person (its delete refuses)."),
         new("CallIncidentLink", Kind.NotARecord, null, null, null,
             "A report and the call it was started from (1G.0 PR 5a, D12): it says where the report came from, never deleted (its delete refuses)."),
+        new("InterfaceSuggestion", Kind.NotARecord, null, null, null,
+            "What an outside system's message proposes for a report (1G.0 PR 5b, D14): answered by a person, never deleted by one (its delete refuses); it goes with its call."),
+        new("InterfaceRecordSource", Kind.NotARecord, null, null, null,
+            "Which message a report or a change to it came from (1G.0 PR 5b, D15): never deleted (its delete refuses); undoing the accept is noted on it."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

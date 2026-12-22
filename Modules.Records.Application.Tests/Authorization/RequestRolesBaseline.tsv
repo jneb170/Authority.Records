@@ -53,6 +53,7 @@ Modules.Records.Application.Calls.GetCallNumberingBreaksQuery	Admin,Records,Reco
 Modules.Records.Application.Calls.GetCallQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Calls.GetCallRemarksQuery	Investigator,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Calls.GetCallsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Calls.LinkCallToReportCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Cases.Commands.ApproveCaseClosure.ApproveCaseClosureCommand	Admin,InvestigationsSupervisor@unit	cases
 Modules.Records.Application.Cases.Commands.AssessCaseSolvability.AssessCaseSolvabilityCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.AssignCase.AssignCaseCommand	Admin,InvestigationsSupervisor@unit	cases
@@ -682,3 +683,10 @@ Modules.Records.Application.Interfaces.Mapping.SetInterfaceCrosswalkEntryCommand
 Modules.Records.Application.Interfaces.Mapping.UploadInterfaceMappingSampleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.GetInterfaceMappingSampleQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.PreviewInterfaceMappingQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Suggestions.AcceptSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.GetSuggestionCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.GetSuggestionQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.GetSuggestionsPageQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.RejectSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.UndoSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
+Modules.Records.Application.Interfaces.Suggestions.GetIncidentSourcesQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	incidents

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -16,6 +17,9 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
 {
     /// <summary>The refusal of a call to start from that the user may not see, or that does not exist.</summary>
     public const string CallNotFound = "Call not found.";
+
+    /// <summary>The refusal of a place the user may not read, or that does not exist.</summary>
+    public const string LocationNotFound = "Linked location not found.";
 
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -61,6 +65,20 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         if (call is not null && string.IsNullOrWhiteSpace(details.CFSNum))
             details = details with { CFSNum = call.CallNumber };
 
+        // A place is chosen from the index by someone who may read it, refused as not found, as on a citation.
+        if (request.LocationId is { } locationId
+            && (!_dbContext.Access.CanReadLocations
+                || !await _dbContext.Locations.AsNoTracking().AnyAsync(
+                    l => l.Id == locationId && l.JurisdictionId == _tenantProvider.GetJurisdictionId(), cancellationToken)))
+            throw new InvalidOperationException(LocationNotFound);
+
+        // Roadmap 1G.0, D15: before the number is taken, so an accept that is no longer the user's to finish takes none.
+        var suggestion = request.AcceptsSuggestionId is { } suggestionId
+            ? await SuggestionCompletion.MarkedAsync(_dbContext, suggestionId, _tenantProvider.GetUserId(), cancellationToken)
+            : null;
+        if (suggestion is not null && suggestion.CallId != call?.Id)
+            throw new InvalidOperationException("A suggestion's report is started from its call.");
+
         // Auto-generate IncidentNum if the user left it blank (uses agency config or system default)
         if (string.IsNullOrWhiteSpace(details.IncidentNum))
         {
@@ -79,6 +97,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             Details        = details,
             TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
             ReportedOnUtc  = request.ReportedOn ?? ToTheMinute(call is not null && call.CallReceivedUtc < now ? call.CallReceivedUtc : now),
+            LocationId     = request.LocationId,
         });
 
         _dbContext.Incidents.Add(incident);
@@ -87,6 +106,8 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         // In the same save as the report: neither is kept without the other.
         if (call is not null)
             _dbContext.CallIncidentLinks.Add(new CallIncidentLink(call, incident, _tenantProvider.GetUserId(), now));
+        if (suggestion is not null)
+            SuggestionCompletion.Accept(_dbContext, suggestion, incident, [], _tenantProvider.GetUserId(), now);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
