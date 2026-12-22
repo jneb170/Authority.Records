@@ -149,6 +149,23 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
                      .ToListAsync(cancellationToken)).DistinctBy(w => w.Id))
             await WarrantRules.RefreshJuvenileForAgencyAsync(_db, warrant, survivor.DateOfBirth, cancellationToken);
 
+        // The people on field contacts in every agency (roadmap 1.17, D23), deleted and restricted contacts too, as warrant
+        // subjects above and as little counted: the contact may be another agency's, or hidden from the reviewer. One that
+        // already names the survivor is left as it is, but one open for editing by another user stops the merge, unnamed,
+        // whether it names them or not. Whether a moved person makes the contact Juvenile (D15) is worked out again with the save.
+        var contacts = await _db.FieldContacts
+            .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
+            .Where(c => c.JurisdictionId == jurisdictionId && c.Persons.Any(p => p.NameId == retiredId))
+            .ToListAsync(cancellationToken);
+        foreach (var contact in contacts)
+        {
+            var timeout = await locks.TimeoutForAsync(contact.AgencyId, cancellationToken);
+            Guid? line = null;
+            locks.Move(contact.AgencyId, () => line = contact.MovePerson(retiredId, survivorId, merge.Id, null, userId, timeout));
+            if (line is { } movedLine)
+                merge.Record(NameMergeEntryKinds.FieldContactPerson, movedLine, contact.Id.ToString("D"));
+        }
+
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])

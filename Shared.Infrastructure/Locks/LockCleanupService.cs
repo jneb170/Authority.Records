@@ -53,10 +53,11 @@ public sealed class LockCleanupService
         var expiredVehicles = (await CollectHeldVehicleLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredProtectionOrders = (await CollectHeldProtectionOrderLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredWarrants = (await CollectHeldWarrantLocksAsync(db, ct)).Where(IsExpired).ToList();
+        var expiredFieldContacts = (await CollectHeldFieldContactLocksAsync(db, ct)).Where(IsExpired).ToList();
 
         var total = expiredNames.Count + expiredIncidents.Count + expiredArrests.Count
             + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count + expiredPropertyItems.Count
-            + expiredVehicles.Count + expiredProtectionOrders.Count + expiredWarrants.Count;
+            + expiredVehicles.Count + expiredProtectionOrders.Count + expiredWarrants.Count + expiredFieldContacts.Count;
         if (total == 0)
             return;
 
@@ -71,6 +72,7 @@ public sealed class LockCleanupService
         await ReleaseEntityLocksAsync(db, expiredVehicles.Select(x => x.Id).ToList(), "Vehicles", ct);
         await ReleaseEntityLocksAsync(db, expiredProtectionOrders.Select(x => x.Id).ToList(), "ProtectionOrders", ct);
         await ReleaseEntityLocksAsync(db, expiredWarrants.Select(x => x.Id).ToList(), "Warrants", ct);
+        await ReleaseEntityLocksAsync(db, expiredFieldContacts.Select(x => x.Id).ToList(), "FieldContacts", ct);
         await ReleaseReadModelLocksAsync(
             db,
             expiredNames.Select(x => x.Id).ToList(),
@@ -106,6 +108,15 @@ public sealed class LockCleanupService
                     .SetProperty(r => r.IsLocked, false)
                     .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
 
+        var fieldContactIds = expiredFieldContacts.Select(x => x.Id).ToList();
+        if (fieldContactIds.Count > 0)
+            await db.FieldContactReadModels
+                .IgnoreQueryFilters()
+                .Where(r => fieldContactIds.Contains(r.Id))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, false)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
+
         // Write one audit entry per released lock.
         var auditEntries = BuildAuditEntries(expiredNames, "Name", now)
             .Concat(BuildAuditEntries(expiredIncidents, "Incident", now))
@@ -116,15 +127,16 @@ public sealed class LockCleanupService
             .Concat(BuildAuditEntries(expiredPropertyItems, "PropertyItem", now))
             .Concat(BuildAuditEntries(expiredVehicles, "Vehicle", now))
             .Concat(BuildAuditEntries(expiredProtectionOrders, "ProtectionOrder", now))
-            .Concat(BuildAuditEntries(expiredWarrants, "Warrant", now));
+            .Concat(BuildAuditEntries(expiredWarrants, "Warrant", now))
+            .Concat(BuildAuditEntries(expiredFieldContacts, "FieldContact", now));
 
         db.AuditLogReadModels.AddRange(auditEntries);
         await db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s), {Warrants} warrant(s).",
+            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s), {Warrants} warrant(s), {FieldContacts} field contact(s).",
             total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count, expiredPropertyItems.Count,
-            expiredVehicles.Count, expiredProtectionOrders.Count, expiredWarrants.Count);
+            expiredVehicles.Count, expiredProtectionOrders.Count, expiredWarrants.Count, expiredFieldContacts.Count);
     }
 
     // -----------------------------------------------------------------------
@@ -184,6 +196,14 @@ public sealed class LockCleanupService
             .IgnoreQueryFilters()
             .Where(w => w.LockedAtUtc != null)
             .Select(w => new ExpiredLockRecord(w.Id, w.AgencyId, w.JurisdictionId, w.LockedByUserId!.Value, w.LockedAtUtc!.Value, w.Version))
+            .ToListAsync(ct);
+
+    private static async Task<List<ExpiredLockRecord>> CollectHeldFieldContactLocksAsync(
+        AppDbContext db, CancellationToken ct) =>
+        await db.FieldContacts
+            .IgnoreQueryFilters()
+            .Where(c => c.LockedAtUtc != null)
+            .Select(c => new ExpiredLockRecord(c.Id, c.AgencyId, c.JurisdictionId, c.LockedByUserId!.Value, c.LockedAtUtc!.Value, c.Version))
             .ToListAsync(ct);
 
     // Location is the shared Master Location Index — jurisdiction-scoped, with no permanent AgencyId.
@@ -306,6 +326,13 @@ public sealed class LockCleanupService
                         .SetProperty(w => w.LockedByUserId, (Guid?)null)
                         .SetProperty(w => w.LockedAtUtc, (DateTime?)null), ct);
                 break;
+            case "FieldContacts":
+                await db.FieldContacts.IgnoreQueryFilters()
+                    .Where(c => ids.Contains(c.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.LockedByUserId, (Guid?)null)
+                        .SetProperty(c => c.LockedAtUtc, (DateTime?)null), ct);
+                break;
             case "ProtectionOrders":
                 await db.ProtectionOrders.IgnoreQueryFilters()
                     .Where(o => ids.Contains(o.Id))
@@ -387,11 +414,11 @@ public sealed class LockCleanupService
                 expiredAtUtc,
                 r.LockedByUserId,
                 r.LockedAtUtc,
-                // Incidents, arrests, citations, protection orders and warrants are agency-owned (a warrant's row must
+                // Incidents, arrests, citations, protection orders, warrants and field contacts are agency-owned (a warrant's row must
                 // never reach another agency's log, 1.16 D1); name, location and property locks are on the shared
                 // master index, so their rows stay jurisdiction-wide (#118), except a property item that cannot be
                 // told apart, which is its agency's (1.10, D6).
-                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" or "Warrant" ? r.AgencyId : r.AuditAgencyId));
+                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" or "Warrant" or "FieldContact" ? r.AgencyId : r.AuditAgencyId));
 
     // -----------------------------------------------------------------------
     // Internal projection for query results

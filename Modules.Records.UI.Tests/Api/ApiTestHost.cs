@@ -284,7 +284,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>
     /// Test arrangement only: a field contact (roadmap 1.17) <paramref name="author"/> recorded in <paramref name="agencyId"/>,
-    /// saved directly: no request writes one before 1.17 PR 4a.
+    /// saved directly, so that a test decides its author and its people without the entry's rules.
     /// </summary>
     public async Task<Guid> AddFieldContactAsync(Guid agencyId, Guid author, params Modules.Records.Domain.Entities.FieldContactPersonInput[] persons)
     {

@@ -6,8 +6,8 @@ using Modules.Records.Domain.FieldContacts;
 namespace Infrastructure.IntegrationTests.TestInfrastructure;
 
 /// <summary>
-/// Field contacts as the tests make them (roadmap 1.17): through the factory and saved directly, since no request writes one
-/// before PR 4a.
+/// Field contacts for a test of something other than writing them (roadmap 1.17): through the factory and saved directly.
+/// The requests that write one are tested through <c>FieldContactHarness</c>.
 /// </summary>
 internal static class TestFieldContacts
 {

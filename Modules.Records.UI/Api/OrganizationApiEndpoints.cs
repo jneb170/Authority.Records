@@ -139,12 +139,6 @@ public static class OrganizationApiEndpoints
             {
                 var recordType = OwningUnitRecordType(type);
                 var move = new SetRecordOwningUnitCommand(recordType, id, body.UnitId);
-                // Field contacts have no lock routes yet (roadmap 1.17 PR 4a), so a refusal has no holder to name.
-                if (recordType == RestrictableRecordTypes.FieldContact)
-                {
-                    await sender.Send(move, ct);
-                    return TypedResults.NoContent();
-                }
                 // A lock refusal is the lock routes' 409, naming who has the record open.
                 return await ApiRecordWrites.SendAsync(move, LockedOwner(recordType, id, sender), sender, users, user, ct);
             })
@@ -185,6 +179,7 @@ public static class OrganizationApiEndpoints
             await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest ? new LockState(arrest.IsLocked, arrest.LockedByUserId) : null),
         InvolvementOwnerTypes.Citation => new(LockableRecord.Citation, id, async ct =>
             await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation ? new LockState(citation.IsLocked, citation.LockedByUserId) : null),
+        RestrictableRecordTypes.FieldContact => FieldContactApiEndpoints.Locked(id, sender),
         _ => new(LockableRecord.Incident, id, async ct =>
             await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident ? new LockState(incident.IsLocked, incident.LockedByUserId) : null),
     };
