@@ -1,10 +1,10 @@
 namespace Modules.Records.Domain.DomainEvents;
 
-// Court orders (roadmap 1.20 and 3.3). Every event carries the order's id, its number and statuses, and nothing else:
-// never the subject, the court, the cause number, the kind, a record in its scope or typed text (decision D25), and
-// no date either: a date counted from the receipt by the kind's rule (61 days, 30 business days) says which kind it
-// is. An expunction requires the agency to forget the person, and these events are copied into the outbox and the
-// audit trail.
+// Court orders (roadmap 1.20 and 3.3). Every event carries the order's id, its number and statuses (a carry-out: its
+// effect and how many records it had) and nothing else: never the subject, the court, the cause number, the kind, a
+// record in its scope or typed text (decision D25), and no date either: a date counted from the receipt by the kind's
+// rule (61 days, 30 business days) says which kind it is. An expunction requires the agency to forget the person, and
+// these events are copied into the outbox and the audit trail.
 
 /// <summary>A court order, or a petition notice that came before one, was logged.</summary>
 public sealed record CourtOrderLoggedDomainEvent(Guid OrderId, int Year, long Number, string Status) : DomainEvent;

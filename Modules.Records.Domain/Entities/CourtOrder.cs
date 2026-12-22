@@ -694,13 +694,10 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         EnsureReadyToCarryOut(today);
         EnsureScopeAsShown(scopeVersion);
+        if (_scopeLines.Any(l => l.Disposition != CourtOrders.Retain && !removals.ContainsKey(l.Id)))
+            throw new InvalidOperationException("A line that takes a record away needs its journal entry.");
         foreach (var line in _scopeLines)
-        {
-            var removal = removals.GetValueOrDefault(line.Id);
-            if (removal is null && line.Disposition != CourtOrders.Retain)
-                throw new InvalidOperationException("A line that takes a record away needs its journal entry.");
-            line.Done(removal, nowUtc);
-        }
+            line.Done(removals.GetValueOrDefault(line.Id), nowUtc);
         ClearProposedClose();
         CarriedOutAtUtc = nowUtc;
         CarriedOutByUserId = byUserId;

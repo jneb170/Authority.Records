@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -126,5 +127,70 @@ public sealed class CourtOrderStoreCatalogTests
         Assert.True(unexplained.Count == 0,
             "These long text columns are neither listed as free text in CourtOrderStoreCatalog nor explained in this test: " +
             string.Join(", ", unexplained));
+    }
+
+    /// <summary>The effects under which rows of a table are deleted for good.</summary>
+    private static bool Deletes(CourtOrderStore store) =>
+        CourtOrderStoreRules.For(store, CourtOrders.Remove) is CourtOrderStoreEffect.Deleted or CourtOrderStoreEffect.DeletedWithLastLink
+            or CourtOrderStoreEffect.Searched or CourtOrderStoreEffect.StateReports or CourtOrderStoreEffect.PublicOutputs;
+
+    [Fact]
+    public void Every_column_a_removal_walks_by_exists_and_names_a_table_that_exists()
+    {
+        var tables = TablesOfTheModel();
+        bool Has(string table, string column) =>
+            tables[table].Any(t => t.GetProperties().Any(p => p.Name == column || p.GetColumnName() == column));
+        var missing = (
+            from store in CourtOrderStoreCatalog.All
+            from key in store.Keys
+            from problem in new[]
+            {
+                Has(store.Table, key.Column) ? null : $"{store.Table}.{key.Column}",
+                key.TypeColumn is null || Has(store.Table, key.TypeColumn) ? null : $"{store.Table}.{key.TypeColumn}",
+            }.Concat(key.Of.Select(of => tables.ContainsKey(of) ? null : $"{store.Table}.{key.Column} -> {of}"))
+            where problem is not null
+            select problem).ToList();
+
+        Assert.True(missing.Count == 0, "CourtOrderStoreCatalog follows columns or tables the model does not have: " + string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void Removing_and_keeping_have_a_rule_for_every_table_and_what_is_not_built_has_none()
+    {
+        // A table with no rule stops the order (D31), so a missing one would show only when a court is waiting.
+        var without = CourtOrderStoreCatalog.All.Where(s => CourtOrderStoreRules.For(s, CourtOrders.Remove) is null).Select(s => s.Table).ToList();
+        Assert.True(without.Count == 0, "Say what removing a record does to these tables: " + string.Join(", ", without));
+
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(CourtOrderStoreEffect.LeftAlone, CourtOrderStoreRules.For(s, CourtOrders.Retain)));
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, CourtOrders.Retain, retainClosed: true)));
+        foreach (var disposition in CourtOrders.Dispositions.Except([CourtOrders.Remove, CourtOrders.Retain]))
+        {
+            Assert.False(CourtOrderStoreRules.IsBuilt(disposition, null));
+            Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, disposition)));
+        }
+    }
+
+    [Fact]
+    public void Every_column_that_points_at_a_record_says_what_happens_when_the_record_goes()
+    {
+        // A pointer nobody declared is a row left behind that names an expunged record, or a delete the database refuses.
+        var explained = new HashSet<string>(StringComparer.Ordinal);
+        string[] endings = ["ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "MugshotId", "NarrativeId", "FilingId"];
+        var tables = TablesOfTheModel();
+        var silent = (
+            from store in CourtOrderStoreCatalog.All
+            where store.Class != CourtOrderStoreClass.NoPersonData && store.OwnRule is null
+            from type in tables[store.Table]
+            from property in type.GetProperties()
+            where CourtOrderStoreCatalog.PointerColumns.Contains(property.Name) && !property.Name.EndsWith("Type", StringComparison.Ordinal)
+                  || endings.Any(e => property.Name.EndsWith(e, StringComparison.Ordinal))
+                  || property.GetContainingForeignKeys().Any(k => k.PrincipalEntityType.GetTableName() is { } principal
+                                                                 && CourtOrderStoreCatalog.Find(principal) is { } of && Deletes(of))
+            let name = $"{store.Table}.{property.Name}"
+            where store.Keys.All(k => k.Column != property.Name && k.Column != property.GetColumnName()) && !explained.Contains(name)
+            select name).Distinct().Order(StringComparer.Ordinal).ToList();
+
+        Assert.True(silent.Count == 0,
+            "CourtOrderStoreCatalog does not say what happens to these rows when the record the column names is removed: " + string.Join(", ", silent));
     }
 }
