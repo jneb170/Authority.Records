@@ -108,6 +108,42 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Every rule setting of the catalog, one added later included, is the same read in bulk as on its own: stored within
+    /// its rules, stored as something no reader takes, and not stored, for an agency in each of two states.
+    /// </summary>
+    [Fact]
+    public async Task Every_setting_reads_the_same_for_many_agencies_as_for_one()
+    {
+        var settings = SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Rule).ToList();
+        var agencies = new List<Guid>();
+        foreach (var state in new[] { "TX", "NV" })
+            foreach (var value in new Func<SettingDefinition, string?>[]
+                     {
+                         d => d.Maximum?.ToString() ?? d.AllowedValues.LastOrDefault()?.Code ?? d.Default(StateProfile.FromConfigValue(state)),
+                         _ => "?!",
+                         _ => null,
+                     })
+            {
+                var agency = Guid.NewGuid();
+                agencies.Add(agency);
+                await StoreAsync(Region, agency, [
+                    (ConfigurationKeys.AgencyState, state),
+                    .. settings.Where(d => d.Key != ConfigurationKeys.AgencyState && value(d) is not null).Select(d => (d.Key, value(d)!)),
+                ]);
+            }
+
+        await using var db = ContextIn(Region);
+        var many = await AgencySettings.ReadEveryAgencyAsync(db, [.. settings.Select(d => d.Key)], anyJurisdiction: false, CancellationToken.None);
+
+        foreach (var agency in agencies.Append(_neverSetUp))
+        {
+            var one = await AgencySettings.ReadAsync(db, agency, CancellationToken.None);
+            Assert.Equal(one.State.Code, many.For(agency).State.Code);
+            Assert.All(settings, d => Assert.Equal((d.Key, one.Effective(d.Key)), (d.Key, many.For(agency).Effective(d.Key))));
+        }
+    }
+
     [Fact]
     public async Task What_a_read_did_not_name_is_refused_and_never_answered_with_a_default()
     {
