@@ -35,6 +35,8 @@ Under `Modules.Records.Application/Common/`:
 
 One handler opens an `AuditScope` of its own: `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package, and writes through `IAuditWriter` itself, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
+One command saves inside a transaction of its own: carrying out a court order (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
+
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
@@ -81,8 +83,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 658-801 | `SaveChangesAsync` (658), `Collect` (781), `ApplyAsync` (794) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1436-1480 | `ApplyGlobalFilters` (1436) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 661-804 | `SaveChangesAsync` (661), `Collect` (784), `ApplyAsync` (797) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1442-1486 | `ApplyGlobalFilters` (1442) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 141-299 | `Collect` (141), `ApplyAsync` (299) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
