@@ -688,8 +688,9 @@ public sealed class CarryOutEvidenceDispositionHandler(
 /// the days since it was recorded, and only then has the item been disposed of.
 /// </summary>
 /// <remarks>
-/// The witness may see little of the request, and needs none of it: they confirm what was done, not why. So what would tell them the ground
-/// the evidence goes on, or the day of a notice, is not said when it is refused, as the request does not show them either.
+/// The witness may see little of the request, and needs none of it: they confirm what was done, not why. So where a state's law asks for a
+/// ground or a notice, what would tell them which, or its day, is not said when they are refused: the request does not show them either. What
+/// was attested they read on the chain, as part of the act they confirm.
 /// </remarks>
 internal sealed class EvidenceDestructionConfirmation
 {
@@ -705,10 +706,11 @@ internal sealed class EvidenceDestructionConfirmation
     private readonly EvidenceItemPeople _people;
     private readonly DateOnly _doneOn;
     private readonly bool _orderUnseen;
+    private readonly bool _groundUnseen;
 
-    private EvidenceDestructionConfirmation(
-        EvidenceDispositionRequest request, EvidenceDispositionVerdict verdict, EvidenceItemPeople people, DateOnly doneOn, bool orderUnseen)
-        => (_request, _verdict, _people, _doneOn, _orderUnseen) = (request, verdict, people, doneOn, orderUnseen);
+    private EvidenceDestructionConfirmation(EvidenceDispositionRequest request, EvidenceDispositionVerdict verdict, EvidenceItemPeople people,
+        DateOnly doneOn, bool orderUnseen, bool groundUnseen)
+        => (_request, _verdict, _people, _doneOn, _orderUnseen, _groundUnseen) = (request, verdict, people, doneOn, orderUnseen, groundUnseen);
 
     /// <summary>Reads what the confirmation is checked with. Before the confirmation is recorded: it is judged by what was so until then.</summary>
     /// <param name="item">The item, read tracked before this (<see cref="EvidenceDispositionChecks"/>).</param>
@@ -723,7 +725,8 @@ internal sealed class EvidenceDestructionConfirmation
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
             EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),
-            orderUnseen: request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders);
+            orderUnseen: request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
+            groundUnseen: settings.EvidenceDispositionLaws.Count > 0);
     }
 
     /// <summary>The destruction has its witness, so the request takes it, or a refusal with everything that stands in the way.</summary>
@@ -736,7 +739,7 @@ internal sealed class EvidenceDestructionConfirmation
         if (_orderUnseen && problems.Any(p => p.Code == EvidenceDispositionCodes.Order))
             throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         if (problems.Count > 0)
-            throw new DomainException(problems[0].Code, string.Join(" ", problems.Select(p => _tellTheGround.Contains(p.Code) ? SeeTheRequest : p.Message).Distinct()));
+            throw new DomainException(problems[0].Code, string.Join(" ", problems.Select(p => _groundUnseen && _tellTheGround.Contains(p.Code) ? SeeTheRequest : p.Message).Distinct()));
         _request.CarryOut(null, [carriedOut], nowUtc);
     }
 }

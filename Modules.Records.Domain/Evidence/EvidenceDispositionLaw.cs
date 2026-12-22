@@ -105,7 +105,7 @@ internal sealed class EvidenceLawCheck
     private EvidenceDispositionLaw Law => _applied.Law;
 
     /// <param name="byOrder">The request rests on an order of the register that covers the item.</param>
-    /// <param name="orderDirects">That order says itself to destroy it.</param>
+    /// <param name="orderDirects">That order says itself to destroy it, which nothing here then stops.</param>
     public static EvidenceLawCheck Run(EvidenceAppliedLaw applied, EvidenceDispositionKind kind, EvidenceDispositionTerms terms,
         EvidenceDispositionFacts item, bool byOrder, bool orderDirects)
     {
@@ -115,8 +115,8 @@ internal sealed class EvidenceLawCheck
                 or EvidenceDispositionKind.ConvertToAgencyUse
             || (kind == EvidenceDispositionKind.TransferPermanently && !EvidenceParties.IsCourtOrLaboratory(terms.PartyCode));
         if (asks)
-            // Whether an order of the register directs a destruction is said apart; for any other kind, resting the request on it says so.
-            check.Judge(orderDirects, ordered: orderDirects || terms.NamesAnOrder || (byOrder && kind != EvidenceDispositionKind.Destroy));
+            // An order of the register may be about the records alone, an expunction's say: it counts once the request says that it directs this.
+            check.Judge(orderDirects, ordered: terms.NamesAnOrder || (byOrder && terms.OrderDirectsDisposition));
         return check;
     }
 
@@ -153,7 +153,7 @@ internal sealed class EvidenceLawCheck
         }
         // An order says itself what becomes of the property. A notice the request records all the same is kept to.
         if (!ordered || _given.OwnerNotice is not null)
-            UnclaimedProperty();
+            UnclaimedProperty(ordered);
     }
 
     private void DetentionFirearm(bool orderDirects, bool ordered)
@@ -177,7 +177,7 @@ internal sealed class EvidenceLawCheck
         }
     }
 
-    private void UnclaimedProperty()
+    private void UnclaimedProperty(bool ordered)
     {
         var law = Law.Unclaimed;
         // Found, kept safe for someone, or a weapon seized for no offense. What its owner gave up to be destroyed is not unclaimed.
@@ -190,8 +190,10 @@ internal sealed class EvidenceLawCheck
                 if (!EvidenceParties.IsPublicOffice(_terms.PartyCode))
                     Refuse("Property goes to someone who is no court, laboratory, prosecutor or agency only as unclaimed: ask for a delivery for disposition, or a sale", law.Authority);
                 return;
-            // That officer gives the owner their notice, but for one given at a release, whose days run here.
+            // That officer gives the owner their notice, but for one given at a release, whose days run here. Nobody else would.
             case EvidenceDispositionKind.DeliverForDisposition:
+                if (!ordered && _terms.PartyCode != EvidenceParties.DispositionOfficer)
+                    Refuse("Unclaimed property is delivered to the city's or county's disposition officer, who tells its owner", law.Authority);
                 if (_given.OwnerNotice is not null)
                     OwnerNotice();
                 break;
@@ -269,22 +271,24 @@ internal sealed class EvidenceLawCheck
         }
         var ofSpecimen = ground is EvidenceReleaseGround.SpecimenNoCharge or EvidenceReleaseGround.SpecimenSentenceServed or EvidenceReleaseGround.SpecimenAcquitted;
         var authority = ofSpecimen ? law.SpecimenAuthority : law.Authority;
-        if (kit && ofSpecimen)
+        // A kit is kept for its years and the limitation period, whatever became of the case.
+        if (kit && ground != EvidenceReleaseGround.LimitationExpired)
         {
-            Refuse("That ground is for the blood or urine of an intoxication case, not for a sexual assault kit", authority);
+            Refuse("A sexual assault kit goes only once the limitation period for the offense has run: choose that ground", law.Authority);
             return;
         }
 
+        // Whoever was convicted is told first. Where nobody was, there is nobody to tell, and the document says so.
+        var told = _given.DefendantNoticeProvedOn is not null;
         const string limitation = "the limitation period for the offense has run";
         const string specimen = "the item is the blood or urine of an intoxication case";
         // What ends the time it is kept is a release on parole or mandatory supervision too, not only a sentence served to its end.
         const string served = "everyone convicted, supervised or committed for the offense has died, completed it, or been released on parole, mandatory supervision or juvenile probation";
         ProsecutorAttests = ground switch
         {
-            // A kit is kept for its years whether or not anyone was caught or charged; a conviction asks for the notices besides.
-            EvidenceReleaseGround.LimitationExpired when kit => $"nobody was convicted of the offense, and {limitation}",
-            EvidenceReleaseGround.LimitationExpired => $"someone was never caught for the offense, and {limitation}",
-            EvidenceReleaseGround.SentenceServed when kit => $"{served}, and {limitation}",
+            EvidenceReleaseGround.LimitationExpired when kit => told ? limitation : $"nobody was convicted of the offense, and {limitation}",
+            EvidenceReleaseGround.LimitationExpired => told ? $"someone was never caught for the offense, and {limitation}"
+                : $"someone was never caught for the offense, nobody was convicted of it, and {limitation}",
             EvidenceReleaseGround.SentenceServed => $"{served}, and nobody is still sought for it",
             EvidenceReleaseGround.SpecimenNoCharge => $"{specimen}, no charge was filed or it was dismissed without prejudice, and {limitation}",
             EvidenceReleaseGround.SpecimenSentenceServed => $"{specimen}, the sentence or supervision is over, and the office approves its destruction",
@@ -302,7 +306,7 @@ internal sealed class EvidenceLawCheck
             _problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.NotEligible,
                 $"On that ground the law has the evidence kept for {years} years{Cited(authority)}."));
 
-        if (ground != EvidenceReleaseGround.SentenceServed)
+        if (!told)
             return;
         _attestations.Add(EvidenceAttestation.NoObjectionReceived);
         if (_given is { DefendantNoticeProvedOn: { } proved, AttorneyNoticeMailedOn: { } mailed, CourtNoticeMailedOn: { } sent }

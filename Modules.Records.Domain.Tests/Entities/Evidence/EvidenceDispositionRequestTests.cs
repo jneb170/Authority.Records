@@ -104,7 +104,8 @@ public sealed class EvidenceDispositionRequestTests
         data.Add(EvidenceDispositionKind.Destroy, Terms with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
         data.Add(EvidenceDispositionKind.Destroy, Terms with { OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
         data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order }, null);
-        data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order, OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
+        data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
+        data.Add(EvidenceDispositionKind.Sale, plain with { OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
         data.Add(EvidenceDispositionKind.WriteOff, plain with { CourtOrderId = order }, nameof(plain.CourtOrderId));
         foreach (var kind in new[] { EvidenceDispositionKind.TransferPermanently, EvidenceDispositionKind.DeliverForDisposition })
         {

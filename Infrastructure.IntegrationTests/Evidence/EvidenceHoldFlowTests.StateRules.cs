@@ -254,7 +254,8 @@ public sealed partial class EvidenceHoldFlowTests
         AsApprover();
         Assert.Equal(EvidenceDispositionCodes.State, (await RefusalAsync(() => ApproveAsync(request.Id, asked))).Code);
         Assert.Equal(EvidenceDispositionCodes.State, (await RefusalAsync(() => DestroyAsync(request.Id, approved))).Code);
-        Assert.Equal(EvidenceDispositionCodes.State, await CodeAsync(() => ConfirmsAsync(waiting)));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => ConfirmsAsync(waiting));
+        Assert.Equal((EvidenceDispositionCodes.State, "What the request rests on does not allow it now: whoever recorded the destruction can see why."), (refused.Code, refused.Message));
         await DestroyAsync(request.Id, coat);
         await ConfirmsAsync(coat);
         AsApprover();

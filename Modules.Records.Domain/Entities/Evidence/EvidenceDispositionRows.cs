@@ -11,8 +11,9 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// <param name="ReviewOn">When a kept item is looked at again.</param>
 /// <param name="CourtOrderId">The order of the register that is its basis (D28): it lifts that order's own hold.</param>
 /// <param name="OrderDirectsDisposition">
-/// The order itself says to destroy or return the items, which alone sets a legal floor aside (the owner, 6 December 2026), and the agency's
-/// own days with it.
+/// The order itself says what becomes of the items, which its covering them does not: most orders of the register are about records. To destroy
+/// or return them, which alone sets a legal floor aside (the owner, 6 December 2026), and the agency's own days with it; or to let them go in
+/// another way, which only meets a law that asks for an order.
 /// </param>
 /// <param name="OrderCourt">
 /// The court of an order the request names without the register (<see cref="EvidenceHoldReason.CourtOrder"/>'s, or a magistrate's own): what
@@ -75,8 +76,8 @@ public sealed record EvidenceDispositionTerms(
         }
         if (CourtOrderId is not null && !EvidenceDispositionRules.TakesAnOrder(kind))
             return (nameof(CourtOrderId), "This kind of disposition does not rest on a court's order.");
-        if (OrderDirectsDisposition && (CourtOrderId is null || kind is not (EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner)))
-            return (nameof(OrderDirectsDisposition), "An order can direct that items are destroyed or returned: name the order.");
+        if (OrderDirectsDisposition && CourtOrderId is null)
+            return (nameof(OrderDirectsDisposition), "Name the order that directs what becomes of the items.");
         if (EvidenceHoldText.LineProblem(OrderCourt, EvidenceHold.CourtMaxLength, "court") is { } court)
             return (nameof(OrderCourt), court);
         if (EvidenceHoldText.LineProblem(OrderNumber, EvidenceHold.NumberMaxLength, "order's number") is { } number)

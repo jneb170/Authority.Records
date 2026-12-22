@@ -12,7 +12,7 @@ public enum EvidenceReleaseGround
 {
     /// <summary>
     /// The years the law names have passed and the limitation period has run: for an offense someone was never caught for (art. 38.43(c)(1)), and
-    /// for a sexual assault kit whether or not anyone was (art. 38.43(c-1)), but for a conviction, whose notices the next ground asks for.
+    /// for a sexual assault kit whether or not anyone was (art. 38.43(c-1)). Where somebody was convicted, with the notices of art. 38.43(d).
     /// </summary>
     LimitationExpired = 0,
 
@@ -161,18 +161,22 @@ public sealed record EvidenceStateTerms(
         if (Ground is not null && !EvidenceDispositionRules.TakesAnOrder(kind))
             return (nameof(Ground), "A ground goes with evidence that is let go.");
 
-        var served = Ground == EvidenceReleaseGround.SentenceServed;
-        foreach (var (term, day, what) in new[]
-                 {
-                     (nameof(DefendantNoticeProvedOn), DefendantNoticeProvedOn, "proof came that the defendant had the notice"),
-                     (nameof(AttorneyNoticeMailedOn), AttorneyNoticeMailedOn, "the notice was mailed to the defendant's last attorney"),
-                     (nameof(CourtNoticeMailedOn), CourtNoticeMailedOn, "the notice was mailed to the convicting court"),
-                 })
+        var notices = new[]
         {
-            if (served && day is null)
-                return (term, $"Give the day {what}. Where there was no defendant to notify, this is not the ground.");
-            if (!served && day is not null)
-                return (term, "This notice goes with evidence kept until a sentence was served.");
+            (Term: nameof(DefendantNoticeProvedOn), Day: DefendantNoticeProvedOn, What: "proof came that the defendant had the notice"),
+            (Term: nameof(AttorneyNoticeMailedOn), Day: AttorneyNoticeMailedOn, What: "the notice was mailed to the defendant's last attorney"),
+            (Term: nameof(CourtNoticeMailedOn), Day: CourtNoticeMailedOn, What: "the notice was mailed to the convicting court"),
+        };
+        // The three go together. The limitation period can run with nobody convicted, and then there are none.
+        var served = Ground == EvidenceReleaseGround.SentenceServed;
+        var takesThem = served || Ground == EvidenceReleaseGround.LimitationExpired;
+        var needsThem = served || (takesThem && notices.Any(n => n.Day is not null));
+        foreach (var (term, day, what) in notices)
+        {
+            if (needsThem && day is null)
+                return (term, $"Give the day {what}. {(served ? "Where there was no defendant to notify, this is not the ground." : "Where nobody was convicted, give none of the three.")}");
+            if (!takesThem && day is not null)
+                return (term, "This notice goes with evidence kept until a sentence was served or the limitation period ran.");
         }
         var specimenOfACharge = Ground is EvidenceReleaseGround.SpecimenSentenceServed or EvidenceReleaseGround.SpecimenAcquitted;
         if (specimenOfACharge != (RetentionNoticeOn is not null))

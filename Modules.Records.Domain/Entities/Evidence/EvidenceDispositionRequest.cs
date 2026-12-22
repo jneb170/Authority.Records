@@ -230,7 +230,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         Record(EvidenceDispositionChanges.ProsecutorSignOffRecorded, itemIds.ToList());
     }
 
-    public const string OldDocumentMessage = "The prosecutor signed before the item was held, classed otherwise or found. Record a sign-off given since.";
+    public const string OldDocumentMessage = "The prosecutor signed before the item was held, reclassified or found. Record a sign-off given since.";
 
     /// <summary>The prosecutor's document is dated before the day the item's sign-offs were set aside.</summary>
     public bool IsOldDocument(Guid itemId, EvidenceProsecutorSignOff prosecutor, Func<DateTime, DateOnly> dateOf) =>

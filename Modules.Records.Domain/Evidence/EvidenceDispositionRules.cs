@@ -240,6 +240,9 @@ public static class EvidenceParties
     public const string ProsecutorsOffice = "ProsecutorsOffice";
     public const string OtherAgency = "OtherAgency";
 
+    /// <summary>Whom the city or the county has dispose of unclaimed property.</summary>
+    public const string DispositionOfficer = "DispositionOfficer";
+
     /// <summary>
     /// A court or a crime laboratory, the state's included, which a held item may go to for good. A party the agency added itself is not
     /// one: nobody said what it is, so the transfer needs the prosecutor's sign-off.
