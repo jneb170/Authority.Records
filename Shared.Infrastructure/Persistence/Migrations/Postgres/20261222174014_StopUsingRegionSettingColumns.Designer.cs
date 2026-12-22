@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222174544_AddInterfaceMessageProcessAgain")]
-    partial class AddInterfaceMessageProcessAgain
+    [Migration("20261222174014_StopUsingRegionSettingColumns")]
+    partial class StopUsingRegionSettingColumns
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3122,35 +3122,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("AutoLinkNamesOnDefinitiveIdentifier")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("GoogleMapsApiKey")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyModify")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyNew")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyRelease")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeySave")
                         .HasColumnType("text");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
-
-                    b.Property<bool>("MustCloseAllArrests")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseAllCitations")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseArrestsBeforeIncidentClose")
-                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -8246,9 +8222,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DuplicateOfMessageId")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("EarlierAttempts")
-                        .HasColumnType("integer");
-
                     b.Property<DateTime?>("FileFirstReceivedUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8288,12 +8261,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("OutcomeReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
-
-                    b.Property<Guid?>("ProcessAgainByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ProcessAgainUtc")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ProcessedUtc")
                         .HasColumnType("timestamp with time zone");
@@ -8348,9 +8315,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique()
                         .HasDatabaseName("IX_InterfaceMessages_Connection_Mode_SourceMessageId")
                         .HasFilter("\"SourceMessageId\" IS NOT NULL");
-
-                    b.HasIndex(new[] { "AgencyId", "ReceivedUtc" }, "IX_InterfaceMessages_NeedsPerson")
-                        .HasFilter("\"Outcome\" IN ('Held', 'Failed')");
 
                     b.ToTable("InterfaceMessages", (string)null);
                 });
