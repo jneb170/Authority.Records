@@ -24,8 +24,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
    the one in `router.tsx` are the only shared lines between tracks.
 5. Write Vitest tests next to the code (`*.test.ts(x)`), a Playwright test in `web/e2e/`, and add the screen to the
    axe crawl (`scripts/demo-browser/a11y.js`, the `/app/` entries).
-6. Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in `web/`, then the e2e tests against the
-   local demo (see [Testing](#testing-a-screen)).
+6. Run `npm run lint`, `npm run typecheck` and `npm test` in `web/`, then the e2e specs you added or changed against
+   the local demo (see [Testing](#testing-a-screen)). CI runs the whole suite and the crawls.
 
 ## Folder layout
 
@@ -312,5 +312,5 @@ cd web
 npm ci
 npm run dev          # Vite on :5173, proxying everything outside /app/ to the local demo on :8080
 npm run lint && npm run typecheck && npm test && npm run build   # build writes Modules.Records.UI/wwwroot/app/
-npx playwright test  # e2e, against scripts/run-local-demo.sh (E2E_BASE overrides the address)
+npx playwright test <spec> --trace off  # e2e, against scripts/run-local-demo.sh (E2E_BASE overrides the address)
 ```

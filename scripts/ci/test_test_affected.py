@@ -254,6 +254,33 @@ class OtherFilesTests(unittest.TestCase):
         self.assertEqual({}, filters(p))
 
 
+class TreeWideTests(unittest.TestCase):
+    def terms(self, *paths) -> dict[str, list[str]]:
+        changed = [("M", p) for p in paths]
+        built = ta.build_plan(changed, Repo(), lambda path: None)
+        ta.add_tree_wide(built, Repo(), changed)
+        return {project: s.terms for project, s in built.selections.items() if not s.empty}
+
+    def test_a_code_change_runs_the_tree_wide_tests_beside_its_area(self):
+        terms = self.terms("Modules.Records.Application/Incidents/CloseIncidentCommand.cs")
+        self.assertIn(".OpenApiSnapshotTests", terms[ta.UI_TESTS])
+        self.assertIn("Incident", terms[ta.UI_TESTS])
+
+    def test_a_term_no_test_holds_is_left_out(self):
+        # The listed tree has no Architecture folder: a filter of that alone would select nothing and fail the run.
+        self.assertNotIn(".Architecture.", self.terms("Modules.Records.UI/Services/IncidentService.cs")[ta.UI_TESTS])
+
+    def test_documents_run_none_and_a_browser_test_runs_the_password_scan(self):
+        self.assertEqual({}, self.terms("CLAUDE.md", "web/src/App.tsx"))
+        self.assertEqual({ta.INTEGRATION_TESTS: [".PasswordLiteralsTests"]}, self.terms("web/e2e/warrants.spec.ts"))
+
+    def test_every_tree_wide_term_still_names_a_test_in_the_real_tree(self):
+        real = ta.Repository(ROOT)
+        for project, terms in ta.TREE_WIDE.items():
+            for term in terms:
+                self.assertTrue(real.holds(project, term.strip(".")), f"{project}: {term}")
+
+
 class CommandTests(unittest.TestCase):
     def test_projects_run_quickest_first_with_their_filters_and_passed_arguments(self):
         p = plan("Modules.Records.UI.Tests/Api/ReleaseApiTests.cs", "Modules.Records.Domain.Tests/Entities/NameTests.cs")

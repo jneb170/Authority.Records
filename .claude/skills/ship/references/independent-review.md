@@ -67,6 +67,7 @@ cannot open the file runs `git diff` once and saves the result itself.
 - tell it how to keep its own context small: no `cat` of a file it can read by range, a filter
   or `| head` on any command that can print a lot, and a tool result the harness saved to a
   file is searched (`grep`) or read by range, never read back whole;
+- tell it to run `scripts/test-affected.py` or single tests, never the whole suite (CI does that);
 - instruct it not to commit, push, or post on GitHub;
 - ask for findings as a list, each with:
   - file and line in the head commit;

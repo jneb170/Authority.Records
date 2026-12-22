@@ -64,11 +64,15 @@ used to make open PRs conflict.
 scripts/run-local-demo.sh --sdk-only  # installs the .NET 10 SDK if missing; starts nothing
 dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"  # same audit gate as CI
 dotnet build ./Authority.Records.sln --no-restore -c Release
-dotnet test ./Authority.Records.sln --no-build -c Release
+scripts/test-affected.py      # not the whole suite: CI's run on the PR is the full run
 ```
 
-**Keep test output short.** For the full suite (`scripts/test-postgres.sh`, `dotnet test` on the solution) and
-`scripts/test-affected.py`, write the output to a log, then print only the summary (reviewers do the same):
+**Do not run the whole suite here** (`dotnet test` on the solution, `scripts/test-postgres.sh` with no project, or
+`test-affected.py --full`). It takes 25 to 45 minutes and CI runs all of it again before the PR can merge. See
+"Which tests, when".
+
+**Keep test output short.** Write the output of `scripts/test-affected.py`, or of any run of a whole test project,
+to a log, then print only the summary (reviewers do the same):
 
 ```bash
 scripts/test-affected.py > /tmp/test.log 2>&1; echo "exit=$?"
@@ -102,15 +106,30 @@ in `references/ci-and-finish.md`.
    instead of trying a fourth (treat it as a stop point under "When to stop and ask" below).
 5. For a bug, add a test that fails for the cause and passes with the fix.
 
-**Which tests, when.** While iterating and between review rounds, run
-`scripts/test-affected.py` after the build: it reads what the branch and the working tree
-changed, runs only the test projects and classes filed under those files, and adds the
-PostgreSQL tests (through `scripts/test-postgres.sh`) when persistence, migrations or
-entity configurations changed. `--dry-run` prints its plan; `--postgres` adds the
-PostgreSQL tests when a query changed. A filter that selects no test fails the run. It
-selects by name, so it is not proof. Run the
-full suite, with PostgreSQL (`scripts/test-affected.py --full`), once before the push that
-opens or readies the PR, and again only if a later fix touches more than one project.
+**Which tests, when.** CI's run on the PR is the full run. Locally, run what the change touches:
+
+- **While iterating, between review rounds and before every push:** `scripts/test-affected.py` after the build. It
+  reads what the branch and the working tree changed and runs the test projects and classes filed under those files,
+  plus, for any code change, the tree-wide tests no file name leads to (architecture, coverage, catalog and baseline
+  tests, the OpenAPI snapshot, the password scan and a few more: `TREE_WIDE` in the script; about a minute). It adds
+  the PostgreSQL tests when persistence, migrations or entity configurations changed. Add `--postgres` when a query
+  changed. `--dry-run` prints its plan; a filter that selects no test fails the run.
+- **What it selects by name is not proof.** When you change something many areas use (a shared base class, a pipeline
+  behavior, record access, a seeder) and the plan looks narrow, also run the test project that exercises it.
+- **Front end (`web/` changed):** `npm run lint`, `npm run typecheck` and `npm test` in `web/`, and the Playwright
+  specs you added or changed, against the local demo (the `run-demo` skill). The rest of the end-to-end suite and the
+  accessibility and layout crawls are CI's.
+- **Workflows and `deploy/`:** the tests under `scripts/ci/` run with `test-affected.py`; `deploy/aws/test-deploy.sh`
+  runs in CI (`Deploy script test`).
+- **Run the whole suite** only when the owner asks, or to reproduce a CI failure that does not happen with the
+  failing tests alone.
+
+What CI runs on a ready PR: every test project with the PostgreSQL tests, the `scripts/ci` tests, the two citation
+checks, the NuGet and npm audits, the front end's lint, typecheck, unit tests and build, the accessibility and layout
+crawls, the end-to-end tests and the PostgreSQL smoke. Only `Build & Test`, `Front end` and `Accessibility crawl` are
+required by the ruleset, so GitHub lets a PR merge with the smoke, the image build or the deploy-script test red:
+read them all. One hole: a PR that changes only `web/` (apart from `web/openapi/`) skips the .NET tests, and some read
+`web/` (the password scan reads `web/e2e`), so `test-affected.py` is their only run before the merge.
 
 If the change touches a page, a form or navigation, use the `run-demo` skill to start
 the local demo and check the change in a browser at desktop and phone width. Stop the
@@ -145,15 +164,15 @@ everything (about an hour of billed minutes).
    until a round returns no findings, all remaining findings are declined, or the round
    limit is reached.
 3. Push once with `git push -u origin <branch>` (retrying network errors with backoff) and
-   open the PR against `master` (there is no PR template):
-   - Open as **ready for review** when local verification and the independent review are
-     already clean and no further pushes are expected, so `Build & Test`, `Front end`,
-     `Accessibility crawl` and `PostgreSQL smoke` run in parallel in a single CI pass.
-   - Open as a **draft** PR when you still expect further pushes (for example, saving
-     work between steps). A draft gets **no build or test**: `deploy.yml` and `a11y.yml`
-     run only their `Changes` jobs on drafts and run in full when the PR is marked ready
-     (the `Deploy script test` still runs on a draft that touches `deploy/aws/`). To have
-     CI verify something, mark the PR ready.
+   open the PR against `master` (there is no PR template). CI is the full test run, so it has
+   to run on a ready PR:
+   - **Where step 4.2 has more than one round**, you may get that run while the reviews go on:
+     do "CI during the review rounds" below before round 1, and skip this push.
+   - Otherwise open it as **ready for review** once local verification and the independent review
+     are clean, so every job runs in one CI pass.
+   - Open as a **draft** PR to save work between steps. A draft gets **no build or test**:
+     `deploy.yml` and `a11y.yml` run only their `Changes` jobs on drafts and run in full when the
+     PR is marked ready (the `Deploy script test` still runs on a draft that touches `deploy/aws/`).
    - Body sections: **Summary** (what and why), **Changes** (bullets by area),
      **Testing** (what was run and the result, including UI checks), **Independent
      review** (one line per round with its finding count; the full log is the review log comment
@@ -173,6 +192,22 @@ everything (about an hour of billed minutes).
 The skill does not request a GitHub Copilot review. If one arrives anyway (for example,
 because a repository ruleset requests one), do not act on it: leave its threads open and
 list them in the final report.
+
+## CI during the review rounds
+
+Optional, for work with more than one round: the full run then finishes while the reviewers read.
+
+1. After step 2 passes and the implementation is committed, push and open the PR as a **draft**.
+2. Wait for both `Changes` jobs to finish (about a minute), then mark it ready. One full run starts. Marking
+   ready within seconds of a push starts two, one is cancelled, and GitHub then refuses the merge until the
+   cancelled run is re-run.
+3. Put `Review in progress: do not merge or stack on this PR.` as the first line under the attribution in the
+   body, keep auto-merge off, and take the line out when the last round is handled.
+4. Run the rounds. Commit fixes **locally and do not push between rounds**. Push once after the last round
+   (with any fix for a CI failure): that push cancels a run still going and starts the run that counts. Only the
+   run on the final head counts.
+
+Skip it when PRs are already waiting for runners (the free plan runs 20 jobs at once and a full run uses up to 19).
 
 ## Independent review
 
