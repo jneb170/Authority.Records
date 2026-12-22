@@ -51,6 +51,30 @@ internal sealed class CourtOrderWalk(CourtOrderTables tables)
         }
     }
 
+    /// <summary>
+    /// The rows each of <paramref name="ids"/> belongs to: those it would go with, or whose removal it would stop. A person's name record is
+    /// not one of them.
+    /// </summary>
+    public async Task<List<(Guid Id, string Of, Guid OfId)>> OwnersAsync(string table, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var owners = new List<(Guid, string, Guid)>();
+        if (ids.Count == 0 || CourtOrderStoreCatalog.Find(table) is not { } store)
+            return owners;
+        var at = tables[table];
+        foreach (var key in store.Keys.Where(k => k.Rule is CourtOrderKeyRule.GoesWith or CourtOrderKeyRule.Stops))
+        {
+            var named = (await tables.SelectAsync(at, at.KeyColumns[0], ids, [at.Column(key.Column)], cancellationToken))
+                .Where(r => r[^1] is not null).Select(r => (Id: CourtOrderTables.ToGuid(r[0]), Of: CourtOrderTables.ToGuid(r[^1]))).ToList();
+            foreach (var of in key.Of.Where(o => o != "Names" || table == "Attachments"))
+            {
+                var here = (await tables.SelectAsync(tables[of], tables[of].KeyColumns[0], named.Select(n => n.Of).Distinct().ToList(), [], cancellationToken))
+                    .Select(r => CourtOrderTables.ToGuid(r[0])).ToHashSet();
+                owners.AddRange(named.Where(n => here.Contains(n.Of)).Select(n => (n.Id, of, n.Of)));
+            }
+        }
+        return owners;
+    }
+
     /// <summary>The rows that rows of <paramref name="table"/> name, each with the line of the row that names it.</summary>
     public async Task<List<(string Table, Guid Id, Guid Line)>> NamedByAsync(
         string table, IReadOnlyCollection<CourtOrderRow> rows, CancellationToken cancellationToken)

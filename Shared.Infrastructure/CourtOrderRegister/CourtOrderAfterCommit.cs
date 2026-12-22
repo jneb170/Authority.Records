@@ -283,7 +283,7 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         while (await CourtOrderGather.TakeSharedAsync(db, walk, rows, [], cancellationToken))
         {
         }
-        await CourtOrderGather.TakeMessagesAsync(tables, rows, cancellationToken);
+        await CourtOrderGather.TakeMessagesAsync(tables, rows, new Dictionary<Guid, Guid>(), cancellationToken);
         foreach (var (_, store, key) in await CourtOrderGather.FilesAsync(tables, rows, cancellationToken))
             db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
