@@ -63,7 +63,8 @@ public static class ConfigurationApiEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("What importing a configuration file would change in the agency, without changing anything")
             .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, "
-                + "and not an own value in use here that the file's agency had from its region or by default, where this agency would otherwise have another; for a role, back to its "
+                + "unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, "
+                + "and this agency would otherwise have another; for a role, back to its "
                 + "defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or "
                 + "Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with "
                 + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code "
