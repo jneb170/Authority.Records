@@ -143,10 +143,13 @@ public static class SettingsCatalog
         ResolveWith = (stored, _) => stored ?? defaultValue,
     };
 
-    /// <summary>The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>).</summary>
+    /// <summary>
+    /// The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>). Not <c>case.read</c>,
+    /// which opens none alone: the list of cases asks for <c>incident.read</c> too.
+    /// </summary>
     private static IReadOnlyList<string> RecordListReads =>
     [
-        Abstractions.Permissions.IncidentRead, Abstractions.Permissions.CallRead, Abstractions.Permissions.CaseRead,
+        Abstractions.Permissions.IncidentRead, Abstractions.Permissions.CallRead,
         Abstractions.Permissions.ArrestRead, Abstractions.Permissions.CitationRead, Abstractions.Permissions.NameRead,
         Abstractions.Permissions.LocationRead, Abstractions.Permissions.PropertyRead, Abstractions.Permissions.EvidenceRead,
         Abstractions.Permissions.VehicleRead, Abstractions.Permissions.ProtectionOrderRead, Abstractions.Permissions.WarrantRead,

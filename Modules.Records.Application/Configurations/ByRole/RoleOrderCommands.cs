@@ -31,8 +31,8 @@ public sealed class SetRoleOrderValidator : AbstractValidator<SetRoleOrderComman
         {
             if (keys is null || keys.Count == 0)
                 context.AddFailure("Name at least one role. To go back to the standard order, reset it.");
-            else if (keys.FirstOrDefault(k => !AgencyRoleNames.IsRoleKey(k)) is { } wrong)
-                context.AddFailure($"\"{wrong}\" is not a role's key.");
+            else if (keys.Where(k => !AgencyRoleNames.IsRoleKey(k)).ToList() is { Count: > 0 } wrong)
+                context.AddFailure($"\"{wrong[0]}\" is not a role's key.");
             else if (RoleOrder.Problem(string.Join(",", keys)) is { } problem)
                 context.AddFailure(problem);
             // The column holds 500 characters, some seventeen custom roles beside the standard ones.

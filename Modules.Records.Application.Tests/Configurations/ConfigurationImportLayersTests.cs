@@ -359,6 +359,36 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal("Its lock is removed with it. Your agency goes back to its region's value, Alt+K.", Absent(true, new RegionSetting(key, "Alt+K")).Reason);
     }
 
+    /// <summary>A lock alone is taken where the region gave another action the same keys since; new keys that clash are left out, their lock with them.</summary>
+    [Fact]
+    public void A_files_lock_is_taken_where_the_keys_stay_and_left_out_with_keys_that_clash()
+    {
+        var target = AgencySettings.From([new StoredSetting(ConfigurationKeys.HotkeyModify, "Alt+J", null)], [new RegionSetting(ConfigurationKeys.HotkeySave, "Alt+J")]);
+
+        var modify = Row(Plan(File(new ExportedSetting(ConfigurationKeys.HotkeyModify, "Alt+J", Locked: true)), target), ConfigurationKeys.HotkeyModify);
+        Assert.Equal((ImportRowKind.Change, true), (modify.Kind, modify.Locked));
+
+        var rows = Plan(File(new ExportedSetting(ConfigurationKeys.HotkeyModify, "Alt+J"), new ExportedSetting(ConfigurationKeys.HotkeyNew, "Alt+J", Locked: true)), target);
+        Assert.Equal((ImportRowKind.Skipped, null), (Row(rows, ConfigurationKeys.HotkeyNew).Kind, Row(rows, ConfigurationKeys.HotkeyNew).Locked));
+    }
+
+    /// <summary>Where the region's lock keeps the agency's value out of use, the file's lock is not written either, and the preview says so.</summary>
+    [Theory]
+    [InlineData(false, true, "The file's lock on it is not imported.")]
+    [InlineData(true, false, "Your agency's lock on it is kept too.")]
+    [InlineData(true, true, null)]
+    [InlineData(true, null, null)]
+    public void The_files_lock_is_not_taken_under_a_regions_lock(bool was, bool? inFile, string? said)
+    {
+        const string key = ConfigurationKeys.HotkeySave;
+        var target = AgencySettings.From([new StoredSetting(key, "Alt+J", null, Locked: was)], [new RegionSetting(key, "Alt+K", Locked: true)]);
+
+        var row = Row(Plan(File(new ExportedSetting(key, "Alt+J", inFile)), target), key);
+
+        Assert.Equal((ImportRowKind.Unchanged, null), (row.Kind, row.Locked));
+        Assert.EndsWith(said ?? "it is kept and not used.", row.Reason, StringComparison.Ordinal);
+    }
+
     /// <summary>A file edited to lock a rule changes the value and locks nothing: nobody below the agency could hold one.</summary>
     [Fact]
     public void A_lock_on_a_setting_that_has_none_is_not_taken_from_a_file()

@@ -245,6 +245,22 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await ShortcutsAsync(new(null, "Alt+J", "Alt+J", null, new AgencyHotkeyLocks(Modify: false)));
         // Another action's new keys are judged against them, as ever.
         await Assert.ThrowsAsync<ValidationException>(() => ShortcutsAsync(new("Alt+J", "Alt+J", "Alt+J", null)));
+
+        // The same through the one route every setting has.
+        await AgencyAsync(ConfigurationKeys.HotkeySave, "Alt+J", locked: false);
+        Assert.Equal((SettingSource.Agency, "Alt+J", false), await SaveKeysAsync());
+        await Assert.ThrowsAsync<ValidationException>(() => AgencyAsync(ConfigurationKeys.HotkeyNew, "Alt+J", locked: true));
+    }
+
+    /// <summary>The page sends the lock with no keys when they went back and the box was ticked again: the inherited keys are the agency's own then, locked.</summary>
+    [Fact]
+    public async Task A_lock_asked_for_with_no_keys_locks_the_inherited_ones()
+    {
+        await ShortcutsAsync(new(null, null, "Alt+J", null, new AgencyHotkeyLocks(Save: true)));
+
+        await ShortcutsAsync(new(null, null, null, null, new AgencyHotkeyLocks(Save: true)));
+
+        Assert.Equal((SettingSource.Agency, "Alt+S", true), await SaveKeysAsync());
     }
 
     private Task ShortcutsAsync(UpdateAgencyHotkeysCommand command) => AdminAsync(command);
@@ -280,8 +296,12 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         ActAs(UserA, AgencyB);
         var refused = await Assert.ThrowsAsync<ValidationException>(() => OrderAsync(Cadet, RoleNames.Admin));
         Assert.Contains($"{Cadet} is not a role of this agency.", Messages(refused));
-        foreach (var wrong in new string[][] { [], [RoleNames.Super], ["Night shift"], [RoleNames.Admin, RoleNames.Admin] })
+        foreach (var wrong in new string[][] { [], [RoleNames.Super], ["Night shift"], [RoleNames.Admin, RoleNames.Admin], [null!, RoleNames.Admin] })
             await Assert.ThrowsAsync<ValidationException>(() => OrderAsync(wrong));
+        // PostgreSQL's column holds 500 characters and SQLite's any number, so the length is refused before either.
+        var tooMany = await Assert.ThrowsAsync<ValidationException>(
+            () => OrderAsync([.. RoleNames.Agency, .. Enumerable.Range(0, 20).Select(i => $"custom-{i:d12}")]));
+        Assert.Contains("more roles than an order can name", Messages(tooMany), StringComparison.Ordinal);
 
         ActInRoles(RolePermissions.For(RoleNames.Admin).Except([Permissions.AdminRoles]).ToHashSet(), RoleNames.Admin);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetRoleOrderCommand([RoleNames.Admin])));
@@ -346,6 +366,34 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.Equal((FirstList, SettingSource.Role), await HasAsync(Reserve, Cadet));
     }
 
+    /// <summary>D21: a page that saves the order as it is shown must not demote a role that is only away.</summary>
+    [Fact]
+    public async Task A_retired_role_nobody_ranked_is_shown_where_it_ranks_once_reinstated()
+    {
+        await CustomAsync(Cadet, "Cadet");
+        await CustomAsync(Reserve, "Reserve officer");
+        await RetireAsync(Cadet, retired: true);
+        string[] standard = [.. RoleNames.Agency, Cadet, Reserve];
+
+        var shown = (await RoleSettingsAsync()).Order;
+        Assert.Equal(standard, shown.Select(r => r.Role));
+        Assert.Equal([Cadet], shown.Where(r => r.IsRetired).Select(r => r.Role));
+
+        await RetireAsync(Cadet, retired: false);
+        Assert.Equal(standard, (await RoleSettingsAsync()).Order.Select(r => r.Role));
+    }
+
+    /// <summary>The Cases list asks for incidents too, so reading cases alone opens no list, and the value is passed over.</summary>
+    [Fact]
+    public async Task Reading_cases_alone_opens_no_record_list()
+    {
+        await CustomAsync(Reserve, "Case reader", Permissions.CaseRead);
+        await GiveAsync(Reserve, FirstList);
+
+        var role = Assert.Single((await RoleSettingsAsync()).Settings).Roles.Single(r => r.Role == Reserve);
+        Assert.Equal((FirstList, Home, false), (role.OwnValue, role.Value, role.CanOpen));
+    }
+
     [Fact]
     public async Task What_each_role_has_is_listed_in_the_order_of_the_roles()
     {
@@ -399,6 +447,29 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.All(written, w => Assert.Equal(("Role", "SettingChanged", AgencyA), (w.RecordType, w.ActionType, w.AgencyId)));
         Assert.EndsWith("Starting screen changed from the agency's to \"Search\", and locked.", written[5].Message, StringComparison.Ordinal);
         Assert.Equal(6, written.Count);
+    }
+
+    /// <summary>
+    /// D28: a line says the order as it is now, whole, also with as many roles as it may name; the payload holds the one before. The
+    /// same order again is no change.
+    /// </summary>
+    [Fact]
+    public async Task A_change_of_the_order_is_said_in_full_once()
+    {
+        await CustomAsync(Cadet, "Cadet");
+        string[] order = [RoleNames.Records, Cadet, .. RoleNames.Agency.Where(r => r != RoleNames.Records)];
+
+        await OrderAsync([.. RoleNames.Agency, Cadet]);
+        await OrderAsync(order);
+        await OrderAsync(order);
+        await AdminAsync(new ResetRoleOrderCommand());
+
+        var said = await ChangesAsync<AgencyConfigurationSetDomainEvent>();
+        Assert.Equal(2, said.Count);
+        Assert.Equal($"The order of the roles was changed. Highest first: {string.Join(", ", order.Select(RoleNames.DisplayName))}.", said[1].Message);
+        Assert.Contains($"{RoleNames.Agency[^1]},{Cadet}", said[1].EventData, StringComparison.Ordinal);
+        Assert.StartsWith($"The order of the roles went back to the standard one. It was, highest first: {RoleNames.DisplayName(RoleNames.Records)}, {Cadet}, ",
+            Assert.Single(await ChangesAsync<AgencyConfigurationDeletedDomainEvent>()).Message, StringComparison.Ordinal);
     }
 
     [Fact]

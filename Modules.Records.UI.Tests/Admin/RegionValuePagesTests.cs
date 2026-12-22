@@ -188,6 +188,26 @@ public sealed class RegionValuePagesTests : IDisposable
         Assert.Equal(new AgencyHotkeyLocks(Modify: false), Assert.IsType<UpdateAgencyHotkeysCommand>(_sender.Sent[^1]).Locks);
     }
 
+    /// <summary>Going back to the inherited keys unticks the lock; ticked again, it has to be sent, or the save would drop it in silence.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_lock_ticked_again_after_the_agencys_keys_were_removed_is_saved(bool one)
+    {
+        _sender.Hotkeys[1] = _sender.Hotkeys[1] with { LockedForPeople = true };
+        var page = _context.Render<HotkeySettings>();
+
+        if (one)
+            page.FindAll("button").Single(b => b.GetAttribute("aria-label")?.StartsWith("Go back to Alt+E", StringComparison.Ordinal) == true).Click();
+        else
+            Button(page, "Remove All of Our Own").Click();
+        Assert.False(SameForEveryone(page, "Modify / Edit").HasAttribute("checked"));
+        SameForEveryone(page, "Modify / Edit").Change(true);
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, null, null, null, new AgencyHotkeyLocks(Modify: true)), Assert.Single(_sender.Sent));
+    }
+
     [Fact]
     public void Somebody_working_in_no_agency_is_offered_nothing_the_server_would_refuse()
     {

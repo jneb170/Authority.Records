@@ -263,6 +263,19 @@ internal static partial class AuditLogEntryFactory
         return changed.Count == 0 ? null : string.Join(", ", changed);
     }
 
+    /// <summary>
+    /// The order the agency gave its roles (roadmap 3.11, D21), said as what it is now: with the one before beside it, the end of both
+    /// would run past the message's length. The payload holds both whole. A custom role is named by its key, as this has no names.
+    /// </summary>
+    private static string RoleOrderSet(string value, string by) =>
+        Truncate($"The order of the roles was changed.{by} Highest first: {Ranked(value)}.", AuditMessageMaxLength);
+
+    /// <summary>The order taken away again, with what it was.</summary>
+    private static string RoleOrderReset(string was, string by) =>
+        Truncate($"The order of the roles went back to the standard one.{by} It was, highest first: {Ranked(was)}.", AuditMessageMaxLength);
+
+    private static string Ranked(string order) => string.Join(", ", order.Split(',').Select(r => RoleNames.DisplayName(r)));
+
     private static string? DescribeKeptByTheApplication(string key, string value, string by)
     {
         if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
@@ -510,6 +523,8 @@ internal static partial class AuditLogEntryFactory
             if (RetentionRulesChanged(set) is { } rules)
                 return new AuditLogMetadata(set.PreviousValue is null && !set.Restored ? "Information" : "Warning", "Configuration",
                     set.PreviousValue is null && !set.Restored ? "Created" : "Updated", Truncate($"Configuration {set.Key} changed: {rules}.{by}", AuditMessageMaxLength));
+            if (set.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", RoleOrderSet(set.Value, by));
             // The lock first (roadmap 3.11, D20), so that two long values never cut it off the message.
             var also = set.LockChangedTo switch { true => "locked against roles' and people's own, and ", false => "unlocked, and ", null => "" };
             if (set.Restored)
@@ -958,6 +973,9 @@ internal static partial class AuditLogEntryFactory
                         ? $"Configuration {settled.Key}: the change that waited took effect on {due.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC"
                         : $"Configuration {settled.Key}: the waiting change was withdrawn before it took effect")
                     + $" (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+            if (deleted.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Deleted",
+                    RoleOrderReset(deleted.PreviousValue, deleted.Imported ? " By import of a configuration file." : string.Empty));
             // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 SettingsCatalog.Find(deleted.Key) is null

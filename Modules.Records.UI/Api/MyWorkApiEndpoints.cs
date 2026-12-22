@@ -81,7 +81,7 @@ public static class MyWorkApiEndpoints
             .WithSummary("Your keyboard shortcuts (older route: use GET /me/settings)")
             .WithDescription("Kept for one more release; /me/settings lists the same shortcuts with who set and who locked each. Needs config.read. "
                 + "agency: the shortcuts you have without your own, which a reset goes back to. overrides: "
-                + "the ones you set for yourself, null for an action you have not changed; one your region has locked, or whose keys another action has in this "
+                + "the ones you set for yourself, null for an action you have not changed; one your region or agency has locked, or whose keys another action has in this "
                 + "agency, is listed though it is not in use. effective: what applies to you, and what "
                 + "/agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.");
 
@@ -92,7 +92,7 @@ public static class MyWorkApiEndpoints
             .WithDescription("Kept for one more release. Needs config.read. Sets all four at once, in every agency you work in: a value is your own shortcut for that action, null or empty goes back "
                 + "to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 "
                 + "(validation, on the field) for something that is not a shortcut, one the browser keeps for itself, one two of your "
-                + $"shortcuts would share, or a new one for an action your region has locked. 422 {SharedDemoAccount.OwnSettingsCode} for the shared demo account, which keeps none. Returns what GET returns.");
+                + $"shortcuts would share, or a new one for an action your region or agency has locked. 422 {SharedDemoAccount.OwnSettingsCode} for the shared demo account, which keeps none. Returns what GET returns.");
 
         // What the user chose for themselves on every device (roadmap 3.11, D25 to D29). Whose comes from the session only. Any
         // signed-in user, one who works in no agency included.
@@ -100,19 +100,22 @@ public static class MyWorkApiEndpoints
             .Produces<MySettingsDto>()
             .WithSummary("Your own settings")
             .WithDescription("Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it "
-                + "came from: User when it is yours, else Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. "
+                + "came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. "
+                + "lockedBy names the layer whose lock keeps you from choosing, null when none does. "
                 + "ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. "
                 + "HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys "
                 + "of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density "
                 + "(auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device "
-                + "comes first there, and the server does not know it. canSave is false for the shared demo account, which keeps none.");
+                + "comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in; "
+                + "one you can't open is passed over, whoever chose it, and no page reads it yet. canSave is false for the shared demo account, which keeps none.");
 
         me.MapPut("/settings", (SetMySettingsRequest body, ISender sender, CancellationToken ct) => sender.Send(body.ToCommand(), ct))
             .Produces<MySettingsDto>()
             .WithSummary("Change your own settings")
             .WithDescription("Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours "
                 + "away, and so does the theme or density you would have without one; a shortcut you name is kept as yours in every agency, whatever this one gives. 400 (validation) for a key that is not a setting of a "
-                + "person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region has locked, "
+                + "person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region, your agency or "
+                + "your role has locked, a starting screen you can't open, "
                 + "or a shortcut whose keys another of your actions has. 422 "
                 + $"{SharedDemoAccount.OwnSettingsCode} for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. "
                 + "Audited with the old and new value. Returns what GET returns.");

@@ -270,7 +270,7 @@ internal static partial class ConfigurationImportPlan
         foreach (var (key, why) in AgencyShortcuts.Clashes(target, changes))
         {
             var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == key);
-            rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is." };
+            rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is.", Locked = null };
         }
     }
 
@@ -357,10 +357,15 @@ internal static partial class ConfigurationImportPlan
         if (MissingToMove(definition, target, value, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
 
+        // The agency's lock over its roles and people (roadmap 3.11, D20), where the file says and the setting can have one.
+        var fileLock = SettingLayerRules.AgencyMayLock(definition) ? setting.Locked : null;
+        var wasLocked = current is not null && target.Row(definition)?.Locked == true;
+
         // A value the region's lock would keep out of use is not written (roadmap 3.11, D17); one stricter than its limit is (D8).
         if (layers.LockRefusal(definition, value) is { } locked)
             return current is not null && SameStored(definition, current, value)
-                ? Row(ImportRowKind.Unchanged, value, $"{locked} Your agency has this value already; it is kept and not used.")
+                ? Row(ImportRowKind.Unchanged, value, $"{locked} Your agency has this value already; it is kept and not used."
+                    + (fileLock is null || fileLock == wasLocked ? "" : wasLocked ? " Your agency's lock on it is kept too." : " The file's lock on it is not imported."))
                 : Row(ImportRowKind.Skipped, value, current is null ? $"{locked} It is not imported."
                     : layers.OwnIsLockedOut(definition) ? $"{locked} It is not imported; the value your agency has is kept and not used, as now."
                     : $"{locked} It is not imported; your agency keeps the value it has.");
@@ -371,9 +376,6 @@ internal static partial class ConfigurationImportPlan
                 ? Row(ImportRowKind.Refused, value, tooLong)
                 : Row(!move.ChangesAnything ? ImportRowKind.Unchanged : current is null ? ImportRowKind.Add : ImportRowKind.Change, value, WaitReason(move));
 
-        // The agency's lock over its roles and people (roadmap 3.11, D20), where the file says and the setting can have one.
-        var fileLock = SettingLayerRules.AgencyMayLock(definition) ? setting.Locked : null;
-        var wasLocked = current is not null && target.Row(definition)?.Locked == true;
         var note = string.Join(' ', new[]
         {
             leftOut,

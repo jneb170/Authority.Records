@@ -56,9 +56,11 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var active = permissions.ActiveRoles(agencyId);
-        var retired = (await db.AgencyRoles.AsNoTracking().Where(r => r.AgencyId == agencyId).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
-            .Where(r => r.IsRetired && AgencyRoleNames.Counts(r)).Select(r => r.RoleName).Except(active).ToList();
-        var order = RoleOrder.Rank(MySettings.OrderOf(settings), [.. active, .. retired]);
+        var stored = await db.AgencyRoles.AsNoTracking().Where(r => r.AgencyId == agencyId).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken);
+        var retired = stored.Where(r => r.IsRetired && AgencyRoleNames.Counts(r)).Select(r => r.RoleName).Except(active).ToList();
+        // A retired role is shown where it ranks once it is reinstated, so that saving the order as it is shown moves nobody.
+        var standard = RoleNames.Agency.Concat(stored.Select(r => r.RoleName)).Where(r => active.Contains(r) || retired.Contains(r)).Union(active).ToList();
+        var order = RoleOrder.Rank(MySettings.OrderOf(settings), standard);
         var rows = (await MySettings.RoleRows(db, agencyId).ToListAsync(cancellationToken)).ToLookup(r => r.RoleName, StringComparer.Ordinal);
         var all = MySettings.Over(settings);
 

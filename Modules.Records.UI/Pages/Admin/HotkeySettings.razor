@@ -205,6 +205,12 @@ else
         public bool LockedForPeople { get; set; } = saved.LockedForPeople;
         public bool LockChanged => LockedForPeople != Saved.LockedForPeople;
 
+        /// <summary>
+        /// Whether a save has to name the lock. One taken off with the agency's keys and ticked again is the lock it had, but the keys
+        /// that go back take it with them, so it is said again: the agency then has the inherited keys as its own, locked.
+        /// </summary>
+        public bool SendsLock => LockChanged || (LockedForPeople && Changed && Own is null);
+
         /// <summary>Back to what the agency inherits, its lock with it: only keys of its own can be locked.</summary>
         public void RemoveOwn() => (Own, LockedForPeople) = (null, false);
 
@@ -312,14 +318,14 @@ else
 
             // Null leaves a lock as it is, as somebody else may have changed it since.
             bool? LockChoice(string action) =>
-                _rows.Single(r => r.Saved.Action == action) is { LockChanged: true } row ? row.LockedForPeople : null;
+                _rows.Single(r => r.Saved.Action == action) is { SendsLock: true } row ? row.LockedForPeople : null;
 
             await Mediator.Send(new UpdateAgencyHotkeysCommand(
                 New: OwnChoice(HotkeyActions.New),
                 Modify: OwnChoice(HotkeyActions.Modify),
                 Save: OwnChoice(HotkeyActions.Save),
                 Release: OwnChoice(HotkeyActions.Release),
-                Locks: _rows.Any(r => r.LockChanged)
+                Locks: _rows.Any(r => r.SendsLock)
                     ? new AgencyHotkeyLocks(
                         LockChoice(HotkeyActions.New), LockChoice(HotkeyActions.Modify), LockChoice(HotkeyActions.Save), LockChoice(HotkeyActions.Release))
                     : null));

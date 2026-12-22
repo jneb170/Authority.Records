@@ -42,7 +42,8 @@ public static class ConfigurationApiEndpoints
             .WithSummary("Change one setting")
             .WithDescription("The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 "
                 + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused "
-                + "the same way. The change is audited with the old and new value.");
+                + "the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is, and "
+                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, it is a 400. The change is audited with the old and new value.");
 
         configuration.MapDelete("/settings/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
@@ -54,7 +55,7 @@ public static class ConfigurationApiEndpoints
             .WithSummary("The agency's configuration as a file, to import into another agency")
             .WithDescription("Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective "
                 + "value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse "
-                + "is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
+                + "is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
                 + "the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency "
                 + "has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System "
                 + "settings, the settings that identify the agency, or secrets. Sent as an attachment.");
@@ -70,7 +71,8 @@ public static class ConfigurationApiEndpoints
                 + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code "
                 + "tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; "
                 + "regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this "
-                + "agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need "
+                + "agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock "
+                + "is placed, lifted or removed, and when the role order loses roles the file's agency made for itself. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need "
                 + "admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). "
                 + "Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.");
 

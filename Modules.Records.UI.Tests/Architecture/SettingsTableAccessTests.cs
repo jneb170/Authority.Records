@@ -132,6 +132,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "Whose settings a person gets.",
         ["Modules.Records.Application/Configurations/ByRole/RoleOrderCommands.cs"] = "Changes it.",
         ["Modules.Records.Application/Configurations/ByRole/GetRoleSettingsQuery.cs"] = "Shows it.",
+        ["Shared.Infrastructure/Audit/AuditLogEntryFactory.cs"] = "Says a change of it in the audit trail.",
     };
 
     /// <summary>
