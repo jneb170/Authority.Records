@@ -49,6 +49,10 @@ public static class InterfaceConnectorRegistration
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<LoopbackConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<LoopbackConnector>());
+        // The file readers (PR 4): a file connector's reader and a mapping's sample.
+        services.TryAddSingleton<Modules.Records.Application.Interfaces.Mapping.IInterfaceFileReader, Mapping.InterfaceFileReader>();
+        services.TryAddSingleton<TestFileConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<TestFileConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
         return services;
     }
