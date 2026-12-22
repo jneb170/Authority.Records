@@ -817,7 +817,7 @@ internal static partial class DemoDataset
         new("foster-theft", "foster", "shoplift", "mall", Days(1) + Hours(1),
             "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
             "PC 31.03(e)(1)", "chen"),
-        new("morales-stop", "morales", null, "oak-center", Days(5) + Hours(9),
+        new(StopCitationKey, "morales", null, "oak-center", Days(5) + Hours(9),
             "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Ran Stop Sign", "Driving Without License", "No Insurance (FMFR)"],
             "TRC 544.010; TRC 521.021; TRC 601.191", "chen"),
         new("bennett-mip", "bennett", null, "park", Days(10) + Hours(3),
@@ -1266,7 +1266,9 @@ internal static partial class DemoDataset
                     Pick(PicklistTypes.ViolationSourceType, StateStatuteCode),
                     Locations.TryGetValue(CourtPlaceKey, out var court) ? court : null),
                 ChargeIdsToAdd: ChargeIds(s.Charges),
-                ExpectedVersion: citation.ContentVersion));
+                ExpectedVersion: citation.ContentVersion,
+                // One of the seeded citations was written on a stop, whose stop data DemoFieldContacts records.
+                FromMotorVehicleStop: s.Key == StopCitationKey));
 
             // Issuing needs the citation's lock, as on the page, where Issue is offered only in Modify.
             await _sender.Send(new AcquireCitationLockCommand(citation.Id));

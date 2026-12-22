@@ -647,6 +647,8 @@ export function toUpdateCitationRequest(
     chargeIdsToAdd: links.chargeIdsToAdd,
     chargeIdsToRemove: links.chargeIdsToRemove,
     correctionReason: latest.isIssued && values.correctionReason.trim() ? values.correctionReason.trim() : null,
+    // Roadmap 1.17 PR 5: null keeps the citation's answer; PR 8a asks the question here.
+    fromMotorVehicleStop: null,
   } satisfies Required<UpdateCitationRequest>;
 }
 
@@ -941,5 +943,7 @@ export function toCreateCitationRequest(
     locationId: v.locationId || null,
     incidentRecordNumbers: picks.incidents.map((i) => i.recordNumber),
     chargeIds: picks.chargeIds,
+    // Roadmap 1.17 PR 5: not answered; PR 8a asks the question here.
+    fromMotorVehicleStop: null,
   } satisfies Required<CreateCitationRequest>;
 }

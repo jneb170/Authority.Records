@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
@@ -10,6 +12,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
@@ -154,6 +157,95 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         var versions = await after.FieldContacts.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ContentVersion);
         Assert.NotEqual(linked.ContentVersion, versions[linked.Id]);
         Assert.Equal(elsewhere.ContentVersion, versions[elsewhere.Id]);
+    }
+
+    /// <summary>
+    /// A stop's data is one row of its own table (PR 5): written, replaced whole on a loaded contact, and gone with the kind. The
+    /// second of two stops tied to one citation at once is refused by the citation's version.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_stops_data_is_replaced_and_taken_away_and_two_stops_at_once_for_a_citation_conflict_on_postgres()
+    {
+        var rules = new FieldContactSubmitRules([], new HashSet<Guid>()) { StopCodes = StateProfile.Texas.StopDataCodes };
+        var user = new UserModificationContext(Author);
+        Guid citation, stop;
+        await using (var db = Database.CreateAppContext())
+        {
+            var place = new Location(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+            var cited = new Citation(Database.TenantId, Database.AgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-1", TimeZoneInfo.Utc);
+            db.AddRange(place, cited);
+            await db.SaveChangesAsync();
+            var contact = new FieldContactFactory().Create(Database.TenantId, Database.AgencyId, new FieldContactDetails
+            {
+                Kind = FieldContactKind.MotorVehicleStop, ContactedAt = AgencyLocalTime.FromUtc(DateTime.UtcNow.AddDays(-1), TimeZoneInfo.Utc),
+                LocationId = place.Id, Persons = [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver)],
+            }, Author);
+            contact.AcquireLock(user, TimeSpan.FromMinutes(15));
+            contact.RecordStopData(new() { Reason = "ViolationOfLaw", Searched = false, RaceOrEthnicityKnownBefore = true }, rules, null, user);
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+            (citation, stop) = (cited.Id, contact.Id);
+        }
+
+        async Task<FieldContactStopData?> StoredAsync()
+        {
+            await using var db = Database.CreateAppContext();
+            return (await db.FieldContacts.AsNoTracking().SingleAsync(c => c.Id == stop)).StopData;
+        }
+        async Task ChangeAsync(Action<FieldContact> change)
+        {
+            await using var db = Database.CreateAppContext();
+            change(await db.FieldContacts.SingleAsync(c => c.Id == stop));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(new() { Reason = "ViolationOfLaw", Searched = false, RaceOrEthnicityKnownBefore = true }, await StoredAsync());
+        var replaced = new FieldContactStopData { Reason = "VehicleTrafficViolation", Searched = true, SearchReason = "Inventory", ForceUsed = false };
+        await ChangeAsync(c => c.RecordStopData(replaced, rules, null, user));
+        Assert.Equal(replaced, await StoredAsync());
+
+        // The rival ties its stop just after the second user was told that the citation has none.
+        var rival = new AfterTheStopsAreAsked(async () =>
+        {
+            await using var first = Database.CreateAppContext();
+            await StopRecords.HoldForStopAsync(first, InvolvementOwnerTypes.Citation, citation, stopId: null, CancellationToken.None);
+            await first.SaveChangesAsync();
+        });
+        await using (var second = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).AddInterceptors(rival).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher()))
+        {
+            await StopRecords.HoldForStopAsync(second, InvolvementOwnerTypes.Citation, citation, stopId: null, CancellationToken.None);
+            Assert.True(rival.Ran);
+            await Assert.ThrowsAnyAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        }
+
+        var at = DateTime.UtcNow.AddDays(-1);
+        await ChangeAsync(c => c.Update(new FieldContactDetails
+        {
+            Kind = FieldContactKind.Consensual, ReasonId = Guid.NewGuid(), ContactedAt = AgencyLocalTime.FromUtc(at, TimeZoneInfo.Utc),
+            LocationId = c.LocationId!.Value, Persons = [TestFieldContacts.Unidentified(30, 40)],
+        }, rules, null, user));
+        Assert.Null(await StoredAsync());
+        await using var after = Database.CreateAppContext();
+        Assert.Equal(0, await after.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"FieldContactStopData\"").SingleAsync());
+    }
+
+    /// <summary>Runs <c>rival</c> once, when the question whether a record has a stop has been answered.</summary>
+    private sealed class AfterTheStopsAreAsked(Func<Task> rival) : DbCommandInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!Ran && command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"FieldContactLinks\"", StringComparison.Ordinal))
+            {
+                Ran = true;
+                await rival();
+            }
+            return result;
+        }
     }
 
     private sealed class ReviewersTenant(Guid jurisdictionId, Guid agencyId) : ITenantProvider

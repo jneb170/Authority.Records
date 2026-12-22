@@ -121,6 +121,8 @@ describe('the citation save body', () => {
       // Null with the same defendant keeps the snapshot; the SSN mask is never sent.
       atTimeOfName: null,
       refreshAtTimeOfName: false,
+      // Null keeps the answer (1.17 PR 5); the form asks it from PR 8a on.
+      fromMotorVehicleStop: null,
       // Null keeps the flags.
       violationFlags: null,
       officerProfile: {
@@ -797,6 +799,7 @@ describe('a new citation', () => {
       locationId: null,
       incidentRecordNumbers: [10123],
       chargeIds: ['ch1'],
+      fromMotorVehicleStop: null,
     });
   });
 

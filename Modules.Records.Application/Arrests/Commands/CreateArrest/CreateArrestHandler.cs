@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
@@ -138,6 +139,10 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         // Not to a voided or archived incident (1.25 PR 8), checked before the number is taken.
         await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linkedIncidentIds, cancellationToken);
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Arrest, recordId: null, cancellationToken);
+
         var arrestNum = string.IsNullOrWhiteSpace(request.ArrestNum)
             ? await TryGenerateArrestNumAsync(cancellationToken)
             : request.ArrestNum;
@@ -147,6 +152,9 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             : _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAtLocal, arrestNum, request.PrimaryIncidentId, arrestTypeId: request.ArrestTypeId);
 
         arrest.SetLocation(request.LocationId, _modificationContext);
+
+        if (request.FromMotorVehicleStop is { } fromStop)
+            arrest.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 
         _dbContext.Arrests.Add(arrest);
 

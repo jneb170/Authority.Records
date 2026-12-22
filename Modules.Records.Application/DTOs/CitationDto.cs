@@ -65,4 +65,13 @@ public sealed record CitationDto(
     /// "needs correction" queue (#196). Always false for a draft, whose issue check says what it lacks.
     /// </summary>
     public bool NeedsCorrection { get; init; }
+
+    /// <summary>
+    /// The officer's answer whether it came from a motor vehicle stop (roadmap 1.17, A4); null while there is none. Read by every
+    /// answer that has this record.
+    /// </summary>
+    public bool? FromMotorVehicleStop { get; init; }
+
+    /// <summary>"Stop data not recorded": it came from a motor vehicle stop, the agency records stop data, and no submitted stop holds any for it.</summary>
+    public bool StopDataMissing { get; init; }
 }

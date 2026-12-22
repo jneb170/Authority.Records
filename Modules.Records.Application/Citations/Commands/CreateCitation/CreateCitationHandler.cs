@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Names.Merging;
@@ -114,6 +115,10 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         if (chargeIds.Count > 0 && await _dbContext.Charges.AsNoTracking().AnyAsync(c => chargeIds.Contains(c.Id) && !c.IsCitationEligible, cancellationToken))
             throw new InvalidOperationException("This charge is not eligible for citation use.");
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Citation, recordId: null, cancellationToken);
+
         var citationNum = string.IsNullOrWhiteSpace(request.CitationNum)
             ? await TryGenerateCitationNumAsync(cancellationToken)
             : request.CitationNum;
@@ -121,6 +126,9 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         var citation = entered is { } issuedAt
             ? new Citation(jurisdictionId, agencyId, request.Description, issuedAt, request.IssueTimeUnknown, citationNum)
             : new Citation(jurisdictionId, agencyId, request.Description, issuedAtLocal, citationNum);
+
+        if (request.FromMotorVehicleStop is { } fromStop)
+            citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext ?? new UserModificationContext(userId));
 
         _dbContext.Citations.Add(citation);
 

@@ -24,7 +24,9 @@ public sealed record CreateCitationCommand(
     Guid? DefendantNameId = null,
     Guid? LocationId = null,
     Guid? CourtId = null,
-    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
+    IReadOnlyList<Guid>? ChargeIds = null,
+    // Whether the record came from a motor vehicle stop (roadmap 1.17, A4), where the agency's state asks.
+    bool? FromMotorVehicleStop = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
     /// <summary>
     /// The incidents it is linked to, each of which the user must be able to read; citation.write's scope need not reach them

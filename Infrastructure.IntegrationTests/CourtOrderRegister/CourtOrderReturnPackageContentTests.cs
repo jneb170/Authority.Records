@@ -166,15 +166,18 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var r = await ArrestAsync();
         await VehicleAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
         await CopyPersonAsync(r);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.FromMotorVehicleStop, false));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         var rest = Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Arrest AR-26-CO1");
 
-        Holds(rest, "Arresttypelabel", "Quillfeather, Marlowe Ansel", "Sexlabel", "Racelabel", "Ethnicitylabel", "Hairlabel", "Eyelabel", "Suffixlabel", "***-**-6789",
+        Holds(rest, "From a motor vehicle stop", "Arresttypelabel", "Quillfeather, Marlowe Ansel", "Sexlabel", "Racelabel", "Ethnicitylabel", "Hairlabel", "Eyelabel", "Suffixlabel", "***-**-6789",
             "Statelabel DL5550001", "FBI5550002", "LOC5550003", "1 First Ln", "2 Second Ln", "512-555-0101 ext. 11", "512-555-0102 ext. 12", "512-555-0103 ext. 13",
             "1HGCM82633A004352", "Vehicleremark");
         Assert.DoesNotContain("123-45-6789", rest);
-        Assert.Equal(33, typeof(ArrestDto).GetProperties().Length);
+        // StopDataMissing is worked out for the agency's officers and is nothing the arrest holds.
+        Assert.Equal(35, typeof(ArrestDto).GetProperties().Length);
     }
 
     [Fact]
@@ -252,7 +255,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var r = await ArrestAsync();
         var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
         await using (var db = CreateDb())
-            await db.Citations.Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
+            await db.Citations.Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true).SetProperty(c => c.FromMotorVehicleStop, true));
         await using (var db = CreateDb())
             await db.CitationReadModels.Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
         var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citationId));
@@ -260,7 +263,9 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
 
         Assert.Contains("Issued without something the law requires of a citation", Text([report.Sections[0]]));
-        Assert.Equal((32, 6, 9, 2, 17), (typeof(CitationDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
+        Holds(Rest(report, "Citation CT-26-CO1"), "From a motor vehicle stop");
+        // StopDataMissing is worked out for the agency's officers and is nothing the citation holds.
+        Assert.Equal((34, 6, 9, 2, 17), (typeof(CitationDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
             typeof(CitationVehicleDto).GetProperties().Length, typeof(CitationTexasDetailsDto).GetProperties().Length,
             typeof(CitationOffenseDetailsDto).GetProperties().Length));
     }

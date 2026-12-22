@@ -20,7 +20,7 @@ namespace Modules.Records.UI.Demo;
 /// <item>a consensual encounter with a person of the name index;</item>
 /// <item>a detention of two people with a frisk, waiting for a supervisor's review;</item>
 /// <item>a contact with a juvenile nobody identified, which the estimated age restricts;</item>
-/// <item>the motor vehicle stop the seeded stop sign citation was written on, linked to it.</item>
+/// <item>the motor vehicle stop the seeded stop sign citation was written on, linked to it, with its stop data.</item>
 /// </list>
 /// Each is submitted by its reporting officer, so a supervisor who signs in can review the one that waits. Built with the domain
 /// factory and the aggregate's methods, as the warrants are, so the seed runs while the module is still switched off
@@ -131,7 +131,6 @@ internal static class DemoFieldContacts
             return new FieldContactDetails
             {
                 Kind = FieldContactKind.MotorVehicleStop,
-                ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "TrafficViolation"),
                 ContactedAt = AgencyLocalTime.FromUtc(citation.IssuedAtUtc!.Value.AddMinutes(-15), Zone),
                 EndedAtUtc = citation.IssuedAtUtc.Value.AddMinutes(5),
                 LocationId = citation.LocationId!.Value,
@@ -141,6 +140,20 @@ internal static class DemoFieldContacts
                 Actions = [await ActionAsync("Citation")],
             };
         }
+
+        /// <summary>That stop's data, in Texas's codes: the demo agency's state asks for it (roadmap 1.17 PR 5).</summary>
+        private static readonly FieldContactStopData StopData = new()
+        {
+            PlaceKind = "CityStreet",
+            RaceOrEthnicityKnownBefore = false,
+            RaceOrEthnicity = "HispanicOrLatino",
+            RaceOrEthnicitySource = "Stated",
+            Gender = "Male",
+            Reason = "MovingTrafficViolation",
+            Searched = false,
+            Result = "Citation",
+            ForceUsed = false,
+        };
 
         private async Task<Citation> StopCitationAsync()
         {
@@ -162,9 +175,16 @@ internal static class DemoFieldContacts
                 var context = new UserModificationContext(officerId);
                 var contact = new FieldContactFactory().Create(jurisdictionId, agencyId, await build(officerId), officerId);
                 contact.AcquireLock(context, LockTimeout);
+                var rules = new FieldContactSubmitRules([FieldContactKind.Detention, FieldContactKind.MotorVehicleStop], await ActionsNeedingBasisAsync())
+                {
+                    StopCodes = StateProfile.Texas.StopDataCodes,
+                };
                 if (citation is not null)
+                {
                     contact.AddLink(InvolvementOwnerTypes.Citation, (await citation()).Id, reason: null, context);
-                contact.Submit(new([FieldContactKind.Detention, FieldContactKind.MotorVehicleStop], await ActionsNeedingBasisAsync()), context);
+                    contact.RecordStopData(StopData, rules, reason: null, context);
+                }
+                contact.Submit(rules, context);
                 contact.ReleaseLock(context);
 
                 db.FieldContacts.Add(contact);

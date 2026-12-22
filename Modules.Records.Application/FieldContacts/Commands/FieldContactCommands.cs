@@ -202,15 +202,8 @@ public sealed class FieldContactEntryValidator : AbstractValidator<FieldContactE
         RuleFor(x => x.Vehicles).Cascade(CascadeMode.Stop).NotNull()
             .Must(v => v.Count <= FieldContact.MaxVehicles).WithMessage($"A contact has at most {FieldContact.MaxVehicles} vehicles.")
             .Must(v => v.All(vehicle => vehicle is not null)).WithMessage("Give a vehicle's plate or describe it.");
-        RuleForEach(x => x.Vehicles).Where(v => v is not null).ChildRules(v =>
-        {
-            v.RuleFor(x => x.VehicleId).NotEqual(Guid.Empty).WithMessage("The vehicle record is not known.");
-            v.RuleFor(x => x.LineId).NotEqual(Guid.Empty).WithMessage("The line to keep is not known.");
-            // Typed with spaces and dashes, which the plate is kept without.
-            v.RuleFor(x => x.PlateNumber).MaximumLength(2 * Domain.Common.VehicleNumbers.PlateMaxLength);
-            v.RuleFor(x => x.PlateStateCode).MaximumLength(VehiclePlate.CodeMaxLength);
-            v.RuleFor(x => x.Description).MaximumLength(FieldContact.DescriptionMaxLength);
-        }).When(x => x.Vehicles?.Count <= FieldContact.MaxVehicles);
+        RuleForEach(x => x.Vehicles).Where(v => v is not null).SetValidator(new FieldContactVehicleEntryValidator())
+            .When(x => x.Vehicles?.Count <= FieldContact.MaxVehicles);
         RuleFor(x => x.Actions).Cascade(CascadeMode.Stop).NotNull()
             .Must(a => a.Count <= FieldContact.MaxActions).WithMessage($"A contact has at most {FieldContact.MaxActions} actions.")
             .Must(a => a.All(action => action is not null)).WithMessage($"An action {UnknownChoice}")
@@ -222,6 +215,19 @@ public sealed class FieldContactEntryValidator : AbstractValidator<FieldContactE
         }).When(x => x.Actions?.Count <= FieldContact.MaxActions);
         RuleFor(x => x.Officers).Must(o => o!.All(officer => officer is not null)).When(x => x.Officers is not null)
             .WithMessage("Name each officer.");
+    }
+}
+
+public sealed class FieldContactVehicleEntryValidator : AbstractValidator<FieldContactVehicleEntry>
+{
+    public FieldContactVehicleEntryValidator()
+    {
+        RuleFor(x => x.VehicleId).NotEqual(Guid.Empty).WithMessage("The vehicle record is not known.");
+        RuleFor(x => x.LineId).NotEqual(Guid.Empty).WithMessage("The line to keep is not known.");
+        // Typed with spaces and dashes, which the plate is kept without.
+        RuleFor(x => x.PlateNumber).MaximumLength(2 * Domain.Common.VehicleNumbers.PlateMaxLength);
+        RuleFor(x => x.PlateStateCode).MaximumLength(VehiclePlate.CodeMaxLength);
+        RuleFor(x => x.Description).MaximumLength(FieldContact.DescriptionMaxLength);
     }
 }
 
