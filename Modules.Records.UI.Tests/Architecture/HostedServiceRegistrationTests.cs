@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Outbox;
@@ -47,6 +48,23 @@ public sealed class HostedServiceRegistrationTests
         Assert.Equal(
             written.Except(NotStartedHere.Keys).Select(t => t.FullName).Order(StringComparer.Ordinal),
             started.Where(written.Contains).Select(t => t.FullName).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Production logs warnings and errors only, but what the outbox cleanup deletes is gone for good: its count is logged.</summary>
+    [Fact]
+    public async Task Production_logs_what_the_outbox_cleanup_deletes()
+    {
+        var host = new ApiTestHost();
+        try
+        {
+            var loggers = host.Services.GetRequiredService<ILoggerFactory>();
+            Assert.True(loggers.CreateLogger<OutboxCleanupProcessor>().IsEnabled(LogLevel.Information));
+            Assert.False(loggers.CreateLogger<OutboxProcessor>().IsEnabled(LogLevel.Information));
+        }
+        finally
+        {
+            await ((IAsyncLifetime)host).DisposeAsync();
+        }
     }
 
     private sealed class HostedServiceCapturingHost : ApiTestHost
