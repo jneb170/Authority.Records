@@ -85,8 +85,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
 - **Nothing in browser storage** but four things, none of them a record: the theme and density chosen on the
-  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), a dismissed
-  maintenance notice (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a fifth use
+  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the
+  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a fifth use
   fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 
@@ -168,9 +168,10 @@ lists them). Read the one the screen needs before you build it:
     detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
-  - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
-    links there. Never hard-code a landing screen. A holder of `super.jurisdictions` who can read none goes to the
-    Super pages, as from the site's root (`homeBeforeLoad`, `layout/areas.ts`).
+  - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
+    marked `neverLanding` (Super's Installation notice). "Page not found" links there. Never hard-code a landing screen.
+    A holder of `super.jurisdictions` with nowhere to land goes to the Super pages, as from the site's root
+    (`homeBeforeLoad`, `layout/areas.ts`).
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`), a password that must be changed first (403 `password-change-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes

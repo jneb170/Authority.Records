@@ -358,6 +358,19 @@ with the connection strings in `postgres.env` below, `DataProtection__KeysPath=/
 `DefaultDatabaseProvider` in `app.env`: `deploy.sh` reads it from the image to decide what
 to snapshot, restore and reset.
 
+**Where to report a vulnerability (CJIS RA-5(11)).** Two settings publish `https://<host>/.well-known/security.txt`,
+which anyone can read without signing in. Without the first, which is how the demo runs, the address answers 404.
+
+- `Security__Contact`: a mailbox (`security@example.org`, published as `mailto:`) or an `https` page. Somebody must read
+  it: set it only once it does.
+- `Security__PolicyUrl` (optional): the `https` address of the reporting policy, such as this repository's
+  [SECURITY.md](../SECURITY.md) on GitHub.
+
+A mistyped value does not stop the app: it is left out, and the log says so at the start, naming the setting. So open the
+address after setting either one.
+The file's `Expires` is a year after the image was built. Both are for whoever runs the installation, not for an
+agency, so they are not on Agency Settings.
+
 **PostgreSQL passwords.** The first deploy that starts the `db` container creates two files
 beside `app.env`, mode 600, and never overwrites them:
 

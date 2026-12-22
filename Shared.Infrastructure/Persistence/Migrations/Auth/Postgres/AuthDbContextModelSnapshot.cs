@@ -733,6 +733,37 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.ToTable("UserAgencies", "auth");
                 });
 
+            modelBuilder.Entity("Shared.Infrastructure.Identity.InstallationNotice", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("SetAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SetByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("InstallationNotices", "auth", t =>
+                        {
+                            t.HasCheckConstraint("CK_InstallationNotices_One", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Identity.Jurisdiction", b =>
                 {
                     b.Property<Guid>("Id")

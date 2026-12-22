@@ -3,7 +3,8 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut } from 'lucide-react';
-import { signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
@@ -13,7 +14,8 @@ import { CommandPalette } from './CommandPalette';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
 import { InterfaceAlertBanner } from './InterfaceAlert';
-import { MaintenanceBanner } from './MaintenanceBanner';
+import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
+import { useNoticesOnNavigate } from './maintenanceNotice';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
@@ -46,6 +48,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // page at the lock.
   useEffect(() => startSessionLock(), [user.userId]);
 
+  useNoticesOnNavigate();
   // Here and not beside the controls: the navigation is not on the page while the drawer is closed.
   const display = useDisplayDefaults();
 
@@ -53,7 +56,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
   // shell does not ask for the agency's settings or maintenance notice, which the server refuses the first two (classic
   // B0, D10) and answers the third with no agency's defaults, and shows the classic agency banner's message instead
-  // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them).
+  // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them). The notice for every
+  // agency (roadmap 1.6, D32) belongs to none, so the third is shown it, and Super through a request of its own.
   const inAgency = worksInAgency(user);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const current = currentEntryOf(
@@ -127,7 +131,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               </div>
             )}
             <NoAgencyBanner user={user} />
-            {inAgency && <MaintenanceBanner />}
+            <InstallationNoticeBanner user={user} />
+            {/* Not for a role whose agency took config.read from it: a refused read is logged, each time the tab is shown. */}
+            {inAgency && hasPermission(user, Permissions.configRead) && <MaintenanceBanner />}
             {inAgency && <InterfaceAlertBanner user={user} />}
             <SessionWarning inAgency={inAgency} />
           </>
