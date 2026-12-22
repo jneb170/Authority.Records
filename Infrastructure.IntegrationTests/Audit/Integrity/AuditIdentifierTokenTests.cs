@@ -392,6 +392,43 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
     }
 
+    [Fact]
+    public async Task A_name_edits_row_is_found_by_the_numbers_it_no_longer_holds()
+    {
+        var name = new Modules.Records.Domain.Entities.Name(
+            AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA, "Person", "Carter", "Marcus", null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
+        name.UpdateDetails(
+            "Person", "Carter", "Marcus", null, null, null, new DateTime(1985, 4, 2), "TX-7731 0042", null, null, null, null, null,
+            null, "Lubbock", "661773AB4", null, null, false, null,
+            new Modules.Records.Domain.Common.Implementations.UserModificationContext(AuditIntegrityHarness.User), primaryPhone: "(806) 555-0142");
+        await using (var scope = _h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Shared.Infrastructure.Persistence.AppDbContext>();
+            db.Names.Add(name);
+            await db.SaveChangesAsync();
+        }
+
+        await using var records = _h.RawRecords();
+        var row = await _h.RowAsync(await records.AuditLogReadModels
+            .Where(r => r.AggregateId == name.Id && r.EventType == "NameDetailsUpdated").Select(r => r.Id).SingleAsync());
+
+        // Typed any way, as an investigator's lookup and a search's criteria tokenize them.
+        var lookup = _h.Services.GetRequiredService<IAuditIdentifierTokenLookup>();
+        foreach (var (kind, typed, property) in new[]
+                 {
+                     (AuditIdentifier.DriversLicenseNumber, "tx77310042", "DriversLicenseNumber"),
+                     (AuditIdentifier.FbiNumber, "661773ab4", "FbiNumber"),
+                     (AuditIdentifier.DateOfBirth, "1985-04-02", "DateOfBirth"),
+                     (AuditIdentifier.Phone, "1 806 555 0142", "PrimaryPhone"),
+                 })
+            Assert.Equal((await lookup.TokensForAsync(kind, typed, CancellationToken.None))[0], Field(row, property));
+        IdentifierLeakAssert.NotInJson(row.Payload, "7731", "0042", "661773AB4", "1985", "806", "0142", "Lubbock");
+
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+    }
+
     /// <summary>
     /// The tokens of a fixed key, pinned: the label, the field names, each kind's code, the normalizing and the letters
     /// are all part of a token, and changing any of them would leave every token already in the trail unmatched. The

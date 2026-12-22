@@ -602,14 +602,16 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      What a user searched for is stored without identifiers, and a Social Security number is in no audit row. The row
-      of a change to a name holds its new details in clear, among them the driver's license and FBI numbers, the date
-      of birth and the phone numbers.
+      A person's identifiers are stored as keyed tokens, or only as given, in the rows of searches and of changes. In
+      text a user types, such as a reason or a description, only a number shaped like a Social Security or phone number
+      is masked, so a license number typed there stays. Rows written before 22 December 2026 keep what they held.
     closed_by: [unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
+      - test: ChangeRowIdentifierTests.No_event_puts_an_identifier_in_its_row
+      - test: NameMergeFlowTests.An_edit_a_merge_and_its_undoing_keep_every_identifier_out_of_the_audit_trail
       - test: SsnPayloadTests.Ssn_is_not_stored_in_outbox_or_audit_payloads
-      - code: Modules.Records.Domain/DomainEvents/NameDetailsUpdatedDomainEvent.cs#DriversLicenseNumber
+      - test: TypedTextAuditTests.Typed_text_in_a_change_rows_payload_is_masked
 
   - id: "AU-4"
     title: Storage for the audit log meets the retention requirement
