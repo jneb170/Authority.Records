@@ -403,6 +403,7 @@ else if (_view is not null)
     private string SetBy(AgencySettingDto s) => s.Source switch
     {
         SettingSource.Agency => "This agency",
+        SettingSource.Region => "The region",
         SettingSource.State => s.AtStateMinimum ? $"{StateName} minimum" : $"{StateName} default",
         _ => "Product default",
     };

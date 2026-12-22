@@ -12,6 +12,10 @@ namespace Modules.Records.Application.Configurations.Commands.UpdateJurisdiction
 /// Saves the jurisdiction's shortcut overrides, and a change row naming each shortcut that changed, from and to, in the
 /// same save (roadmap 1.4 PR 4c). A shortcut is a key combination, not a secret, so its value is kept, scrubbed as typed
 /// text since the command carries whatever its caller sent.
+/// <para>
+/// Each is the region's value of a setting (roadmap 3.11, D12), read from its row. The old column is written in the same
+/// save until PR 4b drops it, so that the previous image, which reads the column, still sees the change (D14).
+/// </para>
 /// </summary>
 public sealed class UpdateJurisdictionHotkeysHandler(
     IApplicationDbContext dbContext,
@@ -33,10 +37,14 @@ public sealed class UpdateJurisdictionHotkeysHandler(
             dbContext.JurisdictionConfigurations.Add(config);
         }
 
-        var before = Shortcuts(config);
+        var rows = await RegionSettingRows.LoadAsync(
+            dbContext, jurisdictionId, Shortcuts(config).Select(s => s.Key).ToList(), cancellationToken);
+        var before = Shortcuts(config).Select(s => InUseBefore(rows, s.Key, s.Value)).ToList();
         config.UpdateHotkeys(request.HotkeyNew, request.HotkeyModify, request.HotkeySave, request.HotkeyRelease);
+        foreach (var (_, key, value) in Shortcuts(config))
+            rows.Set(key, value, tenantProvider.GetUserId());
         var changed = Shortcuts(config)
-            .Zip(before, (now, was) => (now.Name, From: was.Value, To: now.Value))
+            .Zip(before, (now, was) => (now.Name, From: was, To: now.Value))
             .Where(s => !string.Equals(s.From, s.To, StringComparison.Ordinal))
             .ToList();
 
@@ -58,13 +66,21 @@ public sealed class UpdateJurisdictionHotkeysHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private static IEnumerable<(string Name, string? Value)> Shortcuts(JurisdictionConfiguration config) =>
+    private static IReadOnlyList<(string Name, string Key, string? Value)> Shortcuts(JurisdictionConfiguration config) =>
     [
-        ("New", config.HotkeyNew),
-        ("Modify", config.HotkeyModify),
-        ("Save", config.HotkeySave),
-        ("Release", config.HotkeyRelease),
+        ("New", ConfigurationKeys.HotkeyNew, config.HotkeyNew),
+        ("Modify", ConfigurationKeys.HotkeyModify, config.HotkeyModify),
+        ("Save", ConfigurationKeys.HotkeySave, config.HotkeySave),
+        ("Release", ConfigurationKeys.HotkeyRelease, config.HotkeyRelease),
     ];
+
+    /// <summary>
+    /// The shortcut before this save, as its change row names it: the row's, which is the one in use. With no row it is the
+    /// application's default, named when the column says it was chosen. The two differ only after the previous image ran on
+    /// this database and changed the column alone.
+    /// </summary>
+    private static string? InUseBefore(RegionSettingRows rows, string key, string? column) =>
+        rows.Value(key) ?? (RegionSettingRows.IsDefault(key, column) ? column : null);
 
     /// <summary>The value as the row keeps it; null is the application's default shortcut.</summary>
     private string? Kept(string? value) =>

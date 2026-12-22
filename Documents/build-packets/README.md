@@ -478,11 +478,7 @@ Progress line.
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
 rule reader) wrote the packets for PRs 2, 3 and 4a at its base commit, because the specification's Progress section asks PR 1's builder for them;
-PRs 2 and 3 are built.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [3.11-pr4a](3.11-pr4a.md) | the region's table and the seven values moved (records migration) | M | Opus `xhigh` |  | 3.11 PR 2 and 3 |
+all three are built. The later PRs have no packet: each one's scope is its Progress line, with the notes in the "As built" sections.
 
 ### 1.12 Location index upgrade
 
@@ -608,8 +604,8 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
   before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
   ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
-  `Documents/rulings/3.11.md`, so no PR waits for an answer). PR 1 wrote the packets for PRs 2 to 4a
-  ([its section](#311-customization-layers)); the PRs after 4a have none: each one's scope is its Progress line in
+  `Documents/rulings/3.11.md`, so no PR waits for an answer). PRs 1 to 4a are built
+  ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
   `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
 - **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the

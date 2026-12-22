@@ -57,7 +57,29 @@ public static class SettingLayerRules
 
     /// <summary>The kinds an experience setting may be (D18): a closed set of values, never typed text.</summary>
     public static IReadOnlySet<SettingKind> ExperienceKinds { get; } =
-        new HashSet<SettingKind> { SettingKind.Choice, SettingKind.ChoiceList, SettingKind.WholeNumber };
+        new HashSet<SettingKind> { SettingKind.Choice, SettingKind.ChoiceList, SettingKind.WholeNumber, SettingKind.KeyCombination };
+
+    /// <summary>
+    /// The settings that declare the agency layer and are still the region's alone: who may change a value does not change
+    /// until PR 5 (D15), which empties this list. Open sooner, an agency administrator could set the close rules, which
+    /// nobody can today, or one agency's shortcuts apart from the region's.
+    /// </summary>
+    public static IReadOnlySet<string> AgencyLayerNotOpenYet { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        ConfigurationKeys.HotkeyNew,
+        ConfigurationKeys.HotkeyModify,
+        ConfigurationKeys.HotkeySave,
+        ConfigurationKeys.HotkeyRelease,
+        ConfigurationKeys.MustCloseAllArrests,
+        ConfigurationKeys.MustCloseAllCitations,
+    };
+
+    /// <summary>
+    /// Whether an agency may hold a value of its own (D4). Where it may not, its settings page and export leave the setting
+    /// out, its commands and imports refuse it, and a row stored under the key all the same is never read.
+    /// </summary>
+    public static bool HeldByAgency(SettingDefinition d) =>
+        d.Layers.HasFlag(SettingLayers.Agency) && !AgencyLayerNotOpenYet.Contains(d.Key);
 
     /// <summary>Why the setting may not take the region layer (D5), or nothing when it may.</summary>
     public static IReadOnlyList<string> RegionMarks(SettingDefinition d)

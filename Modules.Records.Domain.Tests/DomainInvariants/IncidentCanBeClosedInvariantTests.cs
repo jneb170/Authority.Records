@@ -34,6 +34,21 @@ public sealed class IncidentCanBeClosedInvariantTests
         return c;
     }
 
+    [Fact]
+    public void The_arrest_rule_is_asked_for_the_incidents_own_jurisdiction_and_agency()
+    {
+        var incident = EmptyContext().Incident;
+        var arrest = MakeArrest(); // final, not closed: only the rule minds
+        arrest.Finalize();
+        var context = new IncidentCloseContext(incident, [arrest], []);
+
+        var asked = new IncidentCanBeClosedInvariant(new Common.RulesOnFor(incident.JurisdictionId, incident.AgencyId));
+        var other = new IncidentCanBeClosedInvariant(new Common.RulesOnFor(incident.AgencyId, incident.JurisdictionId));
+
+        Assert.False(asked.Check(context).IsValid);
+        Assert.True(other.Check(context).IsValid);
+    }
+
     private static IncidentCloseContext EmptyContext() =>
         new(new IncidentFactory().Create(new CreateIncidentRequest { JurisdictionId = Guid.NewGuid(), AgencyId = Guid.NewGuid(), Details = new IncidentDetails { IncidentNum = "INC-001", Description = "Test", LocalNum = "" } }), [], []);
 
@@ -141,8 +156,8 @@ public sealed class IncidentCanBeClosedInvariantTests
             _mustCloseArrests = mustCloseArrests;
         }
 
-        public bool MustCloseAllArrests(Guid jurisdictionId) => _mustCloseArrests;
-        public bool MustCloseAllCitations(Guid jurisdictionId) => false;
+        public bool MustCloseAllArrests(Guid jurisdictionId, Guid agencyId) => _mustCloseArrests;
+        public bool MustCloseAllCitations(Guid jurisdictionId, Guid agencyId) => false;
     }
 }
 
