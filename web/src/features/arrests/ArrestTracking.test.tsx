@@ -40,6 +40,8 @@ const blank: ArrestTrackingNumbers = {
 };
 let stored: ArrestTrackingNumbers;
 let refusal: ApiProblem | undefined;
+/** The arrest's charges as the server has them now. */
+let onArrest: RecordCharge[] = [];
 const sent: unknown[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
@@ -53,6 +55,10 @@ vi.mock('./api', async (original) => ({
   arrestTrackingQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'tracking'],
     queryFn: () => Promise.resolve(stored),
+  }),
+  arrestChargesQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'charges'],
+    queryFn: () => Promise.resolve(onArrest),
   }),
   saveArrestTracking: (_id: string, body: unknown) => {
     sent.push(body);
@@ -201,6 +207,32 @@ describe('the booking and tracking numbers', () => {
         chargeNumbers: [
           { lineId: 'l1', numbers: ['a001'] },
           { lineId: 'l2', numbers: ['A002', 'A003'] },
+        ],
+      }),
+    ]);
+  });
+
+  it('sends back a number on a charge added since the charges were read, and drops one whose charge is gone', async () => {
+    onArrest = [line('l1', 'Robbery'), line('l3', 'Assault')];
+    stored = {
+      ...blank,
+      version: 'v1',
+      chargeNumbers: [
+        { lineId: 'l3', numbers: ['A003'] },
+        { lineId: 'gone', numbers: ['A004'] },
+      ],
+    };
+    mount();
+    await edit();
+    await userEvent.type(box('Booking number'), '7');
+    await save();
+    await screen.findByText('The numbers are saved.');
+    expect(sent).toEqual([
+      expect.objectContaining({
+        chargeNumbers: [
+          { lineId: 'l1', numbers: [] },
+          { lineId: 'l2', numbers: [] },
+          { lineId: 'l3', numbers: ['A003'] },
         ],
       }),
     ]);

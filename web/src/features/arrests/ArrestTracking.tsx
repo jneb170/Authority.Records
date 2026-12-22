@@ -18,7 +18,14 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
-import { arrestKeys, arrestTrackingQuery, saveArrestTracking, unlessDeleted, type ArrestTrackingNumbers } from './api';
+import {
+  arrestChargesQuery,
+  arrestKeys,
+  arrestTrackingQuery,
+  saveArrestTracking,
+  unlessDeleted,
+  type ArrestTrackingNumbers,
+} from './api';
 import type { ChargeLine } from './chargeLines';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
@@ -257,13 +264,22 @@ function NumbersForm({
     sendingRef.current = true;
     setSending(true);
     try {
+      // A number on a charge that has no field here (someone added it since the charges were read) goes back as it was read:
+      // left out, it would be cleared unseen. Where the charge is gone, its numbers went with it.
+      let unseen = withCharges
+        ? (base.chargeNumbers ?? []).filter((n) => n.numbers.length > 0 && !savedLines.some((l) => l.key === n.lineId))
+        : [];
+      if (unseen.length > 0) {
+        const now = await queryClient.fetchQuery({ ...arrestChargesQuery(arrestId), staleTime: 0 });
+        unseen = unseen.filter((n) => now.some((c) => c.arrestLine?.lineId === n.lineId));
+      }
       await saveArrestTracking(arrestId, {
         expectedVersion: base.version,
         bookingNumber: typed.bookingNumber.trim() || null,
         stateTrackingNumber: typed.stateTrackingNumber.trim() || null,
         stateIdNumber: typed.stateIdNumber.trim() || null,
         chargeNumbers: withCharges
-          ? savedLines.map((l) => ({ lineId: l.key, numbers: split(typed.charges[l.key] ?? '') }))
+          ? [...savedLines.map((l) => ({ lineId: l.key, numbers: split(typed.charges[l.key] ?? '') })), ...unseen]
           : null,
       });
       done.current = true;

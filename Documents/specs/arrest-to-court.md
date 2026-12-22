@@ -155,8 +155,9 @@ report is due. It stops nothing. It tells a reader without `charge.read` only th
 
 - **Setting "Days to report an arrest"** (`ArrestReportDays`, 1 to 60): 7 in Texas (CCP art. 66.252(b)), which an agency may
   shorten and not lengthen. No other state has a default, so nothing is said to be missing there until the agency sets it.
-  It is the first bounded setting that can have no value in a state: a region's value then counts, since any deadline is
-  stricter than none (`SettingDefinition.RegionCounts`).
+  Only the agency holds it, no region or role. It is the first bounded setting that can have no value in a state, so
+  `SettingDefinition.RegionCounts` now says for any such setting that a region's value counts there: any bound is
+  stricter than none.
 
 **Finding an arrest.** The search box finds one by its booking number, TRN or SID, whole, as typed with spaces, hyphens or
 "TX"; the answer says which number matched. A match on the SID takes the typed term out of the audit row, which keeps a
