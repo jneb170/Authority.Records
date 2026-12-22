@@ -9,9 +9,11 @@ using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -175,6 +177,71 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
         await using var after = CreateDb();
         Assert.Equal(1, await after.ReleaseCopies.CountAsync());
         Assert.Empty(await after.ReleaseCopyFiles.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_age_asked_about_on_another_rows_of_a_published_blotter_does_not_keep_the_record(bool ofCitation)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(r.NameId, "CT-26-AGE", r.IncidentNumber);
+        // The incident's row, held until the ages of the person arrested and of the person cited were confirmed (D39).
+        var person = $"name.{r.NameId:N}";
+        var row = new BlotterRowContent($"incident.{r.IncidentId:D}", AuditSubjects.Incident, r.IncidentId, "26-OTHER", BlotterTreatment.Full,
+            [
+                new BlotterHeldPerson($"arrest.{r.ArrestId}.{person}", "A person arrested", true),
+                new BlotterHeldPerson($"citation.{citation}.{person}", "A person cited", true),
+            ],
+            false, new BlotterPrintedRow("Incident", "26-OTHER", "Monday", "Theft", null, "Open", null));
+        await using (var db = CreateDb())
+        {
+            var now = DateTime.UtcNow;
+            var file = Encoding.UTF8.GetBytes("the blotter as published");
+            var prepared = PreparedPublicOutput.PrepareBlotter(JurisdictionId, AgencyA, Today,
+                PublicOutputContent.Serialize(new BlotterContent(Today, [row], "", [])), new string('a', PublicOutputs.Sha256Length), 1, 0, [], UserA, now);
+            var issued = IssuedPublicOutput.Issue(prepared, Guid.NewGuid(), "P-2026-000778", IssuedPublicOutputFile.HashOf(file),
+                [(AuditSubjects.Incident, r.IncidentId)], [], null, UserB, now);
+            prepared.MarkIssued(issued.Id);
+            db.PreparedPublicOutputs.Add(prepared);
+            db.IssuedPublicOutputs.Add(issued);
+            db.IssuedPublicOutputFiles.Add(IssuedPublicOutputFile.For(issued, file, now));
+            await db.SaveChangesAsync();
+        }
+        var (type, gone, kept) = ofCitation ? (CourtOrders.CitationRecord, citation, "A person arrested") : (CourtOrders.ArrestRecord, r.ArrestId, "A person cited");
+
+        await CarryOutAsync(await ConfirmedAsync((type, gone)));
+
+        Assert.Empty(await TracesAsync([gone], Reached));
+        await using var after = CreateDb();
+        var left = Assert.Single(PublicOutputContent.Deserialize<BlotterContent>((await after.PreparedPublicOutputs.SingleAsync()).ContentJson).Rows);
+        Assert.Equal((r.IncidentId, kept), (left.RecordId, Assert.Single(left.HeldPeople).Label));
+        // Nothing of the person was printed on that row, so the file as published stays.
+        Assert.Equal(1, await after.IssuedPublicOutputFiles.CountAsync());
+    }
+
+    [Fact]
+    public async Task What_was_confirmed_of_a_citation_on_a_released_copy_goes_with_the_citation()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(await CreateNameAsync("Cited", "Cora", null), "CT-26-AGE", r.IncidentNumber);
+        var copyId = await DraftReleaseCopyAsync(r.IncidentId);
+        var asked = (await Send(new GetReleaseCopyQuery(copyId)))!.RequiredConfirmations;
+        Assert.Contains(asked, c => c.Key.Contains(citation.ToString("D"), StringComparison.Ordinal));
+        await Send(new SetReleaseCopyDecisionsCommand(copyId, null, [], asked.Select(c => new ReleaseConfirmationEntry(ReleaseCopies.AgeConfirmation, c.Key)).ToList()));
+        await IssueReleaseCopyAsync(copyId);
+        await WithoutRequestTextAsync();
+        await Send(new UnlinkCitationFromIncidentCommand(citation, r.IncidentId));
+        Assert.Contains("ReleaseCopyConfirmations.Key", await TracesAsync([citation]));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.CitationRecord, citation)));
+
+        Assert.Empty(await TracesAsync([citation], Reached));
+        await using var after = CreateDb();
+        // The copy never showed the citation: its file stays.
+        Assert.Equal((1, 1), (await after.ReleaseCopies.CountAsync(), await after.ReleaseCopyFiles.CountAsync()));
     }
 
     [Fact]

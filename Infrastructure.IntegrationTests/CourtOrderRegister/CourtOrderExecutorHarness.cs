@@ -330,7 +330,12 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
             var column = property.GetColumnName(StoreObjectIdentifier.Table(table, property.DeclaringType.GetSchema()))!;
             var given = set.FirstOrDefault(s => s.Column == property.Name || s.Column == column);
             var value = given.Column is not null ? given.Value : property.IsPrimaryKey() && property.ClrType == typeof(Guid) ? id
-                : property.Name switch { "JurisdictionId" => JurisdictionId, "AgencyId" => AgencyA, _ => Least(property.ClrType) };
+                : property.Name switch
+                {
+                    "JurisdictionId" => JurisdictionId,
+                    "AgencyId" or "RecordedByAgencyId" or "ProposedByAgencyId" => AgencyA,
+                    _ => Least(property.ClrType),
+                };
             if (given.Column is null && property.IsColumnNullable())
                 continue;
             values[column] = property.GetRelationalTypeMapping().GenerateSqlLiteral(value);

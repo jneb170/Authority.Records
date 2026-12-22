@@ -458,7 +458,7 @@ internal static class CourtOrderCopies
         Reach reach, Found found, CancellationToken cancellationToken)
     {
         // An element's key begins with what it is about: "arrest.{id}.charge.{id}", "person.{involvement id}.name"
-        // (IncidentReleaseBuilder). A copy never has an element of a linked citation.
+        // (IncidentReleaseBuilder). A copy never has an element of a linked citation: only the confirmation of the cited person's age names one.
         var about = RecordsOf(lines, CourtOrders.ArrestRecord).Select(id => (Key: $"arrest.{id}", RecordId: id)).ToList();
         var reports = events.SelectMany(e => e.Incidents).Distinct().ToList();
         var names = events.SelectMany(e => e.PersonNames).Distinct().ToList();

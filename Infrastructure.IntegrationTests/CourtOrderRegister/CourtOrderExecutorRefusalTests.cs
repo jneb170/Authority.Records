@@ -28,7 +28,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.StartsWith("The order was not carried out, and nothing was deleted. Line ", refused.Message, StringComparison.Ordinal);
         Assert.All((string[])["Quillfeather", "Marlowe", "AR-26", "CT-26", "26-H"], s => Assert.DoesNotContain(s, refused.Message, StringComparison.OrdinalIgnoreCase));
         await using var accounts = CreateAccountsDb();
-        Assert.Empty(await accounts.CourtOrderJournalEntries.ToListAsync());
+        Assert.False(await accounts.CourtOrderJournalEntries.AnyAsync(e => e.OrderId == orderId));
         return refused.Message;
     }
 
@@ -255,36 +255,44 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Contains("Another filing that stays keeps the packet as it was sent", await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task A_proposed_update_that_may_be_from_a_removed_report_is_decided_first_when_it_is_somebody_elses()
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Incident)]
+    [InlineData(InvolvementOwnerTypes.Arrest)]
+    public async Task A_proposed_update_that_may_be_from_a_removed_report_is_decided_first_when_it_is_somebody_elses(string on)
     {
         var r = await WithoutTextArrestAsync();
         var witness = await CreateNameAsync("Bystander", "Benedek", new DateTime(1982, 6, 7));
         await Send(new Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand(
-            InvolvementOwnerTypes.Incident, r.IncidentId, witness, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+            on, on == InvolvementOwnerTypes.Arrest ? r.ArrestId : r.IncidentId, witness, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         await ProposeAsync(witness);
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
 
         Assert.Contains("Somebody on the record has a proposed update waiting", await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
-    private async Task ProposeAsync(Guid nameId)
+    private async Task ProposeAsync(Guid nameId, Guid? agencyId = null)
     {
         await using var db = CreateDb();
-        db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, nameId, AgencyA, UserA, ["Height"],
+        db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, nameId, agencyId ?? AgencyA, UserA, ["Height"],
             new NameProposedValues { HeightInches = 70 }, DateTime.UtcNow));
         await db.SaveChangesAsync();
     }
 
     [Fact]
-    public async Task Every_proposed_update_of_the_persons_own_records_goes_with_the_arrest()
+    public async Task The_agencys_proposed_updates_of_the_persons_own_records_go_with_the_arrest_and_another_agencys_stay()
     {
         var r = await WithoutTextArrestAsync();
         await ProposeAsync(r.NameId);
+        await ProposeAsync(r.NameId);
+        await ProposeAsync(r.NameId, AgencyB); // from a report of its own: the name record is the jurisdiction's
         await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
 
-        await using var db = CreateDb();
-        Assert.Empty(await db.NameProposedUpdates.ToListAsync());
+        await using (var db = CreateDb())
+            Assert.Equal([AgencyB], await db.NameProposedUpdates.Select(p => p.ProposedByAgencyId).ToListAsync());
+
+        // And the name record is not removed over it.
+        Assert.Contains("Line 1: Something that stays still refers to it.", await LineRefusedAsync(await ConfirmedAsync((CourtOrders.NameRecord, r.NameId))),
+            StringComparison.Ordinal);
     }
 
     [Fact]

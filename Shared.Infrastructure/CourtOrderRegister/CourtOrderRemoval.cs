@@ -78,7 +78,7 @@ internal sealed partial class CourtOrderRemoval(
             await FindIncidentsAsync(cancellationToken);
             await TakeFilingsAsync(personNames, cancellationToken);
             await TakeProposalsAsync(personNames, cancellationToken);
-            await TakeReleaseElementsAsync(cancellationToken);
+            await TakeKeyedAsync(cancellationToken);
             await TakeBlottersAsync(cancellationToken);
             await TakeStateReportsAsync(cancellationToken);
             while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
@@ -205,7 +205,8 @@ internal sealed partial class CourtOrderRemoval(
 
     /// <summary>
     /// Proposed updates of the person's name records hold what a report said of them and do not say which report, so every one
-    /// still waiting goes (the spec, "Indices"). Of anyone else on a removed report, that would be a guess: somebody decides them.
+    /// still waiting goes (the spec, "Indices"), but another agency's, which is from a report of its own. Of anyone else on a
+    /// removed report, that would be a guess: somebody decides them.
     /// </summary>
     private async Task TakeProposalsAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
     {
@@ -214,14 +215,14 @@ internal sealed partial class CourtOrderRemoval(
             foreach (var name in personNames[line.Id])
                 lineOf.TryAdd(name, line.Id);
         var people = new Dictionary<Guid, Guid>();
-        var incidents = _taken.Ids("Incidents");
-        foreach (var x in await db.NameInvolvements.IgnoreQueryFilters().AsNoTracking().Where(x => incidents.Contains(x.OwnerId))
-                     .Select(x => new { x.NameId, x.OwnerId }).ToListAsync(cancellationToken))
-            people.TryAdd(x.NameId, _taken.LineOf("Incidents", x.OwnerId));
+        var involvements = _taken.Ids("NameInvolvements");
+        foreach (var x in await db.NameInvolvements.IgnoreQueryFilters().AsNoTracking().Where(x => involvements.Contains(x.Id))
+                     .Select(x => new { x.NameId, x.Id }).ToListAsync(cancellationToken))
+            people.TryAdd(x.NameId, _taken.LineOf("NameInvolvements", x.Id));
 
         var names = lineOf.Keys.Concat(people.Keys).Distinct().ToList();
         var waiting = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
-            .Where(p => names.Contains(p.NameId) && p.Status == NameProposedUpdateStatuses.Pending)
+            .Where(p => names.Contains(p.NameId) && p.ProposedByAgencyId == order.AgencyId && p.Status == NameProposedUpdateStatuses.Pending)
             .Select(p => new { p.Id, p.NameId }).ToListAsync(cancellationToken);
         foreach (var p in waiting.Where(p => !_taken.Has("NameProposedUpdates", p.Id)))
             if (lineOf.TryGetValue(p.NameId, out var line))
@@ -252,7 +253,7 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var name in _taken.Tables.ToList())
         {
             var table = _tables[name];
-            var owners = table.Columns("JurisdictionId").Take(1).Concat(table.Columns("AgencyId").Take(1)).ToList();
+            var owners = OwnerColumns.SelectMany(c => table.Columns(c).Take(1)).ToList();
             if (owners.Count == 0 || CourtOrderStoreCatalog.Find(name) is not { } store
                 || CourtOrderStoreRules.For(store, CourtOrders.Remove) == CourtOrderStoreEffect.Searched)
                 continue;
@@ -266,6 +267,9 @@ internal sealed partial class CourtOrderRemoval(
             }
         }
     }
+
+    /// <summary>What says whose a row is: its agency, or whose entry it was on a record the agencies share.</summary>
+    private static readonly string[] OwnerColumns = ["JurisdictionId", "AgencyId", "RecordedByAgencyId", "ProposedByAgencyId"];
 
     private const string RefersStill = "Something that stays still refers to it.";
 
@@ -406,7 +410,11 @@ internal sealed partial class CourtOrderRemoval(
             Of("FieldContacts"));
     }
 
-    /// <summary>What can still hold the record and is not reached until a later slice (the audit trail, PR 9): counted, for the certificate.</summary>
+    /// <summary>
+    /// What still holds the record and is not reached until a later slice (the audit trail, PR 9): counted as found and not
+    /// cleared. These are the rows kept under the record itself; the ones that name it only in their text are found by the slice
+    /// that clears them, which writes the count again.
+    /// </summary>
     private async Task CountNotClearedAsync(CancellationToken cancellationToken)
     {
         var lines = SubjectTables.SelectMany(t => _taken.In(t).Values).ToDictionary(r => r.Id!.Value, r => r.Line);

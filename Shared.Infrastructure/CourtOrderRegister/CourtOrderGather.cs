@@ -97,20 +97,14 @@ internal static class CourtOrderGather
     public static async Task<bool> NamedInContentAsync(
         AppDbContext db, CourtOrderTables tables, CourtOrderRows taken, Guid agencyId, CancellationToken cancellationToken)
     {
-        var arrests = taken.Ids("Arrests");
-        if (arrests.Count > 0)
-        {
-            var keys = arrests.Select(ReleaseKeyOf).ToList();
-            if (await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().SelectMany(c => c.Decisions)
-                    .AnyAsync(d => keys.Contains(d.ElementKey.Substring(0, ReleaseKeyLength)), cancellationToken))
-                return true;
-        }
-        var reported = arrests.Concat(taken.Ids("Citations")).Concat(taken.Ids("Incidents")).ToList();
+        var inKeys = LinesInKeys(taken).Keys;
+        if (inKeys.Count > 0)
+            foreach (var (name, column) in Keyed.Append(("PreparedPublicOutputs", nameof(PreparedPublicOutput.ContentJson))))
+                if ((await tables.SearchAsync(tables[name], tables[name].Column(column), null, inKeys, cancellationToken)).Count > 0)
+                    return true;
+        var reported = taken.Ids("Arrests").Concat(taken.Ids("Citations")).Concat(taken.Ids("Incidents")).ToList();
         if (reported.Count == 0)
             return false;
-        var prepared = tables["PreparedPublicOutputs"];
-        if ((await tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null, reported, cancellationToken)).Count > 0)
-            return true;
         var written = reported.Select(id => id.ToString("D")).ToList();
         return await db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == agencyId)
             .AnyAsync(s => (s.IncludedReports != null && written.Any(w => s.IncludedReports.Contains(w)))
@@ -124,9 +118,22 @@ internal static class CourtOrderGather
         db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking()
             .AnyAsync(s => s.AgencyId == agencyId && s.Status == NibrsSubmissionStatus.Preparing, cancellationToken);
 
-    /// <summary>What the key of a release copy's element about an arrest begins with: "arrest.{id}.charge.{id}" (IncidentReleaseBuilder).</summary>
-    public static string ReleaseKeyOf(Guid arrestId) => $"arrest.{arrestId:D}";
+    /// <summary>
+    /// Columns that hold a key made of a record's id, "arrest.{id}.charge.{id}", "citation.{id}.name.{name id}" or
+    /// "name.{id}.child": what was decided or confirmed about it for a release copy (IncidentReleaseBuilder) or a blotter (MediaBlotter).
+    /// </summary>
+    public static readonly IReadOnlyList<(string Table, string Column)> Keyed =
+        [("ReleaseCopyDecisions", "ElementKey"), ("ReleaseCopyConfirmations", "Key"), ("PreparedPublicOutputDecisions", "Key")];
 
-    /// <summary>The length of <see cref="ReleaseKeyOf"/>.</summary>
-    public const int ReleaseKeyLength = 43;
+    /// <summary>The removed rows such a key can be made of, each with the line that takes it.</summary>
+    public static Dictionary<Guid, Guid> LinesInKeys(CourtOrderRows taken) =>
+        new[] { "Arrests", "Citations", "Incidents", "Names", "NameInvolvements", "Narratives" }
+            .SelectMany(t => taken.Ids(t).Select(id => (Id: id, Line: taken.LineOf(t, id)))).ToDictionary(x => x.Id, x => x.Line);
+
+    /// <summary>Whether a key is made of one of these ids, written with or without its hyphens.</summary>
+    public static bool IsAbout(string key, IEnumerable<Guid> ids)
+    {
+        var digits = key.Replace("-", string.Empty, StringComparison.Ordinal);
+        return ids.Any(id => digits.Contains(id.ToString("N"), StringComparison.OrdinalIgnoreCase));
+    }
 }

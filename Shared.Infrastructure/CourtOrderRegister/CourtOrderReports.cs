@@ -13,31 +13,24 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 internal sealed partial class CourtOrderRemoval
 {
     /// <summary>
-    /// The release copies of an incident that stays: what was decided about the removed arrest on them, and the file of an issued
-    /// one the arrest was left in. The copy's own row stays, and its download answers that the file is no longer held. Found by
-    /// what the copy holds and not by the incident, which the arrest may have been taken off since.
+    /// What was decided or confirmed about a removed record on the release copies of a report that stays, and the file of an issued
+    /// copy it was left in. The copy's own row stays, and its download answers that the file is no longer held. Found by what the
+    /// copy holds and not by the incident, which the record may have been taken off since. Prepared blotters' decisions too.
     /// </summary>
-    private async Task TakeReleaseElementsAsync(CancellationToken cancellationToken)
+    private async Task TakeKeyedAsync(CancellationToken cancellationToken)
     {
-        var arrests = _taken.Ids("Arrests");
-        if (arrests.Count == 0)
+        var lines = CourtOrderGather.LinesInKeys(_taken);
+        if (lines.Count == 0)
             return;
-        const string prefix = "arrest.";
-        const int length = CourtOrderGather.ReleaseKeyLength;
-        var keys = arrests.ToDictionary(CourtOrderGather.ReleaseKeyOf, id => _taken.LineOf("Arrests", id), StringComparer.Ordinal);
-        var wanted = keys.Keys.ToList();
-        var decisions = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.JurisdictionId == order.JurisdictionId)
-            .SelectMany(c => c.Decisions, (c, d) => new { CopyId = c.Id, c.Status, d.Id, d.Decision, d.ElementKey })
-            .Where(x => wanted.Contains(x.ElementKey.Substring(0, length))).ToListAsync(cancellationToken);
-        foreach (var d in decisions)
-            _taken.Add("ReleaseCopyDecisions", d.Id, keys[d.ElementKey[..length]]);
-        var confirmations = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.JurisdictionId == order.JurisdictionId)
-            .SelectMany(c => c.Confirmations, (c, x) => new { x.Id, x.Key }).Where(x => x.Key.StartsWith(prefix)).ToListAsync(cancellationToken);
-        foreach (var c in confirmations.Where(c => c.Key.Length >= length && keys.ContainsKey(c.Key[..length])))
-            _taken.Add("ReleaseCopyConfirmations", c.Id, keys[c.Key[..length]]);
+        foreach (var (name, column) in CourtOrderGather.Keyed)
+            foreach (var (id, names) in await _tables.SearchAsync(_tables[name], _tables[name].Column(column), null, lines.Keys, cancellationToken))
+                _taken.Add(name, id, lines[names]);
 
-        var carried = decisions.Where(d => d.Status == ReleaseCopies.Issued && d.Decision == ReleaseCopies.Included)
-            .GroupBy(d => d.CopyId).ToDictionary(g => g.Key, g => keys[g.First().ElementKey[..length]]);
+        var decisions = _taken.Ids("ReleaseCopyDecisions");
+        var carried = (await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.Status == ReleaseCopies.Issued)
+                .SelectMany(c => c.Decisions.Where(d => decisions.Contains(d.Id) && d.Decision == ReleaseCopies.Included), (c, d) => new { CopyId = c.Id, d.Id })
+                .ToListAsync(cancellationToken))
+            .GroupBy(d => d.CopyId).ToDictionary(g => g.Key, g => _taken.LineOf("ReleaseCopyDecisions", g.First().Id));
         var copies = carried.Keys.ToList();
         foreach (var f in await db.ReleaseCopyFiles.IgnoreQueryFilters().AsNoTracking().Where(f => copies.Contains(f.CopyId))
                      .Select(f => new { f.Id, f.CopyId }).ToListAsync(cancellationToken))
@@ -46,13 +39,12 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// The blotters that carried a removed record (A2). Issued: its file goes, its row for the record went by the catalog's key,
-    /// and the content it was made from loses the record. Prepared and not issued: discarded whole.
+    /// and the content it was made from loses the record, also where another row only asked its person's age (that key names the
+    /// record, and prints nothing). Prepared and not issued: discarded whole.
     /// </summary>
     private async Task TakeBlottersAsync(CancellationToken cancellationToken)
     {
-        var records = _taken.Ids("Arrests").Select(id => (Id: id, Line: _taken.LineOf("Arrests", id)))
-            .Concat(_taken.Ids("Incidents").Select(id => (Id: id, Line: _taken.LineOf("Incidents", id))))
-            .ToDictionary(r => r.Id, r => r.Line);
+        var records = CourtOrderGather.LinesInKeys(_taken);
         if (records.Count == 0)
             return;
 
@@ -78,14 +70,13 @@ internal sealed partial class CourtOrderRemoval
                 discarded.Add(("PreparedPublicOutputs", output.Id, line));
                 continue;
             }
-            foreach (var decision in output.Decisions.Where(d => records.Keys.Any(id => d.Key.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase))))
-                _taken.Add("PreparedPublicOutputDecisions", decision.Id, line);
             var content = PublicOutputContent.Deserialize<BlotterContent>(output.ContentJson);
             var gone = content.Rows.Where(r => records.ContainsKey(r.RecordId)).ToList();
             var numbers = gone.Select(r => r.Printed.Number).Concat(gone.Select(r => r.Reference)).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var left = content with
             {
                 Rows = content.Rows.Except(gone)
+                    .Select(r => r with { HeldPeople = r.HeldPeople.Where(p => !CourtOrderGather.IsAbout(p.Key, records.Keys)).ToList() })
                     .Select(r => r.Printed.LinkedIncident is { } incident && numbers.Contains(incident)
                         ? r with { Printed = r.Printed with { LinkedIncident = null } }
                         : r).ToList(),

@@ -164,8 +164,8 @@ internal sealed class CourtOrderTables
 
     /// <summary>
     /// The rows of <paramref name="table"/> whose <paramref name="content"/> holds one of <paramref name="ids"/> written out, or
-    /// whose <paramref name="by"/>, where there is one, is one of them. An id is random and 36 characters long, so holding it is
-    /// naming it.
+    /// whose <paramref name="by"/>, where there is one, is one of them. An id is random and 32 digits long, so holding it is
+    /// naming it, whether it is written with its hyphens or, as in the key of an age confirmation, without.
     /// </summary>
     public async Task<List<(Guid Id, Guid Names)>> SearchAsync(
         CourtOrderTable table, string content, string? by, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
@@ -174,9 +174,9 @@ internal sealed class CourtOrderTables
         var found = new List<(Guid, Guid)>();
         foreach (var chunk in ids.Order().Chunk(patterns))
         {
-            var text = $"lower(CAST({Quote(content)} AS text))";
+            var text = $"replace(lower(CAST({Quote(content)} AS text)), '-', '')";
             var like = string.Join(" OR ", chunk.Select((_, i) => $"{text} LIKE @p{i}"));
-            var values = chunk.Select(id => (object?)$"%{id:D}%").ToList();
+            var values = chunk.Select(id => (object?)$"%{id:N}%").ToList();
             if (by is not null)
             {
                 like += $" OR {Quote(by)} IN ({string.Join(", ", chunk.Select((_, i) => $"@p{chunk.Length + i}"))})";
@@ -190,7 +190,7 @@ internal sealed class CourtOrderTables
                 var held = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
                 var named = by is not null && !reader.IsDBNull(2) ? ToGuid(reader.GetValue(2)) : Guid.Empty;
                 found.Add((ToGuid(reader.GetValue(0)),
-                    chunk.Contains(named) ? named : chunk.First(id => held.Contains(id.ToString("D"), StringComparison.Ordinal))));
+                    chunk.Contains(named) ? named : chunk.First(id => held.Contains(id.ToString("N"), StringComparison.Ordinal))));
             }
         }
         return found;
