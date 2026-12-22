@@ -63,7 +63,7 @@ public sealed class UpdateJurisdictionHotkeysHandler(
                 }));
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await rows.SaveAsync(cancellationToken);
     }
 
     private static IReadOnlyList<(string Name, string Key, string? Value)> Shortcuts(JurisdictionConfiguration config) =>

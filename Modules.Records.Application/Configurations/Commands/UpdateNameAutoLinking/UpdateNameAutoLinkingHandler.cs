@@ -50,7 +50,7 @@ public sealed class UpdateNameAutoLinkingHandler : IRequestHandler<UpdateNameAut
         if (wasOn == request.Enabled)
         {
             // Nothing changes for anyone. The column can still differ, after the previous image changed it alone.
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await rows.SaveAsync(cancellationToken);
             return;
         }
 
@@ -74,6 +74,6 @@ public sealed class UpdateNameAutoLinkingHandler : IRequestHandler<UpdateNameAut
             payload: JsonSerializer.Serialize(new { AutoLinkNamesOnDefinitiveIdentifier = request.Enabled }),
             agencyId: _tenantProvider.GetAgencyId()));
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await rows.SaveAsync(cancellationToken);
     }
 }

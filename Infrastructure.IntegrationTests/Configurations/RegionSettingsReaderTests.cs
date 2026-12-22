@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands;
 using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotkeys;
 using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
@@ -214,6 +215,60 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
         Assert.False((await ColumnsAsync()).AutoLinkNamesOnDefinitiveIdentifier);
         Assert.False(await LinksAsync());
         Assert.Equal(2, (await MessagesAsync("NameAutoLinkingChanged")).Count);
+    }
+
+    /// <summary>
+    /// The pages' writer looks past the jurisdiction filter (the start-up copy has no signed-in user), so it must name its
+    /// own region: a save, whether it sets a value or takes one away, leaves another region's row of the same key alone.
+    /// </summary>
+    [Fact]
+    public async Task A_save_leaves_another_regions_rows_alone()
+    {
+        ActAs(UserA, AgencyA);
+        await StoreRegionAsync(_otherRegion, (ConfigurationKeys.HotkeySave, "Alt+2"), (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"));
+        var before = await OthersAsync();
+        Assert.Equal([(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false), (ConfigurationKeys.HotkeySave, "Alt+2", false)], before);
+
+        await Send(new UpdateNameAutoLinkingCommand(false));
+        await Send(new UpdateJurisdictionHotkeysCommand(null, null, null, null));
+        Assert.Equal(before, await OthersAsync());
+
+        await Send(new UpdateNameAutoLinkingCommand(true));
+        await Send(new UpdateJurisdictionHotkeysCommand(null, null, "Alt+G", null));
+        Assert.Equal(before, await OthersAsync());
+        Assert.Equal([(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"), (ConfigurationKeys.HotkeySave, "Alt+G")], await LiveRowsAsync());
+
+        async Task<List<(string, string, bool)>> OthersAsync()
+        {
+            await using var db = CreateDb();
+            return (await RegionRows(db, _otherRegion).AsNoTracking().ToListAsync())
+                .Select(s => (s.Key, s.Value, s.IsDeleted)).OrderBy(s => s.Key, StringComparer.Ordinal).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Two administrators of one region save at the same moment: the first save of a value (both add the row), then a change
+    /// of it (both hold the same version). The second is told so, and the first one's value stays.
+    /// </summary>
+    [Fact]
+    public async Task The_second_of_two_saves_at_once_is_told_and_changes_nothing()
+    {
+        ActAs(UserA, AgencyA);
+        foreach (var (first, second) in new[] { ("Alt+G", "Alt+J"), ("Alt+K", "Alt+L") })
+        {
+            await using var one = CreateDb();
+            await using var two = CreateDb();
+            var rowsOne = await RegionSettingRows.LoadAsync(one, JurisdictionId, [ConfigurationKeys.HotkeySave], CancellationToken.None);
+            var rowsTwo = await RegionSettingRows.LoadAsync(two, JurisdictionId, [ConfigurationKeys.HotkeySave], CancellationToken.None);
+            rowsOne.Set(ConfigurationKeys.HotkeySave, first, UserA);
+            rowsTwo.Set(ConfigurationKeys.HotkeySave, second, UserB);
+
+            await rowsOne.SaveAsync(CancellationToken.None);
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rowsTwo.SaveAsync(CancellationToken.None));
+
+            Assert.StartsWith("Someone else changed these settings", refused.Message, StringComparison.Ordinal);
+            Assert.Equal([(ConfigurationKeys.HotkeySave, first)], await LiveRowsAsync());
+        }
     }
 
     /// <summary>
