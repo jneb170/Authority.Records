@@ -29,6 +29,8 @@ internal static partial class AuditLogEntryFactory
         [typeof(EvidenceItemTakenInDomainEvent)] = [nameof(EvidenceItemTakenInDomainEvent.TagNumber)],
         [typeof(EvidenceCustodyEventRecordedDomainEvent)] = [nameof(EvidenceCustodyEventRecordedDomainEvent.TagNumber)],
         [typeof(EvidenceItemNotesUpdatedDomainEvent)] = [nameof(EvidenceItemNotesUpdatedDomainEvent.TagNumber)],
+        [typeof(EvidenceHoldPlacedDomainEvent)] = [nameof(EvidenceHoldPlacedDomainEvent.TagNumber)],
+        [typeof(EvidenceHoldLiftedDomainEvent)] = [nameof(EvidenceHoldLiftedDomainEvent.TagNumber)],
         [typeof(LocationCreatedDomainEvent)] = [nameof(LocationCreatedDomainEvent.StreetAddress)],
         [typeof(LocationDetailsUpdatedDomainEvent)] =
         [

@@ -63,6 +63,7 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         {
             await db.EvidenceInventoryLines.IgnoreQueryFilters().Where(l => l.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.EvidenceInventories.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ExecuteDeleteAsync();
+            await db.EvidenceHolds.IgnoreQueryFilters().Where(h => h.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.AgencyId == agencyId).ExecuteDeleteAsync();
             var withoutEvidence = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
@@ -161,6 +162,11 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         Assert.Equal((EvidenceInventoryResult.Found, EvidenceInventoryResult.Found), (last[cash.Id].Result, last[drugs.Id].Result));
         var bag = last[items.Single(i => codes[i.LocationId!.Value] == "MAIN-BULK").Id];
         Assert.Equal((EvidenceInventoryResult.FoundElsewhere, "MAIN-GEN"), (bag.Result, codes[bag.ScannedLocationId!.Value]));
+
+        // The prosecutor's request to keep the bag (PR 4a), placed once by the commander.
+        var hold = Assert.Single(await InScopeAsync(db => db.EvidenceHolds.IgnoreQueryFilters().AsNoTracking().Where(h => h.AgencyId == agencyId).ToListAsync()));
+        Assert.Equal((bag.EvidenceItemId, EvidenceHoldReason.Prosecutor, DemoEvidence.HoldNote), (hold.EvidenceItemId, hold.Reason, hold.Note));
+        Assert.Contains("Alvarado", hold.PlacedByName, StringComparison.Ordinal);
     }
 
     private Task StartAgainAsync() =>
