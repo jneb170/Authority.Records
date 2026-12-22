@@ -55,6 +55,7 @@ public sealed partial class SettingsTableAccessTests
     private static readonly Dictionary<string, string> StoredValueFiles = new(StringComparer.Ordinal)
     {
         ["Modules.Records.Application/Configurations/Queries/GetAgencySettings/GetAgencySettingsQuery.cs"] = "The settings page shows the row beside the value in use.",
+        ["Modules.Records.UI/Pages/Admin/Configurations.razor"] = "The settings page itself: the row that query answered with, to edit it.",
         ["Modules.Records.Application/Admin/Queries/GetAuditSettings/GetAuditSettingsQuery.cs"] = "The audit settings' page, the same.",
         ["Modules.Records.Application/Configurations/Commands/SetAgencyConfiguration/SetAgencyConfigurationHandler.cs"] =
             "Checks the agency's other rows against the state it moves to.",
@@ -78,14 +79,15 @@ public sealed partial class SettingsTableAccessTests
     /// <summary>
     /// The Blazor pages' clock reads four time settings a row at a time (<c>GetAgencyConfigurationQuery</c>), which the scan
     /// above cannot tell from a page showing the row. It is right while those settings are the agency's alone; one that a
-    /// region may hold has to be read in <c>AgencyClock</c> as the value in use first.
+    /// region may hold has to be read in <c>AgencyClock</c> as the value in use first. A read by anything but a named key, or
+    /// of every row, shows up here as itself and fails.
     /// </summary>
     [Fact]
     public void A_setting_the_pages_read_by_its_row_is_the_agencys_alone()
     {
         var read = Sources()
             .Where(f => f.Path.StartsWith("Modules.Records.UI/", StringComparison.Ordinal))
-            .SelectMany(f => RowRead().Matches(f.Code).Select(m => m.Groups["key"].Value))
+            .SelectMany(f => RowRead().Matches(f.Code).Select(m => m.Groups["read"].Value.Replace("ConfigurationKeys.", "", StringComparison.Ordinal)))
             .Distinct()
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -115,7 +117,8 @@ public sealed partial class SettingsTableAccessTests
     [Theory]
     [InlineData("            AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),", true)]
     [InlineData("        var row = settings.StoredRows.FirstOrDefault(s => s.Key == key)?.Value;", true)]
-    [InlineData("            .Where(row => row.StoredValue is not null)", false)]
+    [InlineData("        var values = keys.Select(settings.StoredValue).ToList();", true)]
+    [InlineData("        var stored = definition.StoredValues;", false)]
     public void The_scan_finds_a_call_for_the_stored_row_and_nothing_else(string line, bool found) =>
         Assert.Equal(found, StoredValueCall().IsMatch(WithoutComments([line])));
 
@@ -160,10 +163,10 @@ public sealed partial class SettingsTableAccessTests
     [GeneratedRegex(@"\bAgencyConfigurations\b|<\s*(global::)?([\w.]+\.)?AgencyConfiguration\s*>")]
     private static partial Regex SettingsTable();
 
-    [GeneratedRegex(@"\.StoredValue\(|\.StoredRows\b")]
+    [GeneratedRegex(@"\.(StoredValue|StoredRows)\b")]
     private static partial Regex StoredValueCall();
 
-    [GeneratedRegex(@"\b(GetAsync|new GetAgencyConfigurationQuery)\(ConfigurationKeys\.(?<key>\w+)\)")]
+    [GeneratedRegex(@"\b[cC]onfigService\.(GetAsync\((?<read>[^)]*)\)|(?<read>GetAllAsync))")]
     private static partial Regex RowRead();
 
     [GeneratedRegex(@"^\s*(//|/\*|\*|@\*)")]

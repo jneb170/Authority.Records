@@ -43,8 +43,8 @@ internal static class VehicleStatusNotices
         if (vehicleIds.Count == 0)
             return none;
 
-        // Agencies that list any status. Settings are per agency but readable in the jurisdiction, and only there: read
-        // past its filter, this would name another jurisdiction's agency.
+        // Agencies that list any status. Settings are per agency but readable in the jurisdiction, and only there (its
+        // filter stays on, as it does on the queries below): a choice stored in another one never speaks here.
         var settings = await AgencySettings.ReadEveryAgencyAsync(db, [ConfigurationKeys.VehicleStatusNotice], anyJurisdiction: false, cancellationToken);
         var listed = settings.AgencyIds
             .Where(a => a != viewerAgencyId)

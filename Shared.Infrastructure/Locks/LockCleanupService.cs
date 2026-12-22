@@ -188,8 +188,8 @@ public sealed class LockCleanupService
 
     // Location is the shared Master Location Index — jurisdiction-scoped, with no permanent AgencyId.
     // The lock owner's agency is captured on the lock (LockedByAgencyId) so its configured timeout
-    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, which
-    // stores no settings and therefore has the default timeout.
+    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, no
+    // agency's id, and so has the default timeout.
     private static async Task<List<ExpiredLockRecord>> CollectHeldLocationLocksAsync(
         AppDbContext db, CancellationToken ct) =>
         await db.Locations
