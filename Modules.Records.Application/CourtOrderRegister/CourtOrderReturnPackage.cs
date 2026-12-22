@@ -307,7 +307,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     private async Task RecordOpenAsync(RecordReportBody body, AuditScope scope, CancellationToken cancellationToken)
     {
         var (requestName, kind) = OpenedAs(body.RecordType);
-        var record = new AuditSubject(body.RecordType, body.RecordId, body.RecordNumber);
+        var record = AuditSubject.ById(body.RecordType, body.RecordId);
         var (jurisdictionId, agencyId, userId) = scope.Actor;
         await restrictedAccess.RecordOpenedAsync(
             new RestrictedAccessAttempt(requestName, kind, jurisdictionId, agencyId, userId,

@@ -249,7 +249,7 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
         Assert.DoesNotContain("ourt order", shown.Message + shown.Payload);
         Assert.DoesNotContain(orderId.ToString(), shown.Message + shown.Payload);
 
-        // The one difference from that print's own row: it says how long it took and how much it sent.
+        // As that print's own row reads, but for how long it took and how much it sent.
         await Send(new PrintIncidentReportCommand(r.IncidentId));
         var ordinary = (await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking()
             .Where(a => a.RequestName == nameof(PrintIncidentReportCommand)).ToListAsync()).Single(a => a.Id != shown.Id);
