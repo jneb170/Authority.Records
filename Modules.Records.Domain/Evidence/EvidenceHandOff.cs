@@ -62,10 +62,7 @@ public sealed record EvidenceHandOff
 
         // The chain up to the hand-off: what a later act changed (a recount, an extension) is not what changed hands. What a later
         // correction says of an act before it never was so, as the item's own state reads it.
-        var before = chain.Where(e => e.Sequence < handOff.Sequence).ToList();
-        var corrected = chain.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.Sequence > handOff.Sequence
-            && before.Any(b => b.Id == e.CorrectsEventId)).ToList();
-        var (then, checkoutPurpose) = At([.. before, .. corrected]);
+        var (then, checkoutPurpose) = Before(handOff, chain);
 
         // The terms are those of whoever it went to, as the replay reads them: an agency user it is handed on to has it for what is
         // left of the checkout it is out on, and only an outside party has terms and a reference of their own.
@@ -82,23 +79,24 @@ public sealed record EvidenceHandOff
             Package = then.Package,
             Classification = then.Classification,
             IsCorrected = correction is not null
-                || (keepsTheCheckouts && corrected.Count > 0 && At(before) is var recorded
+                || (keepsTheCheckouts && Before(handOff, chain.Where(e => e.Sequence <= handOff.Sequence).ToList()) is var recorded
                     && (recorded.State.DueOn, recorded.CheckoutPurpose) != (then.DueOn, checkoutPurpose)),
         };
     }
 
     /// <summary>
-    /// The item after <paramref name="events"/>, and the purpose of the checkout it is out on: the last one, those a correction set
-    /// aside left out.
+    /// The item just before <paramref name="handOff"/>, as <paramref name="chain"/> tells it, and the purpose of the checkout it was
+    /// out on: the last one, those a correction set aside left out.
     /// </summary>
-    private static (EvidenceCustodyState State, string? CheckoutPurpose) At(IReadOnlyCollection<EvidenceCustodyEvent> events)
+    private static (EvidenceCustodyState State, string? CheckoutPurpose) Before(EvidenceCustodyEvent handOff, IReadOnlyCollection<EvidenceCustodyEvent> chain)
     {
-        var replay = EvidenceChainReplay.Replay(events);
+        var replay = EvidenceChainReplay.Replay(chain, handOff.Sequence);
         if (replay.State is not { } state)
             throw new DomainException(replay.Code!, $"The item's chain could not be read at event {replay.FailedSequence}: {replay.Message}");
-        var setAside = events.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.From is null && e.To is null)
+        var setAside = chain.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.From is null && e.To is null)
             .Select(e => e.CorrectsEventId).ToHashSet();
-        return (state, events.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut && !setAside.Contains(e.Id)).MaxBy(e => e.Sequence)?.PurposeCode);
+        return (state, chain.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut && e.Sequence < handOff.Sequence && !setAside.Contains(e.Id))
+            .MaxBy(e => e.Sequence)?.PurposeCode);
     }
 
     private static DomainException NotAHandOff() =>

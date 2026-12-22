@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
