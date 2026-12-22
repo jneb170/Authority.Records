@@ -18,7 +18,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { StatusBadge } from '../../components/StatusBadge';
-import { SelectField, TextField } from '../../components/fields';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatWallClock } from '../../time/wallClock';
@@ -35,6 +35,7 @@ import {
   type IssuedFilter,
 } from './api';
 import { descriptionMaxLength, issuedOptions } from './listSearch';
+import { useAsksOfStops } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 
 /** How long typing pauses before the description search applies, as the classic list's Debouncer.TypingPause. */
@@ -144,6 +145,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           <StatusBadge status={c.isIssued ? 'Issued' : 'Pending'} />
           {/* An issued citation that lacks something a citation must carry (#382), on every row, not only filtered. */}
           {c.needsCorrection && <span className={styles.flag}>Needs correction</span>}
+          {c.stopDataMissing && <span className={styles.flag}>Stop data missing</span>}
         </>
       ),
     },
@@ -195,7 +197,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the description
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.issued, params.from, params.to])}
+        key={JSON.stringify([params.issued, params.from, params.to, params.stopDataMissing])}
         params={params}
         description={description}
         onApply={(f, desc, replace) => update({ ...f, page: 1 }, desc, replace)}
@@ -231,15 +233,28 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
   );
 }
 
-function filterCount(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
-  return [description, p.issued, p.from, p.to].filter(Boolean).length;
+function filterCount(
+  p: Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>,
+  description: string | undefined,
+) {
+  return [description, p.issued, p.from, p.to, p.stopDataMissing].filter(Boolean).length;
 }
 
-function hasFilters(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
+function hasFilters(
+  p: Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>,
+  description: string | undefined,
+) {
   return filterCount(p, description) > 0;
 }
 
-type FilterValues = Pick<CitationListParams, 'issued' | 'from' | 'to'>;
+type FilterValues = Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>;
+
+const filtersOf = ({ issued, from, to, stopDataMissing }: CitationListParams): FilterValues => ({
+  issued,
+  from,
+  to,
+  stopDataMissing,
+});
 
 /**
  * The description applies on a typing pause and on Enter; the dates and Issued on Search (or Enter). The description is
@@ -255,7 +270,9 @@ function Filters({
   /** `replace`: the history entry is replaced rather than pushed (a later pause in the same burst of typing). */
   onApply: (f: FilterValues, description: string | undefined, replace: boolean) => void;
 }) {
-  const [values, setValues] = useState<FilterValues>({ issued: params.issued, from: params.from, to: params.to });
+  // Offered only where the agency's state asks for a stop's data.
+  const asksOfStops = useAsksOfStops();
+  const [values, setValues] = useState<FilterValues>(filtersOf(params));
   const [text, setText] = useState(description ?? '');
   // The description this form last asked for, and whether that came from a pause in typing: the history entry answers
   // asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -283,11 +300,7 @@ function Filters({
     const timer = window.setTimeout(() => {
       const now = Date.now();
       setAsked({ d, byPause: true, at: now });
-      onApply(
-        { issued: params.issued, from: params.from, to: params.to },
-        d,
-        asked.byPause && now - asked.at < burstGapMs,
-      );
+      onApply(filtersOf(params), d, asked.byPause && now - asked.at < burstGapMs);
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -302,7 +315,7 @@ function Filters({
   };
   const applied = filterCount(params, description);
   const clear = () => {
-    const empty = { issued: undefined, from: undefined, to: undefined };
+    const empty = { issued: undefined, from: undefined, to: undefined, stopDataMissing: undefined };
     setValues(empty);
     setText('');
     setAsked({ d: undefined, byPause: false, at: 0 });
@@ -339,6 +352,13 @@ function Filters({
           values.issued === 'correction' ? 'Issued citations that lack something a citation must carry.' : undefined
         }
       />
+      {asksOfStops && (
+        <CheckboxField
+          label="Stop data missing"
+          isSelected={values.stopDataMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, stopDataMissing: on || undefined }))}
+        />
+      )}
       <div className={styles.filterActions}>
         <Button type="submit" variant="secondary">
           <Search aria-hidden="true" />

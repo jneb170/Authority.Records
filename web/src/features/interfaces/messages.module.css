@@ -1,0 +1,340 @@
+/* The message monitor, the open message and a connection's messages by day (MessagesScreen.tsx, MessageDrawer.tsx,
+   TrafficScreen.tsx). Tokens only. Violet (--color-test) is test mode's and nothing else's. */
+.note {
+  max-width: 48rem;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 18rem));
+  align-items: end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.notices {
+  outline: none;
+}
+
+.causes,
+.listSection {
+  margin-bottom: var(--space-5);
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.listSection h2 {
+  margin: 0;
+}
+
+.causes h2 {
+  margin: 0 0 var(--space-3);
+}
+
+.causes h2,
+.listSection h2 {
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.allWell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.allWell svg {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  color: var(--color-success);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-left: var(--space-1) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.group > svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.125rem;
+  color: var(--color-text-muted);
+}
+
+.groupHeld {
+  border-left-color: var(--color-warning);
+}
+
+.groupHeld > svg {
+  color: var(--color-warning);
+}
+
+.groupFailed {
+  border-left-color: var(--color-danger);
+}
+
+.groupFailed > svg {
+  color: var(--color-danger);
+}
+
+.groupText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.groupText h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.groupText p {
+  max-width: 48rem;
+  margin: 0;
+}
+
+.reason {
+  overflow-wrap: anywhere;
+}
+
+.testMark {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: var(--border-width) dashed var(--color-test);
+  border-radius: var(--status-radius);
+  background: var(--color-test-subtle);
+  color: var(--color-test);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.narrowed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.narrowed p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--link-target);
+  font-variant-numeric: tabular-nums;
+}
+
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.outcome svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  color: var(--color-text-muted);
+}
+
+.held svg {
+  color: var(--color-warning);
+}
+
+.failed svg {
+  color: var(--color-danger);
+}
+
+.done svg {
+  color: var(--color-success);
+}
+
+/* The open message: a modal panel at the end edge, the monitor behind it; a phone gives it the whole width. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(34rem, 100%);
+}
+
+.drawerDialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-left: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+}
+
+.drawerHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.drawerTitle {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+/* What is in it scrolls under the head, which keeps Close in view. */
+.drawerBody {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+  outline: none;
+}
+
+.part h3,
+.part h4 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.part p {
+  margin: 0;
+}
+
+.outcomeLine {
+  display: flex;
+  align-items: center;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.facts dt {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts .value {
+  white-space: pre-wrap;
+}
+
+.tries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.tryReason {
+  display: block;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.gaps {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.none {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 40rem) {
+  .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

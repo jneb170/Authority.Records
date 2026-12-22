@@ -399,7 +399,8 @@ public sealed class FieldContactReadTests : FieldContactHarness
         // Nor do the name's own links: each of the two is told of their own part.
         var link = Assert.Single(await ContactLinksAsync(second));
         Assert.Matches("^Companion on field contact [0-9]+$", link.Description);
-        Assert.Equal((string.Empty, new DateTime(2026, 7, 14, 22, 30, 0)), (link.Url, link.Date!.Value));
+        Assert.Equal(link.Description.Replace("Companion on field contact ", "/app/field-contacts/by-number/", StringComparison.Ordinal), link.Url);
+        Assert.Equal(new DateTime(2026, 7, 14, 22, 30, 0), link.Date!.Value);
     }
 
     [Fact]

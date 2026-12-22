@@ -12,7 +12,7 @@ export type FileConnection = components['schemas']['InterfaceFileConnectionDto']
 export type FileBatch = components['schemas']['InterfaceBatchDto'];
 export type BatchCount = components['schemas']['InterfaceBatchCountDto'];
 export type Outcome = BatchCount['outcome'];
-type HeldCause = NonNullable<BatchCount['heldCause']>;
+export type HeldCause = NonNullable<BatchCount['heldCause']>;
 
 /** `test`: to a connection in test, for a holder of interface.configure. */
 export type FileKind = 'live' | 'test';
@@ -90,7 +90,7 @@ export function dayFileProblem(file: File, maxBytes: number): string | undefined
   return undefined;
 }
 
-const heldBecause: Record<Exclude<HeldCause, 'None'>, string> = {
+export const heldBecause: Record<Exclude<HeldCause, 'None'>, string> = {
   UnmatchedCode: 'a code nobody has matched',
   RequiredFieldMissing: 'a field every call needs is empty',
   ValueNotRead: 'a value could not be read, such as a date in another format',
@@ -102,12 +102,13 @@ const heldBecause: Record<Exclude<HeldCause, 'None'>, string> = {
   NotApplied: 'could not be applied',
 };
 
-/** What to do about each cause: after it is put right, the same file is uploaded again. */
+/** What to do about each cause: once it is put right they are processed again, from the messages page or by the same upload. */
+const again = 'then have them processed again under Interfaces, or upload the same file again.';
 const putRight: Partial<Record<HeldCause, string>> = {
-  UnmatchedCode: 'Match the codes, then upload the same file again.',
+  UnmatchedCode: `Match the codes, ${again}`,
   RequiredFieldMissing: 'Correct the calls in dispatch, or match another field, then upload the file again.',
-  ValueNotRead: 'Correct how the field is matched, then upload the same file again.',
-  NoMapping: 'Match the fields, then upload the same file again.',
+  ValueNotRead: `Correct how the field is matched, ${again}`,
+  NoMapping: `Match the fields, ${again}`,
 };
 
 export interface OutcomeLine {
@@ -139,7 +140,7 @@ export function outcomeLines(counts: readonly BatchCount[]): OutcomeLine[] {
             ...line,
             needsPerson: true,
             text: 'failed because of a problem on our side',
-            toDo: 'Upload the same file again. If they fail again, tell your administrator.',
+            toDo: 'Have them processed again under Interfaces, or upload the same file again. If they fail again, tell your administrator.',
           };
         case 'Waiting':
           return { ...line, text: 'waiting to be worked through' };

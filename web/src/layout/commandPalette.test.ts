@@ -28,6 +28,7 @@ describe('paletteItems', () => {
       '/locations/by-number/12345',
       '/protection-orders/by-number/12345',
       '/warrants/by-number/12345',
+      '/field-contacts/by-number/12345',
       '/search',
     ]);
     expect(to(some, ' 007 ')).toEqual(['/incidents/by-number/7', '/search']);

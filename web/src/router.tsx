@@ -36,6 +36,7 @@ import { vehicleRoutes } from './features/vehicles/routes';
 import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
+import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
 import { aboutRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
 
@@ -79,6 +80,7 @@ const routeTree = rootRoute.addChildren([
     ...caseRoutes,
     ...protectionOrderRoutes,
     ...warrantRoutes,
+    ...fieldContactRoutes,
     ...nibrsRoutes,
     ...reportRoutes,
     ...analyticsRoutes,
