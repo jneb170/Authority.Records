@@ -368,9 +368,13 @@ internal static class AuditLogQueryExecutor
         CancellationToken cancellationToken)
     {
         // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
-        // role holds no fieldcontact.delete, still searches every row until then.
+        // role holds no fieldcontact.delete, still searches every row until then. The same for a record held for a court order
+        // (roadmap 1.20, D29), which there hardly ever is.
         var agencyId = reader.AgencyId;
-        if (reader is { SeesEveryRestriction: true, CanSeeDeletedIncidents: true } && !pseudonyms.MayHide
+        if (reader.CanSeeDeletedIncidents && !pseudonyms.MayHide
+            && (reader.SeesEveryRestriction
+                || (reader.QualifiesForEveryCategory && !await db.HeldForCourtOrder()
+                    .AnyAsync(r => agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord, cancellationToken)))
             && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
                 .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
