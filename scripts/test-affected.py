@@ -119,6 +119,11 @@ TREE_WIDE = {
                ".FormMarkupAccessibilityTests"],
 }
 
+# What the tests under scripts/ci read. CI runs them inside Build & unit tests, which a PR that changes only the other
+# workflows skips, so for those this run is the only one before the merge.
+SCRIPT_TESTED = ("scripts/ci/", "scripts/test-affected.py", "scripts/check-area-maps.py",
+                 "scripts/check-cjis-evidence.py", ".github/workflows/")
+
 # Files outside the .NET projects that PasswordLiteralsTests scans. CI skips Build & Test on a PR that changes only
 # web/ (web/openapi/ aside), so for web/e2e this run is the only one before the merge.
 SCANNED_FOR_PASSWORDS = re.compile(r"^(web/e2e/.+\.ts|scripts/.+\.(sh|js|mjs|ts|py))$")
@@ -163,6 +168,8 @@ class Selection:
     whole: bool = False
     whole_reason: str = ""
     terms: list[str] = field(default_factory=list)
+    # The tree-wide terms among them: they are fixed, so they don't count toward MAX_TERMS.
+    fixed: int = 0
 
     def add_term(self, term: str) -> None:
         if term not in self.terms:
@@ -177,7 +184,7 @@ class Selection:
         return not self.whole and not self.terms
 
     def filter(self) -> str | None:
-        if self.whole or len(self.terms) > MAX_TERMS:
+        if self.whole or len(self.terms) - self.fixed > MAX_TERMS:
             return None
         return "|".join(f"FullyQualifiedName~{term}" for term in self.terms)
 
@@ -421,7 +428,7 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
         if raw == "web/openapi/v1.json":
             plan.selection(UI_TESTS).add_term("OpenApi")
             continue
-        if raw.startswith("scripts/ci/") or raw == "scripts/test-affected.py":
+        if raw.startswith(SCRIPT_TESTED):
             plan.script_tests = True
             continue
         readers = repository.readers(raw) if path.suffix.lower() in DATA_EXTENSIONS else []
@@ -460,8 +467,9 @@ def add_tree_wide(plan: Plan, repository: Repository, changed: list[tuple[str, s
     if code:
         for project, terms in TREE_WIDE.items():
             for term in terms:
-                if repository.holds(project, term.strip(".")):
+                if repository.holds(project, term.strip(".")) and term not in plan.selection(project).terms:
                     plan.selection(project).add_term(term)
+                    plan.selection(project).fixed += 1
     elif any(SCANNED_FOR_PASSWORDS.match(raw) for _, raw in changed):
         plan.selection(INTEGRATION_TESTS).add_term(".PasswordLiteralsTests")
 

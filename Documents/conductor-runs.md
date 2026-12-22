@@ -17,14 +17,15 @@ per child session, under these rules. Owner rulings are recorded per roadmap ite
    to push a draft with a "Resume here" note at the top of its PR body if it can't be green by the
    hard stop.
 4. **At Y hours (the hard stop):**
-   - it merges what is green;
+   - it merges what is green, never a PR whose body says `Review in progress`, whatever its checks say;
    - any session still running pushes its draft and is stopped;
    - it reports to the owner what merged, what is parked, the decisions waiting, and what's next.
 
    Nothing runs past Y hours without the owner's approval.
 5. **Always:**
    - merge one PR at a time, only when it is green on a head holding `master` (or when the newer
-     `master` commits share no files with it);
+     `master` commits share no files with it), and never while its body says `Review in progress`
+     (the `ship` skill, "CI during the review rounds");
    - PRs waiting to merge may be stacked, in the order the conductor sets. A stacked PR merges
      only under the rules in the `ship` skill (`references/ci-and-finish.md`, "Waiting in line:
      stacked PRs"), never ahead of the PR below it; the two conditions above don't apply to it;

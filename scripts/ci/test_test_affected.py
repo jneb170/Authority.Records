@@ -266,6 +266,13 @@ class TreeWideTests(unittest.TestCase):
         self.assertIn(".OpenApiSnapshotTests", terms[ta.UI_TESTS])
         self.assertIn("Incident", terms[ta.UI_TESTS])
 
+    def test_the_tree_wide_terms_do_not_count_toward_the_filter_limit(self):
+        selection = ta.Selection(terms=[f".C{i}Tests" for i in range(ta.MAX_TERMS)] + [".Architecture."], fixed=1)
+        self.assertIsNotNone(selection.filter())
+
+    def test_a_workflow_runs_the_script_tests(self):
+        self.assertTrue(plan(".github/workflows/a11y.yml").script_tests)
+
     def test_a_term_no_test_holds_is_left_out(self):
         # The listed tree has no Architecture folder: a filter of that alone would select nothing and fail the run.
         self.assertNotIn(".Architecture.", self.terms("Modules.Records.UI/Services/IncidentService.cs")[ta.UI_TESTS])

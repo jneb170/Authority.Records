@@ -28,6 +28,9 @@ The local runs are only the tests the change touches (`SKILL.md`, "Which tests, 
 the rest first run: watch them to the end. A successful run may send no event, so schedule your own check
 (`send_later`, about 25 minutes) and re-arm it until the PR merges.
 
+A PR whose body says `Review in progress` is never merged or stacked on, whatever its checks say (`SKILL.md`,
+"CI during the review rounds").
+
 The PR is **clean** when it is ready for review (a draft gets no CI) and every check, required or not, is green on
 the latest commit, the independent review has
 ended (its last round handled, or an agent failed and that is noted), and every review

@@ -9,7 +9,7 @@ Use the solution root as the working directory.
 ```bash
 dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
 dotnet build ./Authority.Records.sln --no-restore -c Release
-dotnet test ./Authority.Records.sln --no-build -c Release
+scripts/test-affected.py    # the tests the change touches; CI runs the whole suite
 ```
 
 The restore is the one CI runs (`.github/workflows/deploy.yml`, "Restore dependencies"), so a local run fails on the same high and critical NuGet advisories.

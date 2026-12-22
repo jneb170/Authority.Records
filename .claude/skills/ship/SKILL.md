@@ -119,8 +119,8 @@ in `references/ci-and-finish.md`.
 - **Front end (`web/` changed):** `npm run lint`, `npm run typecheck` and `npm test` in `web/`, and the Playwright
   specs you added or changed, against the local demo (the `run-demo` skill). The rest of the end-to-end suite and the
   accessibility and layout crawls are CI's.
-- **Workflows and `deploy/`:** the tests under `scripts/ci/` run with `test-affected.py`; `deploy/aws/test-deploy.sh`
-  runs in CI (`Deploy script test`).
+- **Workflows, `scripts/ci/` and the check scripts:** `test-affected.py` runs the tests under `scripts/ci/` for them.
+  `deploy/aws/test-deploy.sh` runs in CI (`Deploy script test`).
 - **Run the whole suite** only when the owner asks, or to reproduce a CI failure that does not happen with the
   failing tests alone.
 
@@ -128,8 +128,9 @@ What CI runs on a ready PR: every test project with the PostgreSQL tests, the `s
 checks, the NuGet and npm audits, the front end's lint, typecheck, unit tests and build, the accessibility and layout
 crawls, the end-to-end tests and the PostgreSQL smoke. Only `Build & Test`, `Front end` and `Accessibility crawl` are
 required by the ruleset, so GitHub lets a PR merge with the smoke, the image build or the deploy-script test red:
-read them all. One hole: a PR that changes only `web/` (apart from `web/openapi/`) skips the .NET tests, and some read
-`web/` (the password scan reads `web/e2e`), so `test-affected.py` is their only run before the merge.
+read them all. Two holes, where `test-affected.py` is the only run before the merge: a PR that changes only `web/`
+(apart from `web/openapi/`) skips the .NET tests, and some read `web/` (the password scan reads `web/e2e`); a PR that
+changes only workflows other than `deploy.yml` skips the `scripts/ci` tests, which read them.
 
 If the change touches a page, a form or navigation, use the `run-demo` skill to start
 the local demo and check the change in a browser at desktop and phone width. Stop the
@@ -152,7 +153,7 @@ and continue in the next step.
 ## 4. Independent review (locally, before pushing), then push and open the PR
 
 Run the independent review rounds **locally before pushing** whenever possible so review
-fixes don't trigger repeated CI builds. A draft PR gets no build or test (only the
+fixes don't trigger repeated CI builds (the one exception is "CI during the review rounds" below). A draft PR gets no build or test (only the
 `Changes` jobs run, about a minute), so pushing a draft to save work is cheap; a ready PR runs
 everything (about an hour of billed minutes).
 
@@ -197,17 +198,20 @@ list them in the final report.
 
 Optional, for work with more than one round: the full run then finishes while the reviewers read.
 
-1. After step 2 passes and the implementation is committed, push and open the PR as a **draft**.
+1. After step 2 passes and the implementation is committed, push and open the PR as a **draft**, with
+   `Review in progress: do not merge or stack on this PR.` as the first line under the attribution in the body.
 2. Wait for both `Changes` jobs to finish (about a minute), then mark it ready. One full run starts. Marking
    ready within seconds of a push starts two, one is cancelled, and GitHub then refuses the merge until the
-   cancelled run is re-run.
-3. Put `Review in progress: do not merge or stack on this PR.` as the first line under the attribution in the
-   body, keep auto-merge off, and take the line out when the last round is handled.
-4. Run the rounds. Commit fixes **locally and do not push between rounds**. Push once after the last round
+   cancelled run is re-run. Keep auto-merge off.
+3. Run the rounds. Commit fixes **locally and do not push between rounds**. Push once after the last round
    (with any fix for a CI failure): that push cancels a run still going and starts the run that counts. Only the
-   run on the final head counts.
+   run on the final head counts. (A handover at the "Context cap" has to push: convert the PR back to draft
+   first, `gh api -X PUT repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft` or `gh pr ready --undo`.)
+4. After that push, when the new runs show on the head, take the "Review in progress" line out and post the
+   review log (step 4.4).
 
-Skip it when PRs are already waiting for runners (the free plan runs 20 jobs at once and a full run uses up to 19).
+Skip it when PRs are already waiting for runners (the free plan runs 20 jobs at once and one full run takes most of
+them).
 
 ## Independent review
 
