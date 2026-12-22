@@ -111,6 +111,8 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
         Assert.Equal((0, 0, 0), (quiet.LastNamesScanned, quiet.LastPairsFound, quiet.LastPairsClosed));
         Assert.True(quiet.LastScanCountsWithheld);
         ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile });
+        Assert.True((await Queue()).LastScanCountsWithheld); // a name held for a court order may be hidden from them (1.20, D29)
+        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile, Permissions.CourtOrderCarryOut });
         Assert.False((await Queue()).LastScanCountsWithheld);
         ActWith(null);
 

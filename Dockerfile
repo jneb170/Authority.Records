@@ -62,10 +62,13 @@ COPY --from=build /app/publish .
 #                         routes: mugshots (LocalMugshotStorageService, the /mugshots endpoint),
 #                         attachments (LocalRecordFileStore, roadmap 1.8), and incoming/, the
 #                         upload buffer on the same volume, so a stored upload is renamed, not copied.
+#   /data/court-order-journal  Which records court orders removed (CourtOrderJournalFileStore, roadmap 1.20):
+#                         ids only. On a volume of its own, so that neither a restored database nor
+#                         the nightly reset takes it back.
 # Creating them here, owned by the non-root user, means new named volumes inherit
 # that ownership on first mount; on a volume that already exists the app creates them.
-RUN mkdir -p /data/keys /data/uploads/mugshots /data/uploads/attachments /data/uploads/incoming \
- && chmod 700 /data/uploads/attachments /data/uploads/incoming \
+RUN mkdir -p /data/keys /data/uploads/mugshots /data/uploads/attachments /data/uploads/incoming /data/court-order-journal \
+ && chmod 700 /data/uploads/attachments /data/uploads/incoming /data/court-order-journal \
  && chown -R "$APP_UID" /data
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
@@ -73,7 +76,8 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     DefaultDatabaseProvider=Postgres \
     DataProtection__KeysPath=/data/keys \
     Mugshots__StoragePath=/data/uploads/mugshots \
-    Attachments__StoragePath=/data/uploads/attachments
+    Attachments__StoragePath=/data/uploads/attachments \
+    CourtOrders__JournalPath=/data/court-order-journal
 
 # The commit the image was built from, reported by GET /health so the deploy can confirm
 # the new version is the one answering. Last, so a new commit does not invalidate the

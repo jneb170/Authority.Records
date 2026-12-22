@@ -3,7 +3,6 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -51,7 +50,8 @@ public sealed class CarryOutCourtOrderHandler(
         order.EnsureReadyToCarryOut(today);
 
         // One rebuild of the read models writes back what it read before the records went, so neither starts while the other runs.
-        using var noRebuild = HoldRebuilds(order.JurisdictionId);
+        using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
+            ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
         await using var removal = await executor.BeginAsync(db, order, cancellationToken);
 
         // Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's
@@ -71,54 +71,23 @@ public sealed class CarryOutCourtOrderHandler(
         using var system = SystemAccess.Begin();
         // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
         var copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
-        var plan = await removal.PlanAsync(await PersonNamesAsync(access, lines, cancellationToken), cancellationToken);
+        var removed = lines.Where(l => l.Disposition == CourtOrders.Remove)
+            .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
+        var plan = await removal.PlanAsync(await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken), cancellationToken);
         Refuse(lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles));
 
         var done = await removal.DeleteAsync(cancellationToken);
-        await CourtOrderResync.RunAsync(db, order, plan.Survivors, cancellationToken);
+        await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
 
         db.CourtOrderStoreCounts.AddRange(done.Counts);
         db.CourtOrderPendingFiles.AddRange(done.Files);
-        db.CourtOrderCopiesLeft.AddRange(copies.Select((c, i) => new CourtOrderCopyLeft(
-            order.Id, i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId)));
+        db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(order.Id, copies));
         order.CarryOut(request.ScopeVersion, today, done.Lines, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);
     }
 
     private const string HiddenReason = "Something stands in its way. Somebody who can open its record can see what it is.";
-
-    private static IDisposable HoldRebuilds(Guid jurisdictionId)
-    {
-        try
-        {
-            return RebuildReadModelsHandler.Begin(jurisdictionId);
-        }
-        catch (DomainException ex) when (ex.Code == RebuildReadModelsHandler.AlreadyRunningCode)
-        {
-            throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
-        }
-    }
-
-    /// <summary>For each arrest and citation on the order, its person's name record and every record merged into it.</summary>
-    private async Task<ILookup<Guid, Guid>> PersonNamesAsync(RecordAccess access, List<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
-    {
-        var removed = lines.Where(l => l.Disposition == CourtOrders.Remove).ToList();
-        List<Guid> Of(string type) => removed.Where(l => l.RecordType == type).Select(l => l.RecordId).ToList();
-        var arrests = Of(CourtOrders.ArrestRecord);
-        var citations = Of(CourtOrders.CitationRecord);
-        var people = (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id) && a.NameId != null)
-                .Select(a => new { a.Id, NameId = a.NameId!.Value }).ToListAsync(cancellationToken))
-            .Concat(await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => citations.Contains(c.Id) && c.DefendantNameId != null)
-                .Select(c => new { c.Id, NameId = c.DefendantNameId!.Value }).ToListAsync(cancellationToken)).ToList();
-        if (people.Count == 0)
-            return Array.Empty<(Guid, Guid)>().ToLookup(x => x.Item1, x => x.Item2);
-        var standing = (await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, people.Select(p => p.NameId).Distinct().ToList(), cancellationToken))
-            .ToLookup(s => s.Value, s => s.Key);
-        return people.SelectMany(p => standing[p.NameId].Append(p.NameId).Distinct()
-                .Select(name => (Line: removed.First(l => l.RecordId == p.Id).Id, Name: name)))
-            .ToLookup(x => x.Line, x => x.Name);
-    }
 
     /// <summary>
     /// Refuses the order when anything stands in the way of any line: never part of it (D31). A line is named by its place on the

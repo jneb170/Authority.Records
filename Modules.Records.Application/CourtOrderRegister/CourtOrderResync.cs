@@ -19,7 +19,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// </summary>
 internal static class CourtOrderResync
 {
-    public static async Task RunAsync(IApplicationDbContext db, CourtOrder order, CourtOrderSurvivors survivors, CancellationToken cancellationToken)
+    public static async Task RunAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CourtOrderSurvivors survivors, CancellationToken cancellationToken)
     {
         foreach (var id in survivors.Names)
         {
@@ -54,6 +55,6 @@ internal static class CourtOrderResync
         // The incident's report to the state is no longer what the state accepted: the check that would have noticed the arrest
         // being taken off runs on an event, so it is asked for here (D24).
         if (survivors.Incidents.Count > 0)
-            db.NibrsRecheckQueue.Add(new NibrsRecheckQueueEntry(order.JurisdictionId, order.AgencyId, DateTime.UtcNow));
+            db.NibrsRecheckQueue.Add(new NibrsRecheckQueueEntry(jurisdictionId, agencyId, DateTime.UtcNow));
     }
 }

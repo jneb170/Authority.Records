@@ -83,9 +83,9 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             Description = "Cash in an envelope",
         });
         db.PropertyItems.Add(property);
-        await db.SaveChangesAsync();
+        var report = await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency);
 
-        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, report, 1,
             ReportPropertySnapshot.Of(property, Officer.UserId),
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, EvidenceRetentionClasses.Currency, null, null),
             new EvidenceStateRules([], false, false),
@@ -426,8 +426,8 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         async Task AssertRefusedAsync(Guid propertyItemId, string tag, string index)
         {
             await using var db = CreateContext();
-            var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Arrest,
-                    Guid.NewGuid(), 1, read.IntakeCopy, read.Classification, new EvidenceStateRules([], false, false), read.Package, null),
+            var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Incident,
+                    await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency), 1, read.IntakeCopy, read.Classification, new EvidenceStateRules([], false, false), read.Package, null),
                 EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
             db.EvidenceItems.Add(second.Item);
             db.EvidenceCustodyEvents.Add(second.Submitted);
@@ -511,9 +511,9 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         await using var db = CreateContext();
         var property = new PropertyItem(Jurisdiction, Agency, details);
         db.PropertyItems.Add(property);
-        await db.SaveChangesAsync();
+        var report = await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency);
 
-        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, report, 1,
             ReportPropertySnapshot.Of(property, Officer.UserId), classification, new EvidenceStateRules([], false, false), package, null);
         var (item, submitted) = EvidenceItem.TakeIn(intake, EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
         var accepted = item.Accept(Place(shelf), item.Package, sealIntact: true, new EvidenceAct(Custodian, Start.AddMinutes(3)));

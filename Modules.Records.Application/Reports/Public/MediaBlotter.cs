@@ -678,8 +678,10 @@ internal static class MediaBlotter
             : await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => linkedCitations.Contains(c.Id))
                 .Select(c => new { c.Id, c.NibrsAge }).ToListAsync(cancellationToken);
 
-        var juvenileArrests = arrests.Where(a => ExportJuveniles.ReportedAgeUnder(a.NibrsAge, adultAge)).ToList();
-        var juvenileCitations = citations.Where(c => ExportJuveniles.ReportedAgeUnder(c.NibrsAge, adultAge)).Select(c => c.Id).ToHashSet();
+        // One held for a court order (roadmap 1.20, D29) decides nothing about the incident's row, as if it were not there.
+        var standing = await db.NotHeldForCourtOrderAsync([.. arrests.Select(a => a.Id), .. citations.Select(c => c.Id)], cancellationToken);
+        var juvenileArrests = arrests.Where(a => standing.Contains(a.Id) && ExportJuveniles.ReportedAgeUnder(a.NibrsAge, adultAge)).ToList();
+        var juvenileCitations = citations.Where(c => standing.Contains(c.Id) && ExportJuveniles.ReportedAgeUnder(c.NibrsAge, adultAge)).Select(c => c.Id).ToHashSet();
         var juvenile = juvenileArrests.Select(a => a.PrimaryIncidentId).OfType<Guid>().ToHashSet();
         var arrestIds = juvenileArrests.Select(a => a.Id).ToHashSet();
         juvenile.UnionWith(arrestLinks.Where(l => arrestIds.Contains(l.ArrestId)).Select(l => l.IncidentId));
