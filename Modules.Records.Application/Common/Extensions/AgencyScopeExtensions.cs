@@ -397,6 +397,20 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
+    /// Of the items the user sees, those the scope at which they hold <paramref name="permission"/> covers, in the terms
+    /// <c>evidence.read</c>'s scope has (<see cref="EvidenceInScope"/>): a second permission a role may hold for some records only
+    /// (<c>records.print</c>, roadmap 1.11 PR 7a). None without the permission.
+    /// </summary>
+    internal static IQueryable<EvidenceItem> WhereScopeCovers(this IQueryable<EvidenceItem> query, RecordAccess access, string permission)
+    {
+        if (SystemAccess.IsActive)
+            return query;
+        if (access.ScopeFor(permission) is not { } scope)
+            return query.Where(_ => false);
+        return EvidenceInScope(access, scope) is { } inScope ? query.Where(inScope) : query;
+    }
+
+    /// <summary>
     /// The items <c>evidence.read</c> at <paramref name="scope"/> (as it applies in the agency, D8) covers (D23); null at agency
     /// scope, which lets every item through:
     /// <list type="bullet">

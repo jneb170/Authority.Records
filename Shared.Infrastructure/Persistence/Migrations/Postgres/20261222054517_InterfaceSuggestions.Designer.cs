@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222044153_InterfaceSuggestions")]
+    [Migration("20261222054517_InterfaceSuggestions")]
     partial class InterfaceSuggestions
     {
         /// <inheritdoc />
@@ -11653,6 +11653,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("RecordOutputs", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutputSubject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordOutputId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "RecordType", "RecordId");
+
+                    b.HasIndex("RecordOutputId", "RecordType", "RecordId")
+                        .IsUnique();
+
+                    b.ToTable("RecordOutputSubjects", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordRestriction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16442,6 +16474,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Terminations");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutputSubject", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.RecordOutput", null)
+                        .WithMany("Subjects")
+                        .HasForeignKey("RecordOutputId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.ReleaseCopy", b =>
                 {
                     b.OwnsMany("Modules.Records.Domain.Entities.ReleaseCopyConfirmation", "Confirmations", b1 =>
@@ -17460,6 +17501,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
                 {
                     b.Navigation("DrugLines");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
+                {
+                    b.Navigation("Subjects");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Vehicle", b =>

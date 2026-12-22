@@ -104,6 +104,9 @@ public static class AuditSubjects
     /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
     public const string EvidenceItem = "EvidenceItem";
 
+    /// <summary>An evidence storage location (roadmap 1.11, D10), by its id: the record type its change rows carry.</summary>
+    public const string EvidenceLocation = "EvidenceLocation";
+
     /// <summary>An inventory or audit of the agency's evidence (roadmap 1.11, D19), by its id: the record type its change rows carry.</summary>
     public const string EvidenceInventory = "EvidenceInventory";
 
@@ -137,8 +140,8 @@ public static class AuditSubjects
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem, EvidenceInventory, DigitalEvidenceReference, PicklistItem, NameNickname, Attachment, CallForService,
-        InterfaceSuggestion,
+        NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, PicklistItem, NameNickname, Attachment,
+        CallForService, InterfaceSuggestion,
     };
 
     /// <summary>

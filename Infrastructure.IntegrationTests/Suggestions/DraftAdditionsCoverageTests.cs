@@ -50,6 +50,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         [typeof(JuvenileOnlyNameRecord)] = "kept from the people on the report, whose links write a contributor",
         [typeof(UserRecordChange)] = "whose recent work the report is (2.2), written with the change that makes a contributor",
         [typeof(RecordOutput)] = "who printed or exported the draft (1.7): a record of the copy, kept whatever becomes of the draft",
+        [typeof(RecordOutputSubject)] = "what an evidence label or receipt was printed for (1.11): never a report",
         [typeof(NameDescriptorEntry)] = "a person's own history: its subject is the name",
         [typeof(ReportFactsQueueEntry)] = "a request to the fact builder",
         [typeof(IncidentFact)] = "a report fact, written by the fact builder",

@@ -135,6 +135,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<RecordOutputSubject> RecordOutputSubjects => Set<RecordOutputSubject>();
     public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<NibrsSubmission> NibrsSubmissions => Set<NibrsSubmission>();
     public DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => Set<NibrsSubmissionStoredFile>();
@@ -1542,6 +1543,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
             .HasQueryFilter(QueryFilterNames.Agency, l => !IsAgencyScoped || l.AgencyId == CurrentAgencyId);
+
+        // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<RecordOutputSubject>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecordOutputSubject>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
 
         // The agencies queued for the NIBRS re-check after a setting change (roadmap 1.15 PR 5a): the same filters by hand.
         modelBuilder.Entity<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>()

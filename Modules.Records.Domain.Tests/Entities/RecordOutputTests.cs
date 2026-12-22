@@ -190,6 +190,52 @@ public sealed class RecordOutputTests
         Assert.Equal("P-2027-000001", RecordOutputs.FormatNumber(2027, 1));
         Assert.Equal("P-2026-1234567", RecordOutputs.FormatNumber(2026, 1_234_567));
     }
+
+    private static RecordOutput Labels(IReadOnlyList<Guid> items, IReadOnlyList<(string, Guid)>? covers = null, string type = RecordOutputs.EvidenceLabels) =>
+        RecordOutput.PrintOfSeveral(Jurisdiction, Agency, 2026, 46, type, RecordOutputs.Pdf, "EvidenceItem", items,
+            covers ?? items.Select(i => (RecordOutputSubject.EvidenceItem, i)).ToList(), User, At);
+
+    [Fact]
+    public void A_print_of_several_records_is_one_output_that_names_each()
+    {
+        // Roadmap 1.11 PR 7a: a batch of labels is one print and one number.
+        Guid[] items = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+
+        var output = Labels(items);
+
+        Assert.Equal((RecordOutputs.Print, RecordOutputs.Completed, 3), (output.Kind, output.Outcome, output.RowCount));
+        Assert.Equal(("EvidenceItem", (Guid?)null, (long?)null), (output.SubjectRecordType, output.SubjectId, output.SubjectRecordNumber));
+        Assert.Equal(items, output.Subjects.Select(s => s.RecordId));
+        Assert.All(output.Subjects, s => Assert.Equal((Jurisdiction, Agency, output.Id, RecordOutputSubject.EvidenceItem),
+            (s.JurisdictionId, s.AgencyId, s.RecordOutputId, s.RecordType)));
+        var e = Assert.IsType<RecordOutputRecordedDomainEvent>(Assert.Single(output.DomainEvents));
+        Assert.Equal((output.Id, null, 3), (e.AggregateId, e.SubjectId, e.RowCount));
+    }
+
+    [Fact]
+    public void A_print_of_one_of_them_names_it_as_any_print_does_and_a_receipt_names_the_events_it_covers()
+    {
+        var item = Guid.NewGuid();
+        var handOff = Guid.NewGuid();
+
+        var receipt = Labels([item], [(RecordOutputSubject.EvidenceCustodyEvent, handOff)], RecordOutputs.EvidenceReceipt);
+
+        Assert.Equal(item, receipt.SubjectId);
+        var covered = Assert.Single(receipt.Subjects);
+        Assert.Equal((RecordOutputSubject.EvidenceCustodyEvent, handOff), (covered.RecordType, covered.RecordId));
+    }
+
+    [Fact]
+    public void A_print_of_several_is_refused_for_none_too_many_one_named_twice_another_type_or_an_unknown_kind_of_record()
+    {
+        var item = Guid.NewGuid();
+        Assert.Throws<ArgumentException>(() => Labels([]));
+        Assert.Throws<ArgumentException>(() => Labels([item, item]));
+        Assert.Throws<ArgumentException>(() => Labels([Guid.Empty]));
+        Assert.Throws<ArgumentException>(() => Labels(Enumerable.Range(0, RecordOutputs.MaxSubjects + 1).Select(_ => Guid.NewGuid()).ToList()));
+        Assert.Throws<ArgumentException>(() => Labels([item], type: RecordOutputs.IncidentReport));
+        Assert.Throws<ArgumentException>(() => Labels([item], [("Incident", item)]));
+    }
 }
 
 /// <summary>The agency's print logo (1.7).</summary>

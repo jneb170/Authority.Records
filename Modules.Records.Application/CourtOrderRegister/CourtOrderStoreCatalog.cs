@@ -240,6 +240,8 @@ public static class CourtOrderStoreCatalog
         new("AuditTrailEntries", CourtOrderStoreClass.Log),
         new("AuditEntrySubjects", CourtOrderStoreClass.Log),
         new("RecordOutputs", CourtOrderStoreClass.Log),
+        // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
+        new("RecordOutputSubjects", CourtOrderStoreClass.Log),
         // Record ids waiting to be built; worked off and deleted.
         new("ReportFactsQueue", CourtOrderStoreClass.Log),
         // Agencies waiting for the NIBRS re-check after a setting change (1.15 PR 5a); no record named, deleted once re-checked.
