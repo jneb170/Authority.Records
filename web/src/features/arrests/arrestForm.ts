@@ -414,8 +414,8 @@ export type BuiltSave = { kind: 'ok'; body: UpdateArrestRequest } | SaveBlock;
  * - The snapshot: untouched, it is left out, so the server keeps it (SaveArrestPageHandler). Edited, every field goes,
  *   the untouched ones as `latest` has them; the SSN goes back as the mask (the stored number is kept for the same
  *   arrestee) or as typed. When `latest` names another arrestee than the one the user started from, nothing is sent.
- * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read; no charge
- *   changes yet.
+ * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read, and the
+ *   whole list of charges when it was changed (null leaves it).
  */
 export function toUpdateRequest(
   values: ArrestFormValues,
@@ -476,8 +476,8 @@ export function toUpdateRequest(
       primaryIncidentId: links ? links.primaryIncidentId : (latest.primaryIncidentId ?? null),
       incidentIdsToAdd: links?.incidentIdsToAdd ?? [],
       incidentIdsToRemove: links?.incidentIdsToRemove ?? [],
-      chargeIdsToAdd: links?.chargeIdsToAdd ?? [],
-      chargeIdsToRemove: links?.chargeIdsToRemove ?? [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
       // Record versions (#278, "Record versions" in the http-api-conventions skill).
       expectedVersion,
@@ -489,8 +489,8 @@ export function toUpdateRequest(
       officers: null,
       // Null keeps the arrest's answer.
       fromMotorVehicleStop: changed('fromMotorVehicleStop') ? yesNoValue(values.fromMotorVehicleStop) : null,
-      // Arrest to court PR 1: null keeps the lines' counts, dates and answers. PR 2's screens send the lines instead of ids.
-      charges: null,
+      // Arrest to court, D2: the whole ordered list, never the ids beside it; null keeps the lines as they are.
+      charges: links?.charges ?? null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
