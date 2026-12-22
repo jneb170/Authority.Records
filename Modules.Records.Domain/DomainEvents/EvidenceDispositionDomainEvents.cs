@@ -8,6 +8,10 @@ public static class EvidenceDispositionChanges
     public const string ItemsAdded = "ItemsAdded";
     public const string ItemsRemoved = "ItemsRemoved";
     public const string CaseOfficerSignedOff = "CaseOfficerSignedOff";
+
+    /// <summary>A supervisor signed in place of a case officer who has left the agency (D15).</summary>
+    public const string SupervisorSignedOff = "SupervisorSignedOff";
+
     public const string ProsecutorSignOffRecorded = "ProsecutorSignOffRecorded";
     public const string Approved = "Approved";
     public const string Denied = "Denied";

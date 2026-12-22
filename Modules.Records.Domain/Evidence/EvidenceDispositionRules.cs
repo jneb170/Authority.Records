@@ -32,11 +32,8 @@ public static class EvidenceDispositionCodes
     /// <summary>The order named does not hold the item, is not in the register, or is one the caller may not read.</summary>
     public const string Order = "evidence.disposition.order";
 
-    /// <summary>
-    /// What the audit trail keeps in place of <see cref="Order"/>: a refused act names its items there, and the trail never says that an order
-    /// of the register is, or was thought to be, the basis of a disposition (3.3, D21).
-    /// </summary>
-    public const string Refused = "evidence.disposition.refused";
+    /// <summary>The day a kept item was to be looked at again came before the request was approved.</summary>
+    public const string ReviewDay = "evidence.disposition.review-day";
 
     /// <summary>The terms changed since the caller read them: a 409, to read the request again.</summary>
     public const string TermsChanged = "evidence.disposition.terms-changed";
@@ -68,8 +65,11 @@ public sealed record EvidenceDispositionFacts(
     DateOnly Today);
 
 /// <summary>What stands in a disposition's way for one item, and the sign-offs it needs before it may be approved.</summary>
+/// <param name="ProsecutorAnswersHold">
+/// A hold in force lets the item go only with the prosecutor's sign-off, so one recorded before the hold began does not answer it.
+/// </param>
 public sealed record EvidenceDispositionVerdict(
-    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs);
+    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs, bool ProsecutorAnswersHold = false);
 
 /// <summary>
 /// Whether one item may be disposed of in one way (roadmap 1.11, D11, D12, D14, D16 to D18), but for who decides it, which is
@@ -124,9 +124,12 @@ public static class EvidenceDispositionRules
         var byOrder = terms.CourtOrderId is { } orderId && item.Holds.Any(h => h.IsDerived && h.CourtOrderId == orderId);
         if (terms.CourtOrderId is not null && !byOrder)
             Refuse(EvidenceDispositionCodes.Order, "The court order named does not cover this item.");
+        // It says itself to destroy or return the item: the law's floor does not make it wait (the owner, 6 December 2026), so the agency's own days
+        // do not either.
+        var orderDirects = byOrder && terms.OrderDirectsDisposition && kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner;
 
         var toCourtOrLaboratory = kind == EvidenceDispositionKind.TransferPermanently && EvidenceParties.IsCourtOrLaboratory(terms.PartyCode);
-        var held = false;
+        var (held, prosecutorAnswersHold) = (false, false);
         foreach (var hold in item.Holds)
         {
             switch (EvidenceHoldRules.Effect(hold.Reason, hold.IsDerived, kind))
@@ -137,11 +140,10 @@ public static class EvidenceDispositionRules
                     held |= !(byOrder && hold.CourtOrderId == terms.CourtOrderId);
                     break;
                 case EvidenceHoldEffect.WithProsecutorSignOff:
-                    signOffs.Add(EvidenceSignOffKind.Prosecutor);
+                    prosecutorAnswersHold = true;
                     break;
                 case EvidenceHoldEffect.ToCourtOrLaboratoryOrWithSignOff:
-                    if (!toCourtOrLaboratory)
-                        signOffs.Add(EvidenceSignOffKind.Prosecutor);
+                    prosecutorAnswersHold |= !toCourtOrLaboratory;
                     break;
                 default:
                     held = true;
@@ -150,10 +152,12 @@ public static class EvidenceDispositionRules
         }
         if (held)
             Refuse(EvidenceDispositionCodes.OnHold, "The item is on hold.");
+        if (prosecutorAnswersHold)
+            signOffs.Add(EvidenceSignOffKind.Prosecutor);
 
         if (WaitsForRetention(kind))
         {
-            if (item.Retention.StillCounting || item.Retention.FreeOn > item.Today)
+            if (!orderDirects && (item.Retention.StillCounting || item.Retention.FreeOn > item.Today))
                 Refuse(EvidenceDispositionCodes.NotEligible, "The item has not been kept as long as the agency's rules ask.");
             // No day can free it, so the people who know the case do, whatever the agency asks otherwise (D12; rulings, 22 December 2026).
             if (item.Retention.OnSignOff)
@@ -164,12 +168,15 @@ public static class EvidenceDispositionRules
 
         var floorAsks = WaitsForRetention(kind) || kind == EvidenceDispositionKind.ReturnToOwner
             || (kind == EvidenceDispositionKind.TransferPermanently && !toCourtOrLaboratory);
-        var orderDirects = byOrder && terms.OrderDirectsDisposition && kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner;
         if (floorAsks && !orderDirects && item.Floors.Any(f => f.RetentionClass == item.RetentionClass
                 && !(f.HasRunOn(item.TakenInOn) <= item.Today)))
             Refuse(EvidenceDispositionCodes.NotEligible, "The law has this kind of evidence kept longer.");
 
-        return new EvidenceDispositionVerdict(problems, signOffs);
+        // Asked for with a later day, and decided on or after it: the item would be due again the moment it is kept.
+        if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn <= item.Today)
+            Refuse(EvidenceDispositionCodes.ReviewDay, "The day to look at the item again has come. Give a later one.");
+
+        return new EvidenceDispositionVerdict(problems, signOffs, prosecutorAnswersHold);
     }
 
     /// <summary>What is wrong with where the item is, or null: a disposition ends the custody of an item the agency can account for.</summary>

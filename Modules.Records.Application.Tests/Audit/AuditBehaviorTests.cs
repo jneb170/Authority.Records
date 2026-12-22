@@ -653,21 +653,18 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public void A_refusal_over_a_court_order_is_kept_as_a_refused_disposition()
+    public void A_refusal_over_a_court_order_is_kept_as_that_of_an_item_on_hold()
     {
         // The row names the items beside it, and the trail never says that an order of the register is the basis of a disposition (3.3, D21).
         const string order = Modules.Records.Domain.Evidence.EvidenceDispositionCodes.Order;
-        foreach (var refusal in new Exception[]
-                 {
-                     new DomainException(order, "The court order named does not cover this item."),
-                     new Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException(
-                         [new("26-000001", order, "The court order named does not cover this item."), new("26-000002", "evidence.on-hold", "The item is on hold.")], []),
-                 })
-        {
-            var kept = JsonSerializer.Serialize(RequestExceptionClassifier.Describe(refusal));
-            Assert.DoesNotContain(order, kept);
-            Assert.Contains("evidence.disposition.refused", kept);
-        }
+        static string Kept(Exception refusal) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(refusal));
+        static Exception Batch(string code) => new Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException([new("26-000001", code, "Refused.")], []);
+
+        // Letter for letter, or the row would mark the item all the same.
+        var held = Kept(Batch("evidence.on-hold"));
+        Assert.Contains("evidence.on-hold", held);
+        Assert.Equal(held, Kept(Batch(order)));
+        Assert.Equal(held, Kept(new DomainException(order, "The court order named is not an open one of the register.")));
     }
 
     [Fact]

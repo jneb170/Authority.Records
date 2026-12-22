@@ -11,7 +11,8 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// <param name="ReviewOn">When a kept item is looked at again.</param>
 /// <param name="CourtOrderId">The order of the register that is its basis (D28): it lifts that order's own hold.</param>
 /// <param name="OrderDirectsDisposition">
-/// The order itself says to destroy or return the items, which alone sets a legal floor aside (the owner, 6 December 2026).
+/// The order itself says to destroy or return the items, which alone sets a legal floor aside (the owner, 6 December 2026), and the agency's
+/// own days with it.
 /// </param>
 public sealed record EvidenceDispositionTerms(
     string? Reason,
@@ -39,6 +40,9 @@ public sealed record EvidenceDispositionTerms(
         var toAParty = kind is EvidenceDispositionKind.TransferPermanently or EvidenceDispositionKind.DeliverForDisposition or EvidenceDispositionKind.KeptByParty;
         if (toAParty != !string.IsNullOrWhiteSpace(PartyCode))
             return (nameof(PartyCode), toAParty ? "Choose the outside party." : "Only a transfer, a delivery or an item a party kept names an outside party.");
+        // A hold the records give does not stop it, so it is no way round one: anyone else is given the item for good by a transfer.
+        if (kind == EvidenceDispositionKind.KeptByParty && !EvidenceParties.IsCourtOrLaboratory(PartyCode?.Trim()))
+            return (nameof(PartyCode), "Only a court or a crime laboratory keeps an item it was sent. Use a permanent transfer for anyone else.");
         if (EvidenceHoldText.LineProblem(PartyReference, EvidenceCustodyEvent.ExternalReferenceMaxLength, "party's reference") is { } reference)
             return (nameof(PartyReference), reference);
         if ((kind == EvidenceDispositionKind.KeptByParty) != !string.IsNullOrWhiteSpace(PartyReference))
@@ -185,6 +189,15 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
     public DateTime AddedAtUtc { get; private set; }
     public Guid AddedByUserId { get; private set; }
 
+    /// <summary>
+    /// When a hold over it last began while it was open here, or null. Kept because a hold the records give has no time of its own; a save that
+    /// starts one writes it (<c>EvidenceDispositionMarks</c>), and it may name one that reached the item and holds it no longer.
+    /// </summary>
+    public DateTime? HoldStartedAtUtc { get; private set; }
+
+    /// <summary>When its class or the reason it is held for last changed while it was open here, or null.</summary>
+    public DateTime? ReclassifiedAtUtc { get; private set; }
+
     public EvidenceDispositionItemState State { get; private set; }
     public DateTime? EndedAtUtc { get; private set; }
     public Guid? EndedByUserId { get; private set; }
@@ -203,6 +216,14 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
         AddedByUserId = by.UserId,
     };
 
+    internal void Mark(DateTime? holdStartedAtUtc, DateTime? reclassifiedAtUtc)
+    {
+        if (State != EvidenceDispositionItemState.Open)
+            throw new InvalidOperationException("An item that left a request is kept as it was.");
+        HoldStartedAtUtc = holdStartedAtUtc ?? HoldStartedAtUtc;
+        ReclassifiedAtUtc = reclassifiedAtUtc ?? ReclassifiedAtUtc;
+    }
+
     internal void End(EvidenceDispositionItemState state, EvidencePerson by, DateTime nowUtc)
     {
         if (State != EvidenceDispositionItemState.Open)
@@ -216,7 +237,8 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
 
 /// <summary>
 /// A sign-off of one item (roadmap 1.11, D14 and D15): the case officer's own, or the prosecutor's as someone recorded it from their
-/// document. Inserted once and never changed (D6); it stands while the terms it names are the request's.
+/// document. Inserted once and never changed (D6). Whether it stands is <see cref="EvidenceDispositionRequest.Stands(EvidenceDispositionSignOff, bool)"/>'s:
+/// one set aside is given again, as another row.
 /// </summary>
 public sealed class EvidenceDispositionSignOff : IMultiTenant, IAgencyOwned
 {
@@ -268,8 +290,9 @@ public sealed class EvidenceDispositionSignOff : IMultiTenant, IAgencyOwned
 }
 
 /// <summary>
-/// An approver's decision on one item (roadmap 1.11, D14): made once for each version of the terms, which it names, so it says what was
-/// approved. Inserted once and never changed (D6). A denial stays on file, and is shown when the item is asked for again.
+/// An approver's decision on one item (roadmap 1.11, D14). It names the version of the terms it is on, so it says what was approved, and is
+/// made again only once the last one was set aside. Inserted once and never changed (D6). A denial stays on file, and is shown when the item is
+/// asked for again.
 /// </summary>
 public sealed class EvidenceDispositionDecision : IMultiTenant, IAgencyOwned
 {

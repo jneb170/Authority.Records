@@ -302,6 +302,7 @@ internal static partial class AuditLogEntryFactory
         EvidenceDispositionChanges.ItemsAdded => "items added",
         EvidenceDispositionChanges.ItemsRemoved => "items removed",
         EvidenceDispositionChanges.CaseOfficerSignedOff => "signed off by the case officer",
+        EvidenceDispositionChanges.SupervisorSignedOff => "signed off by a supervisor for a case officer who has left",
         EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
         _ => change.ToLowerInvariant(),
     };

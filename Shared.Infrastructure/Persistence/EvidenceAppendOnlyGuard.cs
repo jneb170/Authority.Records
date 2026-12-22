@@ -96,7 +96,7 @@ internal static class EvidenceAppendOnlyGuard
         nameof(EvidenceDispositionRequest.RequestedAtUtc),
     ];
 
-    /// <summary>What an item on a request is: everything but how it ended.</summary>
+    /// <summary>What an item on a request is: everything but what happened to it there and how it ended.</summary>
     internal static readonly IReadOnlyList<string> FixedDispositionItemProperties =
     [
         nameof(EvidenceDispositionItem.JurisdictionId),

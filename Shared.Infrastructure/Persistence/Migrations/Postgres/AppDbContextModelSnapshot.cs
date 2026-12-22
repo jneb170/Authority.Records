@@ -6027,8 +6027,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 
-                    b.HasIndex("EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion")
-                        .IsUnique();
+                    b.HasIndex("EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion");
 
                     b.ToTable("EvidenceDispositionDecisions", (string)null);
                 });
@@ -6063,8 +6062,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("EvidenceItemId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("HoldStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReclassifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -6237,8 +6242,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 
-                    b.HasIndex("EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion", "Kind")
-                        .IsUnique();
+                    b.HasIndex("EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion", "Kind");
 
                     b.ToTable("EvidenceSignOffs", (string)null);
                 });

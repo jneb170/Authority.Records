@@ -33,6 +33,10 @@ public enum EvidenceDispositionStatus
 /// caller read, and is refused when another has come since: nobody approves terms they have not seen.
 /// </para>
 /// <para>
+/// <b>What happens to the item sets them aside too</b> (<see cref="Mark"/>). An item whose class or custody reason changes was signed off and
+/// approved as something else, so it is asked for again; a hold that begins is answered only by a prosecutor's sign-off recorded after it.
+/// </para>
+/// <para>
 /// <b>Separation of duties</b> (<see cref="EvidenceSeparation"/>) is checked here, for each item, on user ids alone. Whoever may not approve
 /// an item may not deny it either; they can cancel the request.
 /// </para>
@@ -178,7 +182,9 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         RequirePerson(by);
         foreach (var item in Named(itemsForOfficerWhoLeft.Keys.ToList()))
             SignOff(item.EvidenceItemId, EvidenceSignOffKind.CaseOfficer, itemsForOfficerWhoLeft[item.EvidenceItemId], null, by, nowUtc);
-        Record(EvidenceDispositionChanges.CaseOfficerSignedOff, itemsForOfficerWhoLeft.Keys.ToList());
+        // Apart, so that the audit trail does not say that a case officer signed who had left.
+        foreach (var signed in itemsForOfficerWhoLeft.GroupBy(i => i.Value, i => i.Key).OrderBy(g => g.Key))
+            Record(signed.Key ? EvidenceDispositionChanges.SupervisorSignedOff : EvidenceDispositionChanges.CaseOfficerSignedOff, signed.ToList());
     }
 
     /// <summary>
@@ -226,7 +232,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         if (!approve)
             return problems;
         problems.AddRange(verdict.Problems);
-        var missing = verdict.SignOffs.Where(k => !StandingSignOffs(itemId).Contains(k)).Order().ToList();
+        var missing = MissingSignOffs(itemId, verdict);
         if (missing.Count > 0)
             problems.Add(new EvidenceDispositionProblem(EvidenceDispositionCodes.SignOffRequired,
                 $"The item still needs {string.Join(" and ", missing.Select(k => k == EvidenceSignOffKind.CaseOfficer ? "the case officer's sign-off" : "the prosecutor's sign-off"))}."));
@@ -276,21 +282,59 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     }
 
     /// <summary>
-    /// Who asked for an item's disposition: whoever opened the request, set any version of its terms, or put the item on it. A version replaced
-    /// since counts too, or two people could write each other's terms and approve them.
+    /// Who asked for an item's disposition on this request: whoever opened it, set any version of its terms, or put the item on it. A version
+    /// replaced since counts too, or two people could write each other's terms and approve them. Having asked for the item on another request,
+    /// denied or cancelled, is no part in this one.
     /// </summary>
     public IReadOnlySet<Guid> AskedBy(Guid itemId) => _termsVersions.Select(t => t.RecordedByUserId)
         .Concat(_items.Where(i => i.EvidenceItemId == itemId).Select(i => i.AddedByUserId))
         .Append(RequestedByUserId)
         .ToHashSet();
 
-    /// <summary>The sign-offs an item has on the terms in force.</summary>
-    public IReadOnlySet<EvidenceSignOffKind> StandingSignOffs(Guid itemId) =>
-        _signOffs.Where(s => s.EvidenceItemId == itemId && s.TermsVersion == TermsVersion).Select(s => s.Kind).ToHashSet();
+    /// <summary>
+    /// Notes what happened to an item while it is open here: a hold over it began, or its class or custody reason changed, which also returns
+    /// an approved request to <see cref="EvidenceDispositionStatus.Requested"/>. Whoever saves such a change calls it in the same save, with the
+    /// request's row version, so a sign-off or a decision at the same moment conflicts.
+    /// </summary>
+    /// <param name="item">The item's row, though the rest of the request was not read.</param>
+    public void Mark(EvidenceDispositionItem item, DateTime? holdStartedAtUtc, DateTime? reclassifiedAtUtc)
+    {
+        if (item.EvidenceDispositionRequestId != Id)
+            throw new ArgumentException("The item is on another request.", nameof(item));
+        item.Mark(holdStartedAtUtc, reclassifiedAtUtc);
+        if (reclassifiedAtUtc is not null && Status == EvidenceDispositionStatus.Approved)
+            Status = EvidenceDispositionStatus.Requested;
+    }
 
-    /// <summary>The approval an item has on the terms in force, or null. A denied item is no longer on the request.</summary>
-    public EvidenceDispositionDecision? StandingDecision(Guid itemId) =>
-        _decisions.SingleOrDefault(d => d.EvidenceItemId == itemId && d.TermsVersion == TermsVersion);
+    /// <summary>
+    /// Whether a sign-off still counts: it is on the terms in force, for the item as it is classed now and, where the prosecutor's answers a hold
+    /// (<see cref="EvidenceDispositionVerdict.ProsecutorAnswersHold"/>), recorded since that hold began.
+    /// </summary>
+    public bool Stands(EvidenceDispositionSignOff signOff, bool prosecutorAnswersHold)
+    {
+        var item = RowOf(signOff.EvidenceItemId);
+        return signOff.TermsVersion == TermsVersion
+            && !(signOff.RecordedAtUtc <= item?.ReclassifiedAtUtc)
+            && !(prosecutorAnswersHold && signOff.Kind == EvidenceSignOffKind.Prosecutor && signOff.RecordedAtUtc <= item?.HoldStartedAtUtc);
+    }
+
+    /// <summary>Whether a decision still counts: it is on the terms in force, for the item as it is classed now.</summary>
+    public bool Stands(EvidenceDispositionDecision decision) =>
+        decision.TermsVersion == TermsVersion && !(decision.DecidedAtUtc <= RowOf(decision.EvidenceItemId)?.ReclassifiedAtUtc);
+
+    /// <summary>The sign-offs <paramref name="verdict"/> asks for that the item does not have, or no longer (<see cref="Stands(EvidenceDispositionSignOff, bool)"/>).</summary>
+    public IReadOnlyList<EvidenceSignOffKind> MissingSignOffs(Guid itemId, EvidenceDispositionVerdict verdict) =>
+        verdict.SignOffs.Where(k => !HasSignOff(itemId, k, verdict.ProsecutorAnswersHold)).Order().ToList();
+
+    /// <summary>The approval an item has that still counts, or null. A denied item is no longer on the request.</summary>
+    public EvidenceDispositionDecision? StandingDecision(Guid itemId) => _decisions.SingleOrDefault(d => d.EvidenceItemId == itemId && Stands(d));
+
+    private bool HasSignOff(Guid itemId, EvidenceSignOffKind kind, bool prosecutorAnswersHold) =>
+        _signOffs.Any(s => s.EvidenceItemId == itemId && s.Kind == kind && Stands(s, prosecutorAnswersHold));
+
+    /// <summary>The item's place on the request: the open one, else the last it had.</summary>
+    private EvidenceDispositionItem? RowOf(Guid itemId) => _items.Where(i => i.EvidenceItemId == itemId)
+        .MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc));
 
     private void SetTerms(EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today)
     {
@@ -313,7 +357,8 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
 
     private void SignOff(Guid itemId, EvidenceSignOffKind kind, bool forOfficerWhoLeft, EvidenceProsecutorSignOff? prosecutor, EvidencePerson by, DateTime nowUtc)
     {
-        if (StandingSignOffs(itemId).Contains(kind))
+        // One a hold has begun since may be recorded again, whether or not that hold is one the prosecutor answers.
+        if (HasSignOff(itemId, kind, prosecutorAnswersHold: true))
             throw new DomainException(SignedOffCode, "The item already has this sign-off.");
         _signOffs.Add(EvidenceDispositionSignOff.Create(this, itemId, kind, forOfficerWhoLeft, prosecutor, by, nowUtc));
     }

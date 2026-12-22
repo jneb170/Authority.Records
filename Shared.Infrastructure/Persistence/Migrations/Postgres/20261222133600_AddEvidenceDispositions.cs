@@ -94,6 +94,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     EvidenceItemId = table.Column<Guid>(type: "uuid", nullable: false),
                     AddedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     AddedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    HoldStartedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ReclassifiedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     State = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     EndedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     EndedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
@@ -193,8 +195,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             migrationBuilder.CreateIndex(
                 name: "IX_EvidenceDispositionDecisions_EvidenceDispositionRequestId_E~",
                 table: "EvidenceDispositionDecisions",
-                columns: new[] { "EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion" },
-                unique: true);
+                columns: new[] { "EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_EvidenceDispositionDecisions_EvidenceItemId",
@@ -247,8 +248,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             migrationBuilder.CreateIndex(
                 name: "IX_EvidenceSignOffs_EvidenceDispositionRequestId_EvidenceItemI~",
                 table: "EvidenceSignOffs",
-                columns: new[] { "EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion", "Kind" },
-                unique: true);
+                columns: new[] { "EvidenceDispositionRequestId", "EvidenceItemId", "TermsVersion", "Kind" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_EvidenceSignOffs_EvidenceItemId",

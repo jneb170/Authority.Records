@@ -481,8 +481,7 @@ public sealed class RecordProsecutorSignOffHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var now = DateTime.UtcNow;
-        var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
+        var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow);
         if (request.Prosecutor.Problem(today) is { } problem)
             throw new ValidationException([new FluentValidation.Results.ValidationFailure($"{nameof(request.Prosecutor)}.{problem.Field}", problem.Message)]);
         var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
@@ -490,7 +489,7 @@ public sealed class RecordProsecutorSignOffHandler(
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
         refusals.ThrowIfRefused(items);
-        access.Request.RecordProsecutorSignOff(request.TermsVersion, items.Select(i => i.Id).ToList(), request.Prosecutor, actor, now, today);
+        access.Request.RecordProsecutorSignOff(request.TermsVersion, items.Select(i => i.Id).ToList(), request.Prosecutor, actor, DateTime.UtcNow, today);
         await db.SaveChangesAsync(cancellationToken);
         return EvidenceDispositionActed.Of(access.Request);
     }

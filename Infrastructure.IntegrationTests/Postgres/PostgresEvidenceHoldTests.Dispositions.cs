@@ -127,6 +127,28 @@ public sealed partial class PostgresEvidenceHoldTests
     }
 
     [PostgresFact]
+    public async Task A_hold_that_starts_is_noted_on_the_items_open_request_and_a_sign_off_at_the_same_moment_conflicts()
+    {
+        var itemId = (await TakenInAsync()).Item;
+        var asked = await AskAsync(itemId);
+        await using var signing = Context();
+        (await ReadAsync(signing, asked.Id)).SignOffAsCaseOfficer(1, new Dictionary<Guid, bool> { [itemId] = false }, Commander, Now);
+        await PlaceAsync(itemId);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => signing.SaveChangesAsync());
+
+        await using var db = Context();
+        var request = await ReadAsync(db, asked.Id);
+        Assert.True(request.Items.Single() is { HoldStartedAtUtc: not null, ReclassifiedAtUtc: null, State: EvidenceDispositionItemState.Open });
+        Assert.Empty(request.SignOffs);
+        // Signed twice on one version of the terms, once the first was set aside: both are kept.
+        var prosecutor = new EvidenceProsecutorSignOff("A. Reyes", "County Attorney", Today, "Letter 26-114");
+        request.RecordProsecutorSignOff(1, [itemId], prosecutor, Approver, Now, Today);
+        request.RecordProsecutorSignOff(1, [itemId], prosecutor, Approver, DateTime.UtcNow, Today);
+        await db.SaveChangesAsync();
+        Assert.Equal(["2"], _database!.Query("SELECT COUNT(*)::text FROM \"EvidenceSignOffs\""));
+    }
+
+    [PostgresFact]
     public async Task An_items_facts_the_people_who_had_a_part_in_it_and_its_case_officer_are_read()
     {
         var (incident, itemId) = await TakenInAsync();

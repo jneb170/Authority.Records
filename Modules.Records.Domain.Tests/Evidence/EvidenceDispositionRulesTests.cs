@@ -30,8 +30,9 @@ public sealed class EvidenceDispositionRulesTests
         return kind switch
         {
             EvidenceDispositionKind.WriteOff => (Plain, facts with { Status = EvidenceStatus.Missing }),
-            EvidenceDispositionKind.KeptByParty => (Plain with { PartyCode = "Hospital", PartyReference = "H-7" },
-                facts with { Status = EvidenceStatus.CheckedOut, HolderPartyCode = "Hospital" }),
+            EvidenceDispositionKind.KeptByParty => (Plain with { PartyCode = "CrimeLaboratory", PartyReference = "L-7" },
+                facts with { Status = EvidenceStatus.CheckedOut, HolderPartyCode = "CrimeLaboratory" }),
+            EvidenceDispositionKind.Retain => (Plain with { ReviewOn = Today.AddYears(1) }, facts),
             EvidenceDispositionKind.TransferPermanently or EvidenceDispositionKind.DeliverForDisposition => (Plain with { PartyCode = "OtherAgency" }, facts),
             _ => (Plain, facts),
         };
@@ -92,10 +93,10 @@ public sealed class EvidenceDispositionRulesTests
     [Fact]
     public void Only_the_party_that_has_the_item_keeps_it_or_is_given_it_for_good()
     {
-        var out1 = Item with { Status = EvidenceStatus.CheckedOut, HolderPartyCode = "Hospital" };
+        var out1 = Item with { Status = EvidenceStatus.CheckedOut, HolderPartyCode = "CrimeLaboratory" };
         foreach (var kind in new[] { EvidenceDispositionKind.KeptByParty, EvidenceDispositionKind.TransferPermanently })
         {
-            Assert.Empty(Refused(kind, Plain with { PartyCode = "Hospital" }, out1));
+            Assert.Empty(Refused(kind, Plain with { PartyCode = "CrimeLaboratory" }, out1));
             Assert.Equal([EvidenceDispositionCodes.State], Refused(kind, Plain with { PartyCode = "Court" }, out1));
         }
         Assert.Equal([EvidenceDispositionCodes.State], Refused(EvidenceDispositionKind.Destroy, Plain, out1));
@@ -147,6 +148,11 @@ public sealed class EvidenceDispositionRulesTests
             Assert.Empty(Verdict(EvidenceDispositionKind.TransferPermanently, party).SignOffs);
         foreach (var party in new[] { "OtherAgency", "CountyCourt" })
             Assert.Equal([EvidenceSignOffKind.Prosecutor], Verdict(EvidenceDispositionKind.TransferPermanently, party).SignOffs);
+        // And one that answers the hold, not one given before it began.
+        Assert.True(Verdict(EvidenceDispositionKind.ReturnToOwner).ProsecutorAnswersHold);
+        Assert.True(Verdict(EvidenceDispositionKind.TransferPermanently, "OtherAgency").ProsecutorAnswersHold);
+        Assert.False(Verdict(EvidenceDispositionKind.TransferPermanently, EvidenceParties.Court).ProsecutorAnswersHold);
+        Assert.False(EvidenceDispositionRules.Check(EvidenceDispositionKind.ReturnToOwner, Plain, Item).ProsecutorAnswersHold);
         foreach (var kind in new[] { EvidenceDispositionKind.KeptByParty, EvidenceDispositionKind.WriteOff, EvidenceDispositionKind.Retain })
             Assert.Equal((0, 0), (Verdict(kind).Problems.Count, Verdict(kind).SignOffs.Count));
     }
@@ -225,8 +231,25 @@ public sealed class EvidenceDispositionRulesTests
         var naming = Plain with { CourtOrderId = Order };
         Assert.Equal([EvidenceDispositionCodes.NotEligible], Refused(EvidenceDispositionKind.Destroy, naming, ordered));
         Assert.Empty(Refused(EvidenceDispositionKind.Destroy, naming with { OrderDirectsDisposition = true }, ordered));
+        // And the agency's own days with it: a kit whose floor has not run is kept by them as well.
+        foreach (var retention in new[] { Free with { FreeOn = Today.AddYears(30) }, Free with { StillCounting = true } })
+        {
+            Assert.Equal([EvidenceDispositionCodes.NotEligible, EvidenceDispositionCodes.NotEligible],
+                Refused(EvidenceDispositionKind.Destroy, naming, ordered with { Retention = retention }));
+            Assert.Empty(Refused(EvidenceDispositionKind.Destroy, naming with { OrderDirectsDisposition = true }, ordered with { Retention = retention }));
+        }
+        // Whoever signs for an item no day frees still does.
+        Assert.Equal(EvidenceDispositionSignOffs.Default, EvidenceDispositionRules.Check(EvidenceDispositionKind.Destroy, naming with { OrderDirectsDisposition = true },
+            ordered with { AgencySignOffs = [], Retention = new(null, false, false, CloseTimeUnknown: true) }).SignOffs.Order());
         Assert.Contains(EvidenceDispositionCodes.NotEligible, Refused(EvidenceDispositionKind.Sale, naming with { OrderDirectsDisposition = true }, ordered));
         Assert.Contains(EvidenceDispositionCodes.NotEligible, Refused(EvidenceDispositionKind.Destroy, naming with { OrderDirectsDisposition = true }, kit));
+    }
+
+    [Fact]
+    public void An_item_is_not_kept_until_a_day_that_has_come()
+    {
+        Assert.Equal([EvidenceDispositionCodes.ReviewDay], Refused(EvidenceDispositionKind.Retain, Plain with { ReviewOn = Today }, Item));
+        Assert.Empty(Refused(EvidenceDispositionKind.Retain, Plain with { ReviewOn = Today.AddDays(1) }, Item));
     }
 
     [Fact]

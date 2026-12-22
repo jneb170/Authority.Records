@@ -40,6 +40,13 @@ public sealed class EvidenceDispositionRequestTests
     private static void Decide(EvidenceDispositionRequest request, bool approve, EvidencePerson by, EvidenceDispositionVerdict verdict, params Guid[] items) =>
         request.Decide(request.TermsVersion, approve, items.ToDictionary(i => i, _ => (verdict, Nobody)), approve ? null : "Not yet.", by, Now);
 
+    /// <summary>What of the two sign-offs an item still needs, where a hold the prosecutor answers is or is not in force.</summary>
+    private static IReadOnlyList<EvidenceSignOffKind> Missing(EvidenceDispositionRequest request, Guid item, bool held = false) =>
+        request.MissingSignOffs(item, Both with { ProsecutorAnswersHold = held });
+
+    private static EvidenceDispositionItem Row(EvidenceDispositionRequest request, Guid item) =>
+        request.Items.Single(i => i.EvidenceItemId == item && i.State == EvidenceDispositionItemState.Open);
+
     private static string Refused(Action act) => Assert.Throws<DomainException>(act).Code;
 
     private static EvidenceDispositionChangedDomainEvent Last(EvidenceDispositionRequest request) =>
@@ -103,6 +110,8 @@ public sealed class EvidenceDispositionRequestTests
         }
         var kept = plain with { PartyCode = "CrimeLaboratory", PartyReference = "L-26-7" };
         data.Add(EvidenceDispositionKind.KeptByParty, kept, null);
+        data.Add(EvidenceDispositionKind.KeptByParty, kept with { PartyCode = " Court " }, null);
+        data.Add(EvidenceDispositionKind.KeptByParty, kept with { PartyCode = "OtherAgency" }, nameof(plain.PartyCode));
         data.Add(EvidenceDispositionKind.KeptByParty, kept with { PartyReference = " " }, nameof(plain.PartyReference));
         data.Add(EvidenceDispositionKind.KeptByParty, kept with { PartyReference = new string('9', 51) }, nameof(plain.PartyReference));
         data.Add(EvidenceDispositionKind.KeptByParty, kept with { CourtOrderId = order }, nameof(plain.CourtOrderId));
@@ -143,7 +152,7 @@ public sealed class EvidenceDispositionRequestTests
 
         Assert.True(request.ChangeTerms(1, Terms with { DestructionMethodCode = "Smelting" }, Custodian, Now, Today));
         Assert.Equal((EvidenceDispositionStatus.Requested, 2, "Smelting"), (request.Status, request.TermsVersion, request.Terms.DestructionMethodCode));
-        Assert.Empty(request.StandingSignOffs(_knife));
+        Assert.Equal(EvidenceDispositionSignOffs.Default, Missing(request, _knife));
         Assert.Null(request.StandingDecision(_knife));
         // What was signed and decided stays on file, on the version it was about.
         Assert.Equal((4, 2, 2), (request.SignOffs.Count, request.Decisions.Count, request.TermsVersions.Count));
@@ -151,7 +160,58 @@ public sealed class EvidenceDispositionRequestTests
 
         // It is signed again, on the new terms.
         SignAs(request, Detective, _knife);
-        Assert.Equal([EvidenceSignOffKind.CaseOfficer], request.StandingSignOffs(_knife));
+        Assert.Equal([EvidenceSignOffKind.Prosecutor], Missing(request, _knife));
+    }
+
+    [Fact]
+    public void A_hold_that_begins_is_answered_only_by_a_prosecutors_sign_off_recorded_after_it()
+    {
+        var request = Open();
+        SignAs(request, Detective, _knife, _coat);
+        ProsecutorSigns(request, _knife, _coat);
+        request.Mark(Row(request, _knife), holdStartedAtUtc: Now.AddHours(1), reclassifiedAtUtc: null);
+
+        // Only where the hold asks for the prosecutor, only the prosecutor's, and of the item it reaches.
+        Assert.Equal([EvidenceSignOffKind.Prosecutor], Missing(request, _knife, held: true));
+        Assert.Empty(Missing(request, _knife));
+        Assert.Empty(Missing(request, _coat, held: true));
+        Assert.Equal(EvidenceDispositionCodes.SignOffRequired,
+            Refused(() => Decide(request, approve: true, Approver, Both with { ProsecutorAnswersHold = true }, _knife)));
+
+        // It is recorded again, once; the case officer's still stands.
+        request.RecordProsecutorSignOff(1, [_knife], Prosecutor, Custodian2, Now.AddHours(2), Today);
+        Assert.Empty(Missing(request, _knife, held: true));
+        Assert.Equal(EvidenceDispositionRequest.SignedOffCode,
+            Refused(() => request.RecordProsecutorSignOff(1, [_knife], Prosecutor, Custodian2, Now.AddHours(3), Today)));
+        Assert.Equal(EvidenceDispositionRequest.SignedOffCode, Refused(() => SignAs(request, Detective, _knife)));
+        Decide(request, approve: true, Approver, Both with { ProsecutorAnswersHold = true }, _knife);
+        Assert.NotNull(request.StandingDecision(_knife));
+    }
+
+    [Fact]
+    public void An_item_classed_otherwise_is_signed_off_and_approved_again()
+    {
+        var request = Open();
+        SignAs(request, Detective, _knife, _coat);
+        ProsecutorSigns(request, _knife, _coat);
+        Decide(request, approve: true, Approver, Both, _knife, _coat);
+        request.Mark(Row(request, _knife), holdStartedAtUtc: null, reclassifiedAtUtc: Now.AddHours(1));
+
+        Assert.Equal(EvidenceDispositionStatus.Requested, request.Status);
+        Assert.Null(request.StandingDecision(_knife));
+        Assert.Equal(EvidenceDispositionSignOffs.Default, Missing(request, _knife));
+        Assert.Empty(Missing(request, _coat));
+        Assert.NotNull(request.StandingDecision(_coat));
+
+        var later = Now.AddHours(2);
+        request.SignOffAsCaseOfficer(1, new Dictionary<Guid, bool> { [_knife] = false }, Detective, later);
+        request.RecordProsecutorSignOff(1, [_knife], Prosecutor, Custodian2, later, Today);
+        request.Decide(1, true, new Dictionary<Guid, (EvidenceDispositionVerdict, EvidenceItemPeople)> { [_knife] = (Both, Nobody) }, null, Approver, later);
+        Assert.Equal((EvidenceDispositionStatus.Approved, 3, 6), (request.Status, request.Decisions.Count, request.SignOffs.Count));
+
+        request.RemoveItems([_coat], Custodian, later);
+        Assert.Throws<InvalidOperationException>(() => request.Mark(request.Items.Single(i => i.EvidenceItemId == _coat), later, null));
+        Assert.Throws<ArgumentException>(() => Open().Mark(Row(request, _knife), later, null));
     }
 
     [Fact]
@@ -213,6 +273,9 @@ public sealed class EvidenceDispositionRequestTests
         request.SignOffAsCaseOfficer(1, new Dictionary<Guid, bool> { [_knife] = false, [_coat] = true }, Detective, Now);
         Assert.Equal(EvidenceDispositionRequest.SignedOffCode, Refused(() => SignAs(request, Detective, _knife)));
         Assert.Equal([(_knife, false), (_coat, true)], request.SignOffs.Select(s => (s.EvidenceItemId, s.ForOfficerWhoLeft)));
+        // Told apart in the trail: nobody's case officer signed the coat off.
+        Assert.Equal([(EvidenceDispositionChanges.CaseOfficerSignedOff, _knife), (EvidenceDispositionChanges.SupervisorSignedOff, _coat)],
+            request.DomainEvents.OfType<EvidenceDispositionChangedDomainEvent>().Skip(1).Select(e => (e.Change, e.EvidenceItemIds.Single())));
         ProsecutorSigns(request, _knife);
         var recorded = request.SignOffs.Last();
         Assert.Equal((EvidenceSignOffKind.Prosecutor, "A. Reyes", "County Attorney", "Letter 26-114", Custodian2.UserId, 1),

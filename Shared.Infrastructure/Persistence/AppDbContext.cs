@@ -417,8 +417,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// True for two people at once on the disposition of evidence (roadmap 1.11, D14): two requests for one item, which is open on one at a
-    /// time, or two of the same act on one request (a sign-off, a decision, new terms), each of which is kept once for a version of the terms.
-    /// EF writes the new rows before the request's update, so the second shows as this collision rather than the stale row version. A conflict
+    /// time, or two changes of one request's terms, each of which is a version of its own. EF writes the new rows before the request's update,
+    /// so the second shows as this collision rather than the stale row version, which catches two sign-offs or decisions at once. A conflict
     /// to read again, as <see cref="IsCustodySequenceRace"/> is. By the table alone: of the rows saved together,
     /// <see cref="DbUpdateException.Entries"/> names another on PostgreSQL.
     /// </summary>
@@ -432,7 +432,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private static readonly string[] DispositionTables =
-        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceSignOffs", "EvidenceDispositionDecisions"];
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms"];
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -730,7 +730,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         var contentChanges = UpdateContentVersions();
         // Roadmap 1.11 (D9, D11): a save that starts a hold on evidence moves the token of every active item it reaches, so a
         // disposition completing at the same moment fails and checks its holds again. Before the row versions are written.
-        await EvidenceHoldTokens.ApplyAsync(this, cancellationToken);
+        var heldItems = await EvidenceHoldTokens.ApplyAsync(this, cancellationToken);
+        // D14: and the open disposition request each is on is told, as it is of an item whose class changes.
+        await EvidenceDispositionMarks.ApplyAsync(this, heldItems, cancellationToken);
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();

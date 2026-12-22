@@ -414,7 +414,7 @@ internal sealed class EvidenceDispositionItemConfiguration : IEntityTypeConfigur
     /// <summary>The filter of the one-open-request index, in PostgreSQL SQL, which SQLite (the tests) reads too.</summary>
     public const string OpenFilter = "\"State\" = 'Open'";
 
-    /// <summary>Of two people asking for one item at once, the second is refused by it (<c>AppDbContext.IsDispositionItemRace</c>).</summary>
+    /// <summary>Of two people asking for one item at once, the second is refused by it (<c>AppDbContext.IsDispositionRace</c>).</summary>
     public const string OpenItemIndex = "IX_EvidenceDispositionItems_EvidenceItemId_Open";
 
     public void Configure(EntityTypeBuilder<EvidenceDispositionItem> builder)
@@ -434,7 +434,7 @@ internal sealed class EvidenceDispositionItemConfiguration : IEntityTypeConfigur
     }
 }
 
-/// <summary>The sign-offs on a disposition request (roadmap 1.11, D15): insert-only, one of a kind for each item and version of the terms.</summary>
+/// <summary>The sign-offs on a disposition request (roadmap 1.11, D15): insert-only. One set aside is given again, so none is unique.</summary>
 internal sealed class EvidenceDispositionSignOffConfiguration : IEntityTypeConfiguration<EvidenceDispositionSignOff>
 {
     public void Configure(EntityTypeBuilder<EvidenceDispositionSignOff> builder)
@@ -450,13 +450,13 @@ internal sealed class EvidenceDispositionSignOffConfiguration : IEntityTypeConfi
 
         builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion, x.Kind }).IsUnique();
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion, x.Kind });
         builder.HasIndex(x => x.EvidenceItemId);
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
 }
 
-/// <summary>The decisions on a disposition request (roadmap 1.11, D14): insert-only, one for each item and version of the terms.</summary>
+/// <summary>The decisions on a disposition request (roadmap 1.11, D14): insert-only. One set aside is made again, so none is unique.</summary>
 internal sealed class EvidenceDispositionDecisionConfiguration : IEntityTypeConfiguration<EvidenceDispositionDecision>
 {
     public void Configure(EntityTypeBuilder<EvidenceDispositionDecision> builder)
@@ -469,7 +469,7 @@ internal sealed class EvidenceDispositionDecisionConfiguration : IEntityTypeConf
 
         builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion }).IsUnique();
+        builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.EvidenceItemId, x.TermsVersion });
         builder.HasIndex(x => x.EvidenceItemId);
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
