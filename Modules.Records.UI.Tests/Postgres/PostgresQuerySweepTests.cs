@@ -63,6 +63,8 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
@@ -1060,6 +1062,68 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
                 await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version));
+        }
+    }
+
+    /// <summary>
+    /// Field contacts (roadmap 1.17, PR 4b): the list with each filter and each date window, the deleted ones, the review queue,
+    /// every seeded contact read by id and number, the contacts on each report they are linked to, a name's links and the
+    /// merge preview's count. The module is off for the demo agency until its screens merge (PR 8a), so it is switched on for
+    /// this test and back after it.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheFieldContactQueries_RunEachFilter_TheReviewQueue_AndTheSectionsOfReports()
+    {
+        var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
+        if (!module.IsSwitchedOn)
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version));
+        try
+        {
+            using var client = await SignedInAsync(DemoEmail);
+            const string contacts = "/api/v1/field-contacts";
+            var max = $"pageSize={ListPaging.MaxPageSize}";
+            var all = PageItems(await GetOkAsync(client, $"{contacts}?{max}"));
+            Assert.Equal(4, all.Count);
+            AssertOrdered(all.Select(i => (IComparable?)i.GetProperty("contactedAt").GetDateTimeOffset().UtcDateTime), descending: true, "field contacts");
+
+            foreach (var kind in Enum.GetNames<FieldContactKind>())
+                AssertRows(PageItems(await GetOkAsync(client, $"{contacts}?kind={kind}&{max}")).Count, kind != nameof(FieldContactKind.Observation), $"contacts of kind {kind}");
+            Assert.Equal(4, PageItems(await GetOkAsync(client, $"{contacts}?status=Submitted&{max}")).Count);
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?status=Draft&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?deleted=true&{max}")));
+            var waiting = Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}?awaitingReview=true&{max}"))).GetProperty("id").GetGuid();
+            Assert.Equal(waiting, Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}/review-queue?{max}"))).GetProperty("id").GetGuid());
+            foreach (var (label, query, expectRows) in ApiDateWindows("from", "to", dateOnly: true))
+                AssertRows(PageItems(await GetOkAsync(client, $"{contacts}?{query}&{max}")).Count, expectRows, $"contacts {label}");
+
+            foreach (var item in all)
+            {
+                var id = item.GetProperty("id").GetGuid();
+                var contact = await GetOkAsync(client, $"{contacts}/{id}");
+                Assert.Equal(id, (await GetOkAsync(client, $"{contacts}/by-number/{item.GetProperty("recordNumber").GetInt64()}")).GetProperty("id").GetGuid());
+                Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reasonId={item.GetProperty("reasonId").GetGuid()}&{max}")),
+                    i => i.GetProperty("id").GetGuid() == id);
+                var officer = contact.GetProperty("officers")[0].GetProperty("userId").GetGuid();
+                Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reportingOfficerUserId={officer}&{max}")), i => i.GetProperty("id").GetGuid() == id);
+                foreach (var link in contact.GetProperty("links").EnumerateArray())
+                    Assert.Equal(id, Assert.Single(Elements(await GetOkAsync(client,
+                        $"/api/v1/{link.GetProperty("recordType").GetString()!.ToLowerInvariant()}s/{link.GetProperty("recordId").GetGuid()}/field-contacts"))).GetProperty("id").GetGuid());
+            }
+
+            // A person's links, and the count a merge shows.
+            var stop = all.Single(i => i.GetProperty("kind").GetString() == nameof(FieldContactKind.MotorVehicleStop)).GetProperty("id").GetGuid();
+            Assert.Equal("Citation", Assert.Single((await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("links").EnumerateArray()).GetProperty("recordType").GetString());
+            var driver = (await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("persons")[0].GetProperty("nameId").GetGuid();
+            Assert.Single(await SendAsync(AdminEmail, new GetNameLinksQuery(driver)), l => l.RecordType == NameLinkRecordTypes.FieldContactPerson);
+            var numbers = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.MergedIntoNameId == null)
+                .OrderByDescending(n => n.Id == driver).Select(n => n.RecordNumber).Take(2).ToListAsync());
+            Assert.Equal(1, (await SendAsync(AdminEmail, new GetNameMergePreviewQuery(numbers[0], numbers[1])))!.First.FieldContacts);
+        }
+        finally
+        {
+            var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
+            if (now.IsSwitchedOn != module.IsSwitchedOn)
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version));
         }
     }
 

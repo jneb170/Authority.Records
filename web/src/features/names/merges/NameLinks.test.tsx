@@ -249,7 +249,7 @@ describe('NameLinks', () => {
     expect(proceed).not.toHaveBeenCalled();
   });
 
-  it('says a protection order or warrant move needs that area’s write permission instead of offering it', async () => {
+  it('says a protection order, warrant or field contact move needs that area’s write permission instead of offering it', async () => {
     const order: NameLink = {
       recordType: 'ProtectionOrderParty',
       recordId: 'p1',
@@ -264,17 +264,29 @@ describe('NameLinks', () => {
       url: '/app/warrants/w1',
       date: null,
     };
-    links = [order, warrant];
+    const contact: NameLink = {
+      recordType: 'FieldContactPerson',
+      recordId: 'f1',
+      description: 'Driver on field contact 70001',
+      url: '',
+      date: null,
+    };
+    links = [order, warrant, contact];
     const { unmount } = show();
-    const [o, w] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement];
+    const [o, w, c] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(o).queryByRole('button')).toBeNull();
     expect(o).toHaveTextContent('Moving it to another name needs permission to change protection orders.');
     expect(within(w).queryByRole('button')).toBeNull();
     expect(w).toHaveTextContent('Moving it to another name needs permission to change warrants.');
+    // No screen to open yet (roadmap 1.17 PR 8a): the line is said, not linked.
+    expect(within(c).queryByRole('link')).toBeNull();
+    expect(within(c).queryByRole('button')).toBeNull();
+    expect(c).toHaveTextContent('Driver on field contact 70001');
+    expect(c).toHaveTextContent('Moving it to another name needs permission to change field contacts.');
     unmount();
-    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write'];
+    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write', 'fieldcontact.write'];
     show();
-    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(3);
   });
 
   it("shows the domain's refusal of the name chosen beside the form, and a validation refusal naming no field", async () => {

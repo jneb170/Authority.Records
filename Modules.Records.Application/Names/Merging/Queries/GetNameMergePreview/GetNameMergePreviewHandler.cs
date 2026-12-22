@@ -163,6 +163,11 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         int? warrants = access.CanReadWarrants
             ? await _db.Warrants.WhereVisibleTo(access).CountAsync(w => w.SubjectNameId == name.Id, cancellationToken)
             : null;
+        // Deleted contacts too, for a reviewer who may see them: the merge moves their lines (roadmap 1.17, D23).
+        int? fieldContacts = access.CanReadFieldContacts
+            ? await _db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .CountAsync(c => c.Persons.Any(p => p.NameId == name.Id), cancellationToken)
+            : null;
 
         // The reviewer's agency's files only (the agency filter), as the name's attachments list shows them (roadmap 1.8, D35):
         // a protected victim's name's files the list leaves out for this reviewer are not counted either (D12 b).
@@ -176,7 +181,7 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants, attachments);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants, attachments, fieldContacts);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)

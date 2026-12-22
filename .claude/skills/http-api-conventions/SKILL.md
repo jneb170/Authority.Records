@@ -35,7 +35,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
 - protection orders
 - warrants
-- field contacts (1.17 PR 4a, writes only: `/field-contacts` with `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `restore` and lock; the reads come with PR 4b)
+- field contacts (1.17 PRs 4a and 4b: `/field-contacts` with `by-number`, `review-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `restore` and lock; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`)
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read

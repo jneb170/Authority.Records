@@ -240,12 +240,12 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
             };
             if (screen.Person(v.DriverNameId) is { } driver)
                 screened = driver.Hide
-                    ? screened with { DriverNameId = null, DriverPseudonym = driver.Pseudonym, DriverWithheld = true }
-                    : screened with { DriverPseudonym = driver.Pseudonym };
+                    ? screened with { DriverNameId = null, DriverPseudonym = driver.PseudonymShown, DriverWithheld = true }
+                    : screened with { DriverPseudonym = driver.PseudonymShown };
             if (screen.Person(v.OwnerNameId) is { } owner)
                 screened = owner.Hide
-                    ? screened with { OwnerNameId = null, OwnerPseudonym = owner.Pseudonym, OwnerWithheld = true }
-                    : screened with { OwnerPseudonym = owner.Pseudonym };
+                    ? screened with { OwnerNameId = null, OwnerPseudonym = owner.PseudonymShown, OwnerWithheld = true }
+                    : screened with { OwnerPseudonym = owner.PseudonymShown };
             return screened;
         }).ToList();
     }
