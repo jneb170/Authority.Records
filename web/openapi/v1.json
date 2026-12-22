@@ -20600,7 +20600,6 @@
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
           "canSave": {
-            "default": true,
             "type": "boolean"
           },
           "effective": {
@@ -20613,7 +20612,8 @@
         "required": [
           "agency",
           "overrides",
-          "effective"
+          "effective",
+          "canSave"
         ],
         "type": "object"
       },

@@ -15,6 +15,7 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
+import { mySettingsQuery } from '../api/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
 
@@ -22,6 +23,7 @@ vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'auto' }),
   setTheme: vi.fn(),
   setDensity: vi.fn(),
+  setDefaults: vi.fn(),
 }));
 
 const { AppShell } = await import('./AppShell');
@@ -86,6 +88,8 @@ function mountAt(
     client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
   }
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
+  // Whatever agency the user works in, or none (roadmap 3.11 PR 8); its own tests are in DisplayPreferences.test.tsx.
+  client.setQueryData(mySettingsQuery.queryKey, { canSave: false, settings: [] });
   const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />

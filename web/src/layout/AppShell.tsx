@@ -2,16 +2,15 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, LogOut, Monitor, Moon, Sun } from 'lucide-react';
+import { ExternalLink, LogOut } from 'lucide-react';
 import { signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
-import { SelectField } from '../components/fields';
-import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
+import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
 import { MaintenanceBanner } from './MaintenanceBanner';
 import { NoAgencyBanner } from './NoAgencyBanner';
@@ -45,6 +44,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // The idle lock (roadmap 1.5 PR 3a and 3b): input reported to the server, the warnings, and the lock screen over the
   // page at the lock.
   useEffect(() => startSessionLock(), [user.userId]);
+
+  // Here and not beside the controls: the navigation is not on the page while the drawer is closed.
+  const display = useDisplayDefaults();
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
@@ -89,7 +91,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           <>
             {nav}
             <div className={styles.navPreferences}>
-              <Preferences />
+              <DisplayPreferences display={display} />
             </div>
             {/* No "classic view" entry: the classic home is gone, and the site's root redirects here (classic retirement
                 A1b). Each area still on a classic page is its own entry above, marked "(classic view)". */}
@@ -158,43 +160,5 @@ function AppNavLink({ to, current, children }: { to: string; current: boolean; c
     >
       {children}
     </Link>
-  );
-}
-
-const themeIcons: Record<ThemeChoice, ReactNode> = {
-  system: <Monitor aria-hidden="true" />,
-  light: <Sun aria-hidden="true" />,
-  dark: <Moon aria-hidden="true" />,
-};
-
-function Preferences() {
-  const { theme, density } = usePreferences();
-  return (
-    <div className={styles.preferences} role="group" aria-label="Display">
-      <span className={styles.themeIcon}>{themeIcons[theme]}</span>
-      <SelectField
-        label="Theme"
-        className={styles.preference}
-        options={[
-          { id: 'system', label: 'System' },
-          { id: 'light', label: 'Light' },
-          { id: 'dark', label: 'Dark' },
-        ]}
-        selectedKey={theme}
-        onSelectionChange={(k) => setTheme(k as ThemeChoice)}
-      />
-      <SelectField
-        label="Density"
-        className={styles.preference}
-        options={[
-          { id: 'auto', label: 'Automatic' },
-          { id: 'standard', label: 'Standard' },
-          { id: 'comfortable', label: 'Touch' },
-          { id: 'compact', label: 'Compact' },
-        ]}
-        selectedKey={density}
-        onSelectionChange={(k) => setDensity(k as DensityChoice)}
-      />
-    </div>
   );
 }

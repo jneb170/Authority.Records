@@ -30,6 +30,7 @@ const mine = (overrides: Partial<MyHotkeys['overrides']> = {}): MyHotkeys => {
       save: o.save ?? agency.save,
       release: o.release ?? agency.release,
     },
+    canSave: true,
   };
 };
 
@@ -109,5 +110,15 @@ describe('HotkeySettingsScreen', () => {
     mock.read.mockRejectedValue(new ApiProblem(500, { status: 500, code: 'server-error', title: 'Boom' }));
     show();
     expect(await screen.findByText(/Could not load your shortcuts|Something went wrong/)).toBeInTheDocument();
+  });
+
+  // Roadmap 3.11, D27: visitors past the hourly number of accounts share one, so it keeps nothing.
+  it('shows the shared demo account its shortcuts and says why it cannot change them', async () => {
+    mock.read.mockResolvedValue({ ...mine(), canSave: false });
+    const { container } = show();
+    expect(await screen.findByText(/shared by several visitors/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Save')).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

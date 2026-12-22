@@ -57,6 +57,8 @@ export function HotkeySettingsScreen() {
 
 function ShortcutForm({ mine }: { mine: MyHotkeys }) {
   const queryClient = useQueryClient();
+  // The shared demo account (roadmap 3.11, D27).
+  const readOnly = !mine.canSave;
   const [values, setValues] = useState<Values>(valuesOf(mine));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -72,7 +74,7 @@ function ShortcutForm({ mine }: { mine: MyHotkeys }) {
   const other = problem !== undefined && !server ? problem : undefined;
 
   const save = async (next: Values, done: string) => {
-    if (busy) return;
+    if (busy || readOnly) return;
     setBusy(true);
     setProblem(undefined);
     setNotice(undefined);
@@ -105,6 +107,11 @@ function ShortcutForm({ mine }: { mine: MyHotkeys }) {
 
   return (
     <form onSubmit={submit} noValidate className={styles.form}>
+      {readOnly && (
+        <StatusMessage kind="info" title="Shortcuts can't be changed here">
+          This demo account is shared by several visitors, so it keeps no shortcuts of its own.
+        </StatusMessage>
+      )}
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {other !== undefined && <ProblemMessage error={other} action="Could not save your shortcuts" />}
       {hotkeyActions.map(({ key, label, field }) => {
@@ -120,22 +127,27 @@ function ShortcutForm({ mine }: { mine: MyHotkeys }) {
               onChange={(v) => setValues((prev) => ({ ...prev, [key]: v }))}
               maxLength={40}
               error={server?.[field]?.[0]}
+              isReadOnly={readOnly}
             />
-            <Button onPress={() => setValues((prev) => ({ ...prev, [key]: '' }))} isDisabled={!values[key]}>
-              <RotateCcw aria-hidden="true" />
-              Use agency&rsquo;s <span className="sr-only">{label} shortcut</span>
-            </Button>
+            {!readOnly && (
+              <Button onPress={() => setValues((prev) => ({ ...prev, [key]: '' }))} isDisabled={!values[key]}>
+                <RotateCcw aria-hidden="true" />
+                Use agency&rsquo;s <span className="sr-only">{label} shortcut</span>
+              </Button>
+            )}
           </div>
         );
       })}
-      <div className={styles.actions}>
-        <Button type="submit" variant="primary" isPending={busy}>
-          Save shortcuts
-        </Button>
-        <Button onPress={resetAll} isDisabled={busy || !anyOverride}>
-          Reset all to the agency&rsquo;s
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className={styles.actions}>
+          <Button type="submit" variant="primary" isPending={busy}>
+            Save shortcuts
+          </Button>
+          <Button onPress={resetAll} isDisabled={busy || !anyOverride}>
+            Reset all to the agency&rsquo;s
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

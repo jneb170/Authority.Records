@@ -31,7 +31,7 @@ public sealed record GetMyHotkeysQuery : IRequest<MyHotkeysDto>;
 /// <param name="Overrides">The user's own shortcuts; null for an action they have not changed.</param>
 /// <param name="Effective">What applies to the user: their override, else the agency's.</param>
 /// <param name="CanSave">False for the shared demo account, which keeps no shortcuts of its own (roadmap 3.11, D27).</param>
-public sealed record MyHotkeysDto(ClientHotkeysDto Agency, MyHotkeyOverridesDto Overrides, ClientHotkeysDto Effective, bool CanSave = true);
+public sealed record MyHotkeysDto(ClientHotkeysDto Agency, MyHotkeyOverridesDto Overrides, ClientHotkeysDto Effective, bool CanSave);
 
 public sealed record MyHotkeyOverridesDto(string? New, string? Modify, string? Save, string? Release);
 
@@ -96,7 +96,8 @@ public static class MyHotkeysReader
     {
         string? Mine(string action) => overrides.TryGetValue(action, out var b) ? b : null;
         var mine = new MyHotkeyOverridesDto(Mine(HotkeyActions.New), Mine(HotkeyActions.Modify), Mine(HotkeyActions.Save), Mine(HotkeyActions.Release));
-        return new MyHotkeysDto(agency, mine, Apply(agency, mine));
+        // Whether the account may keep any is the request's to say (GetMyHotkeysHandler).
+        return new MyHotkeysDto(agency, mine, Apply(agency, mine), CanSave: true);
     }
 
     public static ClientHotkeysDto Apply(ClientHotkeysDto agency, MyHotkeyOverridesDto mine) =>
