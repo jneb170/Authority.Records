@@ -600,7 +600,7 @@ public sealed class CourtOrderTests
 
         order.CarryOutAgain(all, Removed(line, wasRestricted: true), new HashSet<Guid>(all), Now);
 
-        Assert.Equal((CourtOrders.Confirmed, (DateTime?)null, true), (order.Status, order.CarriedOutAtUtc, order.IsPartlyCarriedOutAgain));
+        Assert.Equal((CourtOrders.Confirmed, (DateTime?)null, true), (order.Status, order.CarriedOutAtUtc, order.IsFinishedBySystem));
         Assert.Equal((true, true), (line.DoneAtUtc is not null, line.WasRestricted));
         Assert.Equal((false, true), (second.DoneAtUtc is not null, second.WasRestricted));
         Assert.True(order.WasCarriedOutAs(all));
@@ -608,15 +608,130 @@ public sealed class CourtOrderTests
         // By then the first record is gone, and says nothing about itself any more.
         order.CarryOutAgain(all, Removed(line).Concat(Removed(second)).ToDictionary(), None, Now);
 
-        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, false), (order.Status, order.CarriedOutAtUtc, order.IsPartlyCarriedOutAgain));
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, false), (order.Status, order.CarriedOutAtUtc, order.IsFinishedBySystem));
         Assert.All(order.ScopeLines, l => Assert.True(l.WasRestricted && l.JournalEntryId is not null));
+    }
+
+    /// <summary>A confirmed, final order that removes an arrest and a citation, with one candidate set aside.</summary>
+    private static CourtOrder ReadyWithTwoLines()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 43, CourtOrders.Remove, null, null, null, Clerk, Now);
+        order.SetAside([Ref(number: 44)], CourtOrders.DifferentPerson, null, Clerk, Now);
+        return Ready(order);
+    }
+
+    private static CourtOrderScopeLine LineOf(CourtOrder order, string recordType) => order.ScopeLines.Single(l => l.RecordType == recordType);
+
+    /// <summary>The check after a restore removes the arrest again; something stands in the way of the citation.</summary>
+    private static void RemoveArrestAgain(CourtOrder order)
+    {
+        order.CarryOutAgain(order.ScopeLines.Select(l => l.Id).ToList(), Removed(LineOf(order, CourtOrders.ArrestRecord)), None, Now);
+    }
+
+    /// <summary>What a person can do to a confirmed order, by what they would call it.</summary>
+    private static readonly Dictionary<string, Action<CourtOrder>> StepsOfAPerson = new()
+    {
+        ["correct the details"] = o => o.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20), County = "Hays" }, null, Today),
+        ["correct the receipt"] = o => o.CorrectReceipt(Receipt(new DateOnly(2026, 11, 17)), 30, Today),
+        ["set the date"] = o => o.SetDueOn(new DateOnly(2026, 12, 1), "Sooner."),
+        ["add a matter"] = o => o.AddMatter(new CourtOrderMatterDetails("Trespass", null, null, null, null, null), Today),
+        ["remove a matter"] = o => o.RemoveMatter(o.Matters[0].Id),
+        ["add a line"] = o => o.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 45, CourtOrders.Remove, null, null, null, Clerk, Now),
+        ["keep the record that waits"] = o => o.ChangeScopeLine(LineOf(o, CourtOrders.CitationRecord).Id, CourtOrders.Retain, null, "Kept.", retainClosed: false),
+        ["take off the line that waits"] = o => o.RemoveScopeLine(LineOf(o, CourtOrders.CitationRecord).Id),
+        ["take off the line that went"] = o => o.RemoveScopeLine(LineOf(o, CourtOrders.ArrestRecord).Id),
+        ["set a candidate aside"] = o => o.SetAside([Ref(number: 46)], CourtOrders.DifferentPerson, null, Clerk, Now),
+        ["take a set-aside back"] = o => o.RemoveSetAside(o.SetAsides[0].Id),
+        ["open the scope"] = o => o.ReopenScope(),
+        ["put it on hold"] = o => o.Hold(CourtOrders.AppealPending, null, Clerk, Now),
+        ["withdraw it"] = o => o.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0),
+        ["print the return package"] = o => o.EnsureReadyToCarryOut(Today),
+        ["carry it out"] = o => o.CarryOut(
+            o.ScopeVersion, Today, o.ScopeLines.ToDictionary(l => l.Id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false)), filesToDelete: false, Supervisor, Now),
+    };
+
+    /// <summary>Each step, on an order of which a part was removed again and on one of which nothing could be yet.</summary>
+    public static TheoryData<string, bool> Steps()
+    {
+        var steps = new TheoryData<string, bool>();
+        foreach (var step in StepsOfAPerson.Keys)
+        {
+            steps.Add(step, true);
+            steps.Add(step, false);
+        }
+        return steps;
+    }
+
+    /// <summary>
+    /// The order was carried out once, so nothing a person decides now can be true of it: taking a line off the scope lost the
+    /// copies that left, a withdrawal said that nothing was done, and an order on hold was never finished.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public void While_the_system_finishes_an_order_after_a_restore_nobody_changes_holds_closes_or_carries_it_out(string step, bool partGone)
+    {
+        StepsOfAPerson[step](ReadyWithTwoLines()); // but for the restore, it is theirs to do
+        var order = ReadyWithTwoLines();
+        var lines = order.ScopeLines.Select(l => l.Id).ToList();
+        if (partGone)
+            RemoveArrestAgain(order);
+        else
+            order.AwaitRemovalAgain(lines, Now);
+        order.ClearDomainEvents();
+        var (version, scope) = (order.ContentVersion, order.ScopeVersion);
+
+        var refused = Assert.Throws<DomainException>(() => StepsOfAPerson[step](order));
+
+        Assert.Equal("court-order.status", refused.Code);
+        Assert.Contains("finishes the order by itself", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((version, scope, CourtOrders.Confirmed), (order.ContentVersion, order.ScopeVersion, order.Status));
+        Assert.Empty(order.DomainEvents);
+
+        // What is left is still the system's to do, and it can.
+        order.CarryOutAgain(lines, order.ScopeLines.SelectMany(l => Removed(l)).ToDictionary(), None, Now);
+        Assert.Equal((CourtOrders.CarriedOut, false, (DateTime?)null), (order.Status, order.IsFinishedBySystem, order.RemovalAwaitedSinceUtc));
+    }
+
+    [Fact]
+    public void Only_an_order_as_it_was_carried_out_is_left_to_the_system_and_once()
+    {
+        var (order, line) = Ready();
+        Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id, Guid.NewGuid()], Now));
+        Assert.False(order.IsFinishedBySystem);
+
+        order.AwaitRemovalAgain([line.Id], Now);
+
+        Assert.Equal((CourtOrders.Confirmed, (DateTime?)Now, true), (order.Status, order.RemovalAwaitedSinceUtc, order.IsFinishedBySystem));
+        Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id], Now));
+    }
+
+    /// <summary>The backup can have a hold that was released, or a withdrawal that was taken back, before the order was carried out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_hold_and_a_proposed_close_in_the_backup_end_when_the_order_is_left_to_the_system(bool partGone)
+    {
+        var order = ReadyWithTwoLines();
+        order.Hold(CourtOrders.OtherHold, "Waiting for the clerk.", Clerk, Now);
+        order.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0);
+
+        if (partGone)
+            RemoveArrestAgain(order);
+        else
+            order.AwaitRemovalAgain(order.ScopeLines.Select(l => l.Id).ToList(), Now);
+
+        Assert.Null(order.ProposedOutcome);
+        Assert.Equal((false, null, null, null), (order.IsOnHold, order.HoldNote, order.HeldAtUtc, order.HeldByUserId));
+        Assert.Equal("court-order.status", Code(() => order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0)));
+        Assert.Equal("court-order.status", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0)));
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
     }
 
     [Theory]
     [InlineData("nothing removed")]
     [InlineData("a line it does not have")]
     [InlineData("a line nobody removed")]
-    [InlineData("on hold")]
     [InlineData("its scope open again")]
     public void An_order_that_is_not_as_it_was_carried_out_is_left_to_a_person(string how)
     {
@@ -627,7 +742,6 @@ public sealed class CourtOrderTests
             case "nothing removed": removed = []; break;
             case "a line it does not have": removed = [line.Id, Guid.NewGuid()]; break;
             case "a line nobody removed": removed = [Guid.NewGuid()]; break;
-            case "on hold": order.Hold(CourtOrders.HoldReasons[0], null, Clerk, Now); break;
             default: order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 42, CourtOrders.Remove, null, null, null, Clerk, Now); break;
         }
 
