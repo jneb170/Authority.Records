@@ -83,9 +83,9 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             return null;
 
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
-        // Once the order is carried out the list is the one stored then: the rows it was read from are gone. Of one that is being
-        // removed again after a restore, a part can be: then both.
-        var stored = order.CarriedOutAtUtc is null && !order.IsPartlyCarriedOutAgain
+        // Once the order is carried out the list is the one stored then: the rows it was read from are gone. Of one whose records are
+        // removed again after a restore, some can be: then both.
+        var stored = order.CarriedOutAtUtc is null && !order.IsFinishedBySystem
             ? []
             : await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
         IReadOnlyList<CourtOrderCopy> now = order.CarriedOutAtUtc is not null

@@ -323,6 +323,12 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public DateTime? CarriedOutAtUtc { get; private set; }
     public Guid? CarriedOutByUserId { get; private set; }
 
+    /// <summary>
+    /// Since when the system waits to remove the order's records again: a restored backup brought the order back as it was before it
+    /// was carried out, and something stands in the way of a record (<see cref="AwaitRemovalAgain"/>). Null once it is finished.
+    /// </summary>
+    public DateTime? RemovalAwaitedSinceUtc { get; private set; }
+
     public DateTime? ClosedAtUtc { get; private set; }
     public Guid? ClosedByUserId { get; private set; }
 
@@ -356,11 +362,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public bool IsOpen => CourtOrders.IsOpen(Status);
 
     /// <summary>
-    /// True while the order's details and scope can still change: nothing has been carried out, a part removed again after a restore
-    /// (<see cref="IsPartlyCarriedOutAgain"/>) included.
+    /// True while the order's details and scope can still change: it was never carried out, not even before a restored backup
+    /// (<see cref="IsFinishedBySystem"/>).
     /// </summary>
     public bool IsBeforeCarryOut =>
-        CarriedOutAtUtc is null && !IsPartlyCarriedOutAgain
+        CarriedOutAtUtc is null && !IsFinishedBySystem
         && Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
 
     private CourtOrder() { } // EF Core materialization: must not raise events.
@@ -755,7 +761,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             line.FoundRestricted();
         foreach (var line in _scopeLines.Where(l => removals.ContainsKey(l.Id)))
             line.DoneAgain(removals[line.Id], carriedOutAtUtc);
-        ClearProposedClose(); // a close says that nothing was done
+        ClearProposedClose();
         MarkContentChanged();
         if (_scopeLines.Any(l => removedLines.Contains(l.Id) && l.JournalEntryId is null))
         {
@@ -765,24 +771,41 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         foreach (var line in _scopeLines.Where(l => !removedLines.Contains(l.Id)))
             line.Done(null, carriedOutAtUtc);
         CarriedOutAtUtc = carriedOutAtUtc;
+        RemovalAwaitedSinceUtc = null;
         Status = CourtOrders.CarriedOut;
         AddDomainEvent(Changed("carried out again after a restored backup"));
     }
 
     /// <summary>
-    /// A part of the order was removed again after a restore and something stands in the way of the rest (<see cref="CarryOutAgain"/>):
-    /// what the removed records said is kept with the order already. The order is then the system's to finish. A change to its scope
-    /// would lose what was kept, a close would say that nothing was done, and the check does not finish an order that is on hold.
+    /// The order was carried out before a restored backup brought its records back, and something stands in the way of removing one of
+    /// them, or all, again: from now on the order is the system's to finish (<see cref="IsFinishedBySystem"/>).
     /// </summary>
-    public bool IsPartlyCarriedOutAgain => CarriedOutAtUtc is null && _scopeLines.Any(l => l.JournalEntryId is not null);
+    /// <param name="removedLines">Every line the journal says went with the order.</param>
+    public void AwaitRemovalAgain(IReadOnlyCollection<Guid> removedLines, DateTime nowUtc)
+    {
+        if (!WasCarriedOutAs(removedLines) || RemovalAwaitedSinceUtc is not null)
+            throw new InvalidOperationException("The order is not as it was when it was carried out, or is waited for already.");
+        RemovalAwaitedSinceUtc = nowUtc;
+        ClearProposedClose(); // a close says that nothing was done
+        MarkContentChanged();
+        AddDomainEvent(Changed("left to the system after a restored backup"));
+    }
 
-    /// <summary>Refuses a step of a person's on an order the system is finishing (<see cref="IsPartlyCarriedOutAgain"/>).</summary>
+    /// <summary>
+    /// The order was carried out once, and the system is removing its records again after a restore (<see cref="AwaitRemovalAgain"/>,
+    /// <see cref="CarryOutAgain"/>): nobody else changes or ends it. A change to its scope would lose which copies left, a close would say
+    /// that nothing was done and leave the records, and an order on hold is not marked carried out with them.
+    /// </summary>
+    public bool IsFinishedBySystem =>
+        CarriedOutAtUtc is null && (RemovalAwaitedSinceUtc is not null || _scopeLines.Any(l => l.JournalEntryId is not null));
+
+    /// <summary>Refuses a step of a person's on an order that is the system's to finish (<see cref="IsFinishedBySystem"/>).</summary>
     private void EnsureNotFinishedBySystem()
     {
-        if (IsPartlyCarriedOutAgain)
+        if (IsFinishedBySystem)
             throw new DomainException("court-order.status",
-                "A restored backup brought this order's records back, and the system has removed some of them again. It finishes the order "
-                + "by itself once nothing stands in the way of the others. Until then the order cannot be changed, held, closed or carried out.");
+                "This order was carried out, and a restored backup brought its records back. The system removes them again and finishes the order "
+                + "by itself once nothing stands in the way. Until then the order cannot be changed, held, closed or carried out.");
     }
 
     /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>

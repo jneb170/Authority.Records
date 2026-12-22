@@ -5488,6 +5488,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateOnly?>("ReceivedOn")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("RemovalAwaitedSinceUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("ReturnOnly")
                         .HasColumnType("boolean");
 

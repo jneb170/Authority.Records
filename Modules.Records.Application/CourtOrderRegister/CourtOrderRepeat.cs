@@ -46,18 +46,41 @@ public sealed class CourtOrderRepeat
     /// the way of. What an earlier part wrote stays and is added to: the records it was read from are gone. The caller saves.
     /// </summary>
     /// <param name="restricted">The removed lines whose record not everyone could open, read before anything was deleted.</param>
+    /// <param name="gone">
+    /// The removed lines whose record was not there. One that no earlier part took went with another order: whether everyone could open
+    /// it can no longer be asked, so it counts as restricted.
+    /// </param>
     /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
     public async Task CompleteAsync(
-        IApplicationDbContext db, CourtOrderRemovalResult done, IReadOnlySet<Guid> restricted, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, CourtOrderRemovalResult done, IReadOnlySet<Guid> restricted, IReadOnlySet<Guid> gone, DateTime carriedOutAtUtc,
+        CancellationToken cancellationToken)
     {
         // A line that went with an earlier part was counted then: the journal names its rows each time, whether or not they are there.
         var counted = _order.ScopeLines.Where(l => l.JournalEntryId is not null).Select(l => l.Id).ToHashSet();
         db.CourtOrderStoreCounts.AddRange(done.Counts.Where(c => !counted.Contains(c.LineId)));
+        await StoreCopiesAsync(db, cancellationToken);
+        _order.CarryOutAgain(_removedLines, done.Lines, restricted.Union(gone.Except(counted)).ToHashSet(), carriedOutAtUtc);
+    }
+
+    /// <summary>
+    /// Leaves the order to the system until the rest of it, or all, can be removed again, with the copies that left as they are
+    /// known now: another order can take a record before this one does. False when that was done before. The caller saves.
+    /// </summary>
+    public async Task<bool> AwaitAsync(IApplicationDbContext db, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (_order.RemovalAwaitedSinceUtc is not null)
+            return false;
+        await StoreCopiesAsync(db, cancellationToken);
+        _order.AwaitRemovalAgain(_removedLines, nowUtc);
+        return true;
+    }
+
+    private async Task StoreCopiesAsync(IApplicationDbContext db, CancellationToken cancellationToken)
+    {
         var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == _order.Id).ToListAsync(cancellationToken);
         var left = CourtOrderCopies.NotStored(_copies, stored);
         // The latest first, as in the list: what left since stands before what was stored.
         db.CourtOrderCopiesLeft.AddRange(CopiesLeft(_order.Id, left, from: stored.Count == 0 ? 0 : stored.Min(c => c.Position) - left.Count));
-        _order.CarryOutAgain(_removedLines, done.Lines, restricted, carriedOutAtUtc);
     }
 
     internal static IEnumerable<CourtOrderCopyLeft> CopiesLeft(Guid orderId, IReadOnlyList<CourtOrderCopy> copies, int from = 0) =>

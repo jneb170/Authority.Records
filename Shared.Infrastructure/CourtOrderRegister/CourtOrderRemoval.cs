@@ -141,7 +141,9 @@ internal sealed partial class CourtOrderRemoval(
                 if (!owners.TryGetValue(line.RecordId, out var owner)
                         ? !order.Again // removed again, a record can be gone and something of it be back
                         : owner.Jurisdiction != order.JurisdictionId || (group.Key != "Names" && owner.Agency != order.AgencyId))
-                    Refuse(line.Id, "Its record is no longer there to remove. Take the line off the scope.");
+                    Refuse(line.Id, order.Again
+                        ? "Its record is another agency's."
+                        : "Its record is no longer there to remove. Take the line off the scope.");
         }
         return _obstacles.Count == 0;
     }
@@ -329,7 +331,9 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var n in await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => names.Contains(n.Id) && n.MergedIntoNameId != null)
                      .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value }).ToListAsync(cancellationToken))
             if (!_taken.Has("Names", n.Into))
-                Refuse(_taken.LineOf("Names", n.Id), "It was merged into another record, which stays. Undo the merge first, or put that record on the order.");
+                Refuse(_taken.LineOf("Names", n.Id), order.Again
+                    ? "It was merged into another record, which stays. Undo the merge first."
+                    : "It was merged into another record, which stays. Undo the merge first, or put that record on the order.");
     }
 
     /// <summary>Empties every pointer at a removed row in a row that stays, and answers those rows.</summary>
