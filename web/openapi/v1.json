@@ -63625,7 +63625,7 @@
     },
     "/api/v1/interfaces/alert": {
       "get": {
-        "description": "Needs interface.read. One entry per live connection with messages held, failed or not processed for longer than the agency's minutes before an alert, and not longer than its days in the alert: for the menu's count and the banner. Counts only.",
+        "description": "Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than the agency's minutes before an alert; held and failed ones only for its days in the alert. For the menu's count and the banner. Counts only.",
         "responses": {
           "200": {
             "content": {
@@ -65028,7 +65028,7 @@
     },
     "/api/v1/interfaces/messages": {
       "get": {
-        "description": "Needs interface.read. view is NeedsPerson (the default: held or failed), Waiting, Done or All; outcome, heldCause and reasonKey narrow it to one of GET /interfaces/messages/groups, day to one day of the agency's calendar. It looks back the days the agency keeps what a message carries (days). callId and callNumber only while the caller may see that call; recordWithheld says it names one they may not.",
+        "description": "Needs interface.read. view is NeedsPerson (the default: held or failed), Waiting, Done or All; outcome, heldCause and reasonKey narrow it to one of GET /interfaces/messages/groups, day to one day of the agency's calendar. It looks back the days the agency keeps what a message carries, or test ones are kept (days). callId and callNumber only while the caller may see that call; recordWithheld says it names one they may not.",
         "parameters": [
           {
             "in": "query",

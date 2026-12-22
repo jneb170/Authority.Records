@@ -36,10 +36,10 @@ public sealed record InterfaceMessageContentDto(
 /// Opens what a message carried (D32). interface.content adds to the reader's own access and never replaces it: a message type
 /// whose content takes a permission of its own takes it here (a call's caller and remarks, <c>call.remarks</c>), one that can tell
 /// of a child takes seeing juvenile records, and every record the message names, or can be seen to be about, must be one the
-/// reader may see. Always recorded, as an administrator's read. Null when the agency has no such message.
+/// reader may see. Always recorded, as an administrator's read, and a refusal names the message too. Null when the agency has no such message.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceContent)]
-[Audited(AuditKind.Admin)]
+[Audited(AuditKind.Admin, Subject = AuditSubjects.InterfaceMessage, SubjectKey = nameof(MessageId))]
 public sealed record GetInterfaceMessageContentQuery(Guid MessageId) : IRequest<InterfaceMessageContentDto?>;
 
 /// <summary>Who may open what a message carried, and the reading of it.</summary>

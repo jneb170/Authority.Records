@@ -63,9 +63,8 @@ function Traffic({
   const go = (next: TrafficSearch) => void navigate({ search: next, resetScroll: false });
   const hourOf = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
   const lines = query.data ? (byHour ? query.data.rows : everyDay(query.data.rows, from, to, today)) : [];
-  /** Test messages are deleted after some days: such a day has no count, which is not none. */
-  const isGone = (l: TrafficLine) =>
-    l.received === 0 && query.data !== undefined && query.data.testMode && l.day < query.data.listedFrom;
+  /** Test messages are deleted after some days: such a day has no count, or one of what is left of it. */
+  const isGone = (l: TrafficLine) => query.data !== undefined && query.data.testMode && l.day < query.data.listedFrom;
   const number = (id: string, header: string, value: (l: TrafficLine) => number): DataColumn<TrafficLine> => ({
     id,
     header,
@@ -100,7 +99,11 @@ function Traffic({
       id: 'type',
       header: 'Kind',
       cell: (l) =>
-        l.messageType ?? <span className={styles.none}>{isGone(l) ? 'No longer kept' : 'None received'}</span>,
+        isGone(l) || !l.messageType ? (
+          <span className={styles.none}>{isGone(l) ? 'No longer kept' : 'None received'}</span>
+        ) : (
+          l.messageType
+        ),
       width: 10,
     },
     number('received', 'Received', (l) => l.received),
@@ -110,7 +113,7 @@ function Traffic({
     number('failed', 'Failed', (l) => l.failed),
     number('waiting', 'Waiting', (l) => l.waiting),
   ];
-  const total = lines.reduce((sum, l) => sum + l.received, 0);
+  const total = lines.reduce((sum, l) => sum + (isGone(l) ? 0 : l.received), 0);
   const bringsCalls = connection.connector?.messageTypes.some((t) => t.key === callForService) === true;
 
   return (

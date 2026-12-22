@@ -13,7 +13,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { SelectField, TextField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusIfLost } from '../../components/focusAfterDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -187,7 +187,9 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         void follow(
           group.connectionId,
           `${messageCount(messages)} ${messages === 1 ? 'is' : 'are'} being processed again.` +
-            (left > 0 ? ` ${count(left)} more are left: process them once these are through.` : ''),
+            (left > 0
+              ? ` ${count(left)} more ${left === 1 ? 'is' : 'are'} left: process ${left === 1 ? 'it' : 'them'} once these are through.`
+              : ''),
           lookAtCause(group.connectionId, groupKey(group)),
         );
       }
@@ -461,8 +463,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         </p>
         {asking && asking.canProcessAgain > mostAtOnce && (
           <p>
-            {count(mostAtOnce)} go at once. The other {count(asking.canProcessAgain - mostAtOnce)} are left for the next
-            time.
+            {count(mostAtOnce)} go at once. Those left for the next time: {count(asking.canProcessAgain - mostAtOnce)}.
           </p>
         )}
         {asking && asking.canProcessAgain < asking.messages && (
@@ -476,7 +477,11 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           key={search.item}
           messageId={search.item}
           when={when}
-          onClose={() => go({ item: undefined })}
+          onClose={() => {
+            // The row it was opened from may have left the list, processed again: the focus has nowhere to go back to then.
+            if (!list.data?.items.some((i) => i.id === search.item)) focusIfLost(() => listSection.current);
+            go({ item: undefined });
+          }}
           onOpen={(item) => go({ item })}
           onProcessAgain={processOne}
         />

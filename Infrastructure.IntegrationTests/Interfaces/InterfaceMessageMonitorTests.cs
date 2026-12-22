@@ -173,6 +173,45 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         Assert.Equal((2, (DateTime?)second), await ListedAsync());
     }
 
+    /// <summary>More than go at once: the rest are said to be left, and go before the ones that came back.</summary>
+    [Fact]
+    public async Task A_large_cause_goes_in_turns_and_none_is_kept_from_its_turn()
+    {
+        AsAdmin();
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live);
+        Loopback.ScriptReading(connection.Id, LoopbackRead.Unreadable);
+        await ReceiveAsync(connection);
+        await RunWorkerAsync();
+        AsAdmin();
+        await using var db = CreateDb();
+        // Copies of the held one, a second apart: 5,002 in all.
+        var columns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('InterfaceMessages')").ToListAsync();
+        var values = columns.Select(c => c switch
+        {
+            "Id" => "upper(substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-' || substr(h, 13, 4) || '-' || substr(h, 17, 4) || '-' || substr(h, 21, 12))",
+            "SourceMessageId" => "'copy ' || n",
+            "ReceivedUtc" => "strftime('%Y-%m-%d %H:%M:%S', \"ReceivedUtc\", '+' || n || ' seconds')",
+            _ => $"\"{c}\"",
+        });
+        var insert = "INSERT INTO \"InterfaceMessages\" (" + string.Join(", ", columns.Select(c => $"\"{c}\"")) + ") SELECT " + string.Join(", ", values)
+                     + " FROM \"InterfaceMessages\", (WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 5001) SELECT n, hex(randomblob(16)) AS h FROM s)";
+        await db.Database.ExecuteSqlRawAsync(insert);
+
+        var cause = Assert.Single(await GroupsAsync());
+        Assert.Equal((5_002, 5_002), (cause.Messages, cause.CanProcessAgain));
+        Assert.Equal(new InterfaceProcessAgainDto(5_000, 2), await Send(Again(cause)));
+        // The newest two are left. Those that went come back held for the same.
+        var left = await db.InterfaceMessages.AsNoTracking().Where(m => m.Outcome == InterfaceMessageOutcome.Held).Select(m => new { m.Id, m.ReceivedUtc }).ToListAsync();
+        Assert.Equal([Now.AddSeconds(5_000), Now.AddSeconds(5_001)], left.Select(m => m.ReceivedUtc).Order());
+        await db.InterfaceMessages.Where(m => m.Outcome == InterfaceMessageOutcome.Waiting).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.Outcome, InterfaceMessageOutcome.Held).SetProperty(m => m.HeldCause, InterfaceHeldCause.Unreadable).SetProperty(m => m.OutcomeReason, cause.Reason));
+
+        Time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(new InterfaceProcessAgainDto(5_000, 2), await Send(Again(cause)));
+        var ids = left.Select(m => m.Id).ToList();
+        Assert.Equal(2, await db.InterfaceMessages.CountAsync(m => ids.Contains(m.Id) && m.Outcome == InterfaceMessageOutcome.Waiting));
+    }
+
     private static ProcessInterfaceMessageGroupAgainCommand Again(InterfaceMessageGroupDto group) =>
         new(group.ConnectionId, group.Outcome, group.HeldCause, group.ReasonKey!);
 
@@ -348,6 +387,14 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         {
             Hold(but);
             var refusal = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetInterfaceMessageContentQuery(id)));
+            // Whose content was asked for is in the audit log, though it was refused.
+            await using (var db = CreateDb())
+            {
+                var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => a.RequestName == nameof(GetInterfaceMessageContentQuery)).OrderByDescending(a => a.OccurredOnUtc).ThenByDescending(a => a.Id).FirstAsync();
+                Assert.Equal((id, AuditSubjects.InterfaceMessage, AuditOutcomes.Denied), (row.AggregateId, row.RecordType, row.Outcome));
+            }
+
             if (told is null)
                 return;
             Assert.Contains(told, refusal.Message);

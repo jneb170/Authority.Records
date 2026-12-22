@@ -19,8 +19,9 @@ public static class InterfaceMessageApiEndpoints
         interfaces.MapGet("/alert", (ISender sender, CancellationToken ct) => sender.Send(new GetInterfaceAlertQuery(), ct))
             .Produces<InterfaceAlertDto>()
             .WithSummary("The live connections with a problem")
-            .WithDescription("Needs interface.read. One entry per live connection with messages held, failed or not processed for longer than "
-                + "the agency's minutes before an alert, and not longer than its days in the alert: for the menu's count and the banner. Counts only.");
+            .WithDescription("Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than "
+                + "the agency's minutes before an alert; held and failed ones only for its days in the alert. For the menu's count and the banner. "
+                + "Counts only.");
 
         connections.MapGet("/{id:guid}/traffic", (Guid id, DateOnly from, DateOnly to, bool? byHour, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceTrafficQuery(id, from, to, byHour ?? false), ct))
@@ -50,7 +51,7 @@ public static class InterfaceMessageApiEndpoints
             .WithSummary("Messages other systems sent, newest first")
             .WithDescription("Needs interface.read. view is NeedsPerson (the default: held or failed), Waiting, Done or All; outcome, heldCause and "
                 + "reasonKey narrow it to one of GET /interfaces/messages/groups, day to one day of the agency's calendar. It looks back the days "
-                + "the agency keeps what a message carries (days). callId and callNumber only while the caller may see that call; "
+                + "the agency keeps what a message carries, or test ones are kept (days). callId and callNumber only while the caller may see that call; "
                 + "recordWithheld says it names one they may not.");
 
         messages.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>

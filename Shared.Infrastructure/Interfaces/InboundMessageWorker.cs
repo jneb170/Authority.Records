@@ -458,7 +458,7 @@ public sealed class InboundMessageWorker(
     /// <param name="message">
     /// The message that was held. One that repeats a message held for the same values is not counted twice: each value stays listed,
     /// or is listed again. One processed again (1G.0 PR 9) counts unless a try before held it for the same: that is, with the same
-    /// mapping version or for the same reason. It lists the value as of the day it was received, so that the value is kept as long as
+    /// mapping version or for the same reason (a guess where both changed in between: the count can then be one off). It lists the value as of the day it was received, so that the value is kept as long as
     /// what the message carried, and no longer (D32).
     /// </param>
     private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, InterfaceMessage message,
