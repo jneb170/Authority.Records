@@ -5752,6 +5752,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("CorrectsEventId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DestructionMethodCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid?>("DispositionRequestId")
                         .HasColumnType("uuid");
 
@@ -5919,6 +5923,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("RefersToEventId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("ReviewOn")
+                        .HasColumnType("date");
+
                     b.Property<bool?>("SealIntact")
                         .HasColumnType("boolean");
 
@@ -5967,6 +5974,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DispositionRequestId");
 
                     b.HasIndex("RecordedByUserId");
 
@@ -6081,6 +6090,68 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasFilter("\"State\" = 'Open'");
 
                     b.ToTable("EvidenceDispositionItems", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CarriedOutAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CarriedOutByName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("CarriedOutByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EvidenceCustodyEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EvidenceDispositionRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EvidenceItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TermsVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("WitnessConfirmedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WitnessName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid?>("WitnessUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvidenceCustodyEventId")
+                        .IsUnique();
+
+                    b.HasIndex("EvidenceItemId");
+
+                    b.HasIndex("EvidenceDispositionRequestId", "EvidenceItemId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("EvidenceDispositionOutcomes", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", b =>
@@ -14680,6 +14751,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent", b =>
                 {
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", null)
+                        .WithMany()
+                        .HasForeignKey("DispositionRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
                         .WithMany()
                         .HasForeignKey("EvidenceItemId")
@@ -14706,6 +14782,27 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", null)
                         .WithMany("Items")
+                        .HasForeignKey("EvidenceDispositionRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceCustodyEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", null)
+                        .WithMany("Outcomes")
                         .HasForeignKey("EvidenceDispositionRequestId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -18315,6 +18412,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Decisions");
 
                     b.Navigation("Items");
+
+                    b.Navigation("Outcomes");
 
                     b.Navigation("SignOffs");
 

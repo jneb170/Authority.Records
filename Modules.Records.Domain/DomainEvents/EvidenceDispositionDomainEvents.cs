@@ -16,6 +16,11 @@ public static class EvidenceDispositionChanges
     public const string Approved = "Approved";
     public const string Denied = "Denied";
     public const string Cancelled = "Cancelled";
+
+    /// <summary>A destruction was recorded and waits for its witness.</summary>
+    public const string WitnessAwaited = "WitnessAwaited";
+
+    public const string CarriedOut = "CarriedOut";
 }
 
 /// <summary>

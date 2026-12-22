@@ -6,15 +6,15 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// What a custody event records (roadmap 1.11, the table under "The evidence item and its chain"). Every act on an item is one
 /// event in the item's one sequence: the moves, the hand-offs, and also the second person's confirmations and the
 /// reclassification requests and their answers (owner, 9 December 2026, on #641: no separate confirmation or reclassification
-/// table, so the item's state moves only with an event, D25). The disposal kinds come with PR 5a. Stored by name, so a kind added
-/// later changes no column.
+/// table, so the item's state moves only with an event, D25). The last nine carry out a disposition request
+/// (<see cref="EvidenceDisposals"/>). Stored by name, so a kind added later changes no column.
 /// </summary>
 public enum EvidenceCustodyKind
 {
     /// <summary>The officer takes the item in: into a temporary location (a drop locker) or handed to a named custodian.</summary>
     Submitted = 0,
 
-    /// <summary>The intake witness, or the witness of a recount or reseal, confirms in their own session (D5, D4).</summary>
+    /// <summary>The intake witness, or the witness of a recount, a reseal or a destruction, confirms in their own session (D5, D4, D15).</summary>
     WitnessConfirmed = 1,
 
     /// <summary>A custodian who is not the submitter takes the item into a storage location and fixes its values (D4, D5).</summary>
@@ -71,11 +71,38 @@ public enum EvidenceCustodyKind
     /// <summary>A holder of <c>evidence.approve-disposition</c> who did not report it confirms the item missing.</summary>
     MissingConfirmed = 19,
 
-    /// <summary>A custodian puts a missing item, or one reported missing, into a storage location.</summary>
+    /// <summary>A custodian puts a missing item, one reported missing, or one written off, into a storage location.</summary>
     Found = 20,
 
     /// <summary>A custodian sets an earlier event aside, with a reason, possibly with the right from and to (D6).</summary>
     Corrected = 21,
+
+    /// <summary>Custody ends: returned to its owner. Its recipient comes with PR 5b, until when no request asks for it.</summary>
+    ReleasedToOwner = 22,
+
+    /// <summary>Custody ends: destroyed, in the way it records. With a witness named it takes effect on their confirmation (D15).</summary>
+    Destroyed = 23,
+
+    /// <summary>Custody ends: sold, auctioned or donated by the agency.</summary>
+    Sold = 24,
+
+    /// <summary>Custody ends: delivered to the city's or county's designee, who disposes of it.</summary>
+    Delivered = 25,
+
+    /// <summary>Custody ends: forfeited or converted to the agency's use.</summary>
+    Converted = 26,
+
+    /// <summary>Custody ends: to another agency, a court or a laboratory, for good; from storage, or where it already is.</summary>
+    TransferredPermanently = 27,
+
+    /// <summary>Custody ends: the court it was out to kept it, or the laboratory used it up.</summary>
+    KeptByParty = 28,
+
+    /// <summary>Custody ends: a missing item is written off. It can still be <see cref="Found"/>.</summary>
+    WrittenOff = 29,
+
+    /// <summary>The item is kept, with a day to look at it again: no custody ends and nothing moves.</summary>
+    Retained = 30,
 }
 
 /// <summary>
@@ -184,7 +211,7 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
     public bool? OldIsFromPawnshop { get; private set; }
     public bool? NewIsFromPawnshop { get; private set; }
 
-    /// <summary>The second person present who confirms in their own session: at intake (D5), at a recount or reseal (D4).</summary>
+    /// <summary>The second person present who confirms in their own session: at intake (D5), at a recount or reseal (D4), at a destruction (D15).</summary>
     public Guid? WitnessUserId { get; private set; }
     public string? WitnessName { get; private set; }
     public string? WitnessNumber { get; private set; }
@@ -201,8 +228,14 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
     /// <summary>Why: a rejection, a correction, a reclassification, a refusal, a missing report, a late entry. Never in an audit row.</summary>
     public string? Reason { get; private set; }
 
-    /// <summary>The disposition request a disposal carries out (PR 5a). No foreign key until that table exists.</summary>
+    /// <summary>The disposition request this act carries out, on every kind of <see cref="EvidenceDisposals"/> and no other.</summary>
     public Guid? DispositionRequestId { get; private set; }
+
+    /// <summary>For <see cref="EvidenceCustodyKind.Retained"/>, when the kept item is looked at again: a calendar date of the agency.</summary>
+    public DateOnly? ReviewOn { get; private set; }
+
+    /// <summary>For <see cref="EvidenceCustodyKind.Destroyed"/>, how (a value of the agency's <c>EvidenceDestructionMethod</c> picklist).</summary>
+    public string? DestructionMethodCode { get; private set; }
 
     private EvidenceCustodyEvent() { } // EF Core materialization
 
@@ -274,6 +307,9 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
             RefersToEventId = details.RefersToEventId,
             CorrectsEventId = details.CorrectsEventId,
             Reason = times.Reason,
+            DispositionRequestId = details.DispositionRequestId,
+            ReviewOn = details.ReviewOn,
+            DestructionMethodCode = details.DestructionMethodCode,
         };
         row.SetFrom(details.From);
         row.SetTo(details.To);
@@ -373,6 +409,9 @@ internal sealed record EvidenceEventDetails
     public EvidencePerson? Witness { get; init; }
     public Guid? RefersToEventId { get; init; }
     public Guid? CorrectsEventId { get; init; }
+    public Guid? DispositionRequestId { get; init; }
+    public DateOnly? ReviewOn { get; init; }
+    public string? DestructionMethodCode { get; init; }
 }
 
 /// <summary>When an event happened and was recorded, whether that makes it late, and the reason it carries.</summary>
