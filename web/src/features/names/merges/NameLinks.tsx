@@ -42,6 +42,7 @@ import styles from '../names.module.css';
 const moveNeeds: Record<string, { permission: string; what: string }> = {
   ProtectionOrderParty: { permission: Permissions.protectionOrderWrite, what: 'protection orders' },
   WarrantSubject: { permission: Permissions.warrantWrite, what: 'warrants' },
+  FieldContactPerson: { permission: Permissions.fieldContactWrite, what: 'field contacts' },
 };
 
 /** The links an organization's page moves to another organization only (RelinkNameRecordHandler, name.link.organization). */

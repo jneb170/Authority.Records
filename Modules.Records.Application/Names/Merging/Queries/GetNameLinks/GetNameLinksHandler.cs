@@ -8,6 +8,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 
@@ -105,6 +106,23 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             $"Wanted person on warrant {w.RecordNumber} ({w.WarrantNumber})",
             $"/app/warrants/{w.RecordNumber}",
             w.IssuedOn.ToDateTime(TimeOnly.MinValue))));
+
+        // Field contacts (roadmap 1.17, D22): those of the reader's agency they can see, each line by what this person was to it and
+        // nobody else on it (D9). No address until the contact's screen is built (PR 8a). A contact linked to an incident on which
+        // the person has a pseudonym is withheld as a report is, since its own view shows them by it.
+        var onContacts = await _db.FieldContacts
+            .AsNoTracking()
+            .WhereVisibleTo(access)
+            .SelectMany(c => c.Persons, (c, p) => new { p.Id, p.NameId, p.Role, ContactId = c.Id, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes })
+            .Where(x => x.NameId == request.NameId)
+            .ToListAsync(cancellationToken);
+        foreach (var c in onContacts)
+            onReport[c.Id] = (FieldContact.RecordType, c.ContactId);
+        links.AddRange(onContacts.Select(c => new NameLinkDto(
+            NameLinkRecordTypes.FieldContactPerson, c.Id,
+            $"{c.Role} on field contact {c.RecordNumber}",
+            string.Empty,
+            DateTime.SpecifyKind(c.ContactedAtUtc.AddMinutes(c.ContactedAtOffsetMinutes), DateTimeKind.Unspecified))));
 
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
         // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.

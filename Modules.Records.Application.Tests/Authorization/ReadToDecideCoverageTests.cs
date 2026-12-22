@@ -107,6 +107,9 @@ public sealed class ReadToDecideCoverageTests
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
                 + "PseudonymsProtectingAsync's to pseudonym, incident and name ids (roadmap 1.8, D12 b); nothing of them is shown."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList"],
+                "The field contacts linked to an incident whose pseudonyms changed, tracked so that their versions move with it (roadmap "
+                + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
         };
@@ -237,7 +240,7 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms and identifiers of everyone on the incident and its linked records: the juvenile refusal, "
                 + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (7, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (9, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests, a field contact's incidents): where a pseudonym replaces a name; and the field contacts linked to an incident, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),

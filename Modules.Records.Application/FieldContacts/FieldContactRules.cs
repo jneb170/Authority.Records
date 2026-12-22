@@ -71,18 +71,56 @@ internal static class FieldContactRules
         contact.RecordNumber,
         contact.ContactStatus,
         contact.ReviewedAtUtc is not null,
-        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null }
-            && FieldContactReviewModes.GoesToReview(FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview)), contact.Kind),
+        AwaitsReview(contact, settings),
         contact.ContentVersion);
+
+    /// <summary>Submitted, not reviewed, and of the kinds the agency sends to its reviewers (D11).</summary>
+    public static bool AwaitsReview(FieldContact contact, AgencySettings settings) =>
+        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null } && ReviewedKinds(settings).Contains(contact.Kind);
+
+    /// <summary>The kinds whose submitted contacts wait for a reviewer in the agency.</summary>
+    public static IReadOnlyList<FieldContactKind> ReviewedKinds(AgencySettings settings)
+    {
+        var mode = FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview));
+        return Enum.GetValues<FieldContactKind>().Where(kind => FieldContactReviewModes.GoesToReview(mode, kind)).ToList();
+    }
+
+    /// <summary>
+    /// The name records on the contact that the caller is shown. Any other is on it as "someone identified, not shown to you": the
+    /// view says so and gives no id, and a save that sends none back keeps it. The view and the save ask this one question.
+    /// </summary>
+    public static async Task<HashSet<Guid>> ShownNamesAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken)
+    {
+        var held = contact.Persons.Where(l => l.NameId is not null).Select(l => l.NameId!.Value).ToList();
+        return held.Count == 0 || !db.Access.CanReadNames
+            ? []
+            : (await db.Names.AsNoTracking().Where(n => held.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken)).ToHashSet();
+    }
+
+    /// <summary>As <see cref="ShownNamesAsync"/>, for the vehicle records.</summary>
+    public static async Task<HashSet<Guid>> ShownVehiclesAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken)
+    {
+        var held = contact.Vehicles.Where(l => l.VehicleId is not null).Select(l => l.VehicleId!.Value).ToList();
+        return held.Count == 0 || !db.Access.CanReadVehicles
+            ? []
+            : (await db.Vehicles.AsNoTracking().Where(v => held.Contains(v.Id)).Select(v => v.Id).ToListAsync(cancellationToken)).ToHashSet();
+    }
+
+    /// <summary>As <see cref="ShownNamesAsync"/>, for the place: its record when the caller is shown it, otherwise null.</summary>
+    public static async Task<Location?> ShownPlaceAsync(IApplicationDbContext db, Guid? locationId, CancellationToken cancellationToken) =>
+        locationId is { } held && db.Access.CanReadLocations
+            ? await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == held, cancellationToken)
+            : null;
 
     /// <summary>
     /// What the contact keeps of <paramref name="entry"/>. Each person, vehicle and place named anew is one the caller can
     /// find, taken as its record is now; one the contact already holds is kept as it is, with the copy taken then, even when
     /// its record is hidden from the caller. A picklist value already on the contact is accepted though since switched off.
     /// </summary>
+    /// <param name="hiddenNames">Name records on the contact that a victim's pseudonym hides from the caller besides (<see cref="FieldContactPseudonyms"/>).</param>
     public static async Task<FieldContactDetails> ResolveAsync(
         IApplicationDbContext db, ITenantProvider tenant, AgencySettings settings, FieldContactEntry entry, FieldContact? existing,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlySet<Guid>? hiddenNames = null)
     {
         await EnsureListedAsync(db, tenant.GetAgencyId(), entry, existing, cancellationToken);
         return new FieldContactDetails
@@ -95,7 +133,7 @@ internal static class FieldContactRules
             LocationDetail = entry.LocationDetail,
             LegalBasis = entry.LegalBasis,
             Narrative = entry.Narrative,
-            Persons = await PersonsAsync(db, tenant, entry.Persons, existing, cancellationToken),
+            Persons = await PersonsAsync(db, tenant, entry.Persons, existing, hiddenNames, cancellationToken),
             Vehicles = await VehiclesAsync(db, tenant, entry.Vehicles, existing, cancellationToken),
             Actions = entry.Actions,
         };
@@ -145,7 +183,7 @@ internal static class FieldContactRules
         if (entered is null)
         {
             // The place of the contact is shown to whoever reads the location index; a user who does not is never asked for it.
-            return current is { } held && !(db.Access.CanReadLocations && await db.Locations.AnyAsync(l => l.Id == held, cancellationToken))
+            return current is { } held && await ShownPlaceAsync(db, held, cancellationToken) is null
                 ? held
                 : throw FieldContact.Invalid("The place of the contact is required.");
         }
@@ -162,13 +200,12 @@ internal static class FieldContactRules
     /// </summary>
     private static async Task<IReadOnlyList<FieldContactPersonInput>> PersonsAsync(
         IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactPersonEntry> entries, FieldContact? existing,
-        CancellationToken cancellationToken)
+        IReadOnlySet<Guid>? hidden, CancellationToken cancellationToken)
     {
         var lines = existing?.Persons ?? [];
-        var held = lines.Where(l => l.NameId is not null).Select(l => l.NameId!.Value).ToList();
-        var shown = held.Count == 0 || !db.Access.CanReadNames
-            ? []
-            : (await db.Names.AsNoTracking().Where(n => held.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var shown = existing is null ? [] : await ShownNamesAsync(db, existing, cancellationToken);
+        if (hidden is not null)
+            shown.ExceptWith(hidden);
         var claimed = entries.Where(e => e.LineId is not null).Select(e => e.LineId!.Value).ToHashSet();
 
         FieldContactPerson? Unclaimed(Guid nameId) => lines.FirstOrDefault(l => l.NameId == nameId && !claimed.Contains(l.Id));
@@ -232,10 +269,7 @@ internal static class FieldContactRules
         CancellationToken cancellationToken)
     {
         var lines = existing?.Vehicles ?? [];
-        var held = lines.Where(l => l.VehicleId is not null).Select(l => l.VehicleId!.Value).ToList();
-        var shown = held.Count == 0 || !db.Access.CanReadVehicles
-            ? []
-            : (await db.Vehicles.AsNoTracking().Where(v => held.Contains(v.Id)).Select(v => v.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var shown = existing is null ? [] : await ShownVehiclesAsync(db, existing, cancellationToken);
         var claimed = entries.Where(e => e.LineId is not null).Select(e => e.LineId!.Value).ToHashSet();
 
         var vehicles = new List<FieldContactVehicleInput>();

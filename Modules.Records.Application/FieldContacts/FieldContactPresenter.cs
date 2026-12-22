@@ -1,0 +1,289 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
+
+namespace Modules.Records.Application.FieldContacts;
+
+/// <summary>
+/// Turns contacts the caller may see into what they are shown (roadmap 1.17): everyone on a contact only in its own view, one
+/// person in every row (D9), records of the other indices and the linked reports only as the caller may see those, and a
+/// pseudonym victim of a linked incident by the pseudonym (<see cref="FieldContactPseudonyms"/>).
+/// </summary>
+public sealed class FieldContactPresenter(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users)
+{
+    /// <summary>The contact's own view.</summary>
+    /// <param name="contact">One the caller may see, read with everything on it.</param>
+    internal async Task<FieldContactDto> ViewAsync(FieldContact contact, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAsync(db, contact.AgencyId, cancellationToken);
+        var screen = await FieldContactPseudonyms.ForAsync(db, currentUser, contact, cancellationToken);
+        var names = await FieldContactRules.ShownNamesAsync(db, contact, cancellationToken);
+        var vehicles = await FieldContactRules.ShownVehiclesAsync(db, contact, cancellationToken);
+        var place = await FieldContactRules.ShownPlaceAsync(db, contact.LocationId, cancellationToken);
+        var officers = await OfficersOfRecordReader.ForFieldContactsAsync(db, [contact.Id], cancellationToken);
+        var labels = await LabelsAsync(contact.Persons.Where(p => p.Snapshot is not null)
+            .SelectMany(p => GetReportPersonsHandler.SnapshotPicklistIds(p.Snapshot!))
+            .Concat(contact.Actions.Select(a => a.ActionId))
+            .Concat(contact.ReasonId is { } reason ? [reason] : []), cancellationToken);
+        var userNames = await users.GetNamesInJurisdictionAsync(
+            new[] { contact.CreatedBy, contact.SubmittedByUserId, contact.ReviewedByUserId, contact.DeletedBy }.OfType<Guid>().Distinct().ToList(),
+            contact.JurisdictionId, cancellationToken);
+        string? UserName(Guid? id) => id is { } user ? userNames.GetValueOrDefault(user) : null;
+
+        var detail = screen.Text(contact.LocationDetail);
+        var basis = screen.Text(contact.LegalBasis);
+        var narrative = screen.Text(contact.Narrative);
+        var contactedAt = ContactedAt(contact.ContactedAtUtc, contact.ContactedAtOffsetMinutes);
+        return new FieldContactDto
+        {
+            Id = contact.Id,
+            RecordNumber = contact.RecordNumber,
+            Kind = contact.Kind,
+            Status = contact.ContactStatus,
+            IsReviewed = contact.ReviewedAtUtc is not null,
+            AwaitsReview = FieldContactRules.AwaitsReview(contact, settings),
+            ReasonId = contact.ReasonId,
+            Reason = Label(labels, contact.ReasonId),
+            ContactedAt = contactedAt,
+            EndedAt = contact.EndedAtUtc is { } ended ? EndedAt(ended, contact) : null,
+            TimeZoneId = contact.TimeZoneId,
+            LocationId = place?.Id,
+            LocationHidden = contact.LocationId is not null && place is null,
+            Place = LocationAddressText.Format(place),
+            LocationDetail = detail,
+            LegalBasis = basis,
+            Narrative = narrative,
+            TextWithheld = detail != contact.LocationDetail || basis != contact.LegalBasis || narrative != contact.Narrative,
+            Persons = contact.Persons.OrderBy(p => p.Sequence)
+                .Select(p => PersonOf(p, contact, names, labels, screen, DateOnly.FromDateTime(contactedAt.DateTime))).ToList(),
+            Vehicles = await VehiclesOfAsync(contact, vehicles, screen, cancellationToken),
+            Actions = contact.Actions.OrderBy(a => a.Sequence).Select(a =>
+            {
+                var item = labels.GetValueOrDefault(a.ActionId);
+                var shown = screen.Text(a.Basis);
+                return new FieldContactActionDto(a.ActionId, item.Value ?? string.Empty, item.Label ?? string.Empty, shown, shown != a.Basis);
+            }).ToList(),
+            Officers = officers.GetValueOrDefault(contact.Id) ?? [],
+            Links = await LinksOfAsync(contact, cancellationToken),
+            SubmittedAtUtc = contact.SubmittedAtUtc,
+            SubmittedBy = UserName(contact.SubmittedByUserId),
+            ReviewedAtUtc = contact.ReviewedAtUtc,
+            ReviewedBy = UserName(contact.ReviewedByUserId),
+            ReturnReason = screen.Text(contact.ReturnReason),
+            OwningUnitId = contact.OwningUnitId,
+            CreatedAtUtc = contact.CreatedAt,
+            CreatedBy = UserName(contact.CreatedBy),
+            IsDeleted = contact.IsDeleted,
+            DeletedAtUtc = contact.DeletedAtUtc,
+            DeletedBy = UserName(contact.DeletedBy),
+            DeleteReason = screen.Text(contact.DeleteReason),
+            IsLocked = contact.IsLocked,
+            LockedByUserId = contact.IsLocked ? contact.LockedByUserId : null,
+            Version = contact.ContentVersion,
+            Steps = await StepsAsync(contact, settings, cancellationToken),
+        };
+    }
+
+    private async Task<FieldContactStepsDto> StepsAsync(FieldContact contact, AgencySettings settings, CancellationToken cancellationToken)
+    {
+        var authority = await FieldContactAuthority.OfAsync(db, currentUser, tenant.GetUserId(), contact, cancellationToken);
+        Task<bool> Holds(string permission) =>
+            RecordScopeCheck.HoldsForAsync(db, currentUser, permission, RecordTarget.FieldContact(contact.Id), cancellationToken);
+        return authority.Steps(settings, await Holds(Permissions.FieldContactWrite), await Holds(Permissions.FieldContactDelete));
+    }
+
+    private FieldContactPersonDto PersonOf(
+        FieldContactPerson person, FieldContact contact, HashSet<Guid> shownNames,
+        Dictionary<Guid, (string? Value, string? Label)> labels, ScreenSubstitution screen, DateOnly on)
+    {
+        var shown = FieldContactPseudonyms.ShownAs(screen, person);
+        var hide = shown is { Hide: true };
+        var nameId = !hide && person.NameId is { } id && shownNames.Contains(id) ? id : (Guid?)null;
+        var description = screen.Text(person.DescriptionAtTime);
+        var copy = person.Snapshot is { } s
+            // The copy is the contact's own, for whoever reads the contact; the index's record number only where the record is shown.
+            ? GetReportPersonsHandler.ToDto(s, i => Label(labels, i), nameId is not null, hiddenRecordNumber: null)
+            : null;
+        var vehicle = person.InVehicleLineId is { } line ? contact.Vehicles.FirstOrDefault(v => v.Id == line)?.Sequence : null;
+        return new FieldContactPersonDto
+        {
+            LineId = person.Id,
+            Role = person.Role,
+            NameId = nameId,
+            NameHidden = person.NameId is not null && nameId is null,
+            Snapshot = GetReportPersonsHandler.Screen(copy, screen, shown),
+            Age = PersonAge.On(person.Snapshot?.DateOfBirth, on.ToDateTime(TimeOnly.MinValue)),
+            EstimatedAgeLow = person.EstimatedAgeLow,
+            EstimatedAgeHigh = person.EstimatedAgeHigh,
+            DescriptionAtTime = description,
+            DescriptionWithheld = description != person.DescriptionAtTime,
+            VehicleNumber = vehicle,
+            Pseudonym = shown?.Pseudonym,
+            NameWithheld = hide,
+        };
+    }
+
+    private async Task<IReadOnlyList<FieldContactVehicleDto>> VehiclesOfAsync(
+        FieldContact contact, HashSet<Guid> shownVehicles, ScreenSubstitution screen, CancellationToken cancellationToken)
+    {
+        // The copy is of the vehicle index, so it goes with that index's permission, as a report's vehicles do; the plate and the
+        // description are what the officer saw.
+        var copies = db.Access.CanReadVehicles ? contact.Vehicles.Where(v => v.Snapshot is not null).Select(v => v.Snapshot!).ToList() : [];
+        var label = await VehicleRules.LabelsAsync(db, contact.AgencyId, copies.SelectMany(c => new (string, string?)[]
+        {
+            (PicklistTypes.VehicleMake, c.MakeCode), (PicklistTypes.VehicleStyle, c.StyleCode), (PicklistTypes.VehicleColor, c.PrimaryColorCode),
+            (PicklistTypes.VehicleColor, c.SecondaryColorCode), (PicklistTypes.VehicleType, c.VehicleTypeCode),
+        }), cancellationToken);
+        return contact.Vehicles.OrderBy(v => v.Sequence).Select(v =>
+        {
+            var vehicleId = v.VehicleId is { } id && shownVehicles.Contains(id) ? id : (Guid?)null;
+            var description = screen.Text(v.Description);
+            return new FieldContactVehicleDto
+            {
+                LineId = v.Id,
+                VehicleId = vehicleId,
+                VehicleHidden = v.VehicleId is not null && vehicleId is null,
+                PlateNumber = v.PlateNumber,
+                PlateStateCode = v.PlateStateCode,
+                Description = description,
+                DescriptionWithheld = description != v.Description,
+                Snapshot = v.Snapshot is { } c && db.Access.CanReadVehicles
+                    ? new FieldContactVehicleCopyDto(
+                        c.Vin, c.ModelYear, label(PicklistTypes.VehicleMake, c.MakeCode) ?? c.MakeCode, c.Model ?? c.ModelCode,
+                        label(PicklistTypes.VehicleStyle, c.StyleCode) ?? c.StyleCode,
+                        label(PicklistTypes.VehicleColor, c.PrimaryColorCode) ?? c.PrimaryColorCode,
+                        label(PicklistTypes.VehicleColor, c.SecondaryColorCode) ?? c.SecondaryColorCode,
+                        label(PicklistTypes.VehicleType, c.VehicleTypeCode) ?? c.VehicleTypeCode,
+                        c.OwnerAppliedNumberAsMarked, c.Features, vehicleId is null ? null : c.SourceRecordNumber, c.CopiedAtUtc)
+                    : null,
+            };
+        }).ToList();
+    }
+
+    /// <summary>
+    /// The ties to records the caller can see (D8), or could were they not deleted: such a tie is theirs to take away, so it is
+    /// there, with the record's number only for those who may see that type's deleted records (1.3 D30).
+    /// </summary>
+    private async Task<IReadOnlyList<FieldContactLinkDto>> LinksOfAsync(FieldContact contact, CancellationToken cancellationToken)
+    {
+        if (contact.Links.Count == 0)
+            return [];
+        List<Guid> Of(string type) => contact.Links.Where(l => l.RecordType == type).Select(l => l.RecordId).ToList();
+        var (incidents, arrests, citations) =
+            (Of(InvolvementOwnerTypes.Incident), Of(InvolvementOwnerTypes.Arrest), Of(InvolvementOwnerTypes.Citation));
+        var found = new Dictionary<(string, Guid), (long RecordNumber, string Number, bool IsDeleted)>();
+        if (incidents.Count > 0)
+            foreach (var r in await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(db.Access).Where(i => incidents.Contains(i.Id))
+                         .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum, i.IsDeleted }).ToListAsync(cancellationToken))
+                found[(InvolvementOwnerTypes.Incident, r.Id)] = (r.RecordNumber, r.IncidentNum, r.IsDeleted);
+        if (arrests.Count > 0)
+            foreach (var r in await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(db.Access).Where(a => arrests.Contains(a.Id))
+                         .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum, a.IsDeleted }).ToListAsync(cancellationToken))
+                found[(InvolvementOwnerTypes.Arrest, r.Id)] = (r.RecordNumber, r.ArrestNum, r.IsDeleted);
+        if (citations.Count > 0)
+            foreach (var r in await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(db.Access).Where(c => citations.Contains(c.Id))
+                         .Select(c => new { c.Id, c.RecordNumber, c.CitationNum, c.IsDeleted }).ToListAsync(cancellationToken))
+                found[(InvolvementOwnerTypes.Citation, r.Id)] = (r.RecordNumber, r.CitationNum, r.IsDeleted);
+
+        return contact.Links.Where(l => found.ContainsKey((l.RecordType, l.RecordId))).OrderBy(l => l.LinkedAtUtc).Select(l =>
+        {
+            var record = found[(l.RecordType, l.RecordId)];
+            var numbered = !record.IsDeleted || db.Access.CanSeeDeletedOwner(l.RecordType);
+            return new FieldContactLinkDto(l.RecordType, l.RecordId, numbered ? record.RecordNumber : null, numbered ? record.Number : null,
+                record.IsDeleted, l.LinkedAtUtc);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// The rows of a list, in its order, one person on each (D9): the first on the contact, by the copy the contact keeps.
+    /// </summary>
+    /// <param name="rows">Rows the caller may see (<c>WhereVisibleTo</c>).</param>
+    internal async Task<IReadOnlyList<FieldContactListItemDto>> RowsAsync(IReadOnlyList<FieldContactReadModel> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+            return [];
+        var ids = rows.Select(r => r.Id).ToList();
+        var access = db.Access;
+        var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
+        var reviewed = FieldContactRules.ReviewedKinds(settings).Select(k => k.ToString()).ToHashSet(StringComparer.Ordinal);
+        var labels = await LabelsAsync(rows.Select(r => r.ReasonId).OfType<Guid>(), cancellationToken);
+        var officers = await OfficersOfRecordReader.ForFieldContactsAsync(db, ids, cancellationToken);
+
+        // Through the contact's own filters again, deleted ones included for those who list them. A two-argument SelectMany
+        // keeps the queries free of APPLY, which SQLite can't run.
+        var contacts = db.FieldContacts.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            .Where(c => ids.Contains(c.Id));
+        var first = await contacts.SelectMany(c => c.Persons, (c, p) => p).Where(p => p.Sequence == 1)
+            .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
+        var incidents = (await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
+                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken))
+            .ToLookup(l => l.FieldContactId, l => (Guid?)l.RecordId);
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.SelectMany(i => i), cancellationToken);
+
+        var placeIds = rows.Select(r => r.LocationId).OfType<Guid>().Distinct().ToList();
+        var places = placeIds.Count == 0 || !access.CanReadLocations
+            ? []
+            : await db.Locations.AsNoTracking().Where(l => placeIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
+
+        return rows.Select(r => new FieldContactListItemDto
+        {
+            Id = r.Id,
+            RecordNumber = r.RecordNumber,
+            Kind = Enum.Parse<FieldContactKind>(r.Kind),
+            ReasonId = r.ReasonId,
+            Reason = Label(labels, r.ReasonId),
+            Status = Enum.Parse<FieldContactStatus>(r.ContactStatus),
+            IsReviewed = r.ReviewedAtUtc is not null,
+            AwaitsReview = !r.IsDeleted && r.ContactStatus == nameof(FieldContactStatus.Submitted) && r.ReviewedAtUtc is null && reviewed.Contains(r.Kind),
+            ContactedAt = ContactedAt(r.ContactedAtUtc, r.ContactedAtOffsetMinutes),
+            Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place)) : null,
+            Person = first.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents[r.Id])) : null,
+            Officer = officers.GetValueOrDefault(r.Id)?.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting)?.Name,
+            SubmittedAtUtc = r.SubmittedAtUtc,
+            IsDeleted = r.IsDeleted,
+            IsLocked = r.IsLocked,
+            LockedByUserId = r.LockedByUserId,
+        }).ToList();
+    }
+
+    private static FieldContactRowPersonDto RowPerson(FieldContactPerson person, ScreenSubstitution screen)
+    {
+        var shown = FieldContactPseudonyms.ShownAs(screen, person);
+        var name = shown is { Hide: true } ? shown.NameCell
+            : person.Snapshot is { } copy ? GetReportPersonsHandler.DisplayName(copy.NameType, copy.LastOrBusinessName, copy.FirstName, copy.MiddleName)
+            : null;
+        return new FieldContactRowPersonDto(person.Role, name, shown?.Pseudonym, shown is { Hide: true });
+    }
+
+    private async Task<Dictionary<Guid, (string? Value, string? Label)>> LabelsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Distinct().ToList();
+        return wanted.Count == 0
+            ? []
+            : (await db.PicklistItems.AsNoTracking().Where(p => wanted.Contains(p.Id)).Select(p => new { p.Id, p.Value, p.Label })
+                .ToListAsync(cancellationToken)).ToDictionary(p => p.Id, p => ((string?)p.Value, (string?)p.Label));
+    }
+
+    private static string? Label(Dictionary<Guid, (string? Value, string? Label)> labels, Guid? id) =>
+        id is { } item ? labels.GetValueOrDefault(item).Label : null;
+
+    private static DateTimeOffset ContactedAt(DateTime utc, short offsetMinutes) =>
+        new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToOffset(TimeSpan.FromMinutes(offsetMinutes));
+
+    /// <summary>The end in the contact's zone; its offset can differ from the beginning's when the clocks changed between.</summary>
+    private static DateTimeOffset EndedAt(DateTime utc, FieldContact contact) => ContactedAt(utc,
+        AgencyTimeZone.TryFind(contact.TimeZoneId, out var zone) ? AgencyLocalTime.FromUtc(utc, zone).OffsetMinutes : contact.ContactedAtOffsetMinutes);
+}

@@ -6,19 +6,21 @@ using Microsoft.AspNetCore.Mvc;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Officers;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// Field contacts (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>, D24) over HTTP. PR 4a's routes: enter,
-/// correct under the record lock, submit, review and return, link, delete and restore, the lock steps, and what a form offers.
-/// The view, the list and the review queue come with PR 4b. Each endpoint sends the application's own request, so
+/// Field contacts (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>, D24) over HTTP. Enter, read,
+/// list, correct under the record lock, submit, review and return, link, delete and restore, the lock steps, what a form offers,
+/// and the contacts linked to an incident, arrest or citation. Each endpoint sends the application's own request, so
 /// permissions, whose contact it is to change, validation, the demo quota, the audit and lock ownership are the server's.
 /// </summary>
 /// <remarks>
@@ -26,13 +28,33 @@ namespace Modules.Records.UI.Api;
 /// caller are a 404 on every route. A contact the caller may see but not change now is a 403 that says whose it is to change.
 /// With the module switched off its permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
 /// <para>Nothing a contact says about a person travels in a URL. A change answers where the contact stands
-/// (<see cref="FieldContactSavedDto"/>), not what it says.</para>
+/// (<see cref="FieldContactSavedDto"/>), not what it says. Only the contact's own view names everyone on it; a row names one
+/// person (D9).</para>
 /// </remarks>
 public static class FieldContactApiEndpoints
 {
+    private const string GetRouteName = "GetFieldContact";
+
     public static RouteGroupBuilder MapFieldContactApi(this RouteGroupBuilder api)
     {
         var contacts = api.MapGroup("/field-contacts").WithTags("Field contacts");
+
+        contacts.MapGet("/", ListAsync).Produces<PagedResult<FieldContactListItemDto>>()
+            .WithSummary("The agency's field contacts you can see, a page at a time, newest first")
+            .WithDescription("Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for "
+                + "someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. "
+                + "awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them.");
+        contacts.MapGet("/review-queue", ReviewQueueAsync).Produces<PagedResult<FieldContactListItemDto>>()
+            .WithSummary("The field contacts waiting for you to review, the longest waiting first")
+            .WithDescription("Needs fieldcontact.review. Your own contacts, and those you submitted, wait for another reviewer and are not here, "
+                + "unless the agency lets authors approve their own reports.");
+        contacts.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<FieldContactDto>()
+            .WithSummary("One field contact, with everyone and everything on it")
+            .WithDescription("Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not "
+                + "see: send the line back without its id and it is kept. links holds only the records you can see. steps says what you may "
+                + "do with the contact as it stands.");
+        contacts.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<FieldContactDto>()
+            .WithSummary("One field contact by its record number");
 
         contacts.MapGet("/options", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOptionsQuery(), ct))
             .Produces<FieldContactOptionsDto>()
@@ -46,7 +68,7 @@ public static class FieldContactApiEndpoints
                 + "named as present. You may always name yourself. Needs fieldcontact.write.");
 
         contacts.MapPost("/", CreateAsync).Produces<FieldContactSavedDto>(StatusCodes.Status201Created)
-            .WithSummary("Enter a field contact as a draft (201 with its id, record number and version)")
+            .WithSummary("Enter a field contact as a draft (201 with its id, record number, version and address)")
             .WithDescription("Needs fieldcontact.write. You are its reporting officer; officers may name the others present. A person, a vehicle and "
                 + "the place are records you can find (a 422 when one is not there), or for a person or vehicle a description. A draft may "
                 + "lack its legal basis, and a stop its reason, which submitting it asks for.");
@@ -114,6 +136,20 @@ public static class FieldContactApiEndpoints
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you could take the lock were it free. "
                 + "expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409.");
 
+        // The contacts linked to a report (D22), beside the report's other parts.
+        foreach (var (path, recordType, read) in new[]
+                 {
+                     ("incidents", InvolvementOwnerTypes.Incident, "incident.read"),
+                     ("arrests", InvolvementOwnerTypes.Arrest, "arrest.read"),
+                     ("citations", InvolvementOwnerTypes.Citation, "citation.read"),
+                 })
+            api.MapGet($"/{path}/{{id:guid}}/field-contacts", (Guid id, ISender sender, CancellationToken ct) =>
+                    sender.Send(new GetFieldContactsOnRecordQuery(recordType, id), ct))
+                .WithTags("Field contacts")
+                .Produces<IReadOnlyList<FieldContactListItemDto>>()
+                .WithSummary($"The field contacts linked to this {recordType.ToLowerInvariant()} that you can see, newest first")
+                .WithDescription($"Needs fieldcontact.read and {read}. A contact you may not see is left out.");
+
         return contacts;
     }
 
@@ -129,12 +165,30 @@ public static class FieldContactApiEndpoints
     internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.FieldContact, id, async ct =>
         await sender.Send(new GetFieldContactLockQuery(id), ct) is { } state ? new LockState(state.IsLocked, state.LockedByUserId) : null);
 
-    private static async Task<IResult> CreateAsync(CreateFieldContactRequest request, ISender sender, CancellationToken ct)
+    private static Task<PagedResult<FieldContactListItemDto>> ListAsync(
+        [AsParameters] FieldContactListParameters p, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetFieldContactsPageQuery(
+            p.Kind, p.ReasonId, p.Status, p.AwaitingReview ?? false, p.ReportingOfficerUserId, p.From, p.To, p.Deleted ?? false,
+            p.PageNumber ?? 1, p.PageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static Task<PagedResult<FieldContactListItemDto>> ReviewQueueAsync(int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetFieldContactReviewQueueQuery(pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetFieldContactByIdQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();
+
+    private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetFieldContactByRecordNumberQuery(recordNumber), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();
+
+    private static IResult NotFound() => ApiProblems.NotFound("field contact", "agency");
+
+    private static async Task<IResult> CreateAsync(
+        CreateFieldContactRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
         try
         {
-            // No route reads a contact yet (PR 4b), so the answer gives no address.
-            return TypedResults.Created((string?)null, await sender.Send(request.ToCommand(), ct));
+            var saved = await sender.Send(request.ToCommand(), ct);
+            return TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = saved.Id }), saved);
         }
         catch (InvalidOperationException ex) when (ApiProblems.ForReferencedRecord(ex) is { } referenced)
         {
@@ -198,3 +252,24 @@ public static class FieldContactApiEndpoints
         }
     }
 }
+
+/// <summary>The field contact list's filters, all optional.</summary>
+/// <param name="Kind">One or more kinds.</param>
+/// <param name="ReasonId">An item of the agency's <c>FieldContactReason</c> list.</param>
+/// <param name="AwaitingReview">Submitted contacts the agency's settings send to a reviewer, not reviewed yet.</param>
+/// <param name="From">On or after this day, in the agency's time zone.</param>
+/// <param name="To">On or before this day.</param>
+/// <param name="Deleted">Deleted contacts in place of the others, for those who may see them.</param>
+/// <param name="PageNumber">From 1.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record FieldContactListParameters(
+    FieldContactKind[]? Kind = null,
+    Guid? ReasonId = null,
+    FieldContactStatus? Status = null,
+    bool? AwaitingReview = null,
+    Guid? ReportingOfficerUserId = null,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    bool? Deleted = null,
+    int? PageNumber = null,
+    int? PageSize = null);

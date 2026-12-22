@@ -69,15 +69,15 @@ public static class NibrsDueReports
     /// </summary>
     public static IQueryable<Incident> DatedBetween(this IQueryable<Incident> query, DateOnly from, DateOnly to, TimeZoneInfo zone, int marginDays = 0)
     {
-        var fromUtc = DayStartUtc(from.AddDays(-marginDays), zone);
-        var toUtc = DayStartUtc(to.AddDays(1 + marginDays), zone);
+        var fromUtc = AgencyTimeZone.DayStartUtc(from.AddDays(-marginDays), zone);
+        var toUtc = AgencyTimeZone.DayStartUtc(to.AddDays(1 + marginDays), zone);
         return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) >= fromUtc && (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < toUtc);
     }
 
     /// <summary>Incidents whose DE 3 may fall before <paramref name="before"/>, read as <see cref="DatedBetween"/> reads.</summary>
     public static IQueryable<Incident> DatedBefore(this IQueryable<Incident> query, DateOnly before, TimeZoneInfo zone)
     {
-        var beforeUtc = DayStartUtc(before, zone);
+        var beforeUtc = AgencyTimeZone.DayStartUtc(before, zone);
         return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < beforeUtc);
     }
 
@@ -287,19 +287,6 @@ public static class NibrsDueReports
     public static bool RecoversIn(INibrsReport? report, DateOnly from, DateOnly to) =>
         report is NibrsIncidentReport incident
         && incident.Property.Any(p => p.Descriptions.Any(d => d.DateRecovered is { } r && r >= from && r <= to));
-
-    /// <summary>The agency's day <paramref name="day"/> begins at this UTC instant; a midnight the clocks skip reads as the hour after.</summary>
-    public static DateTime DayStartUtc(DateOnly day, TimeZoneInfo zone)
-    {
-        var local = DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
-        for (var hour = 0; hour < 3; hour++)
-        {
-            var candidate = local.AddHours(hour);
-            if (!zone.IsInvalidTime(candidate))
-                return TimeZoneInfo.ConvertTimeToUtc(candidate, zone);
-        }
-        return DateTime.SpecifyKind(local, DateTimeKind.Utc);
-    }
 }
 
 /// <summary>A source's latest item in a submission sent to the state.</summary>
