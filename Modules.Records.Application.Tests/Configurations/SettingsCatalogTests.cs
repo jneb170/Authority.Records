@@ -803,6 +803,11 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
         { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, null }, { ConfigurationKeys.DigitalEvidenceLinkTemplates, "none" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, " BodyWornCamera = HTTPS://video.example.gov/v/{id} | InCarVideo=https://car.example.gov/?clip={id} " },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=http://video.example.gov/v/{id}" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=https://{id}.example.gov/" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=https://a.example.gov/{id}|bodyworncamera=https://b.example.gov/{id}" },
         // Field contacts (roadmap 1.17): every reader goes through the domain's FieldContactSettings.
         { ConfigurationKeys.FieldContactBasisRequiredKinds, null }, { ConfigurationKeys.FieldContactBasisRequiredKinds, " consensual " },
         { ConfigurationKeys.FieldContactBasisRequiredKinds, "None" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "Observation,Interview" },
@@ -882,6 +887,8 @@ public sealed class SettingsCatalogTests
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
                 Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.DigitalEvidenceLinkTemplates:
+                Assert.Equal(DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.FieldContactBasisRequiredKinds:
                 Assert.Equal(string.Join(",", FieldContactSettings.BasisRequiredKinds.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.FieldContactJuvenileRestrictionRoles:

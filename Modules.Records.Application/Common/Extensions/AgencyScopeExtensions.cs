@@ -316,6 +316,15 @@ internal static class AgencyScopeExtensions
             : query.Where(x => x.AgencyId == access.AgencyId && x.OwnerType == InvolvementOwnerTypes.Incident);
 
     /// <summary>
+    /// The active agency's digital evidence references on incidents, for users who can read incidents (roadmap 1.11, D22). Whether
+    /// this user sees the incident itself (its restrictions, its scope) is the caller's to ask, as for a pseudonym.
+    /// </summary>
+    public static IQueryable<DigitalEvidenceReference> WhereVisibleTo(this IQueryable<DigitalEvidenceReference> query, RecordAccess access)
+        => !access.CanReadIncidents || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
     /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
     /// names people a court has ordered the agency to forget or to shield, so no other permission opens it.
     /// </summary>

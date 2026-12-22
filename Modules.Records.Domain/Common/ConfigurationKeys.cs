@@ -398,6 +398,13 @@ public static class ConfigurationKeys
     /// </summary>
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
+    /// <summary>
+    /// Where the systems of digital evidence show a recording (roadmap 1.11, D22): an https address with <c>{id}</c> for the
+    /// recording's id, for each value of the agency's <c>DigitalEvidenceSystem</c> picklist, as <c>System=Address</c> pairs
+    /// separated by <c>|</c>, or <c>None</c> (<c>DigitalEvidenceLinks</c>). Default <c>None</c>: ids are shown without a link.
+    /// </summary>
+    public const string DigitalEvidenceLinkTemplates = "DigitalEvidenceLinkTemplates";
+
     // ---- Field contacts (roadmap 1.17, Documents/specs/1.17-field-interviews.md, "Settings") ----
 
     /// <summary>
