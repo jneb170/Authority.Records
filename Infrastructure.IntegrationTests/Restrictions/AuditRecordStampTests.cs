@@ -292,13 +292,34 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             involvementId = await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == incidentId).Select(i => i.Id).SingleAsync();
         }
 
+        // A field contact (roadmap 1.17), saved directly: no request writes one before 1.17 PR 4a.
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]), UserA,
+            TestFieldContacts.Unidentified(30, 40));
+        await using (var db = CreateDb())
+        {
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+
         // Rows that name only the part, and rows whose payload names the report in either letter case, past an owner that
         // is not a report, or not at all.
         AuditLogReadModel Row(string recordType, Guid aggregateId, string payload) => AuditLogReadModel.Create(
             Guid.NewGuid(), Guid.NewGuid(), "Test", "Information", DateTime.UtcNow, JurisdictionId, aggregateId, 0, recordType, "Tested",
             UserA, "A row.", payload, agencyId: AgencyA);
+        AuditLogReadModel ByNumber(string recordType, long number, Guid agencyId) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = nameof(AuditKind.View), ActionType = nameof(AuditKind.View), EventType = "AuditRecordStampTests",
+            Outcome = AuditOutcomes.NotFound, Severity = "Information", OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = JurisdictionId, AgencyId = agencyId, Source = AuditSources.Web, Message = "Looked one up.",
+            Payload = "{}", Subjects = [AuditSubject.ByNumber(recordType, number)],
+        }, userDisplayName: null);
         var rows = new Dictionary<string, (AuditLogReadModel Row, Guid? Expected)>
         {
+            ["contact row"] = (Row("FieldContact", contact.Id, "{}"), contact.Id),
+            ["fieldContactId"] = (Row("Name", nameId, $$"""{"OwnerType":"Name","OwnerId":"{{nameId}}","fieldContactId":"{{contact.Id}}"}"""), contact.Id),
+            ["contact number"] = (ByNumber("FieldContact", contact.RecordNumber, AgencyA), contact.Id),
+            ["contact number, another agency"] = (ByNumber("FieldContact", contact.RecordNumber, AgencyB), null),
+            ["contact number, another type"] = (ByNumber("Citation", contact.RecordNumber, AgencyA), null),
             ["case"] = (Row("Case", caseId, "{}"), incidentId),
             ["person"] = (Row("Involvement", involvementId, "{}"), incidentId),
             ["narrative"] = (Row("Narrative", narrativeId, "{}"), incidentId),

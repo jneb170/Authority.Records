@@ -289,6 +289,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
         public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;
         public DbSet<CitationReadModel> CitationReadModels { get; set; } = null!;
+        public DbSet<FieldContactReadModel> FieldContactReadModels { get; set; } = null!;
         public DbSet<NameReadModel> NameReadModels { get; set; } = null!;
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
         public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;

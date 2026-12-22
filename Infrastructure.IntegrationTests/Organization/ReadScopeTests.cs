@@ -13,6 +13,7 @@ using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -352,6 +353,45 @@ public sealed class ReadScopeTests : OrganizationHarness
         await Send(new OpenIncidentCommand(incidentId));
         await using var db = CreateDb();
         return await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+    }
+
+    /// <summary>Roadmap 1.17 PR 3: a contact's read is scoped as a report's is.</summary>
+    [Theory]
+    [InlineData(PermissionScope.Agency, true, true, true, true)]
+    [InlineData(PermissionScope.Division, true, true, false, true)]
+    [InlineData(PermissionScope.Unit, true, false, false, true)]
+    [InlineData(PermissionScope.Assigned, true, false, false, false)]
+    [InlineData(PermissionScope.Own, true, false, false, false)]
+    public async Task Each_scope_covers_field_contacts_as_it_covers_reports(
+        PermissionScope scope, bool own, bool sameDivision, bool otherDivision, bool unowned)
+    {
+        await LayoutAsync();
+        await UnitsOnAsync();
+        var byA = await ContactByAsync(OfficerA);
+        var byA2 = await ContactByAsync(OfficerA2);
+        var byA3 = await ContactByAsync(OfficerA3);
+        var noUnit = await ContactByAsync(SupervisorA, RoleNames.Supervisor);
+        await OfficerReadsAtAsync(scope, Permissions.FieldContactRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await using var db = CreateDb();
+        var expected = new[] { (byA, own), (byA2, sameDivision), (byA3, otherDivision), (noUnit, unowned) }.Where(c => c.Item2).Select(c => c.Item1).Order();
+        Assert.Equal(expected, (await db.FieldContacts.Select(c => c.Id).ToListAsync()).Order());
+        Assert.Equal(expected, (await db.FieldContactReadModels.WhereVisibleTo(db.Access).Select(c => c.Id).ToListAsync()).Order());
+    }
+
+    private async Task<Guid> ContactByAsync(Guid author, string role = RoleNames.Officer)
+    {
+        ActAs(author, AgencyA, role);
+        await using var db = CreateDb();
+        var place = new Location(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin", streetNumber: "100");
+        db.Locations.Add(place);
+        await db.SaveChangesAsync();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place.Id, author, TestFieldContacts.Unidentified(30, 40));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        AsAdminA();
+        return contact.Id;
     }
 
     private async Task<Guid> ArrestByAsync(Guid author)

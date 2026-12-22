@@ -43,13 +43,18 @@ public sealed class FieldContactPermissionDefaultsTests
         Assert.DoesNotContain(FieldContact, RolePermissions.RestrictedAccess.Contains);
     }
 
+    /// <summary>
+    /// Contacts are restrictable since PR 3, so an agency can narrow who reads and works on them as it can for a report; every
+    /// role holds them agency-wide until it does (A13). Managing them is agency-wide only: a retention schedule is the agency's.
+    /// </summary>
     [Fact]
-    public void Each_is_held_agency_wide_only()
-        => Assert.All(FieldContact, p =>
-        {
-            Assert.Equal([PermissionScope.Agency], PermissionScopes.AllowedFor(p));
-            Assert.All(RolePermissions.RolesWith(p), role => Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(role, p)));
-        });
+    public void Each_is_given_agency_wide_and_can_be_narrowed_except_managing_them()
+    {
+        Assert.All(FieldContact, p => Assert.All(RolePermissions.RolesWith(p), role => Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(role, p))));
+        Assert.All(FieldContact.Where(p => p != Manage), p => Assert.Equal(PermissionScopes.AllowedFor(Permissions.CitationRead).Order(), PermissionScopes.AllowedFor(p).Order()));
+        Assert.Contains(PermissionScope.Own, PermissionScopes.AllowedFor(Read));
+        Assert.Equal([PermissionScope.Agency], PermissionScopes.AllowedFor(Manage));
+    }
 
     public static TheoryData<string, string[]> Defaults() => new()
     {
