@@ -42,6 +42,8 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.
         builder.HasIndex(x => new { x.AgencyId, x.Status, x.DueOn });
+        // Carried out with files still to delete: none or a few, asked for every pass of the after-commit service.
+        builder.HasIndex(x => x.CarriedOutAtUtc).HasFilter("\"CarriedOutAtUtc\" IS NOT NULL AND \"Status\" = 'Confirmed'");
 
         builder.OwnsMany(x => x.Matters, m =>
         {

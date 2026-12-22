@@ -1,0 +1,72 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>What carrying out a disposition does to a table (decision D22).</summary>
+public enum CourtOrderStoreEffect
+{
+    /// <summary>Nothing in it can be the record's: untouched.</summary>
+    LeftAlone,
+
+    /// <summary>The rows its <see cref="CourtOrderStore.Keys"/> reach are deleted.</summary>
+    Deleted,
+
+    /// <summary>A row is deleted when the last row that links to it is.</summary>
+    DeletedWithLastLink,
+
+    /// <summary>The rows whose content names a removed row are found by searching it, and deleted.</summary>
+    Searched,
+
+    /// <summary>What was reported to the state: emptied of the removed record, by its own rule (A1).</summary>
+    StateReports,
+
+    /// <summary>The blotters: emptied of the removed record, by their own rule (A2).</summary>
+    PublicOutputs,
+
+    /// <summary>The row stays; what points at a removed record in it is emptied, and what it says in prose waits for a review.</summary>
+    Stays,
+
+    /// <summary>It can hold the record and is not reached: counted, and named on the certificate as not cleared (D27).</summary>
+    NotCleared,
+}
+
+/// <summary>
+/// The rule of every table for every disposition (D22). Pure: the walk asks here and nowhere else, and a table with no rule
+/// stops the order (D31), so a table added later is never skipped in silence.
+/// </summary>
+public static class CourtOrderStoreRules
+{
+    /// <summary>What the disposition does to the table, or null when no rule is written for it: the order is refused.</summary>
+    /// <param name="retainClosed">For <see cref="CourtOrders.Retain"/>: the record is kept closed rather than in ordinary use.</param>
+    public static CourtOrderStoreEffect? For(CourtOrderStore store, string disposition, bool? retainClosed = false) =>
+        disposition switch
+        {
+            CourtOrders.Remove => OfRemove(store),
+            CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
+            _ => null,
+        };
+
+    /// <summary>True when a line with this disposition can be carried out at all.</summary>
+    public static bool IsBuilt(string disposition, bool? retainClosed) =>
+        disposition == CourtOrders.Remove || (disposition == CourtOrders.Retain && retainClosed == false);
+
+    private static CourtOrderStoreEffect? OfRemove(CourtOrderStore store)
+    {
+        if (store.OwnRule is { } own)
+            return own;
+        var follows = store.Keys.Any(k => k.Rule == CourtOrderKeyRule.GoesWith);
+        return store.Class switch
+        {
+            CourtOrderStoreClass.Subject => CourtOrderStoreEffect.Deleted,
+            CourtOrderStoreClass.PartOf or CourtOrderStoreClass.Link or CourtOrderStoreClass.Shared or CourtOrderStoreClass.Copy
+                or CourtOrderStoreClass.Log or CourtOrderStoreClass.Sent or CourtOrderStoreClass.SourcedDetail =>
+                follows ? CourtOrderStoreEffect.Deleted : null,
+            // A row of one of these can still be a removed record's (a field contact's link to it): its keys say so.
+            CourtOrderStoreClass.Index or CourtOrderStoreClass.OtherRecord =>
+                follows ? CourtOrderStoreEffect.Deleted : CourtOrderStoreEffect.Stays,
+            CourtOrderStoreClass.Register => CourtOrderStoreEffect.Stays,
+            CourtOrderStoreClass.NoPersonData => CourtOrderStoreEffect.LeftAlone,
+            _ => null,
+        };
+    }
+}
