@@ -32,7 +32,7 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
 | `Audit/RestrictedRecordAccessLog.cs` | 87-201 | `RecordOpenedAsync` (109), `RefusalCheck` (145), `DecideRefusalAsync` (176) | Restricted opens; was a "not found" a refusal. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
-| `../CourtOrderRegister/CourtOrderReturnPackage.cs` | `OpenScope`, `RecordOpenAsync` | The one handler that opens an `AuditScope` of its own, one per record in a court order's return package, and writes through `IAuditWriter` itself: each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25). |
+| `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` | `OpenScope`, `RecordOpenAsync` | The one handler that opens an `AuditScope` of its own, one per record in a court order's return package, and writes through `IAuditWriter` itself: each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25). |
 
 Under `Shared.Infrastructure/`:
 
