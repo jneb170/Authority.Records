@@ -176,6 +176,8 @@ export function releaseMyLock(lock: Pick<MyLock, 'recordType' | 'recordId'>): Pr
       return unwrap(() => api.DELETE('/api/v1/protection-orders/{id}/lock', init));
     case 'Warrant':
       return unwrap(() => api.DELETE('/api/v1/warrants/{id}/lock', init));
+    case 'FieldContact':
+      return unwrap(() => api.DELETE('/api/v1/field-contacts/{id}/lock', init));
     default:
       return Promise.reject(new Error(`No release route for ${lock.recordType}`));
   }

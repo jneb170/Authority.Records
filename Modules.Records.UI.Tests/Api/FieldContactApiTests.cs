@@ -1,0 +1,284 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// Field contacts through the HTTP API (roadmap 1.17, PR 4a), end to end over the real host: entry, correction under the
+/// lock and the version, submission, review and return, links, deletion, the lock's own routes, and what a caller who may not
+/// is told. The rules themselves are the integration tests' (<c>FieldContactFlowTests</c>).
+/// </summary>
+public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string Contacts = "/api/v1/field-contacts";
+
+    private static object Described => new { role = "Contacted", descriptionAtTime = "Tall, green jacket", estimatedAgeLow = 30, estimatedAgeHigh = 40 };
+
+    private static async Task<Guid> ReasonAsync(ApiClient client) =>
+        (await JsonAsync(await client.GetAsync($"{Contacts}/options"))).GetProperty("reasons")[0].GetProperty("id").GetGuid();
+
+    private static async Task<object> DetailsAsync(
+        ApiClient client, string kind = "Consensual", string? legalBasis = null, string? narrative = null, Guid? place = null, object[]? persons = null) => new
+    {
+        kind, reasonId = await ReasonAsync(client), contactedAt = "2026-07-14T22:30:00-05:00", locationId = place ?? await CreateLocationAsync(client),
+        legalBasis, narrative, persons = persons ?? [Described],
+    };
+
+    private static async Task<JsonElement> CreateAsync(ApiClient client, object? details = null) =>
+        await JsonAsync(await client.PostAsync(Contacts, new { details = details ?? await DetailsAsync(client) }), HttpStatusCode.Created);
+
+    private static async Task LockAsync(ApiClient client, Guid id) =>
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"{Contacts}/{id}/lock")).StatusCode);
+
+    private static async Task UnlockAsync(ApiClient client, Guid id) =>
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Contacts}/{id}/lock")).StatusCode);
+
+    /// <summary>An officer, a colleague and a supervisor of an agency of their own.</summary>
+    private async Task<(ApiClient Officer, TestAccount Account, ApiClient Colleague, ApiClient Supervisor)> AgencyAsync(Guid? agencyId = null)
+    {
+        var agency = agencyId ?? Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        return (await host.SignedInAsync(account), account, await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency)),
+            await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency)));
+    }
+
+    [Fact]
+    public async Task An_officer_enters_a_detention_completes_it_and_submits_it_and_a_supervisor_reviews_it()
+    {
+        var (officer, account, _, supervisor) = await AgencyAsync();
+        var options = await JsonAsync(await officer.GetAsync($"{Contacts}/options"));
+        Assert.Equal(["Observation", "Consensual", "Detention", "MotorVehicleStop"],
+            options.GetProperty("kinds").EnumerateArray().Select(k => k.GetProperty("value").GetString()));
+        Assert.Equal(["Contacted", "Driver", "Passenger", "Companion"],
+            options.GetProperty("personRoles").EnumerateArray().Select(r => r.GetProperty("value").GetString()));
+        var place = await CreateLocationAsync(officer);
+
+        var created = await CreateAsync(officer, await DetailsAsync(officer, "Detention", place: place));
+        var id = created.GetProperty("id").GetGuid();
+        var version = created.GetProperty("version").GetGuid();
+        Assert.True(created.GetProperty("recordNumber").GetInt64() >= 70000);
+        Assert.Equal("Draft", created.GetProperty("status").GetString());
+
+        // Nothing changes without the lock, and what is missing is said when it is submitted.
+        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"{Contacts}/{id}/submit"), HttpStatusCode.Conflict)));
+        await LockAsync(officer, id);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{Contacts}/{id}/lock/renew")).StatusCode);
+        var incomplete = await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/{id}/submit"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("field-contact.incomplete", Problem.Code(incomplete));
+        Assert.Contains("Give the legal basis for the contact.", incomplete.GetProperty("detail").GetString());
+
+        var details = await DetailsAsync(officer, "Detention", "Matched the broadcast description", place: place);
+        var saved = await JsonAsync(await officer.PutAsync($"{Contacts}/{id}", new { details, expectedVersion = version }));
+        Assert.NotEqual(version, saved.GetProperty("version").GetGuid());
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await officer.PutAsync($"{Contacts}/{id}", new { details, expectedVersion = version }), HttpStatusCode.Conflict)));
+        var submitted = await JsonAsync(await officer.PostAsync($"{Contacts}/{id}/submit", new { expectedVersion = saved.GetProperty("version").GetGuid() }));
+        Assert.Equal("Submitted", submitted.GetProperty("status").GetString());
+        Assert.True(submitted.GetProperty("awaitsReview").GetBoolean());
+
+        // Held by its officer, so the supervisor is told by whom, and that they may take it over.
+        var held = await Problem.ReadAsync(await supervisor.PostAsync($"{Contacts}/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(held));
+        Assert.Equal(account.UserId, held.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(held.GetProperty("canTakeOver").GetBoolean());
+        await UnlockAsync(officer, id);
+
+        await LockAsync(supervisor, id);
+        var reviewed = await JsonAsync(await supervisor.PostAsync($"{Contacts}/{id}/review"));
+        Assert.True(reviewed.GetProperty("isReviewed").GetBoolean());
+        Assert.False(reviewed.GetProperty("awaitsReview").GetBoolean());
+        Assert.Equal("field-contact.reason-required", Problem.Code(await Problem.ReadAsync(
+            await supervisor.PutAsync($"{Contacts}/{id}", new { details }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PutAsync($"{Contacts}/{id}", new { details, reason = "Officer on leave" })).StatusCode);
+        var returned = await JsonAsync(await supervisor.PostAsync($"{Contacts}/{id}/return", new { reason = "Which corner?" }));
+        Assert.Equal("Draft", returned.GetProperty("status").GetString());
+        await UnlockAsync(supervisor, id);
+    }
+
+    [Fact]
+    public async Task A_field_that_is_wrong_is_a_400_on_that_field_and_a_choice_left_out_is_not_defaulted()
+    {
+        var (officer, _, _, _) = await AgencyAsync();
+        var reason = await ReasonAsync(officer);
+        var place = await CreateLocationAsync(officer);
+        async Task OnAsync(string field, object? details)
+        {
+            var problem = await Problem.ReadAsync(await officer.PostAsync(Contacts, new { details }), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
+        }
+
+        const string when = "2026-07-14T22:30:00-05:00";
+        await OnAsync("Details", null);
+        await OnAsync("Details.Kind", new { reasonId = reason, contactedAt = when, locationId = place, persons = new[] { Described } });
+        await OnAsync("Details.ReasonId", new { kind = "Consensual", contactedAt = when, locationId = place, persons = new[] { Described } });
+        await OnAsync("Details.ContactedAt", new { kind = "Consensual", reasonId = reason, locationId = place, persons = new[] { Described } });
+        await OnAsync("Details.LocationId", new { kind = "Consensual", reasonId = reason, contactedAt = when, persons = new[] { Described } });
+        await OnAsync("Details.Persons", new { kind = "Consensual", reasonId = reason, contactedAt = when, locationId = place });
+        await OnAsync("Details.Persons", new { kind = "Consensual", reasonId = reason, contactedAt = when, locationId = place, persons = new object?[] { null } });
+        await OnAsync("Details.Persons[0].Role", new { kind = "Consensual", reasonId = reason, contactedAt = when, locationId = place, persons = new[] { new { descriptionAtTime = "Tall" } } });
+        await OnAsync("Details.Vehicles", new { kind = "Consensual", reasonId = reason, contactedAt = when, locationId = place, persons = new[] { Described }, vehicles = new object?[] { null } });
+        await OnAsync("Details.Actions", new { kind = "Consensual", reasonId = reason, contactedAt = when, locationId = place, persons = new[] { Described }, actions = new object?[] { null } });
+
+        // An unknown word for a kind is a malformed body.
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PostAsync(Contacts, new
+        {
+            details = new { kind = "Frisk", reasonId = reason, contactedAt = when, locationId = place, persons = new[] { Described } },
+        })).StatusCode);
+
+        // The contact itself is not there to be found, so a record the body names that is not is a 422 that says which.
+        foreach (var (details, message) in new (object, string)[]
+                 {
+                     (await DetailsAsync(officer, place: Guid.NewGuid()), "Location"),
+                     (await DetailsAsync(officer, place: place, persons: [new { role = "Contacted", nameId = Guid.NewGuid() }]), "Name"),
+                 })
+        {
+            var missing = await Problem.ReadAsync(await officer.PostAsync(Contacts, new { details }), HttpStatusCode.UnprocessableEntity);
+            Assert.StartsWith(message, missing.GetProperty("detail").GetString());
+        }
+        var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        await LockAsync(officer, id);
+        await Problem.ReadAsync(await officer.PutAsync($"{Contacts}/{id}", new { details = await DetailsAsync(officer, place: Guid.NewGuid()) }),
+            HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task Another_officer_changes_nothing_and_another_agency_finds_nothing()
+    {
+        var (officer, account, colleague, supervisor) = await AgencyAsync();
+        var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        var details = await DetailsAsync(officer);
+
+        async Task<HttpResponseMessage[]> WritesAsync(ApiClient client) =>
+        [
+            await client.PutAsync($"{Contacts}/{id}", new { details }), await client.PostAsync($"{Contacts}/{id}/submit"),
+            await client.PostAsync($"{Contacts}/{id}/review"), await client.PostAsync($"{Contacts}/{id}/return", new { reason = "Why" }),
+            await client.PostAsync($"{Contacts}/{id}/links", new { recordType = "Arrest", recordId = Guid.NewGuid() }),
+            await client.PostAsync($"{Contacts}/{id}/lock"),
+            await client.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}", new { reason = "Mine" }), await client.PostAsync($"{Contacts}/{id}/restore"),
+        ];
+
+        foreach (var refused in await WritesAsync(colleague))
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));
+
+        // Another agency's administrator, and a contact that is not there: the same answer.
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        foreach (var missing in await WritesAsync(stranger))
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(missing, HttpStatusCode.NotFound)));
+        await Problem.ReadAsync(await stranger.GetAsync($"{Contacts}/{id}/lock"), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await stranger.DeleteAsync($"{Contacts}/{id}/lock"), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/{Guid.NewGuid()}/submit"), HttpStatusCode.NotFound);
+
+        // Signed out, and signed in without the antiforgery token.
+        using var nobody = host.NewClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync($"{Contacts}/options")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync($"{Contacts}/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.SendAsync(HttpMethod.Post, Contacts, new { details }, withToken: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.SendAsync(HttpMethod.Post, $"{Contacts}/{id}/submit", null, withToken: false)).StatusCode);
+
+        // The officers a form offers.
+        var choices = await JsonAsync(await officer.GetAsync($"{Contacts}/officer-choices"));
+        Assert.Contains(choices.EnumerateArray(), c => c.GetProperty("userId").GetGuid() == account.UserId);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}", new { reason = "Entered twice" })).StatusCode);
+        await Problem.ReadAsync(await supervisor.GetAsync($"{Contacts}/{id}/lock"), HttpStatusCode.NotFound);
+        Assert.Equal("Draft", (await JsonAsync(await supervisor.PostAsync($"{Contacts}/{id}/restore"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_stop_is_tied_to_the_citation_it_led_to_and_a_tie_that_is_not_there_is_not_found()
+    {
+        var (officer, _, _, _) = await AgencyAsync();
+        var citation = await CreateCitationAsync(officer);
+        var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        var links = $"{Contacts}/{id}/links";
+        await LockAsync(officer, id);
+
+        var linked = await JsonAsync(await officer.PostAsync(links, new { recordType = "Citation", recordId = citation }));
+        Assert.Equal(linked.GetProperty("version").GetGuid(),
+            (await JsonAsync(await officer.PostAsync(links, new { recordType = "Citation", recordId = citation }))).GetProperty("version").GetGuid());
+
+        var missing = await Problem.ReadAsync(await officer.PostAsync(links, new { recordType = "Citation", recordId = Guid.NewGuid() }), HttpStatusCode.UnprocessableEntity);
+        Assert.StartsWith("Citation", missing.GetProperty("detail").GetString());
+        var wrong = await Problem.ReadAsync(await officer.PostAsync(links, new { recordType = "Warrant", recordId = citation }), HttpStatusCode.BadRequest);
+        Assert.True(wrong.GetProperty("errors").TryGetProperty("RecordType", out _), wrong.GetRawText());
+        await Problem.ReadAsync(await officer.DeleteAsync($"{links}/Arrest/{citation}"), HttpStatusCode.NotFound);
+
+        Assert.Equal(HttpStatusCode.OK, (await officer.DeleteAsync($"{links}/Citation/{citation}")).StatusCode);
+        await Problem.ReadAsync(await officer.DeleteAsync($"{links}/Citation/{citation}"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_contact_open_elsewhere_names_its_holder_when_it_is_taken_over_deleted_or_moved_to_another_unit()
+    {
+        var agency = Guid.NewGuid();
+        var (officer, account, _, supervisor) = await AgencyAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var unitId = (await JsonAsync(await admin.PostAsync("/api/v1/units", new { name = "Vice " + Guid.NewGuid().ToString("N")[..6], kind = 0 }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        await LockAsync(officer, id);
+
+        foreach (var refused in new[]
+                 {
+                     await supervisor.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}", new { reason = "Entered twice" }),
+                     await supervisor.PutAsync($"/api/v1/records/field-contacts/{id}/owning-unit", new { unitId }),
+                 })
+        {
+            var held = await Problem.ReadAsync(refused, HttpStatusCode.Conflict);
+            Assert.Equal("record.locked", Problem.Code(held));
+            Assert.Equal(account.UserId, held.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{Contacts}/{id}/lock/take-over",
+            new { reason = "Shift change", expectedHolderUserId = account.UserId })).StatusCode);
+        var status = await JsonAsync(await supervisor.GetAsync($"{Contacts}/{id}/lock"));
+        Assert.True(status.GetProperty("isLocked").GetBoolean());
+        Assert.NotEqual(account.UserId, status.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        await UnlockAsync(supervisor, id);
+    }
+
+    [Fact]
+    public async Task With_the_module_switched_off_every_route_is_refused_and_says_so()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var details = await DetailsAsync(officer);
+        var id = (await CreateAsync(officer, details)).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.FieldContacts}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+        foreach (var response in new[]
+                 {
+                     await officer.GetAsync($"{Contacts}/options"), await officer.GetAsync($"{Contacts}/officer-choices"),
+                     await officer.PostAsync(Contacts, new { details }), await officer.PutAsync($"{Contacts}/{id}", new { details }),
+                     await officer.PostAsync($"{Contacts}/{id}/submit"), await officer.PostAsync($"{Contacts}/{id}/lock"),
+                     await officer.GetAsync($"{Contacts}/{id}/lock"), await officer.DeleteAsync($"{Contacts}/{id}/links/Arrest/{Guid.NewGuid()}"),
+                 })
+        {
+            var refused = await Problem.ReadAsync(response, HttpStatusCode.Forbidden);
+            Assert.Equal("module-switched-off", Problem.Code(refused));
+            Assert.Equal(ModuleCatalog.FieldContacts, refused.GetProperty("module").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task What_a_contact_says_is_not_in_the_audit_trail()
+    {
+        var (officer, account, _, _) = await AgencyAsync();
+        var secret = "Zz" + Guid.NewGuid().ToString("N");
+        var id = (await CreateAsync(officer, await DetailsAsync(officer, "Detention", $"Basis {secret}", $"Said {secret}",
+            persons: [new { role = "Contacted", descriptionAtTime = secret }]))).GetProperty("id").GetGuid();
+        await LockAsync(officer, id);
+        await JsonAsync(await officer.PutAsync($"{Contacts}/{id}", new { details = await DetailsAsync(officer, "Detention", secret, $"{secret} again") }));
+        // A refused save's row names the contact and quotes nothing either.
+        await Problem.ReadAsync(await officer.PutAsync($"{Contacts}/{id}", new { details = await DetailsAsync(officer, "Detention", "", secret, persons: [new { descriptionAtTime = secret }]) }),
+            HttpStatusCode.BadRequest);
+
+        Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.AggregateId == id && r.Outcome != "Succeeded");
+    }
+}
