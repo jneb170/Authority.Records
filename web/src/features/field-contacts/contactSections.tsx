@@ -110,7 +110,7 @@ export function ContactVehicles({ contact, mayOpen }: { contact: FieldContact; m
             <li key={v.lineId}>
               {contact.vehicles.length > 1 && `${i + 1}. `}
               {v.vehicleId && mayOpen ? (
-                <Link to="/vehicles/$vehicleId" params={{ vehicleId: v.vehicleId }}>
+                <Link className="standaloneLink" to="/vehicles/$vehicleId" params={{ vehicleId: v.vehicleId }}>
                   {label}
                 </Link>
               ) : (
@@ -158,7 +158,7 @@ export function ContactPeople({
           <div key={p.lineId} className={styles.entry} role="group" aria-label={personText(p)}>
             <h3 className={styles.personName}>
               {p.nameId && mayOpen && !p.nameWithheld ? (
-                <Link to="/names/$nameId" params={{ nameId: p.nameId }}>
+                <Link className="standaloneLink" to="/names/$nameId" params={{ nameId: p.nameId }}>
                   {personText(p)}
                 </Link>
               ) : (

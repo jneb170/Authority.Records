@@ -13,6 +13,7 @@ using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Middleware;
 using Modules.Records.UI.Services;
+using Modules.Records.UI.Setup;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Maintenance;
@@ -35,6 +36,11 @@ if (builder.Environment.IsDevelopment())
         Optional = true,
     });
 }
+
+// Roadmap 1.6 (D32): started as `check-notice`, the application answers whether an installation notice covers a release and exits.
+// Before anything is registered, so nothing below migrates, writes or listens.
+if (CheckNoticeCommand.IsAskedFor(args))
+    return await CheckNoticeCommand.RunAsync(args, builder.Configuration, Console.Out, Console.Error);
 
 // QuestPDF runs under the Community license (free for individuals and organizations with
 // annual gross revenue under $1M USD). If this product crosses that threshold, switch to a
@@ -195,6 +201,7 @@ builder.Services.AddScoped<Modules.Records.Application.Abstractions.IUserAccount
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();
+builder.Services.AddSecurityTxt();
 builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
@@ -262,6 +269,7 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapSecurityTxt();
 app.MapTestClock(app.Environment);
 app.MapWebApp();
 // The removed classic pages' addresses, each a redirect to its React screen with the page's policies (classic retirement A1).
@@ -455,6 +463,7 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 }
 
 app.Run();
+return 0;
 
 static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
 {

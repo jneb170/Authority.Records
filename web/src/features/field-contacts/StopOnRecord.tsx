@@ -124,7 +124,7 @@ export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps)
           <ul className={styles.list}>
             {contacts.map((c) => (
               <li key={c.id} className={styles.chosen}>
-                <Link to="/field-contacts/$contactId" params={{ contactId: c.id }}>
+                <Link className="standaloneLink" to="/field-contacts/$contactId" params={{ contactId: c.id }}>
                   {kindLabel(c.kind)} #{c.recordNumber}
                 </Link>
                 <span className={styles.muted}>{when(c.contactedAt)}</span>

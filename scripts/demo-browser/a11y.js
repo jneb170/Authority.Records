@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, regionAdmin?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, regionAdmin?: true, notices?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -87,7 +87,8 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
 // its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json
-// (roadmap 3.11 PR 6): the demo has no such account. Record numbers are the fresh-database seed (see run-demo skill).
+// (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
+// gives the page Super's permission to set the one for every agency (roadmap 1.6, D32). Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -225,6 +226,10 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
+    // Both maintenance notices above the screen where Super sets the one for every agency (roadmap 1.6 PR 5), and its
+    // question before the notice is taken away.
+    { route: '/app/installation-notice', notices: true, waitFor: 'button:has-text("Take the notice away")', as: 'installation notice' },
+    { route: '/app/installation-notice', notices: true, clicks: ['button:has-text("Take the notice away")'], waitFor: '[role="alertdialog"]', as: 'take the notice away question' },
     // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
@@ -314,16 +319,16 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     // Field contacts and stop data (1.17 PR 8a): the list, the entry form with a stop's questions and those that follow
-    // from a search and an arrest, a contact with its answers (the seeded stop), its form under the lock, its link dialog,
-    // and "Record stop data" on a citation nobody has recorded a stop from (DemoFieldContacts.cs, DemoDataset.Citations.cs).
+    // from a search and an arrest, a contact with its answers (the seeded stop) and the link dialog (DemoFieldContacts.cs), and
+    // "Record stop data" on an arrest nobody has recorded a stop from. Another officer's submitted contact cannot be changed, so
+    // the form under the lock is left to web/e2e/stops.spec.ts: its fields are the entry form's.
     { route: '/app/field-contacts' },
     { route: '/app/field-contacts/new' },
     { route: '/app/field-contacts/new', clicks: ['label:has-text("Motor vehicle stop")', '[role="radiogroup"]:has-text("Was a search made?") label:has-text("Yes")', '[role="radiogroup"]:has-text("Result of the stop") label:has-text("Citation and arrest")'], waitFor: '[role="radiogroup"]:has-text("What the arrest was based on")', as: 'new motor vehicle stop' },
     { route: '/app/field-contacts/new', clicks: ['label:has-text("Detention")', 'button:has-text("Save and submit")'], waitFor: '[role="alert"]', as: 'new field contact errors' },
     { route: '/app/field-contacts?kind=MotorVehicleStop', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Stop data")', as: 'motor vehicle stop' },
-    { route: '/app/field-contacts?kind=Consensual', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'field contact editing' },
     { route: '/app/field-contacts?kind=Detention', clicks: ['[role="row"][data-href]', 'button:has-text("Link a report")'], waitFor: '[role="dialog"]', as: 'field contact link dialog' },
-    { route: '/app/citations/by-number/10000', clicks: ['button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'citation record stop data' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'arrest record stop data' },
     { route: '/app/nibrs/queue' },
     { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
     { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },
@@ -494,6 +499,27 @@ async function actAsRegionAdmin(page) {
 }
 async function stopActingAsRegionAdmin(page) {
   for (const url of REGION_ROUTES) await page.unroute(url);
+}
+
+// Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
+// permission Super sets the installation's with, which no account the crawl signs in with holds. Nothing is saved.
+const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting'];
+async function showNotices(page) {
+  const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
+  const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
+  await page.route(NOTICE_ROUTES[0], async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions'] } });
+  });
+  await page.route(NOTICE_ROUTES[1], (route) => route.fulfill({ json: agency }));
+  await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
+  await page.route(NOTICE_ROUTES[3], (route) => route.fulfill({
+    json: { ...installation, setAtUtc: '2026-12-22T15:30:00Z', setBy: 'Sam Super', version: '00000000-0000-0000-0000-000000000001' },
+  }));
+}
+async function stopShowingNotices(page) {
+  for (const url of NOTICE_ROUTES) await page.unroute(url);
 }
 
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
@@ -768,6 +794,7 @@ async function runAxe(page) {
             continue;
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
+          if (p.notices) await showNotices(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
             // waitFor holds the check until the lock screen shows.
@@ -799,6 +826,7 @@ async function runAxe(page) {
           await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
+          if (p.notices) await stopShowingNotices(t.page);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -807,6 +835,7 @@ async function runAxe(page) {
         } catch (e) {
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
+          if (p.notices) await stopShowingNotices(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

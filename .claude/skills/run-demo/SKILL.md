@@ -134,7 +134,8 @@ served warrant is linked to arrest `10000`.
 
 **Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that
 waits for a review, `70002` an unidentified teenager (restricted), `70003` the motor vehicle stop linked to citation `10003`, with
-its Texas stop data. The other seeded citations have no stop, so "Record stop data" is offered on them.
+its Texas stop data. The other seeded citations are marked as not from a stop; on a seeded arrest nobody has said, so "Record stop
+data" is offered there. A visitor may review any contact, and change only their own until it is reviewed.
 
 **Attachments** (`Demo/DemoAttachments.cs`, roadmap 1.8 PR 8b): on a fresh database the burglary `10000` (`26-004512`)
 has a scene drawing of the forced door (a PNG, so Preview is offered), the graffiti report `26-004590`, waiting for

@@ -253,6 +253,17 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
+                @* A React screen (roadmap 1.6, D32), so a full page load. Asked for as such: the layout sends Super back to its pages from
+                   any other address the router reports, and which of the two came first would decide. *@
+                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperNoticeAuth">
+                    <a href="/app/installation-notice" class="nav-link" title="Installation notice" @onclick="OpenInstallationNotice" @onclick:preventDefault>
+                        <i class="bi bi-megaphone"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Installation notice</span>
+                            <span class="nav-label-short">Notice</span>
+                        </span>
+                    </a>
+                </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.SuperAuditRead" Context="navSuperLogsAuth">
                     <NavLink class="nav-link" href="super/logs" @onclick="OnNavClicked" title="Logs">
                         <i class="bi bi-journal-richtext"></i>
@@ -314,6 +325,8 @@
     private Task OnNavClicked() => OnNavLinkClicked.InvokeAsync();
 
     private void OpenNewInterface() => Navigation.NavigateTo("/app/", forceLoad: true);
+
+    private void OpenInstallationNotice() => Navigation.NavigateTo("/app/installation-notice", forceLoad: true);
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 

@@ -46,17 +46,20 @@ public sealed class CommandAuthorizationCoverageTests
 
     /// <summary>
     /// Super's requests: the cross-jurisdiction audit log and its integrity status (reads), acknowledging an alert on a
-    /// log the agencies share (roadmap 1.4 PR 5e, D20), and resetting an agency's role to its default (roadmap 1.3 PR 7b). Each
-    /// needs a super.* permission only Super holds.
+    /// log the agencies share (roadmap 1.4 PR 5e, D20), resetting an agency's role to its default (roadmap 1.3 PR 7b), and the
+    /// maintenance notice for every agency, which no agency owns (roadmap 1.6 PR 5, D32). Each needs a super.* permission only
+    /// Super holds.
     /// </summary>
     private static readonly string[] SuperRequests =
-        ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand", "ResetAgencyRoleAsSuperCommand"];
+        ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand", "ResetAgencyRoleAsSuperCommand",
+         "GetInstallationNoticeForSuperQuery", "SetInstallationNoticeCommand", "ClearInstallationNoticeCommand"];
 
     [Theory]
     [MemberData(nameof(Queries))]
-    public void Only_the_super_audit_log_admits_Super(Type query)
+    public void Only_the_super_audit_log_and_the_installation_notice_admit_Super(Type query)
     {
-        // Super's only reads are the cross-jurisdiction audit log and its integrity; agency records stay with agency staff.
+        // Super's only reads are the cross-jurisdiction audit log, its integrity and the notice it sets for every agency; agency
+        // records stay with agency staff.
         var roles = RolePermissions.RolesWith(PermissionOf(query) ?? "");
         if (SuperRequests.Contains(query.Name))
             Assert.Equal([RoleNames.Super], roles);
@@ -81,7 +84,8 @@ public sealed class CommandAuthorizationCoverageTests
     {
         // Super provisions jurisdictions; it has no agency records access of its own. Its commands acknowledge an alert on a log
         // the agencies share, which no agency may silence (D20), and reset an agency's role to its default, which gives back a
-        // permission nobody in the agency can (roadmap 1.3 PR 7b, D37); only Super holds their permissions.
+        // permission nobody in the agency can (roadmap 1.3 PR 7b, D37), and set and clear the notice for every agency (roadmap 1.6
+        // PR 5, D32); only Super holds their permissions.
         var roles = RolePermissions.RolesWith(PermissionOf(command) ?? "");
         if (SuperRequests.Contains(command.Name))
             Assert.Equal([RoleNames.Super], roles);

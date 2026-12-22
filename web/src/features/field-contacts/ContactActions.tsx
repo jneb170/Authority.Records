@@ -206,18 +206,18 @@ function LinkedRecord({ link }: { link: FieldContactLink }) {
   if (link.isDeleted) return <span>{text} (deleted)</span>;
   if (link.recordType === 'Incident')
     return (
-      <Link to="/incidents/$incidentId" params={{ incidentId: id }}>
+      <Link className="standaloneLink" to="/incidents/$incidentId" params={{ incidentId: id }}>
         {text}
       </Link>
     );
   if (link.recordType === 'Arrest')
     return (
-      <Link to="/arrests/$arrestId" params={{ arrestId: id }}>
+      <Link className="standaloneLink" to="/arrests/$arrestId" params={{ arrestId: id }}>
         {text}
       </Link>
     );
   return (
-    <Link to="/citations/$citationId" params={{ citationId: id }}>
+    <Link className="standaloneLink" to="/citations/$citationId" params={{ citationId: id }}>
       {text}
     </Link>
   );
