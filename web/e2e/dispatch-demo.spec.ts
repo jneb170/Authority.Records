@@ -86,21 +86,24 @@ test('connects the simulated dispatch system from a sample, and its calls arrive
   await toConnection(page, name);
   await answer(page, 'Turn on', `Turn on ${name}?`);
   await expect(page.getByText(`${name} is on.`)).toBeVisible();
+  // It is in the queue once the worker has read it, which can be a moment after it was received.
+  await expect(async () => {
+    await page.goto('/app/incoming');
+    // The longest waiting come first, so the last is this connection's: the seeded one's wait there too.
+    await page
+      .getByRole('link', { name: /^New report.*HIT RUN/ })
+      .last()
+      .click({ timeout: 5_000 });
+    await expect(page.getByRole('heading', { level: 2, name: /^HIT RUN, call N\d+$/ })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(`from ${name}.`, { exact: false })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+
+  // All twelve came, and none of them is in trouble.
   await expect(async () => {
     await page.goto('/app/admin/interfaces');
-    await expect(row).toContainText('Nothing', { timeout: 2_000 });
     await expect(row.getByText('12', { exact: true })).toBeVisible({ timeout: 2_000 });
+    await expect(row).toContainText('Nothing', { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await page.goto('/app/incoming');
-  // The longest waiting come first, so the last is this connection's: the seeded one's wait there too.
-  await page
-    .getByRole('link', { name: /^New report.*HIT RUN/ })
-    .last()
-    .click();
-  await expect(page.getByRole('heading', { level: 2, name: /^HIT RUN, call N\d+$/ })).toBeVisible();
-  await expect(page.getByText(`from ${name}.`, { exact: false })).toBeVisible();
-
-  await page.goto('/app/admin/interfaces');
   await row.click();
   await retire(page, name);
   noErrors();
