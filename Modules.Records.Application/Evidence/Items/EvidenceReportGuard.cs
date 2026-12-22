@@ -61,18 +61,26 @@ internal static class EvidenceReportGuard
     }
 
     /// <summary>
-    /// Refuses ending the links between <paramref name="linkedReportIds"/> (arrests or citations) and <paramref name="incidentIds"/>, or
-    /// deleting the report at either end of them, while a link holds evidence (<see cref="EvidenceHoldFacts.AnyThroughLinksAsync"/>):
-    /// the hold would end with no release and no trace of one (D11). Someone who may release a hold may (<c>evidence.hold</c>), for an
-    /// arrest linked to the wrong incident: that is no conclusion to record.
+    /// To be asked before ending the links between <paramref name="linkedReportIds"/> (arrests or citations) and <paramref name="incidentIds"/>, or
+    /// deleting the report at either end of them: refused while a link holds evidence (<see cref="EvidenceHoldFacts.ThroughLinksAsync"/>),
+    /// since the hold would end with no release and no trace of one (D11). Someone who may release a hold may (<c>evidence.hold</c>), for
+    /// an arrest linked to the wrong incident, which is no conclusion to record: the caller's save then records each release.
     /// </summary>
+    /// <param name="linkHolds">The user's; without it a held link is refused.</param>
     /// <param name="ownerType">The report the caller is changing, for the message.</param>
-    public static async Task EnsureLinksMayEndAsync(IApplicationDbContext db, ICurrentUserContext? currentUser, string ownerType,
+    public static async Task EndLinksAsync(IApplicationDbContext db, EvidenceLinkHolds? linkHolds, string ownerType,
         IReadOnlyCollection<Guid> linkedReportIds, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
     {
-        if (linkedReportIds.Count == 0 || incidentIds.Count == 0 || currentUser?.HasPermission(Permissions.EvidenceHold) == true
-            || !await EvidenceHoldFacts.AnyThroughLinksAsync(db, linkedReportIds, incidentIds, cancellationToken))
+        if (linkedReportIds.Count == 0 || incidentIds.Count == 0)
             return;
+        var held = await EvidenceHoldFacts.ThroughLinksAsync(db, linkedReportIds, incidentIds, cancellationToken);
+        if (held.Count == 0)
+            return;
+        if (linkHolds is { MayRelease: true })
+        {
+            await linkHolds.ReleaseAsync(db, held, cancellationToken);
+            return;
+        }
         var linked = ownerType == InvolvementOwnerTypes.Incident ? "an arrest or a citation" : "an incident";
         throw new DomainException(Code,
             $"Evidence is on hold because this {ownerType.ToLowerInvariant()} and {linked} are linked, so only someone who may release held "

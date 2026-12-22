@@ -792,9 +792,14 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is EvidenceDerivedHoldReleasedDomainEvent released)
         {
             return new AuditLogMetadata("Warning", "EvidenceHold", released.Release,
-                Truncate(released.Release == nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.VoidedReport)
-                    ? $"Evidence of a voided {released.OwnerType.ToLowerInvariant()} released from its hold."
-                    : $"Prosecution recorded as concluded for the evidence of this {released.OwnerType.ToLowerInvariant()}.", AuditMessageMaxLength));
+                Truncate(released.Release switch
+                {
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.VoidedReport) =>
+                        $"Evidence of a voided {released.OwnerType.ToLowerInvariant()} released from its hold.",
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.LinkEnded) =>
+                        $"Evidence this {released.OwnerType.ToLowerInvariant()} held through a link released with the link.",
+                    _ => $"Prosecution recorded as concluded for the evidence of this {released.OwnerType.ToLowerInvariant()}.",
+                }, AuditMessageMaxLength));
         }
 
         if (domainEvent is ShiftChangedDomainEvent shift)

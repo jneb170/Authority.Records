@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -44,13 +45,13 @@ internal static class IncidentLinkRules
 
     /// <summary>
     /// The rules of ending the links of an arrest or a citation to <paramref name="incidentIds"/>: those of any change to them, and
-    /// that no evidence is on hold through them (roadmap 1.11, D11 and D26).
+    /// that no evidence is on hold through them, or its release is recorded with their end (roadmap 1.11, D11 and D26).
     /// </summary>
-    public static async Task EnsureLinksMayEndAsync(IApplicationDbContext db, ICurrentUserContext? currentUser,
+    public static async Task EndLinksAsync(IApplicationDbContext db, EvidenceLinkHolds? linkHolds,
         string ownerType, Guid ownerId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
     {
         await EnsureLinksMayChangeAsync(db, incidentIds, cancellationToken);
-        await EvidenceReportGuard.EnsureLinksMayEndAsync(db, currentUser, ownerType, [ownerId], incidentIds, cancellationToken);
+        await EvidenceReportGuard.EndLinksAsync(db, linkHolds, ownerType, [ownerId], incidentIds, cancellationToken);
     }
 
     /// <param name="refused">What may not happen to the incident, for the message: by default its links.</param>

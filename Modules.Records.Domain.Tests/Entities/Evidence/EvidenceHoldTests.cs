@@ -127,4 +127,20 @@ public class EvidenceHoldTests
         Assert.Equal((EvidenceHoldReleaseKind.VoidedReport, (Guid?)Report, (string?)null, (DateOnly?)null),
             (release.Kind, release.OwnerId, release.Court, release.ProsecutionConcludedOn));
     }
+
+    [Fact]
+    public void An_ended_link_releases_one_item_from_the_report_that_held_it_through_the_link()
+    {
+        var (item, arrest) = (Guid.NewGuid(), Guid.NewGuid());
+        var release = EvidenceHoldRelease.OfEndedLink(Jurisdiction, Agency, item, InvolvementOwnerTypes.Arrest, arrest, Command, Now);
+
+        Assert.Equal((EvidenceHoldReleaseKind.LinkEnded, (Guid?)item, InvolvementOwnerTypes.Arrest, (Guid?)arrest, (Guid?)null, (string?)null),
+            (release.Kind, release.EvidenceItemId, release.OwnerType, release.OwnerId, release.EvidenceHoldId, release.Reason));
+        Assert.Equal((Now, Command.UserId, "Cdr. Osei"), (release.RecordedAtUtc, release.RecordedByUserId, release.RecordedByName));
+        // Its row names the report whose hold it was and not the item, which may be on a report the reader does not see.
+        var raised = Assert.IsType<EvidenceDerivedHoldReleasedDomainEvent>(Assert.Single(release.DomainEvents));
+        Assert.Equal((release.Id, "LinkEnded", arrest), (raised.ReleaseId, raised.Release, raised.OwnerId));
+        Assert.DoesNotContain(item.ToString(), raised.ToString(), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => EvidenceHoldRelease.OfEndedLink(Jurisdiction, Agency, Guid.Empty, InvolvementOwnerTypes.Arrest, arrest, Command, Now));
+    }
 }

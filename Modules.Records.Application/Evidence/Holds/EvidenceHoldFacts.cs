@@ -23,8 +23,18 @@ internal enum EvidenceHoldSource
 /// <param name="Placed">The hold's own row; null for a derived hold.</param>
 /// <param name="SourceType">The report a derived hold comes from, or that a placed hold is on; null for one on the item itself.</param>
 /// <param name="CourtOrderId">The order of the register that holds it, which a disposition may name as its basis (D28).</param>
+/// <param name="ListedOn">
+/// The reports that list the item and through which the source holds it: the source itself, or those it is linked to. Naming the source
+/// tells of the link, so it takes sight of one of them too (<see cref="EvidenceHoldViews"/>).
+/// </param>
 internal sealed record EvidenceHoldFact(
-    EvidenceHoldReason Reason, bool IsDerived, EvidenceHold? Placed, string? SourceType, Guid? SourceId, Guid? CourtOrderId);
+    EvidenceHoldReason Reason, bool IsDerived, EvidenceHold? Placed, string? SourceType, Guid? SourceId, Guid? CourtOrderId,
+    IReadOnlyList<(string OwnerType, Guid OwnerId)> ListedOn)
+{
+    /// <summary>A hold someone placed, on an item or on a report that lists it.</summary>
+    public static EvidenceHoldFact Of(EvidenceHold hold) => new(hold.Reason, false, hold, hold.OwnerType, hold.OwnerId, null,
+        hold.OwnerType is { } type ? [(type, hold.OwnerId!.Value)] : []);
+}
 
 /// <summary>
 /// The holds over evidence (roadmap 1.11, D11), read past everything the caller may or may not see: every report and case of the
@@ -58,11 +68,15 @@ internal static class EvidenceHoldFacts
 
         /// <summary>The order that gives a <see cref="EvidenceHoldReason.CourtOrder"/> hold; the source again for any other.</summary>
         public Guid CauseId { get; init; }
+
+        /// <summary>The report that lists the item: the source, or one linked to it.</summary>
+        public string ListedOnType { get; init; } = string.Empty;
+        public Guid ListedOnId { get; init; }
     }
 
     /// <summary>
     /// The derived holds over the property items of <paramref name="listed"/>, the agency's entries of property on reports
-    /// (<see cref="Listed"/>), one row per hold and report that gives it.
+    /// (<see cref="Listed"/>), one row per hold, report that gives it and report that lists the item.
     /// </summary>
     internal static IQueryable<DerivedHold> Derived(IApplicationDbContext db, IQueryable<PropertyInvolvement> listed)
     {
@@ -78,14 +92,14 @@ internal static class EvidenceHoldFacts
         var onCitations = listed.Where(p => p.OwnerType == InvolvementOwnerTypes.Citation);
 
         // The incidents on each item: those that list it, and those an arrest or citation that lists it is linked to.
-        var incidentsOf = onIncidents.Select(p => new { p.PropertyItemId, IncidentId = p.OwnerId })
-            .Concat(onArrests.Join(arrestLinks, p => p.OwnerId, l => l.ArrestId, (p, l) => new { p.PropertyItemId, l.IncidentId }))
-            .Concat(onCitations.Join(citationLinks, p => p.OwnerId, l => l.CitationId, (p, l) => new { p.PropertyItemId, l.IncidentId }));
+        var incidentsOf = onIncidents.Select(p => new { p.PropertyItemId, IncidentId = p.OwnerId, p.OwnerType, p.OwnerId })
+            .Concat(onArrests.Join(arrestLinks, p => p.OwnerId, l => l.ArrestId, (p, l) => new { p.PropertyItemId, l.IncidentId, p.OwnerType, p.OwnerId }))
+            .Concat(onCitations.Join(citationLinks, p => p.OwnerId, l => l.CitationId, (p, l) => new { p.PropertyItemId, l.IncidentId, p.OwnerType, p.OwnerId }));
         // The arrests and citations on each item: those that list it, and those linked to an incident that does.
-        var arrestsOf = onArrests.Select(p => new { p.PropertyItemId, ArrestId = p.OwnerId })
-            .Concat(onIncidents.Join(arrestLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.ArrestId }));
-        var citationsOf = onCitations.Select(p => new { p.PropertyItemId, CitationId = p.OwnerId })
-            .Concat(onIncidents.Join(citationLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.CitationId }));
+        var arrestsOf = onArrests.Select(p => new { p.PropertyItemId, ArrestId = p.OwnerId, p.OwnerType, p.OwnerId })
+            .Concat(onIncidents.Join(arrestLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.ArrestId, p.OwnerType, p.OwnerId }));
+        var citationsOf = onCitations.Select(p => new { p.PropertyItemId, CitationId = p.OwnerId, p.OwnerType, p.OwnerId })
+            .Concat(onIncidents.Join(citationLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.CitationId, p.OwnerType, p.OwnerId }));
 
         var reportOpen = incidentsOf
             .Join(incidents.Where(i => i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open), p => p.IncidentId, i => i.Id,
@@ -93,6 +107,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ReportOpen,
                     SourceType = EvidenceHoldSource.Incident, SourceId = i.Id, CauseId = i.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
         var incidentVoided = onIncidents
@@ -101,6 +116,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ReportVoided,
                     SourceType = EvidenceHoldSource.Incident, SourceId = i.Id, CauseId = i.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var arrestVoided = onArrests
             .Join(VoidedArrests(db), p => p.OwnerId, a => a.Id,
@@ -108,6 +124,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ReportVoided,
                     SourceType = EvidenceHoldSource.Arrest, SourceId = a.Id, CauseId = a.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var citationVoided = onCitations
             .Join(VoidedCitations(db), p => p.OwnerId, c => c.Id,
@@ -115,6 +132,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ReportVoided,
                     SourceType = EvidenceHoldSource.Citation, SourceId = c.Id, CauseId = c.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
         // A case is closed or it holds: a suspended one can be taken up again.
@@ -124,6 +142,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.CaseOpen,
                     SourceType = EvidenceHoldSource.Incident, SourceId = c.IncidentId, CauseId = c.IncidentId,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
         var arrestPending = arrestsOf
@@ -132,6 +151,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
                     SourceType = EvidenceHoldSource.Arrest, SourceId = a.Id, CauseId = a.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var citationPending = citationsOf
             .Join(PendingCitations(db), p => p.CitationId, c => c.Id,
@@ -139,6 +159,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
                     SourceType = EvidenceHoldSource.Citation, SourceId = c.Id, CauseId = c.Id,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var filed = incidentsOf
             .Join(PendingFilings(db), p => p.IncidentId, f => f.IncidentId,
@@ -146,6 +167,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
                     SourceType = EvidenceHoldSource.Incident, SourceId = f.IncidentId, CauseId = f.IncidentId,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
         // An order that will remove or obliterate a report the item is on, or the case of an incident it is on.
@@ -157,6 +179,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.CourtOrder,
                     SourceType = EvidenceHoldSource.Incident, SourceId = l.RecordId, CauseId = l.OrderId,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var arrestOrdered = onArrests
             .Join(lines.Where(l => l.RecordType == CourtOrders.ArrestRecord), p => p.OwnerId, l => l.RecordId,
@@ -164,6 +187,7 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.CourtOrder,
                     SourceType = EvidenceHoldSource.Arrest, SourceId = l.RecordId, CauseId = l.OrderId,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var citationOrdered = onCitations
             .Join(lines.Where(l => l.RecordType == CourtOrders.CitationRecord), p => p.OwnerId, l => l.RecordId,
@@ -171,14 +195,16 @@ internal static class EvidenceHoldFacts
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.CourtOrder,
                     SourceType = EvidenceHoldSource.Citation, SourceId = l.RecordId, CauseId = l.OrderId,
+                    ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
         var caseOrdered = onIncidents
-            .Join(cases, p => p.OwnerId, c => c.IncidentId, (p, c) => new { p.PropertyItemId, c.IncidentId, CaseId = c.Id })
+            .Join(cases, p => p.OwnerId, c => c.IncidentId, (p, c) => new { p.PropertyItemId, c.IncidentId, CaseId = c.Id, p.OwnerType, p.OwnerId })
             .Join(lines.Where(l => l.RecordType == CourtOrders.CaseRecord), c => c.CaseId, l => l.RecordId,
                 (c, l) => new DerivedHold
                 {
                     PropertyItemId = c.PropertyItemId, Reason = EvidenceHoldReason.CourtOrder,
                     SourceType = EvidenceHoldSource.Incident, SourceId = c.IncidentId, CauseId = l.OrderId,
+                    ListedOnType = c.OwnerType, ListedOnId = c.OwnerId,
                 });
 
         return reportOpen.Concat(incidentVoided).Concat(arrestVoided).Concat(citationVoided).Concat(caseOpen)
@@ -190,6 +216,16 @@ internal static class EvidenceHoldFacts
 
     private static IQueryable<EvidenceHoldRelease> Releases(IApplicationDbContext db, EvidenceHoldReleaseKind kind) =>
         db.EvidenceHoldReleases.Where(r => r.AgencyId == db.Access.AgencyId && r.Kind == kind);
+
+    /// <summary>
+    /// What counts of the conclusions recorded: on each report the last one recorded, so that one recorded again puts a wrong day right,
+    /// also where that holds what the wrong one let go.
+    /// </summary>
+    private static IQueryable<EvidenceHoldRelease> Conclusions(IApplicationDbContext db)
+    {
+        var all = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
+        return all.Where(r => !all.Any(later => later.OwnerId == r.OwnerId && later.RecordedAtUtc > r.RecordedAtUtc));
+    }
 
     private static IQueryable<Incident> VoidedIncidents(IApplicationDbContext db)
     {
@@ -223,7 +259,7 @@ internal static class EvidenceHoldFacts
     /// </summary>
     private static IQueryable<Arrest> PendingArrests(IApplicationDbContext db)
     {
-        var concluded = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
+        var concluded = Conclusions(db);
         var filings = SentFilings(db);
         return db.Arrests.ReadToDecide(db.Access).Where(a => !a.IsDeleted
             && !concluded.Any(r => r.OwnerId == a.Id && !filings.Any(f => f.ArrestId == a.Id && (f.FiledAtUtc ?? f.DraftedAtUtc) > r.CoversFilingsUntilUtc)));
@@ -231,7 +267,7 @@ internal static class EvidenceHoldFacts
 
     private static IQueryable<Citation> PendingCitations(IApplicationDbContext db)
     {
-        var concluded = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
+        var concluded = Conclusions(db);
         return db.Citations.ReadToDecide(db.Access).Where(c => !c.IsDeleted && !concluded.Any(r => r.OwnerId == c.Id));
     }
 
@@ -241,7 +277,7 @@ internal static class EvidenceHoldFacts
     /// </summary>
     private static IQueryable<CaseFiling> PendingFilings(IApplicationDbContext db)
     {
-        var concluded = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
+        var concluded = Conclusions(db);
         return SentFilings(db).Where(f => !concluded.Any(r =>
             (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.CoversFilingsUntilUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
     }
@@ -301,10 +337,12 @@ internal static class EvidenceHoldFacts
             var on = reports.Where(r => r.PropertyItemId == item.PropertyItemId).Select(r => (r.OwnerType, r.OwnerId)).ToHashSet();
             var facts = placed
                 .Where(h => h.EvidenceItemId == item.Id || (h.OwnerType is not null && on.Contains((h.OwnerType, h.OwnerId!.Value))))
-                .Select(h => new EvidenceHoldFact(h.Reason, false, h, h.OwnerType, h.OwnerId, null))
+                .Select(EvidenceHoldFact.Of)
                 .Concat(derived.Where(d => d.PropertyItemId == item.PropertyItemId)
-                    .Select(d => new EvidenceHoldFact(d.Reason, true, null, d.SourceType.ToString(), d.SourceId,
-                        d.Reason == EvidenceHoldReason.CourtOrder ? d.CauseId : null)))
+                    .GroupBy(d => (d.Reason, d.SourceType, d.SourceId, d.CauseId))
+                    .Select(d => new EvidenceHoldFact(d.Key.Reason, true, null, d.Key.SourceType.ToString(), d.Key.SourceId,
+                        d.Key.Reason == EvidenceHoldReason.CourtOrder ? d.Key.CauseId : null,
+                        d.Select(x => (x.ListedOnType, x.ListedOnId)).ToList())))
                 .ToList();
             if (facts.Count > 0)
                 result[item.Id] = facts;
@@ -329,23 +367,30 @@ internal static class EvidenceHoldFacts
     };
 
     /// <summary>
-    /// Whether the links between <paramref name="reportIds"/> (arrests or citations) and <paramref name="incidentIds"/> hold any active
-    /// item: one an incident lists, for the prosecution of the arrest or citation, or one the arrest or citation lists, for the incident,
-    /// its case or its filings. A report's own items it holds without a link. An item held through another link as well still counts.
+    /// What the links between <paramref name="reportIds"/> (arrests or citations) and <paramref name="incidentIds"/> hold of the active
+    /// items: one an incident lists, for the prosecution of the arrest or citation, or one the arrest or citation lists, for the incident,
+    /// its case or its filings. Each item with each report that holds it so. A report's own items it holds without a link. An item held
+    /// through another link as well still counts.
     /// </summary>
-    internal static async Task<bool> AnyThroughLinksAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> reportIds,
-        IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<(Guid ItemId, string SourceType, Guid SourceId)>> ThroughLinksAsync(IApplicationDbContext db,
+        IReadOnlyCollection<Guid> reportIds, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
     {
         var ends = reportIds.Concat(incidentIds).ToList();
         var agencyId = db.Access.AgencyId;
-        var listed = Listed(db).Where(p => ends.Contains(p.OwnerId)
-            && db.EvidenceItems.Any(i => i.AgencyId == agencyId && i.PropertyItemId == p.PropertyItemId && i.Status != EvidenceStatus.Disposed));
+        var listed = Listed(db).Where(p => ends.Contains(p.OwnerId));
+        // At most one active item of a property item in the agency (D1).
+        var items = await db.EvidenceItems.AsNoTracking()
+            .Where(i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed && listed.Any(p => p.PropertyItemId == i.PropertyItemId))
+            .ToDictionaryAsync(i => i.PropertyItemId, i => i.Id, cancellationToken);
+        if (items.Count == 0)
+            return [];
+        var property = items.Keys.ToList();
+        listed = listed.Where(p => property.Contains(p.PropertyItemId));
         var entries = (await listed.Select(p => new { p.PropertyItemId, p.OwnerId }).ToListAsync(cancellationToken)).ToHashSet();
-        if (entries.Count == 0)
-            return false;
         var holds = await Derived(db, listed).Where(h => ends.Contains(h.SourceId))
-            .Select(h => new { h.PropertyItemId, OwnerId = h.SourceId }).Distinct().ToListAsync(cancellationToken);
-        return holds.Any(h => !entries.Contains(h));
+            .Select(h => new { h.PropertyItemId, h.SourceType, h.SourceId }).Distinct().ToListAsync(cancellationToken);
+        return holds.Where(h => !entries.Contains(new { h.PropertyItemId, OwnerId = h.SourceId }))
+            .Select(h => (items[h.PropertyItemId], h.SourceType.ToString(), h.SourceId)).ToList();
     }
 
     /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>

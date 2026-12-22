@@ -218,7 +218,8 @@ public static class EvidenceApiEndpoints
             .WithDescription("Needs evidence.hold and the report itself (404 otherwise). kind VoidedReport takes reason alone. kind ProsecutionConcluded takes court (or the "
                 + "prosecutor's office that declined), reference (the cause number or theirs) and prosecutionConcludedOn, on the arrest or citation it is about, or on an "
                 + "incident whose case was sent to the prosecutor. 422 evidence.hold.nothing-to-release when the report gives no such hold. A conclusion recorded "
-                + "wrongly is recorded again; a filing sent to the prosecutor later holds the evidence again.");
+                + "wrongly is recorded again, and the one recorded last on a record stands; a filing sent to the prosecutor later holds the evidence again. "
+                + "LinkEnded is no kind to send: the server records it when a link that holds evidence is ended.");
     }
 
     private static void MapInventories(RouteGroupBuilder counts)

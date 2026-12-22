@@ -63,6 +63,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     EvidenceHoldId = table.Column<Guid>(type: "uuid", nullable: true),
                     OwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     OwnerId = table.Column<Guid>(type: "uuid", nullable: true),
+                    EvidenceItemId = table.Column<Guid>(type: "uuid", nullable: true),
                     Court = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     Reference = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     ProsecutionConcludedOn = table.Column<DateOnly>(type: "date", nullable: true),
@@ -83,10 +84,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 {
                     table.PrimaryKey("PK_EvidenceHoldReleases", x => x.Id);
                     table.CheckConstraint("CK_EvidenceHoldReleases_HoldOrReport", "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR (\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+                    table.CheckConstraint("CK_EvidenceHoldReleases_ItemOfALink", "(\"EvidenceItemId\" IS NOT NULL) = (\"Kind\" = 'LinkEnded')");
                     table.ForeignKey(
                         name: "FK_EvidenceHoldReleases_EvidenceHolds_EvidenceHoldId",
                         column: x => x.EvidenceHoldId,
                         principalTable: "EvidenceHolds",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_EvidenceHoldReleases_EvidenceItems_EvidenceItemId",
+                        column: x => x.EvidenceItemId,
+                        principalTable: "EvidenceItems",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -101,6 +109,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 table: "EvidenceHoldReleases",
                 column: "EvidenceHoldId",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_EvidenceHoldReleases_EvidenceItemId",
+                table: "EvidenceHoldReleases",
+                column: "EvidenceItemId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_EvidenceHoldReleases_JurisdictionId_AgencyId",

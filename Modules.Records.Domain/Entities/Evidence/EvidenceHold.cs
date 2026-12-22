@@ -131,13 +131,19 @@ public enum EvidenceHoldReleaseKind
     /// the filings of its case. A filing sent after it starts the hold again.
     /// </summary>
     ProsecutionConcluded = 2,
+
+    /// <summary>
+    /// The holds a link between an arrest or a citation and an incident gave one item, ended with the link by someone who may release a
+    /// hold (D26). Written by the save that ends the link; a link made again holds again.
+    /// </summary>
+    LinkEnded = 3,
 }
 
 /// <summary>
 /// A hold ended by a person (roadmap 1.11, D11): one someone placed, or one the records gave that does not end by itself, a voided
-/// report's or a prosecution's. Inserted once and never changed or deleted (D6). A prosecution recorded wrongly is recorded again, and
-/// the later row stands; evidence released too soon is held again with an <see cref="EvidenceHold"/>. Whoever released a hold over
-/// an item may not approve its disposition (D15, PR 5a).
+/// report's, a prosecution's or a link's. Inserted once and never changed or deleted (D6). A prosecution recorded wrongly is recorded
+/// again, and the row recorded last on a report stands; evidence released too soon is held again with an <see cref="EvidenceHold"/>.
+/// Whoever released a hold over an item may not approve its disposition (D15, PR 5a).
 /// </summary>
 public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOwned
 {
@@ -155,6 +161,9 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
     public string? OwnerType { get; private set; }
     public Guid? OwnerId { get; private set; }
 
+    /// <summary>The item a link held, for <see cref="EvidenceHoldReleaseKind.LinkEnded"/>; its report may be at the link's other end.</summary>
+    public Guid? EvidenceItemId { get; private set; }
+
     /// <summary>The releasing order's court, or the court or prosecutor's office the prosecution ended in.</summary>
     public string? Court { get; private set; }
 
@@ -170,7 +179,10 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
     /// </summary>
     public DateTime? CoversFilingsUntilUtc { get; private set; }
 
-    /// <summary>Why, in words: required but for a prosecution's conclusion, which its court, reference and date explain.</summary>
+    /// <summary>
+    /// Why, in words: required but for a prosecution's conclusion, which its court, reference and date explain, and an ended link, which
+    /// is ended on its report, where nobody is asked.
+    /// </summary>
     public string? Reason { get; private set; }
 
     public DateTime RecordedAtUtc { get; private set; }
@@ -234,6 +246,19 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
         release.ProsecutionConcludedOn = concludedOn;
         release.CoversFilingsUntilUtc = dayEndUtc < nowUtc ? dayEndUtc : nowUtc;
         release.Reason = EvidenceHoldText.Words(note, "evidence.hold.reason", "note");
+        release.Released();
+        return release;
+    }
+
+    /// <summary>Records that a report's hold on one item ended with the link that carried it.</summary>
+    /// <param name="ownerType">The report whose hold it was, at the other end of the link from the one that lists the item.</param>
+    public static EvidenceHoldRelease OfEndedLink(Guid jurisdictionId, Guid agencyId, Guid evidenceItemId, string ownerType, Guid ownerId,
+        EvidencePerson by, DateTime nowUtc)
+    {
+        if (evidenceItemId == Guid.Empty)
+            throw new ArgumentException("An ended link names the item it held.", nameof(evidenceItemId));
+        var release = OnReport(jurisdictionId, agencyId, EvidenceHoldReleaseKind.LinkEnded, ownerType, ownerId, by, nowUtc);
+        release.EvidenceItemId = evidenceItemId;
         release.Released();
         return release;
     }

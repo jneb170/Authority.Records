@@ -29,7 +29,8 @@ public sealed record EvidenceHoldLiftedDomainEvent(
     Guid? OwnerId) : DomainEvent;
 
 /// <summary>
-/// A person released a hold the records gave (D11): the evidence of a voided report, or of a prosecution that concluded.
+/// A person released a hold the records gave (D11): the evidence of a voided report, of a prosecution that concluded, or that a link
+/// between two reports held. It names the report whose hold it was and no item: a reader of the row may see one and not the other.
 /// </summary>
 /// <param name="Release">What was released: an <c>EvidenceHoldReleaseKind</c>.</param>
 public sealed record EvidenceDerivedHoldReleasedDomainEvent(

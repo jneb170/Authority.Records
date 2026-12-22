@@ -54,7 +54,7 @@ public sealed record LiftEvidenceHoldCommand(
 /// (<see cref="EvidenceHoldReleaseKind.VoidedReport"/>, with the reason) or a prosecution's
 /// (<see cref="EvidenceHoldReleaseKind.ProsecutionConcluded"/>, with the court or prosecutor's office, the cause number or reference
 /// and the day it concluded). It attests a fact about the report, so the caller must see it. A conclusion recorded wrongly is recorded
-/// again; a filing sent after the day it concluded holds the evidence still. Returns the release's id.
+/// again, and the last one stands; a filing sent after the day it concluded holds the evidence still. Returns the release's id.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceHold)]
 [Audited(AuditKind.Change)]
@@ -268,13 +268,14 @@ internal static class EvidenceHoldAccess
 
 /// <summary>
 /// What a reader is told of a hold (roadmap 1.11, D24). Everyone who sees the item learns that it is held and why, by the reason's
-/// name alone. A report the reader may not see is "a related report". An order of the register is "legal hold" to anyone without
+/// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report". An order of the register is "legal hold" to anyone without
 /// <c>court-order.read</c>, told exactly as a placed one is to a reader who may not place holds: with no report, no date and no name.
 /// The court, the number, the words typed and who placed it are for a holder of <c>evidence.hold</c> who may see the report it is on: a
 /// note can name an internal investigation, and the officer it is about can hold the item.
 /// </summary>
 /// <remarks>
-/// It hides which it is from whoever may not place holds. A holder of <c>evidence.hold</c> who sees every report, and not the register,
+/// It hides which it is from whoever may not place holds, unless they read the audit log, which has no row of an order's hold being
+/// placed. A holder of <c>evidence.hold</c> who sees every report, and not the register,
 /// reads the particulars of every placed hold, so a legal hold without any tells them an order may be behind it. Accepted (the
 /// builder's decision, 22 December 2026): they must be able to tell a hold they can lift from one they cannot.
 /// </remarks>
@@ -285,7 +286,7 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
         currentUser.HasPermission(Permissions.EvidenceHold),
         db.Access.CanReadCourtOrders,
         await EvidenceItemViews.VisibleReportsAsync(
-            db, facts.Where(f => f.SourceType is not null).Select(f => (f.SourceType!, f.SourceId!.Value)), cancellationToken));
+            db, facts.Where(f => f.SourceType is not null).SelectMany(f => f.ListedOn.Append((f.SourceType!, f.SourceId!.Value))), cancellationToken));
 
     /// <summary>
     /// Each hold as the reader may know it, those that read alike told once: how many reports they may not see is not theirs to count. In
@@ -310,7 +311,8 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
     {
         var fromRegister = fact is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder };
         var reason = fromRegister && !seesCourtOrders ? EvidenceHoldReason.LegalHold : fact.Reason;
-        var shown = fact.SourceId is { } source && visibleReports.Contains(source);
+        // Named only to whoever sees a report it holds the item through: else the name would tell of a link to a report out of their sight.
+        var shown = fact.SourceId is { } source && visibleReports.Contains(source) && fact.ListedOn.Any(r => visibleReports.Contains(r.OwnerId));
         var unseen = fact.SourceId is not null && !shown;
         // Told alike, whichever it is: a legal hold the reader may not have the particulars of, and an order they may not know of.
         if (reason == EvidenceHoldReason.LegalHold && (fromRegister || !seesParticulars || unseen))
@@ -475,7 +477,7 @@ public sealed class GetEvidenceHoldsHandler(IApplicationDbContext db, ITenantPro
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
             lifts[row.Hold.Id] = row.Lift;
-        return rows.Select(x => new EvidenceHoldFact(x.Hold.Reason, false, x.Hold, x.Hold.OwnerType, x.Hold.OwnerId, null)).ToList();
+        return rows.Select(x => EvidenceHoldFact.Of(x.Hold)).ToList();
     }
 }
 
@@ -490,7 +492,7 @@ public sealed class GetReportEvidenceHoldsHandler(IApplicationDbContext db, ICur
         IReadOnlyList<EvidenceHoldFact> facts = (await EvidenceHoldFacts.InForce(db)
                 .Where(h => h.OwnerType == request.OwnerType && h.OwnerId == request.OwnerId)
                 .ToListAsync(cancellationToken))
-            .Select(h => new EvidenceHoldFact(h.Reason, false, h, h.OwnerType, h.OwnerId, null))
+            .Select(EvidenceHoldFact.Of)
             .ToList();
         var lifts = new Dictionary<Guid, EvidenceHoldRelease>();
         IReadOnlyList<EvidenceHoldReleaseDto> releases = [];
@@ -500,7 +502,9 @@ public sealed class GetReportEvidenceHoldsHandler(IApplicationDbContext db, ICur
                 facts = [.. facts, .. await GetEvidenceHoldsHandler.LiftedAsync(db, h => h.OwnerType == request.OwnerType && h.OwnerId == request.OwnerId, lifts, cancellationToken)];
             var agencyId = db.Access.AgencyId;
             releases = (await db.EvidenceHoldReleases.AsNoTracking()
-                    .Where(r => r.AgencyId == agencyId && r.OwnerType == request.OwnerType && r.OwnerId == request.OwnerId)
+                    // Not an ended link's: it would tell of evidence on a report at the link's other end.
+                    .Where(r => r.AgencyId == agencyId && r.OwnerType == request.OwnerType && r.OwnerId == request.OwnerId
+                                && r.Kind != EvidenceHoldReleaseKind.LinkEnded)
                     .OrderByDescending(r => r.RecordedAtUtc)
                     .ToListAsync(cancellationToken))
                 .Select(EvidenceHoldReleaseDto.Of)

@@ -113,6 +113,10 @@ internal static class EvidenceHoldTokens
                     else if (hold.OwnerId is { } reportId)
                         starts.Reports.Add(reportId);
                     break;
+                // Recorded again with an earlier day, it holds what the one before it let go.
+                case EvidenceHoldRelease { Kind: EvidenceHoldReleaseKind.ProsecutionConcluded, OwnerId: { } concludedId } concluded when entry.State == EntityState.Added:
+                    (concluded.OwnerType == InvolvementOwnerTypes.Incident ? starts.Incidents : starts.Prosecutions).Add(concludedId);
+                    break;
                 // A new report lists nothing yet: what is added to it is the entry below.
                 case Incident incident when StatusMovedTo(entry, incident.Status, RecordStatus.Draft, RecordStatus.Open, RecordStatus.Voided) || Restored(entry):
                     starts.Incidents.Add(incident.Id);

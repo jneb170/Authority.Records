@@ -464,6 +464,7 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         "a filing sent after the conclusion", "an order removes the report", "an order's line changed to remove", "an order removes the case", "an order opened again",
         "a deleted report restored", "a citation that lists the item voided", "a deleted arrest restored", "a deleted citation restored",
         "a deleted case restored", "an entry of the item put back", "an arrest's link put back", "a citation's link put back",
+        "a conclusion recorded again with an earlier day", "a filing sent that names the arrest that lists the item",
     ];
 
     [Theory]
@@ -577,6 +578,19 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
                 var deleted = await CreateIncidentAsync();
                 await EntryAsync(InvolvementOwnerTypes.Incident, deleted, held.Property);
                 return await DeletedAsync<Incident>(deleted);
+            case "a conclusion recorded again with an earlier day":
+                var refiled = await CaseAsync(held.Incident, CaseStatus.Closed);
+                await FilingAsync(refiled);
+                await FilingAsync(refiled, sentAt: new DateTime(2026, 12, 11, 18, 0, 0, DateTimeKind.Utc));
+                await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 12));
+                return () => ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 10));
+            case "a filing sent that names the arrest that lists the item":
+                var listing = await ArrestAsync();
+                await EntryAsync(InvolvementOwnerTypes.Arrest, listing, held.Property);
+                await ConcludeAsync(InvolvementOwnerTypes.Arrest, listing, new DateOnly(2026, 12, 9));
+                var elsewhere = await CreateIncidentAsync(); // not linked to the arrest
+                var itsCase = await CaseAsync(elsewhere, CaseStatus.Closed);
+                return () => FilingAsync(itsCase, arrestId: listing);
             case "a citation that lists the item voided":
                 var voidedCitation = await CitationAsync();
                 await EntryAsync(InvolvementOwnerTypes.Citation, voidedCitation, held.Property);
@@ -780,6 +794,35 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Theory]
+    [InlineData(InvolvementOwnerTypes.Incident)]
+    [InlineData(InvolvementOwnerTypes.Arrest)]
+    public async Task A_report_that_holds_an_item_through_one_the_reader_may_not_see_is_a_related_report(string hiddenType)
+    {
+        // The item is on a hidden report, linked to one the reader sees: naming that one would tell of the link.
+        var held = await FreeItemAsync(await DropLockerAsync());
+        ActAs(UserA, AgencyA); // someone else's: its author sees a restricted report
+        var incident = await CreateIncidentAsync();
+        var arrest = await ArrestAsync(incident);
+        var (hidden, seen) = hiddenType == InvolvementOwnerTypes.Incident ? (incident, arrest) : (arrest, incident);
+        await EntryAsync(hiddenType, hidden, held.Property);
+        AsCommander();
+        await SaveAsync(db => db.Set<RestrictedRecord>().Add(new RestrictedRecord(hidden, JurisdictionId, AgencyA, hiddenType, RecordRestrictions.Internal, Now)));
+        Assert.Contains((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.OwnerId == seen);
+
+        AsCommander(Permissions.RestrictedInternal);
+        var view = (await Send(new GetEvidenceHoldsQuery(held.Item)))!;
+        Assert.NotEmpty(view.Holds);
+        Assert.All(view.Holds, h => Assert.Equal((null, null, true), (h.OwnerId, h.OwnerType, h.OnUnseenReport)));
+        Assert.DoesNotContain(view.GetAuditSubjects(), s => s.RecordId == seen || s.RecordId == hidden);
+
+        // Once a report they see lists the item too, the hold is that report's as well, and is told once.
+        AsCommander();
+        await EntryAsync(hiddenType == InvolvementOwnerTypes.Incident ? InvolvementOwnerTypes.Arrest : InvolvementOwnerTypes.Incident, seen, held.Property);
+        AsCommander(Permissions.RestrictedInternal);
+        Assert.Single((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.OwnerId == seen);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task The_list_never_ties_an_item_on_hold_to_a_report_the_reader_may_not_see(bool onHold)
@@ -874,6 +917,16 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         AsCommander();
         await SaveCitationAsync(citation, held.Incident);
         Assert.Empty(await HoldsAsync(held));
+        // And is on record for it, which the approver of a disposition may not be (D15); the arrest's was concluded before.
+        await using var db = CreateDb();
+        var ended = Assert.Single(await db.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
+        Assert.Equal((held.Item, InvolvementOwnerTypes.Citation, citation, Commander, "Commander Osei"),
+            (ended.EvidenceItemId!.Value, ended.OwnerType, ended.OwnerId!.Value, ended.RecordedByUserId, ended.RecordedByName));
+        var row = Assert.Single(await db.AuditLogReadModels.AsNoTracking().Where(r => r.Category == AuditCategories.Change
+            && r.RecordType == AuditSubjects.EvidenceHold && r.Payload!.Contains("LinkEnded")).ToListAsync());
+        Assert.Equal((citation, false), (row.RestrictedRecordId!.Value, (row.Message + row.Payload).Contains(held.Tag, StringComparison.Ordinal)));
+        // The report's own releases say nothing of it: it is about evidence at the link's other end.
+        Assert.Empty((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Citation, citation)))!.Releases);
     }
 
     [Theory]
@@ -914,6 +967,24 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
 
         AsCommander();
         await unlink();
+        Assert.Empty(await HoldsAsync(held));
+        await using var db = CreateDb();
+        var ended = Assert.Single(await db.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
+        Assert.Equal((held.Item, incident, Commander), (ended.EvidenceItemId!.Value, ended.OwnerId!.Value, ended.RecordedByUserId));
+    }
+
+    [Fact]
+    public async Task The_conclusion_recorded_last_stands_also_where_it_holds_what_a_wrong_day_let_go()
+    {
+        var held = await FreeItemAsync(await DropLockerAsync());
+        var caseId = await CaseAsync(held.Incident, CaseStatus.Closed);
+        await FilingAsync(caseId, sentAt: new DateTime(2026, 12, 2, 15, 0, 0, DateTimeKind.Utc));
+        await FilingAsync(caseId); // refiled on the 10th
+        await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 12)); // the first case's, mistyped
+        Assert.Empty(await HoldsAsync(held));
+        await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 3));
+        Assert.Equal(["ProsecutionPending report"], await HoldsAsync(held));
+        await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 14));
         Assert.Empty(await HoldsAsync(held));
     }
 

@@ -5961,6 +5961,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("EvidenceHoldId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("EvidenceItemId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -6020,6 +6023,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("EvidenceHoldId")
                         .IsUnique();
 
+                    b.HasIndex("EvidenceItemId");
+
                     b.HasIndex("AgencyId", "OwnerId");
 
                     b.HasIndex("JurisdictionId", "AgencyId");
@@ -6027,6 +6032,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("EvidenceHoldReleases", null, t =>
                         {
                             t.HasCheckConstraint("CK_EvidenceHoldReleases_HoldOrReport", "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR (\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EvidenceHoldReleases_ItemOfALink", "(\"EvidenceItemId\" IS NOT NULL) = (\"Kind\" = 'LinkEnded')");
                         });
                 });
 
@@ -13994,6 +14001,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceHold", null)
                         .WithMany()
                         .HasForeignKey("EvidenceHoldId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceItemId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

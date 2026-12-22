@@ -319,9 +319,13 @@ internal sealed class EvidenceHoldReleaseConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<EvidenceHoldRelease> builder)
     {
-        builder.ToTable("EvidenceHoldReleases", t => t.HasCheckConstraint("CK_EvidenceHoldReleases_HoldOrReport",
-            "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR "
-            + "(\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)"));
+        builder.ToTable("EvidenceHoldReleases", t =>
+        {
+            t.HasCheckConstraint("CK_EvidenceHoldReleases_HoldOrReport",
+                "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR "
+                + "(\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_EvidenceHoldReleases_ItemOfALink", "(\"EvidenceItemId\" IS NOT NULL) = (\"Kind\" = 'LinkEnded')");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
@@ -333,6 +337,7 @@ internal sealed class EvidenceHoldReleaseConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
 
         builder.HasOne<EvidenceHold>().WithMany().HasForeignKey(x => x.EvidenceHoldId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
 
         // Of two people lifting one hold at once, the second is refused (AppDbContext.IsHoldLiftRace).
         builder.HasIndex(x => x.EvidenceHoldId).IsUnique();

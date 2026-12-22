@@ -5,6 +5,7 @@ using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
@@ -14,18 +15,18 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
-    private readonly ICurrentUserContext? _currentUser;
+    private readonly EvidenceLinkHolds? _linkHolds;
 
     public SoftDeleteIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        ICurrentUserContext? currentUser = null)
+        EvidenceLinkHolds? linkHolds = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
-        _currentUser = currentUser;
+        _linkHolds = linkHolds;
     }
 
     public Task Handle(SoftDeleteIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
@@ -53,7 +54,7 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         var linkedIds = await _dbContext.IncidentArrestLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.ArrestId)
             .Concat(_dbContext.IncidentCitationLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.CitationId))
             .ToListAsync(cancellationToken);
-        await EvidenceReportGuard.EnsureLinksMayEndAsync(_dbContext, _currentUser, InvolvementOwnerTypes.Incident, linkedIds, [incident.Id], cancellationToken);
+        await EvidenceReportGuard.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Incident, linkedIds, [incident.Id], cancellationToken);
 
         if (!save)
             return;
