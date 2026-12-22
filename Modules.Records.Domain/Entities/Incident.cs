@@ -146,6 +146,7 @@ public sealed partial class Incident
         LocalNum       = request.Details.LocalNum;
         Description    = request.Details.Description;
         CFSNum         = request.Details.CFSNum;
+        LocationId     = request.LocationId;
         TimeZoneId     = request.TimeZone is null ? null : AgencyTimeZone.IanaId(request.TimeZone);
 
         // Post-MVP item 2: when it was reported, with its offset in the zone the incident keeps.
@@ -157,7 +158,7 @@ public sealed partial class Incident
 
         Status = RecordStatus.Draft;
 
-        AddDomainEvent(new IncidentCreatedDomainEvent(Id, Guid.Empty, ReportedOnUtc, ReportedOnOffsetMinutes));
+        AddDomainEvent(new IncidentCreatedDomainEvent(Id, Guid.Empty, ReportedOnUtc, ReportedOnOffsetMinutes, LocationId));
     }
 
     // -------------------------------------------------------

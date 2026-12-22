@@ -1,0 +1,191 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Suggestions;
+
+/// <summary>What a call said before the message being applied, which its row no longer does (the call is replaced whole, D10).</summary>
+internal sealed record CallAsHeld(
+    string CallNumber, DateTime CallReceivedUtc, string? Address, string? PlaceName, string? City, CallReportNeed ReportNeed)
+{
+    public static CallAsHeld Of(CallForService call) =>
+        new(call.CallNumber, call.CallReceivedUtc, call.Address, call.PlaceName, call.City, call.ReportNeed);
+}
+
+/// <summary>
+/// Makes, refreshes or withdraws the suggestions one applied message of a call calls for (roadmap 1G.0, D13, D14), in the
+/// message's own save. The inbound worker's side: it reads the reports started from the call to compare what they took, and
+/// writes only suggestions (D24).
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item><b>New report</b>: the call's disposition says a report is needed and no report is linked to it, deleted ones aside.
+/// Made once for each time dispatch comes to say so: a call whose suggestion was answered makes no other until dispatch has said
+/// otherwise in between.</item>
+/// <item><b>Change to a report</b>: a value the report took from the call and still holds has changed: the call number, when the
+/// call was received (the report's "reported on"), or, for a report with a place, the address. Nothing else of the call makes one,
+/// and the caller and the remarks are neither compared nor mentioned (D11).</item>
+/// </list>
+/// </remarks>
+internal static class CallSuggestionWriter
+{
+    /// <summary>
+    /// Works out what <paramref name="message"/> means for the call's suggestions, without saving. True when it made one or changed
+    /// what one proposes: the message's outcome is then <see cref="InterfaceMessageOutcome.Suggested"/>.
+    /// </summary>
+    /// <param name="before">What the call said until this message; null for a call this message added.</param>
+    public static async Task<bool> ApplyAsync(
+        IApplicationDbContext db, InterfaceMessage message, CallForService call, CallAsHeld? before, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        // A call this message added has no report and no suggestion yet.
+        List<InterfaceSuggestion> made = [];
+        List<LinkedReport> reports = [];
+        if (before is not null)
+        {
+            // The worker works in no agency, so each read names the call's.
+            made = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .Where(s => s.CallId == call.Id && s.JurisdictionId == call.JurisdictionId && s.AgencyId == call.AgencyId)
+                .ToListAsync(cancellationToken);
+            reports = await (
+                    from link in db.CallIncidentLinks.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                    join incident in db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on link.IncidentId equals incident.Id
+                    where link.CallId == call.Id && link.AgencyId == call.AgencyId && incident.AgencyId == call.AgencyId
+                    select new LinkedReport(incident.Id, incident.Status, incident.CFSNum, incident.ReportedOnUtc, incident.LocationId))
+                .ToListAsync(cancellationToken);
+        }
+
+        var suggested = ApplyNewReport(db, message, call, before, reports, made, nowUtc);
+        foreach (var report in reports)
+            suggested |= ApplyChange(db, message, call, before!, report, made, nowUtc);
+        // A change to a report that is gone now: deleted since.
+        foreach (var orphan in made.Where(s => s is { Kind: InterfaceSuggestionKind.ReportChange, IsOpen: true } && reports.All(r => r.Id != s.RecordId)))
+            orphan.Withdraw(nowUtc);
+        return suggested;
+    }
+
+    private static bool ApplyNewReport(
+        IApplicationDbContext db, InterfaceMessage message, CallForService call, CallAsHeld? before, List<LinkedReport> reports,
+        List<InterfaceSuggestion> made, DateTime nowUtc)
+    {
+        var mine = made.Where(s => s.Kind == InterfaceSuggestionKind.NewReport).ToList();
+        var waiting = mine.FirstOrDefault(s => s.IsOpen);
+        if (call.ReportNeed != CallReportNeed.Needed || reports.Count > 0)
+        {
+            waiting?.Withdraw(nowUtc);
+            return false;
+        }
+
+        var proposed = NewReportValues(call);
+        if (waiting is not null)
+            return waiting.Refresh(message, proposed, nowUtc);
+        // Answered (or undone) already, and dispatch says nothing new about it. One withdrawn was answered by nobody.
+        if (mine.Any(s => s.Status != InterfaceSuggestionStatus.Withdrawn) && before?.ReportNeed == CallReportNeed.Needed)
+            return false;
+        db.InterfaceSuggestions.Add(InterfaceSuggestion.NewReport(message, call, proposed, nowUtc));
+        return true;
+    }
+
+    private static bool ApplyChange(
+        IApplicationDbContext db, InterfaceMessage message, CallForService call, CallAsHeld before, LinkedReport report,
+        List<InterfaceSuggestion> made, DateTime nowUtc)
+    {
+        var waiting = made.FirstOrDefault(s => s.Kind == InterfaceSuggestionKind.ReportChange && s.RecordId == report.Id && s.IsOpen);
+        // A voided report is kept as it was.
+        var proposed = report.Status == RecordStatus.Voided ? [] : ChangeValues(call, before, report, waiting?.Proposed);
+        if (proposed.Count == 0)
+        {
+            waiting?.Withdraw(nowUtc);
+            return false;
+        }
+
+        if (waiting is not null)
+            return waiting.Refresh(message, proposed, nowUtc);
+        db.InterfaceSuggestions.Add(InterfaceSuggestion.ReportChange(message, call, report.Id, proposed, nowUtc));
+        return true;
+    }
+
+    private static List<InterfaceProposedValue> NewReportValues(CallForService call)
+    {
+        List<InterfaceProposedValue> values =
+        [
+            new(CallForServiceMessage.CallNumber, call.CallNumber),
+            new(CallForServiceMessage.ReceivedAt, SuggestedValues.Instant(call.CallReceivedUtc)),
+        ];
+        foreach (var (field, value) in new[]
+                 {
+                     (CallForServiceMessage.Address, call.Address), (CallForServiceMessage.PlaceName, call.PlaceName), (CallForServiceMessage.City, call.City),
+                 })
+            if (value is not null)
+                values.Add(new(field, value));
+        return values;
+    }
+
+    /// <summary>
+    /// What <paramref name="report"/> took from the call and still holds, and dispatch says otherwise now. What a waiting
+    /// suggestion compares with stays what it was when the report took it, however many messages came since.
+    /// </summary>
+    private static List<InterfaceProposedValue> ChangeValues(
+        CallForService call, CallAsHeld before, LinkedReport report, IReadOnlyList<InterfaceProposedValue>? waiting)
+    {
+        InterfaceProposedValue? Waiting(string field) => waiting?.FirstOrDefault(v => v.Field == field);
+        List<InterfaceProposedValue> values = [];
+
+        var number = Waiting(CallForServiceMessage.CallNumber)?.Earlier ?? before.CallNumber;
+        if (!Same(number, call.CallNumber) && Same(report.CfsNum.Trim(), number))
+            values.Add(new(CallForServiceMessage.CallNumber, call.CallNumber, number));
+
+        var received = Waiting(CallForServiceMessage.ReceivedAt)?.Earlier ?? SuggestedValues.Instant(before.CallReceivedUtc);
+        var receivedNow = SuggestedValues.Instant(call.CallReceivedUtc);
+        if (SuggestedValues.Minute(received) != SuggestedValues.Minute(receivedNow)
+            && report.ReportedOnUtc is { } reported && SuggestedValues.ToTheMinute(reported) == SuggestedValues.Minute(received))
+            values.Add(new(CallForServiceMessage.ReceivedAt, receivedNow, received));
+
+        // The report holds a place of the location index, chosen by whoever wrote it, not the address: so it is a change of the
+        // address that is suggested, for a report that has a place. Dispatch leaving the address out corrects nothing.
+        var held = waiting?.Any(v => PlaceFields.Contains(v.Field)) == true
+            ? (Address: Waiting(CallForServiceMessage.Address)?.Earlier, Place: Waiting(CallForServiceMessage.PlaceName)?.Earlier, City: Waiting(CallForServiceMessage.City)?.Earlier)
+            : (before.Address, Place: before.PlaceName, before.City);
+        if (report.LocationId is not null && (call.Address ?? call.PlaceName) is not null
+            && !(Same(held.Address, call.Address) && Same(held.Place, call.PlaceName) && Same(held.City, call.City)))
+        {
+            foreach (var (field, now, earlier) in new[]
+                     {
+                         (CallForServiceMessage.Address, call.Address, held.Address), (CallForServiceMessage.PlaceName, call.PlaceName, held.Place),
+                         (CallForServiceMessage.City, call.City, held.City),
+                     })
+                if (now is not null || earlier is not null)
+                    values.Add(new(field, now, earlier));
+        }
+        return values;
+    }
+
+    /// <summary>The call's fields that say where it was: proposed together, and answered by one place of the index.</summary>
+    internal static readonly IReadOnlySet<string> PlaceFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        CallForServiceMessage.Address, CallForServiceMessage.PlaceName, CallForServiceMessage.City,
+    };
+
+    private static bool Same(string? one, string? other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A report started from the call, as far as what it took from it goes.</summary>
+    private sealed record LinkedReport(Guid Id, RecordStatus Status, string CfsNum, DateTime? ReportedOnUtc, Guid? LocationId);
+}
+
+/// <summary>The forms a suggestion's values are kept in: a time as a mapping makes it, compared to the minute as a report keeps it.</summary>
+internal static class SuggestedValues
+{
+    private const string Format = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+
+    public static string Instant(DateTime utc) => utc.ToString(Format, CultureInfo.InvariantCulture);
+
+    public static DateTime Read(string instant) =>
+        DateTime.ParseExact(instant, Format, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+
+    public static DateTime Minute(string instant) => ToTheMinute(Read(instant));
+
+    public static DateTime ToTheMinute(DateTime utc) => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
+}

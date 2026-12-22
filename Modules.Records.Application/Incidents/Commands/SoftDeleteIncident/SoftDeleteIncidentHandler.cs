@@ -14,12 +14,15 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly TimeProvider _time;
 
     public SoftDeleteIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -50,6 +53,9 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         if (!save)
             return;
 
+        if (request.UndoesSuggestionId is { } suggestionId)
+            await Interfaces.Suggestions.SuggestionCompletion.UndoAsync(
+                _dbContext, suggestionId, incident, _tenantProvider.GetUserId(), _time.GetUtcNow().UtcDateTime, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

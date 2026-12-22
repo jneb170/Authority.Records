@@ -331,6 +331,10 @@ public static class CourtOrderStoreCatalog
         // reaches it through its link to the report (CallIncidentLinks). The caller and the remarks are encrypted, in a table of their own.
         new("CallsForService", CourtOrderStoreClass.OtherRecord, null, "Units", "Officers"),
         new("CallRemarks", CourtOrderStoreClass.OtherRecord, "CallsForService"),
+        // What a call proposed for a report (1G.0 PR 5b, D14): the call's number, times and address again, as text in one column, and
+        // never the caller or the remarks. Which message a report came from is a part of the report (InterfaceRecordSources, D15).
+        new("InterfaceSuggestions", CourtOrderStoreClass.OtherRecord, "CallsForService", "ProposedJson"),
+        new("InterfaceRecordSources", CourtOrderStoreClass.PartOf, Incidents, "ChangesJson"),
         new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),
 
         // ---- The register itself ----
