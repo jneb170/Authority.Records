@@ -5,11 +5,19 @@ using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Messages;
 
-/// <summary>Who handed a message in (D8): a system's key (PR 3, PR 11) or a signed-in person's upload (PR 5a), exactly one.</summary>
+/// <summary>
+/// Who handed a message in (D8): a system's key (PR 3, PR 11) or a signed-in person's upload (PR 5a), exactly one; or neither, when
+/// it came from inside this server, from a simulator (PR 10), which only a connector that runs here may receive.
+/// </summary>
 public sealed record InterfaceHandedInBy(Guid? KeyId, Guid? UserId)
 {
     public static InterfaceHandedInBy Key(Guid keyId) => new(keyId, null);
     public static InterfaceHandedInBy Person(Guid userId) => new(null, userId);
+
+    /// <summary>A simulator inside this server: no key and nobody signed in.</summary>
+    public static readonly InterfaceHandedInBy Simulator = new(null, null);
+
+    public bool IsSimulator => KeyId is null && UserId is null;
 }
 
 /// <summary>
@@ -171,6 +179,10 @@ public static class InterfaceMessageStore
             || messageType.Direction != InterfaceDirection.Inbound)
             throw new DomainException("interface.message.type",
                 $"This connection does not receive the message type {messageType.Key} version {messageType.Version}.");
+        // A message with no key and no person behind it: only a connector whose other side runs inside this server may have one
+        // (the registry refuses one that says so and reaches a real system).
+        if (handedInBy.IsSimulator && receiver.Descriptor.Transport != InterfaceTransport.InProcess)
+            throw new DomainException("interface.message.handed-in", "A message is handed in with a system's key or by a signed-in person.");
     }
 
     private static void EnsureWithinLimit(ReadOnlyMemory<byte> content)
@@ -190,7 +202,8 @@ public static class InterfaceMessageStore
     {
         var message = InterfaceMessage.Receive(
             connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version,
-            connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch);
+            connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch,
+            bySimulator: handedInBy.IsSimulator);
         var stored = InterfaceMessageContent.For(
             message,
             await protector.ProtectAsync(content, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken),

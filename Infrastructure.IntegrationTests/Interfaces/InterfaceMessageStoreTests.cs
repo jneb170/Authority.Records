@@ -178,6 +178,40 @@ public sealed class InterfaceMessageStoreTests : InterfaceMessageHarness
     }
 
     [Fact]
+    public async Task A_simulator_hands_a_message_in_only_where_the_other_side_runs_inside_this_server()
+    {
+        var registry = Provider.GetRequiredService<IInterfaceConnectorRegistry>();
+        var connection = await ConnectionAsync();
+        using var scope = Provider.CreateScope();
+        Task<InterfaceReceipt> Simulate(IInterfaceConnectorRegistry connectors) => InterfaceMessageStore.ReceiveAsync(
+            scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), FieldKeys.Protector, connectors, connection,
+            InterfaceMessageTypes.LoopbackTestIn, Encoding.UTF8.GetBytes("Simulated"), "S-1", InterfaceHandedInBy.Simulator, Now, CancellationToken.None);
+
+        // The same connection over a transport that another system uses: a message with nobody behind it is refused.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Simulate(new OverTheNetwork(registry)));
+        Assert.Equal("interface.message.handed-in", refused.Code);
+        await AssertNothingStoredAsync();
+
+        var message = await MessageAsync((await Simulate(registry)).MessageId);
+        Assert.Null(message.ReceivedByKeyId);
+        Assert.Null(message.ReceivedByUserId);
+    }
+
+    /// <summary>The registry's connectors, each saying that its messages come over the network.</summary>
+    private sealed class OverTheNetwork(IInterfaceConnectorRegistry inner) : IInterfaceConnectorRegistry
+    {
+        public IReadOnlyList<IInterfaceConnector> All => inner.All;
+        public IInterfaceConnector? Find(string? key) => inner.Find(key) is IInterfaceReceiver found ? new Receiver(found) : null;
+
+        private sealed class Receiver(IInterfaceReceiver inner) : IInterfaceReceiver
+        {
+            public InterfaceConnectorDescriptor Descriptor => inner.Descriptor with { Transport = InterfaceTransport.HttpsIn };
+            public Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken) =>
+                inner.ReadAsync(message, context, cancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task The_same_content_digests_alike_on_one_connection_and_differently_on_another()
     {
         var ours = await ConnectionAsync();

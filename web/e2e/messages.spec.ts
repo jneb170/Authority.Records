@@ -2,8 +2,8 @@
 // two calls held by a code nobody has matched, found by their cause, opened, and processed again once the code is answered,
 // and the day's counts. The connection is retired at the end, so a run leaves nothing on.
 //
-// The crawl (scripts/demo-browser/a11y.js) reaches these screens only empty until the demo holds messages (PR 10), so the
-// layout rules are checked here, with messages in them, on a touch screen of each size.
+// The crawl (scripts/demo-browser/a11y.js) checks these screens over the calls the demo is seeded with (PR 10); the states only
+// this test reaches are checked against the layout rules here, on a touch screen of each size.
 import { expect, test } from './test';
 import { signInAsAdmin, watchForErrors } from './helpers';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp, upload } from './interfaceHelpers';
