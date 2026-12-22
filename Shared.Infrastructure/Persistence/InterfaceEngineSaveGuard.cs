@@ -10,7 +10,7 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation or a case. Run first in every
+/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation, a field contact or a case. Run first in every
 /// save of <see cref="AppDbContext"/>; inside an <see cref="InterfaceEngineWork"/> scope a tracked change to one of those
 /// records or to any row that is part of one fails the whole save. Such a save has no user, so the lock and the review
 /// freeze would let it through and the change would carry nobody's name.
@@ -18,8 +18,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// Part of a record, broadly on purpose (an engine worker writes only the engine's own tables): a row the review freezes
-/// cover (a narrative, an involvement); a table the court-order catalog classes as part of an incident, arrest, citation
-/// or case; a row that names a record by a column (<see cref="NamingColumns"/>, or an owner type and id, as the review
+/// cover (a narrative, an involvement); a table the court-order catalog classes as part of an incident, arrest, citation,
+/// field contact or case; a row that names a record by a column (<see cref="NamingColumns"/>, or an owner type and id, as the review
 /// freeze's coverage test reads them), so who may see a record (its restrictions, grants and access list) is covered too;
 /// a row whose foreign key leads, at any depth, to any of these; and a row owned by one.
 /// </para>
@@ -35,13 +35,13 @@ internal static class InterfaceEngineSaveGuard
     /// <summary>The records an engine worker never saves.</summary>
     internal static readonly IReadOnlySet<Type> Records = new HashSet<Type>
     {
-        typeof(Incident), typeof(Arrest), typeof(Citation), typeof(Case),
+        typeof(Incident), typeof(Arrest), typeof(Citation), typeof(FieldContact), typeof(Case),
     };
 
     /// <summary>Columns that name one of <see cref="Records"/> (or, <c>RecordId</c>, any record) on a row of another table.</summary>
     internal static readonly IReadOnlySet<string> NamingColumns = new HashSet<string>(StringComparer.Ordinal)
     {
-        "IncidentId", "PrimaryIncidentId", "ArrestId", "CitationId", "CaseId", "RecordId",
+        "IncidentId", "PrimaryIncidentId", "ArrestId", "CitationId", "FieldContactId", "CaseId", "RecordId",
     };
 
     /// <summary>Rows that name one of <see cref="Records"/> and are not part of what it says, which an engine worker may write.</summary>
@@ -52,10 +52,10 @@ internal static class InterfaceEngineSaveGuard
         typeof(InterfaceMessageRecord),
     };
 
-    /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation or case.</summary>
+    /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>
     private static readonly IReadOnlySet<string> PartOfRecordTables = CourtOrderStoreCatalog.All
         .Where(s => (s.Class is CourtOrderStoreClass.Subject or CourtOrderStoreClass.PartOf)
-                    && (s.BelongsTo ?? s.Table) is "Incidents" or "Arrests" or "Citations" or "Cases")
+                    && (s.BelongsTo ?? s.Table) is "Incidents" or "Arrests" or "Citations" or "FieldContacts" or "Cases")
         .Select(s => s.Table)
         .ToHashSet(StringComparer.Ordinal);
 
@@ -74,7 +74,7 @@ internal static class InterfaceEngineSaveGuard
             .ToList();
         if (refused.Count > 0)
             throw new InvalidOperationException(
-                "An interface engine worker may not save an incident, arrest, citation or case, or a part of one (roadmap 1G.0, D24): "
+                "An interface engine worker may not save an incident, arrest, citation, field contact or case, or a part of one (roadmap 1G.0, D24): "
                 + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts.");
     }
 

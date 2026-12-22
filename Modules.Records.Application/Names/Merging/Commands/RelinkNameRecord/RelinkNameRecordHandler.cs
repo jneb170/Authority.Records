@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Application.ProtectionOrders;
@@ -63,6 +64,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
             NameLinkRecordTypes.ProtectionOrderParty => access.CanReadProtectionOrders,
             NameLinkRecordTypes.WarrantSubject => access.CanReadWarrants,
+            NameLinkRecordTypes.FieldContactPerson => access.CanReadFieldContacts,
             _ => true, // involvements check their report below
         };
         if (!readable)
@@ -202,6 +204,27 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     throw new DomainException("name.link.target", "A warrant's subject must be a person, not a business.");
                 warrant.MoveSubject(request.FromNameId, target.Id, null, userId, lockTimeout, reason);
                 await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.FieldContactPerson:
+                // Relinking changes who a contact says was stopped or spoken to (roadmap 1.17, D23), so it also needs the
+                // contact's write permission, at a scope that covers it, and refuses while another user has the contact open.
+                if (!_currentUser.HasPermission(Permissions.FieldContactWrite))
+                    throw new UnauthorizedAccessException("You don't have permission to do this.");
+                var contact = await _db.FieldContacts
+                    .WhereVisibleTo(access)
+                    .FirstOrDefaultAsync(c => c.Persons.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
+                    ?? throw NotFound();
+                await RecordScopeCheck.EnsureCoversAsync(
+                    _db, Permissions.FieldContactWrite, [RecordTarget.FieldContact(contact.Id)], cancellationToken);
+                if (target.NameType == NameTypes.Business)
+                    throw new DomainException("name.link.target", "A person on a field contact must be a person, not a business.");
+                const string alreadyThere = "That person is already on this field contact.";
+                await EnsureNoOtherSegmentIsAsync(target.Id, jurisdictionId,
+                    contact.Persons.Where(p => p.Id != request.RecordId).Select(p => p.NameId), alreadyThere, cancellationToken);
+                if (contact.MovePerson(request.FromNameId, target.Id, null, reason, userId, lockTimeout) is null)
+                    throw new DomainException("name.link.duplicate", alreadyThere);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

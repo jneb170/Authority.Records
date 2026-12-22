@@ -17,6 +17,12 @@ namespace Modules.Records.Domain.Entities;
 /// </summary>
 public sealed record FieldContactPersonInput
 {
+    /// <summary>
+    /// The contact's line (<see cref="FieldContactPerson.Id"/>) this one keeps, in a change; null for a person put on it now.
+    /// A kept line keeps its id, which a name merge's entries name it by (D23).
+    /// </summary>
+    public Guid? LineId { get; init; }
+
     public FieldContactPersonRole Role { get; init; }
     public Guid? NameId { get; init; }
     public ReportPersonSnapshot? Snapshot { get; init; }
@@ -35,6 +41,9 @@ public sealed record FieldContactPersonInput
 /// </summary>
 public sealed record FieldContactVehicleInput
 {
+    /// <summary>The contact's line (<see cref="FieldContactVehicle.Id"/>) this one keeps, in a change; null for a vehicle put on it now.</summary>
+    public Guid? LineId { get; init; }
+
     public Guid? VehicleId { get; init; }
     public ReportVehicleSnapshot? Snapshot { get; init; }
     public string? PlateNumber { get; init; }
@@ -74,6 +83,15 @@ public sealed record FieldContactDetails
 }
 
 /// <summary>
+/// What a contact needs before it is submitted that the agency decides (D7), read by the caller from its settings and
+/// picklists: the kinds whose legal basis is asked for, and the actions that need a basis of their own.
+/// </summary>
+/// <param name="BasisRequiredKinds"><see cref="FieldContactSettings.BasisRequiredKinds"/>; a detention and a stop always are.</param>
+/// <param name="ActionsNeedingBasis">The items of the agency's action list that are a frisk or a search (<see cref="FieldContactActions"/>).</param>
+public sealed record FieldContactSubmitRules(
+    IReadOnlyCollection<FieldContactKind> BasisRequiredKinds, IReadOnlySet<Guid> ActionsNeedingBasis);
+
+/// <summary>
 /// A field contact (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>): an observation, a consensual encounter,
 /// a detention or a motor vehicle stop, kept apart from incident reports so that its audience, its retention and its counts
 /// can differ (D1). An agency record that belongs to a unit.
@@ -96,6 +114,16 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     public const int MaxPersons = 50;
     public const int MaxVehicles = 20;
     public const int MaxActions = 20;
+    public const int MaxLinks = 50;
+
+    /// <summary>The refusal of a submit, or of a change to a submitted contact, that leaves something unanswered (D7).</summary>
+    public const string IncompleteCode = "field-contact.incomplete";
+
+    /// <summary>The refusal of a step the contact's status does not allow (submitting twice, reviewing a draft).</summary>
+    public const string StatusCode = "field-contact.status";
+
+    /// <summary>The refusal of a change that has to say why (D8, D10).</summary>
+    public const string ReasonRequiredCode = "field-contact.reason-required";
 
     /// <summary>How far ahead of the server's clock a time may be, for a device whose clock is a little fast.</summary>
     public static readonly TimeSpan AllowedClockSkew = TimeSpan.FromMinutes(5);
@@ -194,6 +222,247 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     }
 
     void IUnitOwned.StampOwningUnit(Guid unitId) => OwningUnitId ??= unitId;
+
+    /// <summary>
+    /// Changes what the contact says (D10), under the caller's lock. A submitted contact has to stay complete, so its change
+    /// meets the rules a submit does. A line the details keep (<see cref="FieldContactPersonInput.LineId"/>) keeps its id.
+    /// </summary>
+    /// <param name="reason">Why, where the caller has to say (a change after the review); kept on the audit row.</param>
+    /// <returns>
+    /// The parts that changed (<see cref="FactNames"/>, <see cref="PeoplePart"/>, "Vehicles", "Actions"). None when nothing did:
+    /// the contact keeps its version and nothing is recorded.
+    /// </returns>
+    public IReadOnlyList<string> Update(FieldContactDetails details, FieldContactSubmitRules rules, string? reason, IModificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        ArgumentNullException.ThrowIfNull(rules);
+        EnsureChangeable(context);
+        var why = Clean(reason, ReasonMaxLength, "The reason");
+
+        var facts = Facts();
+        var (people, vehicles, actions) = (PeopleState(), VehiclesState(), ActionsState());
+        ApplyFacts(details, _clock.UtcNow);
+        ApplyLines(details);
+        if (ContactStatus == FieldContactStatus.Submitted)
+            EnsureComplete(rules);
+
+        var changed = FactNames.Where((_, i) => !Equals(facts[i], Facts()[i])).ToList();
+        if (!people.SequenceEqual(PeopleState()))
+            changed.Add(PeoplePart);
+        if (!vehicles.SequenceEqual(VehiclesState()))
+            changed.Add("Vehicles");
+        if (!actions.SequenceEqual(ActionsState()))
+            changed.Add("Actions");
+        if (changed.Count == 0)
+            return changed;
+
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactChangedDomainEvent(Id, changed, why, context.UserId));
+        return changed;
+    }
+
+    /// <summary>
+    /// Records that the save changed the contact's officers of record (A6), whose rows are kept beside it: a new content
+    /// version, and an audit row with the reporting officer's account and no officer's name (D20a).
+    /// </summary>
+    /// <param name="reason">Why, where the caller has to say (a change after the review), as <see cref="Update"/>'s.</param>
+    public void NoteOfficersChanged(Guid? reportingOfficerUserId, Guid? previousReportingOfficerUserId, string? reason, IModificationContext context)
+    {
+        EnsureChangeable(context);
+        var why = Clean(reason, ReasonMaxLength, "The reason");
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactOfficersChangedDomainEvent(
+            Id, reportingOfficerUserId, previousReportingOfficerUserId, why, context.UserId));
+    }
+
+    /// <summary>Submits a draft (D10, D11): complete under every rule for its kind. There is no approval to wait for.</summary>
+    public void Submit(FieldContactSubmitRules rules, IModificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        EnsureChangeable(context);
+        if (ContactStatus != FieldContactStatus.Draft)
+            throw new DomainException(StatusCode, "This contact is already submitted.");
+        EnsureComplete(rules);
+
+        ContactStatus = FieldContactStatus.Submitted;
+        SubmittedAtUtc = _clock.UtcNow;
+        SubmittedByUserId = context.UserId;
+        ReturnReason = null;
+        AddDomainEvent(new FieldContactSubmittedDomainEvent(Id, Kind, context.UserId));
+    }
+
+    /// <summary>Marks a submitted contact reviewed (D11). From then on only a reviewer changes it, with a reason (D10).</summary>
+    public void MarkReviewed(IModificationContext context)
+    {
+        EnsureChangeable(context);
+        if (ContactStatus != FieldContactStatus.Submitted)
+            throw new DomainException(StatusCode, "Only a submitted contact is reviewed.");
+        if (ReviewedAtUtc is not null)
+            throw new DomainException(StatusCode, "This contact is already reviewed.");
+
+        ReviewedAtUtc = _clock.UtcNow;
+        ReviewedByUserId = context.UserId;
+        AddDomainEvent(new FieldContactReviewedDomainEvent(Id, context.UserId));
+    }
+
+    /// <summary>
+    /// Returns a submitted contact to its author as a draft, with a reason (D11). One already reviewed may be returned too,
+    /// and is reviewed again after it is submitted again.
+    /// </summary>
+    public void Return(string reason, IModificationContext context)
+    {
+        var text = Clean(reason, ReasonMaxLength, "The reason")
+            ?? throw new DomainException(ReasonRequiredCode, "Say why the contact is returned.");
+        EnsureChangeable(context);
+        if (ContactStatus != FieldContactStatus.Submitted)
+            throw new DomainException(StatusCode, "Only a submitted contact is returned.");
+
+        ContactStatus = FieldContactStatus.Draft;
+        SubmittedAtUtc = null;
+        SubmittedByUserId = null;
+        ReviewedAtUtc = null;
+        ReviewedByUserId = null;
+        ReturnReason = text;
+        AddDomainEvent(new FieldContactReturnedDomainEvent(Id, text, context.UserId));
+    }
+
+    /// <summary>
+    /// Ties the contact to an incident, arrest or citation (D8), under the caller's lock. The other record is not changed.
+    /// </summary>
+    /// <param name="recordType">One of <see cref="FieldContactLink.RecordTypes"/>.</param>
+    /// <param name="reason">Why, where the caller has to say (a link after the review); kept on the audit row.</param>
+    /// <returns>False when the contact is already tied to that record.</returns>
+    public bool AddLink(string recordType, Guid recordId, string? reason, IModificationContext context)
+    {
+        if (!FieldContactLink.RecordTypes.Contains(recordType))
+            throw Invalid("A contact is linked to an incident, an arrest or a citation.");
+        if (recordId == Guid.Empty)
+            throw Invalid("Choose the record to link.");
+        EnsureChangeable(context);
+        var why = Clean(reason, ReasonMaxLength, "The reason");
+        if (_links.Any(l => l.RecordType == recordType && l.RecordId == recordId))
+            return false;
+        if (_links.Count >= MaxLinks)
+            throw Invalid($"A contact is linked to at most {MaxLinks} records.");
+
+        _links.Add(new FieldContactLink(Id, recordType, recordId, _clock.UtcNow, context.UserId));
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactLinkedDomainEvent(Id, recordType, recordId, why, context.UserId));
+        return true;
+    }
+
+    /// <summary>
+    /// Takes a tie away (D8), under the caller's lock. Refused when a submitted contact would be incomplete without it: a
+    /// stop whose linked citation is its legal basis (A7 b).
+    /// </summary>
+    /// <returns>False when the contact is not tied to that record.</returns>
+    public bool RemoveLink(string recordType, Guid recordId, FieldContactSubmitRules rules, string? reason, IModificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        EnsureChangeable(context);
+        var why = Clean(reason, ReasonMaxLength, "The reason");
+        if (_links.FirstOrDefault(l => l.RecordType == recordType && l.RecordId == recordId) is not { } link)
+            return false;
+
+        _links.Remove(link);
+        if (ContactStatus == FieldContactStatus.Submitted)
+            EnsureComplete(rules);
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactUnlinkedDomainEvent(Id, recordType, recordId, why, context.UserId));
+        return true;
+    }
+
+    /// <summary>
+    /// Points the person on the contact who is <paramref name="fromNameId"/> at <paramref name="toNameId"/> (D23): a name merge,
+    /// its undoing, or a reviewer's correction. The copy kept with the person is not changed. Like every such move it needs no
+    /// lock but is refused while another user has the contact open, naming neither.
+    /// </summary>
+    /// <param name="reason">The reviewer's reason for a relink; a merge's is on the merge.</param>
+    /// <returns>The moved line's id, or null when the contact already names the other person, whose line would be there twice.</returns>
+    public Guid? MovePerson(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
+    {
+        var person = _persons.FirstOrDefault(p => p.NameId == fromNameId)
+            ?? throw new InvalidOperationException("The contact does not name that person.");
+        if (toNameId == Guid.Empty || toNameId == fromNameId)
+            throw new DomainException("name.link.target", "Choose the name to move the link to.");
+        EnsureNotLockedByAnother(userId, lockTimeout, "A record linked to one of these names");
+        if (_persons.Any(p => p.NameId == toNameId))
+            return null;
+
+        person.MoveTo(toNameId);
+        MarkContentChanged();
+        AddDomainEvent(new FieldContactPersonMovedDomainEvent(Id, mergeId, reason, userId));
+        return person.Id;
+    }
+
+    /// <summary>Whether a person on the contact is linked to <paramref name="nameId"/>.</summary>
+    public bool Names(Guid nameId) => _persons.Any(p => p.NameId == nameId);
+
+    /// <summary>Whether <paramref name="userId"/> recorded the contact (D10).</summary>
+    public bool IsAuthor(Guid userId) => userId != Guid.Empty && CreatedBy == userId;
+
+    /// <summary>
+    /// Everything still missing before the contact may be submitted (D7), each as one sentence; empty when it is complete. The
+    /// stop's own answers are roadmap 1.17 PR 5's, and until then a stop is asked its reason as every kind is (A7 a).
+    /// </summary>
+    public IReadOnlyList<string> MissingForSubmit(FieldContactSubmitRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var missing = new List<string>();
+        if (ReasonId is null)
+            missing.Add("Give the reason for the contact.");
+        // A linked citation states the violation a stop was made for; an arrest says what was found, not why (A7 b).
+        var citationIsBasis = Kind == FieldContactKind.MotorVehicleStop
+                              && _links.Any(l => l.RecordType == InvolvementOwnerTypes.Citation);
+        if (LegalBasis is null && !citationIsBasis
+            && (Kind is FieldContactKind.Detention or FieldContactKind.MotorVehicleStop || rules.BasisRequiredKinds.Contains(Kind)))
+            missing.Add(Kind == FieldContactKind.MotorVehicleStop
+                ? "Give the legal basis for the stop, or link the citation it led to."
+                : "Give the legal basis for the contact.");
+        if (Kind == FieldContactKind.MotorVehicleStop
+            && !_persons.Any(p => p.Role == FieldContactPersonRole.Driver && p.InVehicleLineId is { } line && _vehicles.Any(v => v.Id == line)))
+            missing.Add("A stop needs the vehicle and its driver.");
+        if (_actions.Any(a => a.Basis is null && rules.ActionsNeedingBasis.Contains(a.ActionId)))
+            missing.Add("Give the basis for each frisk and search.");
+        return missing;
+    }
+
+    private void EnsureComplete(FieldContactSubmitRules rules)
+    {
+        if (MissingForSubmit(rules) is { Count: > 0 } missing)
+            throw new DomainException(IncompleteCode, string.Join(" ", missing));
+    }
+
+    /// <summary>A change of what the contact says: not deleted, and the caller holds its lock.</summary>
+    private void EnsureChangeable(IModificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (IsDeleted)
+            throw new DomainException("record.deleted", "A deleted field contact cannot be changed.");
+        EnsureUserOwnsLock(context.UserId);
+    }
+
+    /// <summary>The parts of the contact a change names in its event, in the order <see cref="Facts"/> gives them.</summary>
+    private static readonly string[] FactNames = ["Kind", "Reason", TimePart, "Place", "LegalBasis", "Narrative"];
+
+    /// <summary>The changed parts the juvenile rule reads (D15): when the contact was made, and who is on it.</summary>
+    public const string TimePart = "Time";
+    public const string PeoplePart = "People";
+
+    private object?[] Facts() =>
+    [
+        Kind, ReasonId, (ContactedAtUtc, ContactedAtOffsetMinutes, TimeZoneId, EndedAtUtc), (LocationId, LocationDetail), LegalBasis, Narrative,
+    ];
+
+    private List<object?> PeopleState() => _persons.OrderBy(p => p.Sequence)
+        .Select(p => (object?)(p.Id, p.Role, p.NameId, p.Snapshot, p.EstimatedAgeLow, p.EstimatedAgeHigh, p.DescriptionAtTime, p.InVehicleLineId))
+        .ToList();
+
+    private List<object?> VehiclesState() => _vehicles.OrderBy(v => v.Sequence)
+        .Select(v => (object?)(v.Id, v.VehicleId, v.Snapshot, v.PlateNumber, v.PlateStateCode, v.Description))
+        .ToList();
+
+    private List<object?> ActionsState() => _actions.OrderBy(a => a.Sequence).Select(a => (object?)(a.ActionId, a.Basis)).ToList();
 
     /// <summary>
     /// Moves the contact to another of the agency's units (roadmap 1.3). It changes nothing the contact says, so it needs no
@@ -299,13 +568,33 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         if (HasDuplicate(d.Actions.Select(a => (Guid?)a.ActionId)))
             throw Invalid("Each action may be given once.");
 
-        var vehicles = d.Vehicles.Select((v, i) => new FieldContactVehicle(Id, i + 1, v)).ToList();
-        var persons = d.Persons.Select((p, i) => new FieldContactPerson(Id, i + 1, p, VehicleOf(p, vehicles))).ToList();
-        var actions = d.Actions.Select((a, i) => new FieldContactActionTaken(Id, i + 1, a)).ToList();
+        if (HasDuplicate(d.Persons.Select(p => p.LineId)) || HasDuplicate(d.Vehicles.Select(v => v.LineId)))
+            throw Invalid("A line of the contact is given twice.");
 
-        _vehicles.AddRange(vehicles);
-        _persons.AddRange(persons);
-        _actions.AddRange(actions);
+        // A line that is kept is changed in place: its id stays (D23), and a line nobody named is no longer on the contact.
+        var vehicles = d.Vehicles.Select((v, i) => Line(_vehicles, v.LineId, x => x.Id) is { } kept
+            ? kept.Set(i + 1, v)
+            : new FieldContactVehicle(Id, i + 1, v)).ToList();
+        var persons = d.Persons.Select((p, i) => Line(_persons, p.LineId, x => x.Id) is { } kept
+            ? kept.Set(i + 1, p, VehicleOf(p, vehicles))
+            : new FieldContactPerson(Id, i + 1, p, VehicleOf(p, vehicles))).ToList();
+        var actions = d.Actions.Select((a, i) => _actions.FirstOrDefault(x => x.ActionId == a.ActionId) is { } kept
+            ? kept.Set(i + 1, a)
+            : new FieldContactActionTaken(Id, i + 1, a)).ToList();
+
+        Replace(_vehicles, vehicles);
+        Replace(_persons, persons);
+        Replace(_actions, actions);
+    }
+
+    private static T? Line<T>(List<T> lines, Guid? id, Func<T, Guid> idOf) where T : class =>
+        id is not { } lineId ? null
+            : lines.FirstOrDefault(l => idOf(l) == lineId) ?? throw Invalid("A line to keep is not on the contact. Reload it and try again.");
+
+    private static void Replace<T>(List<T> current, List<T> desired) where T : class
+    {
+        current.RemoveAll(line => !desired.Contains(line));
+        current.AddRange(desired.Where(line => !current.Contains(line)).ToList());
     }
 
     private static Guid? VehicleOf(FieldContactPersonInput person, List<FieldContactVehicle> vehicles) =>
@@ -336,7 +625,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
         return trimmed;
     }
 
-    internal static DomainException Invalid(string message) => new("field-contact.invalid", message);
+    /// <summary>The refusal of a contact that breaks a rule, the caller's own checks (a picklist value, a record) included.</summary>
+    public static DomainException Invalid(string message) => new("field-contact.invalid", message);
 }
 
 /// <summary>
@@ -373,6 +663,16 @@ public sealed class FieldContactPerson
 
     internal FieldContactPerson(Guid fieldContactId, int sequence, FieldContactPersonInput input, Guid? inVehicleLineId)
     {
+        Id = Guid.NewGuid();
+        FieldContactId = fieldContactId;
+        Set(sequence, input, inVehicleLineId);
+    }
+
+    /// <summary>Points the line at another name record (D23); the copy is what the contact said, so it stays.</summary>
+    internal void MoveTo(Guid nameId) => NameId = nameId;
+
+    internal FieldContactPerson Set(int sequence, FieldContactPersonInput input, Guid? inVehicleLineId)
+    {
         ArgumentNullException.ThrowIfNull(input);
         if (!Enum.IsDefined(input.Role))
             throw FieldContact.Invalid("Say what each person was to the contact.");
@@ -387,8 +687,6 @@ public sealed class FieldContactPerson
             throw FieldContact.Invalid("Describe a person who is not identified.");
         var (low, high) = EstimatedAge.Check(input.EstimatedAgeLow, input.EstimatedAgeHigh, input.Snapshot);
 
-        Id = Guid.NewGuid();
-        FieldContactId = fieldContactId;
         Sequence = sequence;
         Role = input.Role;
         NameId = input.NameId;
@@ -397,6 +695,7 @@ public sealed class FieldContactPerson
         EstimatedAgeHigh = high;
         DescriptionAtTime = description;
         InVehicleLineId = inVehicleLineId;
+        return this;
     }
 }
 
@@ -427,6 +726,13 @@ public sealed class FieldContactVehicle
 
     internal FieldContactVehicle(Guid fieldContactId, int sequence, FieldContactVehicleInput input)
     {
+        Id = Guid.NewGuid();
+        FieldContactId = fieldContactId;
+        Set(sequence, input);
+    }
+
+    internal FieldContactVehicle Set(int sequence, FieldContactVehicleInput input)
+    {
         ArgumentNullException.ThrowIfNull(input);
         if (input.VehicleId == Guid.Empty)
             throw FieldContact.Invalid("The vehicle record is not known.");
@@ -451,14 +757,13 @@ public sealed class FieldContactVehicle
         if (input.Snapshot is null && plate is null && description is null)
             throw FieldContact.Invalid("Give a vehicle's plate or describe it.");
 
-        Id = Guid.NewGuid();
-        FieldContactId = fieldContactId;
         Sequence = sequence;
         VehicleId = input.VehicleId;
         Snapshot = input.Snapshot;
         PlateNumber = plate;
         PlateStateCode = state;
         Description = description;
+        return this;
     }
 }
 
@@ -479,24 +784,34 @@ public sealed class FieldContactActionTaken
 
     internal FieldContactActionTaken(Guid fieldContactId, int sequence, FieldContactActionInput input)
     {
+        Id = Guid.NewGuid();
+        FieldContactId = fieldContactId;
+        Set(sequence, input);
+    }
+
+    internal FieldContactActionTaken Set(int sequence, FieldContactActionInput input)
+    {
         ArgumentNullException.ThrowIfNull(input);
         if (input.ActionId == Guid.Empty)
             throw FieldContact.Invalid("An action is not one of the agency's choices.");
 
-        Id = Guid.NewGuid();
-        FieldContactId = fieldContactId;
         Sequence = sequence;
         ActionId = input.ActionId;
         Basis = FieldContact.Clean(input.Basis, FieldContact.LegalBasisMaxLength, "The basis of an action");
+        return this;
     }
 }
 
 /// <summary>
 /// The tie between a contact and an incident, arrest or citation (D8), <see cref="RecordType"/> being one of
-/// <see cref="InvolvementOwnerTypes"/>. The link requests of PR 4a write it.
+/// <see cref="RecordTypes"/>.
 /// </summary>
 public sealed class FieldContactLink
 {
+    /// <summary>What a contact can be tied to, as <see cref="InvolvementOwnerTypes"/> spells them.</summary>
+    public static readonly IReadOnlyList<string> RecordTypes =
+        [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
+
     public Guid Id { get; private set; }
     public Guid FieldContactId { get; private set; }
     public string RecordType { get; private set; } = string.Empty;
@@ -505,4 +820,14 @@ public sealed class FieldContactLink
     public Guid LinkedByUserId { get; private set; }
 
     private FieldContactLink() { } // EF
+
+    internal FieldContactLink(Guid fieldContactId, string recordType, Guid recordId, DateTime linkedAtUtc, Guid linkedByUserId)
+    {
+        Id = Guid.NewGuid();
+        FieldContactId = fieldContactId;
+        RecordType = recordType;
+        RecordId = recordId;
+        LinkedAtUtc = linkedAtUtc;
+        LinkedByUserId = linkedByUserId;
+    }
 }

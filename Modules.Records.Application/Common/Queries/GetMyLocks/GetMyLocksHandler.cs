@@ -73,6 +73,10 @@ public sealed class GetMyLocksHandler(
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
 
+        var contactLocks = await db.FieldContacts.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+
         MyLockDto Row(string type, Guid id, long number, string identifier, string? description, string? status,
             IReadOnlyDictionary<Guid, DateTime> at) =>
             new(type, id, number, identifier, description, status, at[id], at[id] + timeout);
@@ -195,6 +199,16 @@ public sealed class GetMyLocksHandler(
                     .ToListAsync(cancellationToken))
                 .Select(r => Row("Warrant", r.Id, r.RecordNumber, FirstText(r.WarrantNumber) ?? $"#{r.RecordNumber}", null,
                     r.WarrantStatus.ToString(), at)));
+        }
+        if (contactLocks.Count > 0)
+        {
+            var at = contactLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            rows.AddRange((await db.FieldContactReadModels.AsNoTracking().WhereVisibleTo(access)
+                    .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.ContactStatus })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row(nameof(FieldContact), r.Id, r.RecordNumber, $"#{r.RecordNumber}", null, r.ContactStatus.ToString(), at)));
         }
 
         return new MyLocksDto(rows.OrderBy(l => l.LockedAtUtc).ThenBy(l => l.RecordType, StringComparer.Ordinal)

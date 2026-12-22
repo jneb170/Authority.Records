@@ -1,0 +1,282 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Involvements.ReportPersons;
+using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
+
+namespace Modules.Records.Application.FieldContacts;
+
+/// <summary>
+/// Checks and look-ups shared by the field contact requests (roadmap 1.17): finding a contact as the caller may see it, and
+/// turning what a form sends into what the contact keeps, against the agency's lists and the records the caller can read.
+/// </summary>
+internal static class FieldContactRules
+{
+    public const string NotFoundMessage = "Field contact not found.";
+
+    /// <summary>A name, vehicle or place the request names that the caller cannot find: about its body, not the contact.</summary>
+    public const string PersonNotFoundMessage = "A person's name record was not found.";
+    public const string VehicleNotFoundMessage = "A vehicle's record was not found.";
+    public const string LocationNotFoundMessage = "The place's location record was not found.";
+
+    /// <summary>
+    /// The contact, tracked, when the caller can see it (their agency, the module on, the read permission and scope, its
+    /// restrictions); otherwise "not found", so a contact hidden from them looks the same as none at all.
+    /// </summary>
+    public static async Task<FieldContact> FindAsync(
+        IApplicationDbContext db, Guid id, CancellationToken cancellationToken, bool includeDeleted = false)
+    {
+        var query = db.FieldContacts.AsQueryable();
+        if (includeDeleted)
+            query = query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+        return await query.WhereVisibleTo(db.Access).FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+            ?? throw new InvalidOperationException(NotFoundMessage);
+    }
+
+    /// <summary>What a submitted contact of the agency needs (D7): its setting, and its list's frisk and search actions.</summary>
+    public static async Task<FieldContactSubmitRules> SubmitRulesAsync(
+        IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
+    {
+        string[] values = [FieldContactActions.Frisk, FieldContactActions.SearchPerson, FieldContactActions.SearchVehicle];
+        var actions = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.FieldContactAction && values.Contains(p.Value))
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        return new FieldContactSubmitRules(
+            FieldContactSettings.BasisRequiredKinds.FromSetting(settings.Effective(ConfigurationKeys.FieldContactBasisRequiredKinds)),
+            actions.ToHashSet());
+    }
+
+    /// <summary>Where the contact stands after a change, for the caller's next one.</summary>
+    public static FieldContactSavedDto Saved(FieldContact contact, AgencySettings settings) => new(
+        contact.Id,
+        contact.RecordNumber,
+        contact.ContactStatus,
+        contact.ReviewedAtUtc is not null,
+        contact is { ContactStatus: FieldContactStatus.Submitted, ReviewedAtUtc: null }
+            && FieldContactReviewModes.GoesToReview(FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview)), contact.Kind),
+        contact.ContentVersion);
+
+    /// <summary>
+    /// What the contact keeps of <paramref name="entry"/>. Each person, vehicle and place named anew is one the caller can
+    /// find, taken as its record is now; one the contact already holds is kept as it is, with the copy taken then, even when
+    /// its record is hidden from the caller. A picklist value already on the contact is accepted though since switched off.
+    /// </summary>
+    public static async Task<FieldContactDetails> ResolveAsync(
+        IApplicationDbContext db, ITenantProvider tenant, AgencySettings settings, FieldContactEntry entry, FieldContact? existing,
+        CancellationToken cancellationToken)
+    {
+        await EnsureListedAsync(db, tenant.GetAgencyId(), entry, existing, cancellationToken);
+        return new FieldContactDetails
+        {
+            Kind = entry.Kind,
+            ReasonId = entry.ReasonId,
+            ContactedAt = ContactedAt(entry, existing, settings),
+            EndedAtUtc = entry.EndedAt?.UtcDateTime,
+            LocationId = await PlaceAsync(db, entry.LocationId, existing?.LocationId, cancellationToken),
+            LocationDetail = entry.LocationDetail,
+            LegalBasis = entry.LegalBasis,
+            Narrative = entry.Narrative,
+            Persons = await PersonsAsync(db, tenant, entry.Persons, existing, cancellationToken),
+            Vehicles = await VehiclesAsync(db, tenant, entry.Vehicles, existing, cancellationToken),
+            Actions = entry.Actions,
+        };
+    }
+
+    /// <summary>The time in the agency's zone; one the change leaves as it was keeps the zone it was entered in (#196).</summary>
+    private static AgencyLocalTime ContactedAt(FieldContactEntry entry, FieldContact? existing, AgencySettings settings)
+    {
+        var utc = entry.ContactedAt.UtcDateTime;
+        if (existing is not null && existing.ContactedAtUtc == utc
+            && AgencyLocalTime.FromStored(existing.ContactedAtUtc, existing.ContactedAtOffsetMinutes, existing.TimeZoneId) is { } stored)
+            return stored;
+        return AgencyLocalTime.FromUtc(utc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
+    }
+
+    private static async Task EnsureListedAsync(
+        IApplicationDbContext db, Guid agencyId, FieldContactEntry entry, FieldContact? existing, CancellationToken cancellationToken)
+    {
+        var ids = entry.Actions.Select(a => a.ActionId).ToHashSet();
+        if (entry.ReasonId is { } reason)
+            ids.Add(reason);
+        if (ids.Count == 0)
+            return;
+        var items = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.PicklistType, p.IsActive })
+            .ToListAsync(cancellationToken);
+
+        void Check(Guid id, string type, string what, bool kept)
+        {
+            var item = items.FirstOrDefault(i => i.Id == id && i.PicklistType == type)
+                ?? throw FieldContact.Invalid($"{what} is not one of the agency's choices.");
+            if (!item.IsActive && !kept)
+                throw FieldContact.Invalid($"{what} is no longer offered by the agency.");
+        }
+
+        if (entry.ReasonId is { } reasonId)
+            Check(reasonId, PicklistTypes.FieldContactReason, "The reason", existing?.ReasonId == reasonId);
+        foreach (var action in entry.Actions)
+            Check(action.ActionId, PicklistTypes.FieldContactAction, "An action", existing?.Actions.Any(a => a.ActionId == action.ActionId) == true);
+    }
+
+    private static async Task<Guid> PlaceAsync(IApplicationDbContext db, Guid? entered, Guid? current, CancellationToken cancellationToken)
+    {
+        if (entered is { } same && same == current)
+            return same;
+        if (entered is null)
+        {
+            // The place of the contact is shown to whoever reads the location index; a user who does not is never asked for it.
+            return current is { } held && !(db.Access.CanReadLocations && await db.Locations.AnyAsync(l => l.Id == held, cancellationToken))
+                ? held
+                : throw FieldContact.Invalid("The place of the contact is required.");
+        }
+        if (!db.Access.CanReadLocations)
+            throw new UnauthorizedAccessException("Choosing the place of a contact needs permission to read the location index.");
+        return await db.Locations.AnyAsync(l => l.Id == entered, cancellationToken)
+            ? entered.Value
+            : throw new InvalidOperationException(LocationNotFoundMessage);
+    }
+
+    /// <summary>
+    /// The persons as the contact keeps them. A line is the one <see cref="FieldContactPersonEntry.LineId"/> names, or, when
+    /// none is named, the one that already names the same record. It keeps its copy while its name record is unchanged.
+    /// </summary>
+    private static async Task<IReadOnlyList<FieldContactPersonInput>> PersonsAsync(
+        IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactPersonEntry> entries, FieldContact? existing,
+        CancellationToken cancellationToken)
+    {
+        var lines = existing?.Persons ?? [];
+        var held = lines.Where(l => l.NameId is not null).Select(l => l.NameId!.Value).ToList();
+        var shown = held.Count == 0 || !db.Access.CanReadNames
+            ? []
+            : (await db.Names.AsNoTracking().Where(n => held.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var claimed = entries.Where(e => e.LineId is not null).Select(e => e.LineId!.Value).ToHashSet();
+
+        FieldContactPerson? Unclaimed(Guid nameId) => lines.FirstOrDefault(l => l.NameId == nameId && !claimed.Contains(l.Id));
+
+        var people = new List<FieldContactPersonInput>();
+        foreach (var entry in entries)
+        {
+            var line = entry.LineId is { } lineId
+                ? lines.FirstOrDefault(l => l.Id == lineId) ?? throw FieldContact.Invalid(StaleLineMessage)
+                : entry.NameId is { } named ? Unclaimed(named) : null;
+
+            var (nameId, copy) = (line?.NameId, line?.Snapshot);
+            if (entry.NameId is null)
+            {
+                // Not identified, or no longer: unless the line holds a name the caller was not shown, or a copy whose name
+                // record is gone (A5), which are kept.
+                if (nameId is { } identified && shown.Contains(identified))
+                    (nameId, copy) = (null, null);
+            }
+            else if (entry.NameId != nameId)
+            {
+                if (!db.Access.CanReadNames)
+                    throw new UnauthorizedAccessException("Identifying a person on a contact needs permission to read the name index.");
+                // A name merged since the caller found it is the record it was merged into, which may be on the contact already.
+                var name = await ActiveNames.FindAsync(db, entry.NameId.Value, tenant.GetJurisdictionId(), cancellationToken)
+                    ?? throw new InvalidOperationException(PersonNotFoundMessage);
+                line ??= Unclaimed(name.Id);
+                if (line is null || line.NameId != name.Id)
+                {
+                    if (name.NameType == NameTypes.Business)
+                        throw FieldContact.Invalid("A business cannot be a person on a contact.");
+                    copy = await ReportPersonRules.CaptureAsync(db, name, tenant.GetUserId(), cancellationToken);
+                }
+                else
+                {
+                    copy = line.Snapshot;
+                }
+                nameId = name.Id;
+            }
+
+            if (line is not null)
+                claimed.Add(line.Id);
+            people.Add(new FieldContactPersonInput
+            {
+                LineId = line?.Id,
+                Role = entry.Role,
+                NameId = nameId,
+                Snapshot = copy,
+                EstimatedAgeLow = entry.EstimatedAgeLow,
+                EstimatedAgeHigh = entry.EstimatedAgeHigh,
+                DescriptionAtTime = entry.DescriptionAtTime,
+                VehicleNumber = entry.VehicleNumber,
+            });
+        }
+        return people;
+    }
+
+    /// <summary>The vehicles as the contact keeps them, by the rules <see cref="PersonsAsync"/> keeps the persons by.</summary>
+    private static async Task<IReadOnlyList<FieldContactVehicleInput>> VehiclesAsync(
+        IApplicationDbContext db, ITenantProvider tenant, IReadOnlyList<FieldContactVehicleEntry> entries, FieldContact? existing,
+        CancellationToken cancellationToken)
+    {
+        var lines = existing?.Vehicles ?? [];
+        var held = lines.Where(l => l.VehicleId is not null).Select(l => l.VehicleId!.Value).ToList();
+        var shown = held.Count == 0 || !db.Access.CanReadVehicles
+            ? []
+            : (await db.Vehicles.AsNoTracking().Where(v => held.Contains(v.Id)).Select(v => v.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var claimed = entries.Where(e => e.LineId is not null).Select(e => e.LineId!.Value).ToHashSet();
+
+        var vehicles = new List<FieldContactVehicleInput>();
+        foreach (var entry in entries)
+        {
+            var line = entry.LineId is { } lineId
+                ? lines.FirstOrDefault(l => l.Id == lineId) ?? throw FieldContact.Invalid(StaleLineMessage)
+                : entry.VehicleId is { } named ? lines.FirstOrDefault(l => l.VehicleId == named && !claimed.Contains(l.Id)) : null;
+
+            var (vehicleId, copy) = (line?.VehicleId, line?.Snapshot);
+            if (entry.VehicleId is null)
+            {
+                if (vehicleId is { } known && shown.Contains(known))
+                    (vehicleId, copy) = (null, null);
+            }
+            else if (entry.VehicleId != vehicleId)
+            {
+                if (!db.Access.CanReadVehicles)
+                    throw new UnauthorizedAccessException("Choosing a vehicle's record for a contact needs permission to read the vehicle index.");
+                var jurisdictionId = tenant.GetJurisdictionId();
+                var vehicle = await db.Vehicles.AsNoTracking().Include(v => v.Plates)
+                    .FirstOrDefaultAsync(v => v.Id == entry.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
+                    ?? throw new InvalidOperationException(VehicleNotFoundMessage);
+                vehicleId = vehicle.Id;
+                copy = ReportVehicleSnapshot.Of(vehicle, PlateSeen(vehicle, entry), tenant.GetUserId());
+            }
+
+            if (line is not null)
+                claimed.Add(line.Id);
+            vehicles.Add(new FieldContactVehicleInput
+            {
+                LineId = line?.Id,
+                VehicleId = vehicleId,
+                Snapshot = copy,
+                PlateNumber = entry.PlateNumber,
+                PlateStateCode = entry.PlateStateCode,
+                Description = entry.Description,
+            });
+        }
+        return vehicles;
+    }
+
+    /// <summary>The record's plate the officer saw, or its current one when they gave none; null when the plate seen is not the record's.</summary>
+    private static VehiclePlate? PlateSeen(Vehicle vehicle, FieldContactVehicleEntry entry)
+    {
+        if (VehicleNumbers.NormalizePlate(entry.PlateNumber) is not { } seen)
+            return vehicle.GetCurrentPlates().FirstOrDefault();
+        var state = entry.PlateStateCode?.Trim();
+        return vehicle.Plates.Where(p => p.Number == seen
+                && (string.IsNullOrEmpty(state) || string.Equals(p.StateCode, state, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(p => p.IsCurrent)
+            .FirstOrDefault();
+    }
+
+    private const string StaleLineMessage = "A line to keep is not on the contact. Reload it and try again.";
+}
