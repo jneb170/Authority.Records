@@ -126,6 +126,12 @@ public interface IApplicationDbContext
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     /// <summary>Court orders about the agency's records: expunction, nondisclosure, sealing (1.20, 3.3).</summary>
     DbSet<CourtOrder> CourtOrders { get; }
+    /// <summary>What carrying out each scope line cleared, per table (roadmap 1.20, D27).</summary>
+    DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => throw new NotSupportedException("This context has no court order carry-outs.");
+    /// <summary>The copies that had left the agency when an order was carried out (D30).</summary>
+    DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => throw new NotSupportedException("This context has no court order carry-outs.");
+    /// <summary>The files of removed records still to delete (D31).</summary>
+    DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => throw new NotSupportedException("This context has no court order carry-outs.");
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }

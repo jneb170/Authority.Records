@@ -41,7 +41,7 @@ internal static class InterfaceEngineSaveGuard
     /// <summary>Columns that name one of <see cref="Records"/> (or, <c>RecordId</c>, any record) on a row of another table.</summary>
     internal static readonly IReadOnlySet<string> NamingColumns = new HashSet<string>(StringComparer.Ordinal)
     {
-        "IncidentId", "PrimaryIncidentId", "ArrestId", "CitationId", "FieldContactId", "CaseId", "RecordId",
+        "IncidentId", "PrimaryIncidentId", "OfIncidentId", "ArrestId", "CitationId", "FieldContactId", "CaseId", "RecordId",
     };
 
     /// <summary>Rows that name one of <see cref="Records"/> and are not part of what it says, which an engine worker may write.</summary>

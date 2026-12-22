@@ -33,6 +33,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     /// <summary>When set and it returns an exception for a key, opening that file throws it (a file there but unreadable).</summary>
     public Func<string, Exception?>? FailOpen { get; set; }
 
+    /// <summary>When set and it returns an exception for a key, deleting that file throws it (a file in use, a disk gone read-only).</summary>
+    public Func<string, Exception?>? FailDelete { get; set; }
+
     /// <summary>Hand out streams that cannot seek, as an object store's download stream cannot.</summary>
     public bool ForwardOnly { get; set; }
 
@@ -77,6 +80,8 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
     {
+        if (FailDelete?.Invoke(key) is { } exception)
+            throw exception;
         lock (_gate)
             _files.Remove(key);
         return Task.CompletedTask;
