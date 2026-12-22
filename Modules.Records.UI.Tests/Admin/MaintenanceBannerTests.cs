@@ -2,6 +2,8 @@ using Bunit;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Application.InstallationNotices;
+using Modules.Records.Application.InstallationNotices.Queries;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
@@ -20,15 +22,16 @@ public sealed class MaintenanceBannerTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private IRenderedComponent<MaintenanceBanner> Render(Func<MaintenanceNoticeDto?> answer, Dictionary<string, string>? settings = null)
+    private IRenderedComponent<MaintenanceBanner> Render(
+        Func<MaintenanceNoticeDto?> answer, Dictionary<string, string>? settings = null, MaintenanceBanner.NoticeOf of = MaintenanceBanner.NoticeOf.Agency)
     {
         _context.Services.AddSingleton<IActiveAgencyContext>(new MainLayoutMaintenanceBannerTests.FakeAgencyContext());
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
             new FakeAgencyConfigurationService(settings ?? new() { [ConfigurationKeys.TimeZoneId] = "America/Los_Angeles" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
-        _context.Services.AddSingleton<ISender>(new FakeSender(answer));
+        _context.Services.AddSingleton<ISender>(new FakeSender(of, answer));
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
-        return _context.Render<MaintenanceBanner>();
+        return _context.Render<MaintenanceBanner>(p => p.Add(b => b.Of, of));
     }
 
     [Fact]
@@ -80,15 +83,46 @@ public sealed class MaintenanceBannerTests : IDisposable
     public void A_failed_read_shows_nothing_and_does_not_throw()
         => Assert.Empty(Render(() => throw new InvalidOperationException("db down")).FindAll(".maintenance-banner"));
 
+    /// <summary>The one for every agency (roadmap 1.6, D32): said to be the system's, and dismissed in a place of its own.</summary>
+    [Theory]
+    [InlineData(MaintenanceBanner.NoticeOf.Installation)]
+    [InlineData(MaintenanceBanner.NoticeOf.InstallationForSuper)]
+    public void The_notice_for_every_agency_is_told_apart_and_dismissed_on_its_own(MaintenanceBanner.NoticeOf of)
+    {
+        // The agency's own notice with the same words was dismissed: that is another notice.
+        _context.JSInterop.Setup<string?>("sessionStorage.getItem", MaintenanceBanner.DismissedKey).SetResult("2026-12-07T09:07:00Z|Restart for an update.");
+        var banner = Render(() => new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 9, 7, 0, DateTimeKind.Utc)), of: of);
+
+        Assert.Contains("System maintenance.", banner.Find(".maintenance-banner").TextContent);
+        banner.Find("button[aria-label='Dismiss the system maintenance notice']").Click();
+        Assert.Empty(banner.FindAll(".maintenance-banner"));
+        var set = _context.JSInterop.Invocations.Single(i => i.Identifier == "sessionStorage.setItem");
+        // The React app's key (maintenanceBanner.test.tsx asserts the same literal).
+        Assert.Equal("authority.installationNotice.dismissed", set.Arguments[0]);
+        Assert.Equal("2026-12-07T09:07:00Z|Restart for an update.", set.Arguments[1]);
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class FakeSender(Func<MaintenanceNoticeDto?> answer) : ISender
+    /// <summary>Answers the one request a banner of <paramref name="of"/> sends.</summary>
+    private sealed class FakeSender(MaintenanceBanner.NoticeOf of, Func<MaintenanceNoticeDto?> answer) : ISender
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
-            => request is GetMaintenanceNoticeQuery ? Task.FromResult((TResponse)(object?)answer()!) : throw new NotSupportedException();
+        {
+            object? answered = (of, request) switch
+            {
+                (MaintenanceBanner.NoticeOf.Agency, GetMaintenanceNoticeQuery) => answer(),
+                (MaintenanceBanner.NoticeOf.Installation, GetInstallationNoticeQuery) => answer(),
+                (MaintenanceBanner.NoticeOf.InstallationForSuper, GetInstallationNoticeForSuperQuery) => answer() is { } notice
+                    ? new InstallationNoticeDto(notice.Message, notice.AtUtc, notice.AtUtc.AddDays(-2), "Sam Super", Guid.NewGuid())
+                    : null,
+                _ => throw new NotSupportedException(),
+            };
+            return Task.FromResult((TResponse)answered!);
+        }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
             => throw new NotSupportedException();

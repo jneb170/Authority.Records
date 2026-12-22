@@ -9,6 +9,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditStatus;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Application.InstallationNotices;
+using Modules.Records.Application.InstallationNotices.Queries;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
@@ -55,12 +57,42 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     [Fact]
     public void A_signed_in_user_sees_the_banner_beside_the_page()
     {
-        _context.AddAuthorization().SetAuthorized("officer");
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.ConfigRead);
 
         var layout = RenderLayout();
 
-        layout.WaitForAssertion(() => Assert.Contains("(12/07/2026 1:07 AM PST)", layout.Find(".maintenance-banner").TextContent));
+        // The one for every agency (roadmap 1.6, D32), and the agency's own beside it.
+        layout.WaitForAssertion(() => Assert.Collection(layout.FindAll(".maintenance-banner"),
+            every => Assert.Contains("System maintenance.", every.TextContent),
+            own => Assert.Contains("(12/07/2026 1:07 AM PST)", own.TextContent)));
         Assert.Contains("page body", layout.Markup);
+        Assert.Equal([nameof(GetInstallationNoticeQuery), nameof(GetMaintenanceNoticeQuery)], _sender.NoticeReads.Order());
+    }
+
+    [Fact]
+    public void Super_sees_the_notice_for_every_agency_and_no_agencys_is_asked_for()
+    {
+        _context.AddAuthorization().SetAuthorized("super").SetRoles(RoleNames.Super).SetPolicies(Permissions.SuperJurisdictions);
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/super/jurisdictions");
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("System maintenance.", Assert.Single(layout.FindAll(".maintenance-banner")).TextContent));
+        Assert.All(_sender.NoticeReads, r => Assert.Equal(nameof(GetInstallationNoticeForSuperQuery), r));
+    }
+
+    /// <summary>An account whose agency is gone, or a role whose agency took config.read from it: each refusal would be logged, on every page.</summary>
+    [Fact]
+    public void Nobody_is_asked_for_notices_the_server_would_refuse_them()
+    {
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.AuditRead);
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.NotEmpty(layout.FindAll(".audit-alert-banner")));
+        Assert.Contains("page body", layout.Markup);
+        Assert.Empty(layout.FindAll(".maintenance-banner"));
+        Assert.Empty(_sender.NoticeReads);
     }
 
     [Fact]
@@ -100,7 +132,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     [Fact]
     public void A_user_without_audit_read_sees_no_audit_alert_banner_and_no_status_is_read()
     {
-        _context.AddAuthorization().SetAuthorized("officer");
+        _context.AddAuthorization().SetAuthorized("officer").SetPolicies(Permissions.ConfigRead);
 
         var layout = RenderLayout();
 
@@ -113,6 +145,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     {
         public int StatusReads { get; private set; }
         public int SuperStatusReads { get; private set; }
+        public List<string> NoticeReads { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -126,9 +159,15 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
                 StatusReads++;
                 return Task.FromResult((TResponse)(object)AuditStatuses.Status(AuditStatuses.Alert()));
             }
-            return request is GetMaintenanceNoticeQuery
-                ? Task.FromResult((TResponse)(object)new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 9, 7, 0, DateTimeKind.Utc)))
-                : throw new NotSupportedException();
+            NoticeReads.Add(request.GetType().Name);
+            var at = new DateTime(2026, 12, 7, 9, 7, 0, DateTimeKind.Utc);
+            object notice = request switch
+            {
+                GetMaintenanceNoticeQuery or GetInstallationNoticeQuery => new MaintenanceNoticeDto("Restart for an update.", at),
+                GetInstallationNoticeForSuperQuery => new InstallationNoticeDto("Restart for an update.", at, at.AddDays(-2), "Sam Super", Guid.NewGuid()),
+                _ => throw new NotSupportedException(),
+            };
+            return Task.FromResult((TResponse)notice);
         }
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
         public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
