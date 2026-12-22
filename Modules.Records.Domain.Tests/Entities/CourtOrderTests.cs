@@ -512,6 +512,26 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.hold", Code(order.ReleaseHold));
     }
 
+    /// <summary>The texts of the records that stay are read once it is settled which records go, and not once they are gone (1.20 PR 5a).</summary>
+    [Fact]
+    public void Texts_are_read_for_the_confirmed_scope_only()
+    {
+        var order = Scoped();
+        Assert.Equal("court-order.status", Code(() => order.EnsureTextsCanBeReviewed()));
+
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        order.EnsureTextsCanBeReviewed(); // not final yet: the reading can begin
+        order.EnsureTextsCanBeReviewed(order.ScopeVersion);
+        Assert.Equal("court-order.scope.stale", Code(() => order.EnsureTextsCanBeReviewed(Guid.NewGuid())));
+
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        order.EnsureTextsCanBeReviewed(order.ScopeVersion); // reading changes no record
+
+        order.ReleaseHold();
+        order.AwaitRemovalAgain(order.ScopeLines.Select(l => l.Id).ToList(), Now);
+        Assert.Equal("court-order.status", Code(() => order.EnsureTextsCanBeReviewed()));
+    }
+
     [Fact]
     public void An_order_is_carried_out_only_once_confirmed_final_and_off_hold()
     {
