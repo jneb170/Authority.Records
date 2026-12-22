@@ -258,7 +258,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
-| 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, sixteen build PRs); PRs 1 to 3 built (layers in the catalog, the rule reader, "Set by", every read of a setting on that reader); next PR 4a |
+| 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, sixteen build PRs); PRs 1 to 3 built (layers in the catalog, the rule reader, "Set by", the reads of a setting's value on that reader, the exceptions on a closed list); next PR 4a |
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
 | 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |

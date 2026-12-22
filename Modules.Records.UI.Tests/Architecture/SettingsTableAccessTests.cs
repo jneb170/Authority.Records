@@ -86,7 +86,9 @@ public sealed partial class SettingsTableAccessTests
     public void A_setting_the_pages_read_by_its_row_is_the_agencys_alone()
     {
         var read = Sources()
-            .Where(f => f.Path.StartsWith("Modules.Records.UI/", StringComparison.Ordinal))
+            .Where(f => f.Path.StartsWith("Modules.Records.UI/", StringComparison.Ordinal)
+                        // The service the clock asks, which passes on whatever key it is given.
+                        && f.Path != "Modules.Records.UI/Services/AgencyConfigurationService.cs")
             .SelectMany(f => RowRead().Matches(f.Code).Select(m => m.Groups["read"].Value.Replace("ConfigurationKeys.", "", StringComparison.Ordinal)))
             .Distinct()
             .Order(StringComparer.Ordinal)
@@ -166,7 +168,7 @@ public sealed partial class SettingsTableAccessTests
     [GeneratedRegex(@"\.(StoredValue|StoredRows)\b")]
     private static partial Regex StoredValueCall();
 
-    [GeneratedRegex(@"\b[cC]onfigService\.(GetAsync\((?<read>[^)]*)\)|(?<read>GetAllAsync))")]
+    [GeneratedRegex(@"onfig\w*Service\.(GetAsync\((?<read>[^)]*)\)|(?<read>GetAllAsync))|new GetAgencyConfigurationQuery\((?<read>[^)]*)\)|new (?<read>GetAgencyConfigurationsQuery)\b")]
     private static partial Regex RowRead();
 
     [GeneratedRegex(@"^\s*(//|/\*|\*|@\*)")]
