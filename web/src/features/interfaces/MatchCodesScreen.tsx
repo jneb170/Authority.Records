@@ -12,7 +12,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { Form } from '../../components/form';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
@@ -67,9 +67,14 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
   const canConfigure = hasPermission(user, Permissions.interfaceConfigure);
   const canOpen = canConfigure && hasPermission(user, Permissions.interfaceContent);
   const crosswalks = useQuery(crosswalksQuery(connection.id));
-  const { mapping, error: mappingError } = useMapping(connection, search);
+  const { version, mapping, isLoading, error: mappingError } = useMapping(connection, search);
   const hasSample = canOpen && connection.status !== 'Retired' && mapping !== undefined && mapping.sample !== null;
   const preview = useQuery({ ...previewQuery(connection.id, mapping ?? noMapping), enabled: hasSample });
+  // Until the sample is read, a list with nothing from messages may still have codes to answer: it never says it has none.
+  const isSampleKnown =
+    !canOpen ||
+    connection.status === 'Retired' ||
+    (!isLoading && (version ? mapping !== undefined && (!hasSample || preview.data !== undefined) : true));
   const inSample = (hasSample && preview.data?.unmatchedCodes) || [];
 
   const [staged, setStaged] = useState<ReadonlyMap<string, Staged>>(new Map());
@@ -192,6 +197,7 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
             key={list.listKey}
             list={list}
             unanswered={unansweredOf(list, inSample)}
+            isSampleKnown={isSampleKnown}
             canAnswer={
               canOpen &&
               connection.connectorAvailable &&
@@ -248,6 +254,8 @@ const noMapping = { version: { id: '', revision: 0 }, sample: null } as unknown 
 interface ListProps {
   list: Crosswalk;
   unanswered: Unanswered[];
+  /** False while the sample's codes are still read, or could not be. */
+  isSampleKnown: boolean;
   canAnswer: boolean;
   staged: ReadonlyMap<string, Staged>;
   refusals: ReadonlyMap<string, string>;
@@ -257,7 +265,17 @@ interface ListProps {
   onStage: (row: Staged, saved: string) => void;
 }
 
-function CodeList({ list, unanswered, canAnswer, staged, refusals, isSaving, when, onStage }: ListProps) {
+function CodeList({
+  list,
+  unanswered,
+  isSampleKnown,
+  canAnswer,
+  staged,
+  refusals,
+  isSaving,
+  when,
+  onStage,
+}: ListProps) {
   const [shown, setShown] = useState(pageOf);
   const [answeredShown, setAnsweredShown] = useState(pageOf);
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
@@ -279,7 +297,9 @@ function CodeList({ list, unanswered, canAnswer, staged, refusals, isSaving, whe
         <h2 id={titleId}>{list.name}</h2>
         <p className={styles.note}>
           {unanswered.length + hidden === 0
-            ? 'No code is waiting for an answer'
+            ? isSampleKnown
+              ? 'No code is waiting for an answer'
+              : 'No code from a message is waiting for an answer'
             : `${(unanswered.length + hidden).toLocaleString('en-US')} ${unanswered.length + hidden === 1 ? 'code' : 'codes'} with no answer`}
           {`, ${answered.length.toLocaleString('en-US')} answered`}
         </p>
@@ -444,6 +464,7 @@ function CodeRow({
       <div className={styles.theirs}>
         {canAnswer ? (
           <SelectField
+            id={entry && answerId(entry)}
             label={`Answer for “${theirValue}”`}
             options={choicesOf(list, entry)}
             selectedKey={choice}
@@ -458,6 +479,8 @@ function CodeRow({
     </li>
   );
 }
+
+const answerId = (entry: CrosswalkEntry) => `answer-${entry.id}`;
 
 function AnsweredRow({
   list,
@@ -518,7 +541,15 @@ function AnsweredRow({
       <div className={styles.answer}>
         <p>{answerText(entry)}</p>
         {canAnswer && (
-          <Button variant="quiet" aria-label={`Change the answer for “${theirValue}”`} onPress={onChange}>
+          <Button
+            variant="quiet"
+            aria-label={`Change the answer for “${theirValue}”`}
+            onPress={() => {
+              onChange();
+              // The button goes with its row: the drop-down that takes its place gets the focus.
+              focusWhenPresent(() => document.getElementById(answerId(entry)));
+            }}
+          >
             Change
           </Button>
         )}

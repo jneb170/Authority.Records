@@ -26,7 +26,7 @@ import {
   type PreviewItem,
   type PreviewValue,
 } from './mappingApi';
-import { PutLiveButton } from './PutLive';
+import { PutLiveButton, SecondPerson } from './PutLive';
 import { useMapping, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
 
@@ -191,7 +191,13 @@ function Result({
   const user = useCurrentUser();
   const preview = useQuery(previewQuery(connection.id, mapping));
   const canActivate = hasPermission(user, Permissions.interfaceActivate) && connection.status !== 'Retired';
-  if (preview.error) return <ProblemMessage error={preview.error} action="Could not run the test" />;
+  const again = (
+    <Button isPending={preview.isFetching} onPress={() => void preview.refetch()}>
+      <RefreshCw aria-hidden="true" />
+      Run it again
+    </Button>
+  );
+  if (preview.error) return <ProblemMessage error={preview.error} action="Could not run the test" actions={again} />;
   if (!preview.data) return <p role="status">Running the sample through version {mapping.version.number}…</p>;
   const p = preview.data;
   const head = headline(p);
@@ -203,10 +209,7 @@ function Result({
         <p>This is a test: nothing was stored, and no record changed.</p>
       </StatusMessage>
       <div className={styles.actions}>
-        <Button isPending={preview.isFetching} onPress={() => void preview.refetch()}>
-          <RefreshCw aria-hidden="true" />
-          Run it again
-        </Button>
+        {again}
         {canPutLive && (
           <PutLiveButton
             connection={connection}
@@ -224,6 +227,7 @@ function Result({
           />
         )}
       </div>
+      {canPutLive && <SecondPerson mapping={mapping} />}
       {mapping.version.status === 'Draft' && mapping.beforeLive.length > 0 && (
         <p className={styles.note}>Before it can go live: {mapping.beforeLive.join('; ')}.</p>
       )}
@@ -251,7 +255,7 @@ function Result({
         <h2 id="items-title">Items</h2>
         <p className={styles.note}>
           {p.items.length < p.itemCount &&
-            `${p.items.length} of ${p.itemCount.toLocaleString('en-US')} are shown, those with a problem first. `}
+            `${p.items.length} of ${p.itemCount.toLocaleString('en-US')} are shown, in the sample’s order. Ones with a problem are chosen before the rest. `}
           Dates and times are in your agency’s time zone.
         </p>
         <ol className={styles.items}>

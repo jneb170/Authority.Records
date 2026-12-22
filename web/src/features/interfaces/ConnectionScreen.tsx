@@ -41,7 +41,7 @@ import {
 } from './api';
 import { ConnectionNameDialog } from './ConnectionNameDialog';
 import { ConnectionStatusMark, DirectionLine, TestModeBanner } from './InterfaceParts';
-import { destinationLabels, inTestMode, otherSystem, reviewIsComing } from './labels';
+import { callForService, destinationLabels, inTestMode, otherSystem, reviewIsComing } from './labels';
 import { setUpSteps, type StepKey } from './steps';
 import styles from './interfaces.module.css';
 
@@ -273,7 +273,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         />
       )}
 
-      {retired && mapped && (
+      {retired && mapped && connection.connector?.messageTypes.some((t) => t.key === callForService) && (
         <p className={styles.note}>
           Who sees the calls it brought still follows the answers to its codes.{' '}
           <Link to="/admin/interfaces/connections/$connectionId/codes" params={{ connectionId: connection.id }}>

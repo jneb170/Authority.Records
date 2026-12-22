@@ -40,6 +40,7 @@ let versions: MappingVersion[];
 let mapping: Mapping;
 let lists: Crosswalk[];
 let preview: Preview;
+let previewFails = false;
 const openSample = vi.fn();
 const runPreview = vi.fn();
 const calls = {
@@ -81,7 +82,7 @@ vi.mock('./mappingApi', async (original) => {
       queryKey: [...real.mappingKeys.previews(id), m.version.id, m.version.revision, m.sample?.id],
       queryFn: () => {
         runPreview();
-        return Promise.resolve(preview);
+        return previewFails ? Promise.reject(new Error('unread')) : Promise.resolve(preview);
       },
     }),
     crosswalksQuery: (id: string) => ({
@@ -138,6 +139,7 @@ beforeEach(() => {
   versions = [mapping.version];
   lists = [aList()];
   preview = aPreview();
+  previewFails = false;
   vi.clearAllMocks();
   openSample.mockResolvedValue({
     sample: aSample(),
@@ -241,6 +243,56 @@ describe('matching fields', () => {
     await client.invalidateQueries({ queryKey: mappingKeys.mapping(id, mappingId) });
     expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: /Our fields/ })).toHaveTextContent('Ref');
+  });
+
+  it('keeps the version with unsaved matches on the page when someone else ended the draft and began another', async () => {
+    const live = aMapping({ version: { id: 'v0', number: 1, status: 'Live' } });
+    mapping = aMapping({ version: { number: 2 } });
+    versions = [mapping.version, live.version];
+    await fieldsPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Fill in 1 suggested match' }));
+    mapping = aMapping({ version: { number: 2, revision: 2, status: 'Discarded' } });
+    versions = [aMapping({ version: { id: 'v3', number: 3 } }).version, mapping.version, live.version];
+    await client.invalidateQueries({ queryKey: ['interfaces'] });
+    expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: /Our fields/ })).toHaveTextContent('Ref');
+
+    // Once they are dropped, the page is on the draft of now.
+    await userEvent.click(screen.getByRole('button', { name: 'Drop my changes and load it' }));
+    expect(await screen.findByText('Version 3 (shown)')).toBeInTheDocument();
+  });
+
+  it('discards the draft with what was not saved, and says so', async () => {
+    versions = [mapping.version];
+    await fieldsPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Fill in 1 suggested match' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard the draft' }));
+    const question = await screen.findByRole('alertdialog');
+    expect(within(question).getByText(/not saved are lost/)).toBeInTheDocument();
+    mapping = aMapping({ version: { status: 'Discarded', revision: 2 } });
+    versions = [mapping.version];
+    calls.discardDraft.mockResolvedValue(mapping);
+    await userEvent.click(within(question).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Version 1 is discarded.')).toBeInTheDocument();
+    expect(calls.discardDraft).toHaveBeenCalledWith(id, mappingId, 1);
+    expect(await screen.findByRole('button', { name: 'Start matching' })).toBeInTheDocument();
+  });
+
+  it('offers no test of a sample whose kind of content the reader may not open', async () => {
+    openSample.mockRejectedValue(
+      new ApiProblem(403, { status: 403, code: 'forbidden', title: 'No', detail: 'This takes call.remarks.' }),
+    );
+    await fieldsPage();
+    expect(await screen.findByText('This takes call.remarks.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Their field for “Reference”/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Test with the sample/ })).toBeNull();
+  });
+
+  it('starts a code made another way as a crosswalk', async () => {
+    await fieldsPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Make it another way: Kind' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /Match its codes/ })).toBeInTheDocument();
   });
 
   it('takes no change while a save is on its way, as its answer replaces the lines', async () => {
@@ -455,6 +507,14 @@ describe('matching codes', () => {
     expect(screen.queryByText(/could not be reached/)).toBeNull();
   });
 
+  it('never says a list has no code to answer before the sample was read', async () => {
+    lists = [aList()];
+    previewFails = true;
+    await codesPage();
+    expect(await screen.findByText('Could not read the codes in the sample')).toBeInTheDocument();
+    expect(screen.getByText(/^No code from a message is waiting/)).toBeInTheDocument();
+  });
+
   it('stops at the first answer the server could not take, and keeps the rest', async () => {
     await codesPage();
     await pick(/Answer for “P7”/, 'Urgent');
@@ -480,6 +540,7 @@ describe('matching codes', () => {
   it('changes an answer, and adds a code before a message brings it', async () => {
     await codesPage();
     await userEvent.click(screen.getByRole('button', { name: 'Change the answer for “P1”' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Answer for “P1”/ })).toHaveFocus());
     await pick(/Answer for “P1”/, 'Unknown, on purpose');
     await userEvent.click(screen.getByRole('button', { name: 'Add a code to Kind of item' }));
     const dialog = await screen.findByRole('dialog');
@@ -560,6 +621,22 @@ describe('the sample test', () => {
     expect(runPreview).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Run it again' }));
     await waitFor(() => expect(runPreview).toHaveBeenCalledTimes(2));
+  });
+
+  it('can be run again after a failure', async () => {
+    previewFails = true;
+    await testPage();
+    expect(await screen.findByText('Could not run the test')).toBeInTheDocument();
+    previewFails = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Run it again' }));
+    expect(await screen.findByText('The item is read in full')).toBeInTheDocument();
+  });
+
+  it('says beside the button that a second person puts it live, where the agency asks for one', async () => {
+    mapping = aMapping({ beforeLive: [], secondPersonRequired: true });
+    await testPage();
+    expect(await screen.findByRole('button', { name: 'Put version 1 live' })).toBeInTheDocument();
+    expect(screen.getByText(/requires a second person to put it live: not Ada Admin/)).toBeInTheDocument();
   });
 
   it('is not run for one who may not open the sample', async () => {

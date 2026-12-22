@@ -43,9 +43,7 @@ export function ChangeDialog({
   onUse: (line: MappingLine) => void;
   onCancel: () => void;
 }) {
-  const [line, setLine] = useState<MappingLine>(
-    () => initial ?? { ...firstLine(field, '', []), change: field.changes[0] ?? 'Copy' },
-  );
+  const [line, setLine] = useState<MappingLine>(() => initial ?? firstLine(field, '', []));
   // Numbers are kept as typed, so a half-typed one is not lost while the rest is chosen.
   const [numbers, setNumbers] = useState({
     part: initial?.part?.toString() ?? '1',

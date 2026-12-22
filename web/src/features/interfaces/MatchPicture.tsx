@@ -30,6 +30,9 @@ export function MatchPicture({ fields, lines, theirs }: { fields: readonly OurFi
   return (
     <details className={styles.picture}>
       <summary>Show the matches as a picture</summary>
+      <p className={styles.note}>
+        A line goes from each of their fields to the field of ours it makes. The list above says the same in words.
+      </p>
       <div className={styles.pictureGrid} aria-hidden="true">
         <ol>
           {left.map((name, i) => (

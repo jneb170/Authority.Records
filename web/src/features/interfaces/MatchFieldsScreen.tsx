@@ -2,7 +2,7 @@
 // mapping is written as a draft, saved whole with the revision it was opened on, tried on a sample, and put live; the
 // versions before it are kept, and going back to one is a new draft that copies it. The server judges every line; this page
 // only stops what it knows would be refused. With no draft open it shows the live version to read.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { FlaskConical, WandSparkles } from 'lucide-react';
@@ -36,7 +36,7 @@ import {
 } from './mappingApi';
 import { lineProblem, linesOf, missingRequired, sameLines, toRequest, type Lines } from './matching';
 import { MatchPicture } from './MatchPicture';
-import { PutLiveButton } from './PutLive';
+import { PutLiveButton, SecondPerson } from './PutLive';
 import { SamplePanel } from './SamplePanel';
 import { useMapping, type MappedType, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
@@ -60,7 +60,14 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
     hasPermission(user, Permissions.interfaceConfigure) &&
     connection.status !== 'Retired' &&
     connection.connectorAvailable;
-  const { types, type, versions, version, mapping, isLoading, error } = useMapping(connection, search);
+  // The version with changes not saved stays on the page when the list moves on (someone else ended the draft), until the
+  // address changes: which version is worked on is otherwise read from the list.
+  const [held, setHeld] = useState<{ mapping: string; at: string }>();
+  const at = `${search.mapping ?? ''} ${search.type ?? ''}`;
+  const { types, type, versions, version, mapping, isLoading, error } = useMapping(
+    connection,
+    held?.at === at ? { mapping: held.mapping } : search,
+  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<Outcome>({});
@@ -174,6 +181,7 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
           canConfigure={canConfigure}
           when={when}
           onOutcome={setOutcome}
+          onDirty={(isDirty) => setHeld(isDirty ? { mapping: mapping.version.id, at } : undefined)}
           onDiscarded={() => open(undefined)}
         />
       )}
@@ -189,6 +197,7 @@ function Editor({
   canConfigure,
   when,
   onOutcome,
+  onDirty,
   onDiscarded,
 }: {
   connection: Connection;
@@ -197,6 +206,7 @@ function Editor({
   canConfigure: boolean;
   when: (utc: string) => string;
   onOutcome: (outcome: Outcome) => void;
+  onDirty: (isDirty: boolean) => void;
   onDiscarded: () => Promise<void>;
 }) {
   const user = useCurrentUser();
@@ -216,6 +226,8 @@ function Editor({
   // Judged by the draft the edits began from: one put live or discarded by someone else meanwhile still holds what was typed here.
   const isDirty = canConfigure && base.version.status === 'Draft' && !sameLines(lines, linesOf(base.lines));
   const isBehind = mapping.version.revision > base.version.revision;
+  const tellDirty = useEffectEvent(onDirty);
+  useEffect(() => tellDirty(isDirty), [isDirty]);
   const adopt = (next: Mapping) => {
     setBase(next);
     setLines(linesOf(next.lines));
@@ -293,11 +305,9 @@ function Editor({
     setBusy('discard');
     onOutcome({});
     try {
-      await mappingChanged(
-        queryClient,
-        connection.id,
-        await discardDraft(connection.id, mapping.version.id, base.version.revision),
-      );
+      const discarded = await discardDraft(connection.id, mapping.version.id, base.version.revision);
+      adopt(discarded);
+      await mappingChanged(queryClient, connection.id, discarded);
       leaving.current = true;
       await onDiscarded();
       onOutcome({ notice: `Version ${mapping.version.number} is discarded.` });
@@ -402,7 +412,7 @@ function Editor({
             <Button isDisabled={busy !== undefined} onPress={() => setIsDiscarding(true)}>
               Discard the draft
             </Button>
-            {sample && canOpen && (
+            {sample && canOpen && !isProblem(opened.error, ProblemCodes.forbidden) && (
               <Button isPending={busy === 'test'} isDisabled={busy !== undefined} onPress={() => void test()}>
                 <FlaskConical aria-hidden="true" />
                 {isDirty ? 'Save and test with the sample' : 'Test with the sample'}
@@ -491,11 +501,7 @@ function BeforeLive({
           {!canActivate && ' Someone who may turn connections on can put it live.'}
         </p>
       )}
-      {mapping.secondPersonRequired && (
-        <p className={styles.note}>
-          Your agency requires a second person to put it live: not {mapping.version.lastEditedBy}, who last changed it.
-        </p>
-      )}
+      <SecondPerson mapping={mapping} />
       {canActivate && mapping.beforeLive.length === 0 && !isDirty && (
         <div className={styles.actions}>
           <PutLiveButton

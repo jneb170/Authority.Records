@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { interfaceKeys, type Connection } from './api';
 import { mappingChanged, mappingKeys, putLive, type Mapping } from './mappingApi';
 import { inTestMode } from './labels';
+import styles from './matching.module.css';
 
 export function PutLiveButton({
   connection,
@@ -84,5 +85,15 @@ export function PutLiveButton({
         <p>The sample file is deleted. Upload one again to test a later version.</p>
       </ConfirmDialog>
     </>
+  );
+}
+
+/** Said wherever the button is offered: the server refuses the one who last changed the draft (D35). */
+export function SecondPerson({ mapping }: { mapping: Mapping }) {
+  if (!mapping.secondPersonRequired) return null;
+  return (
+    <p className={styles.note}>
+      Your agency requires a second person to put it live: not {mapping.version.lastEditedBy}, who last changed it.
+    </p>
   );
 }

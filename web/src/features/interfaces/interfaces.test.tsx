@@ -305,6 +305,18 @@ describe('a connection', () => {
     expect(await screen.findByText('Set up as “Practice”')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Set-up' })).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/Who sees the calls/)).toBeNull();
+  });
+
+  it('leads a retired connection that brought calls to its codes, and one that brought none nowhere', async () => {
+    const { unmount } = await open(aCadConnection({ status: 'Retired' }));
+    expect(screen.getByText(/Who sees the calls it brought/)).toContainElement(
+      screen.getByRole('link', { name: 'Match codes' }),
+    );
+    unmount();
+    const testItems = { ...cadFile, messageTypes: [{ ...cadFile.messageTypes[0], key: 'test-item' }] };
+    await open(aCadConnection({ status: 'Retired', connector: testItems as typeof cadFile }));
+    expect(screen.queryByText(/Who sees the calls/)).toBeNull();
   });
 
   it('says the connection was not found', async () => {
