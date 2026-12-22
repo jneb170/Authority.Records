@@ -7,6 +7,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -154,6 +155,92 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
         Assert.Equal([other], content.Rows.Select(x => x.RecordId));
     }
 
+    [Fact]
+    public async Task What_was_released_of_a_report_the_arrest_was_taken_off_since_loses_the_arrest_too()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId));
+        await WithoutRequestTextAsync();
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        await using (var db = CreateDb())
+        {
+            Assert.Empty(await db.IncidentArrestLinks.ToListAsync());
+            Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync());
+        }
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Empty(await TracesAsync([r.ArrestId, "AR-26-CO1"], Reached));
+        await using var after = CreateDb();
+        Assert.Equal(1, await after.ReleaseCopies.CountAsync());
+        Assert.Empty(await after.ReleaseCopyFiles.ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_trail_does_not_say_which_record_that_stays_an_order_reached()
+    {
+        // The one juvenile on the report: with the arrest gone it is no longer a juvenile's, and its flag is computed again.
+        var r = await ArrestAsync(born: DateTime.UtcNow.Date.AddYears(-15));
+        await WithoutTextAsync(r.IncidentId);
+        await using (var db = CreateDb())
+            Assert.True(await db.RestrictedRecords.AnyAsync(x => x.RecordId == r.IncidentId && (x.Restrictions & (int)RecordRestrictions.Juvenile) != 0));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        HashSet<Guid> already;
+        await using (var db = CreateDb())
+            already = [.. await db.AuditLogReadModels.Select(a => a.Id).ToListAsync()];
+
+        await CarryOutAsync(orderId);
+        await DeliverOutboxAsync();
+
+        await using var after = CreateDb();
+        Assert.False(await after.RestrictedRecords.AnyAsync(x => x.RecordId == r.IncidentId && (x.Restrictions & (int)RecordRestrictions.Juvenile) != 0));
+        var written = (await after.AuditLogReadModels.AsNoTracking().ToListAsync()).Where(a => !already.Contains(a.Id)).ToList();
+        Assert.Contains(written, a => a.ActionType == "RecordRestrictionsRecomputed");
+        var text = System.Text.Json.JsonSerializer.Serialize(written.Select(a => new { a.AggregateId, a.RestrictedRecordId, a.Message, a.Payload, Subjects = a.Subjects.Select(s => s.RecordId) }));
+        Assert.All((Guid[])[r.IncidentId, r.ArrestId, r.NameId], id => Assert.DoesNotContain(id.ToString("D"), text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task A_copy_of_an_incident_is_shown_only_to_who_can_open_the_incident_whatever_became_of_it()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId));
+        await WithoutRequestTextAsync();
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, r.IncidentId, RestrictionCategories.Sensitive, "Officer involved."));
+        await using (var db = CreateDb()) // the reason is a text too, on a report that stays
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"RecordRestrictionLedger\" SET \"Reason\" = ''");
+        var without = Clerk.Where(p => p != Permissions.RestrictedSensitive).ToHashSet();
+        async Task<(int Shown, int HiddenCopies, int HiddenLines)> ReleasedAsync(Guid orderId, IReadOnlySet<string> permissions)
+        {
+            ActAs(UserB, AgencyA); // who did not write the report
+            ActWith(permissions);
+            var list = await CopiesAsync(orderId);
+            ActAs(UserA, AgencyA);
+            ActWith(Clerk);
+            return (list.Copies.Count(c => c.Kind == CourtOrders.ReleasedCopy), list.HiddenCopyCount, list.HiddenLineCount);
+        }
+
+        // The incident is on the order too, beside its arrest, which this clerk can open.
+        var both = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        Assert.Equal((1, 0, 0), await ReleasedAsync(both, Clerk));
+        Assert.Equal((0, 1, 1), await ReleasedAsync(both, without));
+
+        // It is not on this one, and the copy says so once the order is carried out.
+        var first = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await CarryOutAsync(first);
+        Assert.Equal((1, 0, 0), await ReleasedAsync(first, Clerk));
+        Assert.Equal((0, 1, 0), await ReleasedAsync(first, without));
+
+        // A later order takes the incident: nobody can be asked whether they could open it, and the copy is on that order's list.
+        var second = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(second);
+        Assert.Equal((0, 1, 0), await ReleasedAsync(first, without));
+        Assert.Equal((1, 0, 0), await ReleasedAsync(second, Clerk));
+        Assert.Equal((0, 0, 1), await ReleasedAsync(second, without));
+    }
+
     /// <summary>A records request is a record of its own and stays, so its words too wait for the review of PR 5.</summary>
     private async Task WithoutRequestTextAsync()
     {
@@ -227,25 +314,6 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         await using var after = CreateDb();
         Assert.Empty(await after.CourtOrderPendingFiles.ToListAsync());
-    }
-
-    [Fact]
-    public async Task A_row_written_about_the_record_while_it_went_is_swept_and_nothing_else_is()
-    {
-        var r = await ArrestWithEverythingAsync();
-        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        await CarryOutAsync(orderId);
-        // As a request already past its checks leaves them: no foreign key ties a source or an owner to the arrest.
-        await PlantAsync("NameAliases", ("NameId", r.OtherNameId), ("JurisdictionId", JurisdictionId), ("LastOrBusinessName", "Straggler"),
-            ("SourceOwnerType", InvolvementOwnerTypes.Arrest), ("SourceOwnerId", r.ArrestId));
-        await using (var accounts = CreateAccountsDb())
-            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, (DateTime?)null));
-        await AfterCommit.RunAsync(null, CancellationToken.None);
-
-        await using var after = CreateDb();
-        Assert.Equal(["Harbin"], await after.Set<NameAlias>().Select(a => a.LastOrBusinessName).ToListAsync());
-        await using var done = CreateAccountsDb();
-        Assert.NotNull((await done.CourtOrderJournalEntries.SingleAsync()).CompletedAtUtc);
     }
 
     [Fact]

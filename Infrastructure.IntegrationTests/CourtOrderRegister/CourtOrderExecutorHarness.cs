@@ -49,6 +49,12 @@ public sealed class CourtOrderExecutorServices : IDisposable
     /// <summary>Run after an entry's intent is on disk and before the transaction is committed.</summary>
     public Action<CourtOrderJournalEntry>? AfterIntent { get; set; }
 
+    /// <summary>
+    /// Run once the rows are deleted, before the last look and the commit, with the transaction's own context: where what another
+    /// request writes meanwhile lands.
+    /// </summary>
+    public Func<AppDbContext, Task>? BeforeCommit { get; set; }
+
     /// <param name="accounts">Where the accounts database is; null for one in memory.</param>
     public void Register(IServiceCollection services, Action<DbContextOptionsBuilder>? accounts = null)
     {
@@ -59,7 +65,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
         services.AddSingleton<ICourtOrderJournalStore>(sp => new WatchedJournal(sp.GetRequiredService<CourtOrderJournalFileStore>(), this));
         services.AddSingleton<ILogger<CourtOrderAfterCommit>>(Said);
         services.AddSingleton<CourtOrderAfterCommit>();
-        services.AddScoped<ICourtOrderExecutor, CourtOrderExecutor>();
+        services.AddScoped<CourtOrderExecutor>();
+        services.AddScoped<ICourtOrderExecutor>(sp => new WatchedExecutor(sp.GetRequiredService<CourtOrderExecutor>(), this));
         if (accounts is null)
         {
             _accounts.Open();
@@ -89,6 +96,30 @@ public sealed class CourtOrderExecutorServices : IDisposable
 
         public Task WriteCompletionAsync(CourtOrderJournalEntry entry, CancellationToken cancellationToken) =>
             inner.WriteCompletionAsync(entry, cancellationToken);
+    }
+
+    /// <summary>The real executor, with a moment between its deletes and its commit for a test to write in.</summary>
+    private sealed class WatchedExecutor(CourtOrderExecutor inner, CourtOrderExecutorServices test) : ICourtOrderExecutor
+    {
+        public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
+            new WatchedRemoval(await inner.BeginAsync(db, order, cancellationToken), (AppDbContext)db, test);
+    }
+
+    private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval
+    {
+        public Task<CourtOrderRemovalPlan> PlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken) =>
+            inner.PlanAsync(personNames, cancellationToken);
+
+        public Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken) => inner.DeleteAsync(cancellationToken);
+
+        public async Task CommitAsync(CancellationToken cancellationToken)
+        {
+            if (test.BeforeCommit is { } write)
+                await write(db);
+            await inner.CommitAsync(cancellationToken);
+        }
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     public sealed class RecordingLogger : ILogger<CourtOrderAfterCommit>
@@ -287,7 +318,7 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
 
     /// <summary>
     /// Writes a row straight into a table: these columns as given, the rest empty where they can be and otherwise the least
-    /// their type allows. For a kind of row that takes a whole feature to make, where only what it names matters. Answers its id.
+    /// their type allows, and of this agency. For a kind of row that takes a whole feature to make, where only what it names matters. Answers its id.
     /// </summary>
     protected async Task<Guid> PlantAsync(string table, params (string Column, object? Value)[] set)
     {
@@ -298,7 +329,8 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         {
             var column = property.GetColumnName(StoreObjectIdentifier.Table(table, property.DeclaringType.GetSchema()))!;
             var given = set.FirstOrDefault(s => s.Column == property.Name || s.Column == column);
-            var value = given.Column is not null ? given.Value : property.IsPrimaryKey() && property.ClrType == typeof(Guid) ? id : Least(property.ClrType);
+            var value = given.Column is not null ? given.Value : property.IsPrimaryKey() && property.ClrType == typeof(Guid) ? id
+                : property.Name switch { "JurisdictionId" => JurisdictionId, "AgencyId" => AgencyA, _ => Least(property.ClrType) };
             if (given.Column is null && property.IsColumnNullable())
                 continue;
             values[column] = property.GetRelationalTypeMapping().GenerateSqlLiteral(value);

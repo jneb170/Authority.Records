@@ -136,6 +136,9 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
 
         Assert.Equal([$"{entry.Id:D}.complete.json", $"{entry.Id:D}.intent.json"],
             Directory.GetFiles(Executor.JournalFolder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        // Record ids are criminal justice information: the files are the application's alone, whatever the folder allows.
+        if (!OperatingSystem.IsWindows())
+            Assert.All(Directory.GetFiles(Executor.JournalFolder), f => Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(f)));
         using var intent = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(Executor.JournalFolder, $"{entry.Id:D}.intent.json")));
         Assert.Equal(entry.Content, intent.RootElement.GetProperty("content").GetString());
         Assert.Equal(entry.ContentSha256, intent.RootElement.GetProperty("contentSha256").GetString());

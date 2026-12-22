@@ -1,10 +1,12 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs.Submission;
@@ -145,6 +147,76 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Empty(await TracesAsync([r.ArrestId, r.NameId], [.. MayNameIt, "CourtOrderSetAsides", "RestrictedRefusalChecks"]));
     }
 
+    [Theory]
+    [InlineData("Attachments", "OwnerType", "OwnerId")]
+    [InlineData("RecordOutputs", "SubjectRecordType", "SubjectId")]
+    public async Task A_name_record_another_agency_keeps_something_of_its_own_on_is_not_removed(string table, string typeColumn, string idColumn)
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var row = await PlantAsync(table, ("JurisdictionId", JurisdictionId), ("AgencyId", AgencyB), (typeColumn, "Name"), (idColumn, name));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        Assert.Contains("Line 1: Something that stays still refers to it.", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        // The agency's own goes with the record.
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync($"UPDATE \"{table}\" SET \"AgencyId\" = {{0}} WHERE \"Id\" = {{1}}", AgencyA, row);
+        await CarryOutAsync(orderId);
+        Assert.Empty(await TracesAsync([name, row], [.. MayNameIt, "CourtOrderSetAsides"]));
+    }
+
+    [Theory]
+    [InlineData("another record's pointer")]
+    [InlineData("a source of a detail")]
+    [InlineData("a published list")]
+    public async Task What_another_request_writes_about_the_record_before_the_commit_refuses_the_order(string written)
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        var theirs = await CitationAsync(other, "CT-26-OTHER");
+        await Send(new Modules.Records.Application.Names.Commands.SaveNameAlias.SaveNameAliasCommand(other, null, null, "Harbin", "Odie", null));
+        await using (var db = CreateDb())
+        {
+            db.PreparedPublicOutputs.Add(PreparedPublicOutput.PrepareBlotter(
+                JurisdictionId, AgencyA, Today, "{}", new string('a', PublicOutputs.Sha256Length), 1, 0, [], UserA, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.NameRecord, r.NameId));
+        Executor.BeforeCommit = db => written switch
+        {
+            "another record's pointer" => db.Database.ExecuteSqlRawAsync(
+                "UPDATE \"CitationNameSnapshots\" SET \"SourceNameId\" = {0} WHERE \"CitationId\" = {1}", r.NameId, theirs),
+            "a source of a detail" => db.Set<NameAlias>().ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.SourceOwnerType, InvolvementOwnerTypes.Arrest).SetProperty(a => a.SourceOwnerId, r.ArrestId)),
+            _ => db.PreparedPublicOutputs.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(p => p.ContentJson, r.ArrestId.ToString("D"))),
+        };
+
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        await using (var accounts = CreateAccountsDb())
+            Assert.Empty(await accounts.CourtOrderJournalEntries.ToListAsync());
+
+        Executor.BeforeCommit = null;
+        await CarryOutAsync(orderId);
+        Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
+
+    [Fact]
+    public async Task What_stands_in_the_way_of_a_record_is_told_to_whoever_can_open_it()
+    {
+        var r = await ArrestAsync(); // its incident has a description
+        await Send(new RestrictRecordCommand(
+            RestrictableRecordTypes.Arrest, r.ArrestId, RestrictionCategories.Sensitive, "Officer involved."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Contains("Line 1: A record that stays has text", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        // Somebody else who carries orders out, who did not write the arrest.
+        ActAs(UserB, AgencyA);
+        ActWith(Clerk.Where(p => p != Permissions.RestrictedSensitive).ToHashSet());
+        Assert.False(Assert.Single((await GetAsync(orderId)).ScopeLines).Readable);
+        var said = await LineRefusedAsync(orderId);
+        Assert.Contains("Line 1: Something stands in its way.", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("text", said, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_name_record_merged_into_one_that_stays_is_not_removed()
     {
@@ -180,7 +252,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             await FileAsync(caseId, codefendant, await db.Arrests.Where(a => a.NameId == codefendant).Select(a => a.Id).SingleAsync());
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Contains("Another filing on a report that stays keeps the packet as it was sent", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("Another filing that stays keeps the packet as it was sent", await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -193,7 +265,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await ProposeAsync(witness);
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Contains("A person on the report has a proposed update waiting", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("Somebody on the record has a proposed update waiting", await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
     private async Task ProposeAsync(Guid nameId)

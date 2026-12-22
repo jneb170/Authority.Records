@@ -67,7 +67,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderExecutorHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         await using var accounts = CreateAccountsDb();
         Assert.NotNull((await accounts.CourtOrderJournalEntries.SingleAsync()).CompletedAtUtc);
-        Assert.Contains(Executor.Said.Lines, l => l.Message.StartsWith("Deleted 1 rows written about a removed record", StringComparison.Ordinal));
+        Assert.Contains(Executor.Said.Lines, l => l.Message.StartsWith("Cleared 1 rows written about a removed record", StringComparison.Ordinal));
     }
 
     private string OutputOf(Guid arrestId)

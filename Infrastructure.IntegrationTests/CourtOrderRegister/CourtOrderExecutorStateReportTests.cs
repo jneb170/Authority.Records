@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
@@ -96,6 +97,25 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
         Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
         Assert.False(item.Held, item.HoldReasons);
         Assert.NotNull(item.DeleteLine);
+    }
+
+    [Fact]
+    public async Task A_report_keyed_in_by_hand_of_an_incident_the_arrest_was_taken_off_since_is_cut_too()
+    {
+        var (incident, arrest) = await RobberyWithArrestAsync();
+        await AcceptIncidentAsync(incident);
+        Assert.Contains("\"Arrestees\"", (await StoredAsync(NibrsReportSourceKind.Incident, incident))!.AcceptedProjection, StringComparison.OrdinalIgnoreCase);
+        await Send(new UnlinkArrestFromIncidentCommand(arrest, incident));
+
+        await CarryOutAsync(await ConfirmedAsync(CourtOrders.ArrestRecord, arrest));
+
+        var shape = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryReadAnyVersion((await StoredAsync(NibrsReportSourceKind.Incident, incident))!.AcceptedProjection));
+        Assert.Empty(shape.Arrestees);
+        Assert.Empty(shape.Offenders);
+        // What the state gets next is made from the report as it is now.
+        var item = ItemOf(await PrepareAsync(), incident);
+        Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
+        Assert.False(item.Held, item.HoldReasons);
     }
 
     [Fact]
