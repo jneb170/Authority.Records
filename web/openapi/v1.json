@@ -198,6 +198,48 @@
         ],
         "type": "object"
       },
+      "AddDigitalEvidenceRequest": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "systemCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "systemCode",
+          "externalId",
+          "categoryCode",
+          "capturedAt"
+        ],
+        "type": "object"
+      },
       "AddNicknameCommand": {
         "properties": {
           "givenName": {
@@ -9478,6 +9520,103 @@
           "owningUnit",
           "status",
           "reviewStatus"
+        ],
+        "type": "object"
+      },
+      "DigitalEvidenceReferenceDto": {
+        "properties": {
+          "capturedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "categoryCode": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalIdWithheld": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "systemCode": {
+            "type": "string"
+          },
+          "withdrawalReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawnAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawnByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawnByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "systemCode",
+          "externalId",
+          "externalIdWithheld",
+          "categoryCode",
+          "capturedAtUtc",
+          "sha256",
+          "link",
+          "recordedAtUtc",
+          "recordedByUserId",
+          "recordedByName",
+          "withdrawnAtUtc",
+          "withdrawnByUserId",
+          "withdrawnByName",
+          "withdrawalReason"
         ],
         "type": "object"
       },
@@ -42986,6 +43125,20 @@
         ],
         "type": "object"
       },
+      "WithdrawDigitalEvidenceRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "WithdrawVictimPseudonymBody": {
         "properties": {
           "expectedVersion": {
@@ -53807,6 +53960,132 @@
         "summary": "Correct the incident number, with the reason (needs incident.correct-number)",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/digital-evidence": {
+      "get": {
+        "description": "Needs records.read and the incident itself (404 otherwise). link is built from the agency's template for the system each time, so it is null when the system has none, or when the id could lead elsewhere (../x); open it as a link to another site (rel=noopener noreferrer). externalId is null, with externalIdWithheld true and no link, when it names a victim whose pseudonym you are shown instead. includeWithdrawn=true adds those withdrawn, with who withdrew them, when and why, and no link. Audited as a view of the incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeWithdrawn",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DigitalEvidenceReferenceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The recordings in other systems that an incident names, by when they were captured",
+        "tags": [
+          "Digital evidence"
+        ]
+      },
+      "post": {
+        "description": "Needs records.write and the incident itself. Allowed on a closed incident, and while its report waits for review or once it is approved; 422 on a voided or archived one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and DigitalEvidenceCategory picklists. externalId is the system's own id, at most 100 characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in that system, and digital-evidence.limit when it names 500 already. A reference is never edited: withdraw it and add another.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDigitalEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Name a recording another system holds on an incident; 201 with the reference's id",
+        "tags": [
+          "Digital evidence"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/digital-evidence/{referenceId}/withdraw": {
+      "post": {
+        "description": "Needs records.write and the incident itself; 422 on a voided or archived one. reason is 5 to 500 characters. 422 digital-evidence.withdrawn when it already was.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "referenceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawDigitalEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)",
+        "tags": [
+          "Digital evidence"
         ]
       }
     },
@@ -70524,6 +70803,9 @@
     },
     {
       "name": "Property"
+    },
+    {
+      "name": "Digital evidence"
     },
     {
       "name": "Protection orders"

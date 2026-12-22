@@ -4,6 +4,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
@@ -28,6 +29,8 @@ namespace Modules.Records.UI.Api;
 /// <para>The counts (PR 6, D19): open an inventory (<c>evidence.custody</c>) or an audit (<c>evidence.audit</c>) of a location and
 /// those beneath it, record scans, complete or cancel it, and read it with its discrepancies. A count the caller may not read is not
 /// found (404); one they may read and not run is a 403; a second open count of the same locations is a 409.</para>
+/// <para>Digital evidence (PR 8, D22): the recordings other systems hold that an incident names, on the incident's own routes. It is
+/// part of the report, not of the property room: <c>records.read</c> and <c>records.write</c>, whatever the evidence module's switch.</para>
 /// </remarks>
 public static class EvidenceApiEndpoints
 {
@@ -80,6 +83,7 @@ public static class EvidenceApiEndpoints
 
         MapItems(api.MapGroup("/evidence").WithTags("Evidence"));
         MapInventories(api.MapGroup("/evidence-inventories").WithTags("Evidence"));
+        MapDigitalEvidence(api.MapGroup("/incidents/{id:guid}/digital-evidence").WithTags("Digital evidence"));
         return locations;
     }
 
@@ -94,6 +98,41 @@ public static class EvidenceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryStatus>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryResult>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryShow>());
+    }
+
+    private static void MapDigitalEvidence(RouteGroupBuilder references)
+    {
+        references.MapGet("/", (Guid id, bool? includeWithdrawn, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetDigitalEvidenceReferencesQuery(id, includeWithdrawn ?? false), ct))
+            .WithSummary("The recordings in other systems that an incident names, by when they were captured")
+            .WithDescription("Needs records.read and the incident itself (404 otherwise). link is built from the agency's template for the "
+                + "system each time, so it is null when the system has none, or when the id could lead elsewhere (../x); open it as a link to another site (rel=noopener noreferrer). "
+                + "externalId is null, with externalIdWithheld true and no link, when it names a victim whose pseudonym you are shown "
+                + "instead. includeWithdrawn=true adds those withdrawn, with who withdrew them, when and why, and no link. Audited as a "
+                + "view of the incident.");
+        references.MapPost("/", async (Guid id, AddDigitalEvidenceRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var referenceId = await sender.Send(new AddDigitalEvidenceReferenceCommand(
+                    id, body.SystemCode ?? "", body.ExternalId ?? "", body.CategoryCode ?? "",
+                    Required(body.CapturedAt, "capturedAt").UtcDateTime, body.Sha256), ct);
+                return TypedResults.Created((string?)null, new CreatedIdResponse(referenceId));
+            })
+            .WithSummary("Name a recording another system holds on an incident; 201 with the reference's id")
+            .WithDescription("Needs records.write and the incident itself. Allowed on a closed incident, and while its report waits for review "
+                + "or once it is approved; 422 on a voided or archived one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and "
+                + $"DigitalEvidenceCategory picklists. externalId is the system's own id, at most {DigitalEvidenceReference.ExternalIdMaxLength} "
+                + "characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not "
+                + "in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in "
+                + $"that system, and digital-evidence.limit when it names {DigitalEvidenceReference.MaxPerIncident} already. A reference is never edited: "
+                + "withdraw it and add another.");
+        references.MapPost("/{referenceId:guid}/withdraw", async (Guid id, Guid referenceId, WithdrawDigitalEvidenceRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new WithdrawDigitalEvidenceReferenceCommand(id, referenceId, body.Reason ?? ""), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)")
+            .WithDescription($"Needs records.write and the incident itself; 422 on a voided or archived one. reason is {DigitalEvidenceReference.ReasonMinLength} to "
+                + $"{DigitalEvidenceReference.ReasonMaxLength} characters. 422 digital-evidence.withdrawn when it already was.");
     }
 
     private static void MapInventories(RouteGroupBuilder counts)

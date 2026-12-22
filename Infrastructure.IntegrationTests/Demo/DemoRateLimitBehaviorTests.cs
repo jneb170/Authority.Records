@@ -15,6 +15,7 @@ using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Vehicles.Commands;
@@ -356,6 +357,64 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         Assert.True(await AllowedAsync(Mine(5)));
         Assert.True(await AllowedAsync(Shared(7)));
         Assert.False(await AllowedAsync(Shared(6)));
+    }
+
+    [Fact]
+    public async Task A_digital_evidence_reference_counts_against_both_create_caps_withdrawn_or_not()
+    {
+        // Roadmap 1.11 PR 8: a reference is a row kept for ever, and a visitor could name as many as they liked.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(AddDigitalEvidenceReferenceCommand)));
+        var add = new AddDigitalEvidenceReferenceCommand(Guid.NewGuid(), "BodyWornCamera", "AX-1", "Arrest", DateTime.UtcNow.AddDays(-1), null);
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<AddDigitalEvidenceReferenceCommand, Guid>(add, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        // The report that names it was created before the window: only the references count.
+        await SeedDigitalEvidenceAsync(_demoUserId, withdrawn: false);
+        Assert.True(await AllowedAsync(mine: 2, shared: 0));
+        await SeedDigitalEvidenceAsync(_demoUserId, withdrawn: true);
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+
+        await SeedDigitalEvidenceAsync(Guid.NewGuid(), withdrawn: false); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 4));
+        Assert.False(await AllowedAsync(mine: 3, shared: 3));
+    }
+
+    /// <summary>A reference on a report of its own, added by <paramref name="userId"/> now, its creator stamped afterwards.</summary>
+    private async Task SeedDigitalEvidenceAsync(Guid userId, bool withdrawn)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.DigitalEvidenceReferences.IgnoreQueryFilters().CountAsync() + 1;
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Details = new IncidentDetails { IncidentNum = $"26-DE{next:D3}", LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        var now = DateTime.UtcNow;
+        var reference = DigitalEvidenceReference.Add(_jurisdictionId, _agencyId, incident.Id, "BodyWornCamera", $"AX-{next}", "Arrest",
+            now.AddDays(-1), null, userId, now);
+        if (withdrawn)
+            reference.Withdraw("Wrong recording.", userId, now);
+        db.Incidents.Add(incident);
+        db.DigitalEvidenceReferences.Add(reference);
+        await db.SaveChangesAsync();
+        await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedBy, Guid.NewGuid()).SetProperty(i => i.CreatedAt, now.AddDays(-2)));
+        await db.DigitalEvidenceReferences.IgnoreQueryFilters().Where(r => r.Id == reference.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedBy, userId).SetProperty(r => r.CreatedAt, now));
     }
 
     /// <summary>An open count of an empty location with <paramref name="scans"/> unknown tags scanned in it by <paramref name="userId"/>, its creator stamped afterwards.</summary>

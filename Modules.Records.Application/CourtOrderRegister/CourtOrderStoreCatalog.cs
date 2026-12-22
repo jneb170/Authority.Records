@@ -140,6 +140,9 @@ public static class CourtOrderStoreCatalog
         new("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason"),
         new("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason"),
         new("VictimPseudonymDuties", CourtOrderStoreClass.PartOf, Incidents, "Note"),
+        // The recordings other systems hold that the incident names (roadmap 1.11, D22): the id is typed and can hold a name, and
+        // it says which system outside still has the footage once the row is gone.
+        new("DigitalEvidenceReferences", CourtOrderStoreClass.PartOf, Incidents, "ExternalId", "WithdrawalReason"),
 
         // ---- Part of a case ----
         new("CaseActivities", CourtOrderStoreClass.PartOf, Cases, "Summary", "StrikeReason"),
