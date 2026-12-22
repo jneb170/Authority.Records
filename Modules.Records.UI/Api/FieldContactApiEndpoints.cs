@@ -63,7 +63,8 @@ public static class FieldContactApiEndpoints
             .Produces<FieldContactOptionsDto>()
             .WithSummary("What a field contact form offers the agency: the kinds, its reasons and actions, and its labels for the roles")
             .WithDescription("needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a "
-                + "search, which needs its own basis before the contact is submitted. goesToReviewWhenNotable says the same of the stops whose "
+                + "search, which needs its own basis before the contact is submitted; on a stop whose stop data gives the search a reason other "
+                + "than probable cause, a search does not. goesToReviewWhenNotable says the same of the stops whose "
                 + "stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its "
                 + "fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.");
         contacts.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOfficerChoicesQuery(), ct))
@@ -97,8 +98,8 @@ public static class FieldContactApiEndpoints
             .WithSummary("Submit a draft (requires the lock)")
             .WithDescription("Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked "
                 + "citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search. Where the state has stop data "
-                + "recorded a stop needs all of it, which gives its reason; what is missing is a "
-                + "422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.");
+                + "recorded a stop needs all of it, which gives its reason, and its searches need no basis of their own unless the reason for the "
+                + "search is probable cause; what is missing is a 422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.");
         contacts.MapPost("/{id:guid}/review", ReviewAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Mark a submitted contact reviewed (requires the lock)")
             .WithDescription("Needs fieldcontact.review. Your own contact is another reviewer's, unless the agency lets authors approve their own "

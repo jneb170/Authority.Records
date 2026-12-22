@@ -7,20 +7,25 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.Citations.Queries.GetCitationCorrections;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
 using Modules.Records.Domain.FieldContacts;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -187,6 +192,14 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         Assert.Empty(await ListedAsync(new(StopReason: "ViolationOfLaw")));
         Assert.Equal([bare.Id], await ListedAsync(new(HasStopData: false)));
         Assert.Equal(new[] { plain, searched, arrested }.Order(), await ListedAsync(new(HasStopData: true)));
+
+        // One that keeps a reason of its own is found and shown by its stop data's alone.
+        var own = (await OptionsAsync()).Reasons[0].Id;
+        await SaveAsync(bare.Id, await StopEntryAsync() with { ReasonId = own });
+        Assert.Equal([bare.Id], await ListedAsync(new(ReasonId: own)));
+        await RecordAsync(bare.Id, StopAnswers());
+        Assert.Empty(await ListedAsync(new(ReasonId: own)));
+        Assert.Null((await Send(new GetFieldContactsPageQuery(StopReason: "MovingTrafficViolation"))).Items.Single(i => i.Id == bare.Id).ReasonId);
     }
 
     // ---- From the citation or arrest (A5) ----
@@ -294,6 +307,37 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         var saved = await FromAsync(Arrest, arrest, Details("Arrest") with { Vehicle = Typed, LocationId = await CreateLocationAsync() });
         Assert.Equal([(OfficerOfRecordRoles.Reporting, (Guid?)Supervisor, "Sam Sergeant")], await OfficersAsync(saved.Contact.Id));
         Assert.Equal(FieldContactStatus.Submitted, saved.Contact.Status);
+    }
+
+    [Fact]
+    public async Task A_defendant_typed_without_a_name_record_is_the_driver_by_the_citations_copy()
+    {
+        var citation = await CitationAsync(fromStop: true);
+        await Send(Versioned(new SaveCitationPageCommand(citation, null, "Speeding", new DateTime(2026, 7, 14, 22, 40, 0), null, "CT-1",
+            AtTimeOfName: new NameSnapshotInput(NameTypes.Person, "Typed", "Terry"))));
+        var stop = await StoredAsync((await FromAsync(Citation, citation, Details() with { LocationId = await CreateLocationAsync() })).Contact.Id);
+        var driver = Assert.Single(stop.Persons);
+        Assert.Equal((null, "Typed", "Terry"), (driver.NameId, driver.Snapshot!.LastOrBusinessName, driver.Snapshot.FirstName));
+    }
+
+    [Fact]
+    public async Task An_arrests_stop_belongs_to_the_arresting_officers_unit_whoever_records_it()
+    {
+        As(Colleague);
+        ActWith(null); // an administrator, who assigns others
+        var (patrol, records) = (await Send(new CreateOrgUnitCommand("Patrol", null, OrgUnitKind.Unit, null, null)),
+            await Send(new CreateOrgUnitCommand("Records", null, OrgUnitKind.Unit, null, null)));
+        var since = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30);
+        foreach (var (user, unit) in new[] { (Officer, patrol), (Supervisor, records) })
+            await Send(new AssignUserCommand(user, unit, AssignmentPosition.Member, AssignmentKind.Primary, null, since, null));
+        As(Officer);
+        var arrest = await ArrestAsync(await CreateNameAsync("Sample", "Jordan"), fromStop: true);
+        As(Supervisor);
+        var stop = await FromAsync(Arrest, arrest, Details("Arrest") with { Vehicle = Typed, LocationId = await CreateLocationAsync() });
+        Assert.Equal(patrol, (await StoredAsync(stop.Contact.Id)).OwningUnitId);
+        // The recorder's own where the record names no officer who made the stop.
+        var (citation, _, _) = await CitedAsync();
+        Assert.Equal(records, (await StoredAsync((await FromAsync(Citation, citation, Details())).Contact.Id)).OwningUnitId);
     }
 
     [Fact]
@@ -478,6 +522,23 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
             .Where(a => a.AggregateId == no && a.EventType.Contains("MotorVehicleStop")).OrderBy(a => a.OccurredOnUtc).ToListAsync();
         Assert.Equal(3, rows.Count);
         Assert.All(rows, r => Assert.Equal((AuditSubjects.Citation, AgencyA), (r.RecordType, r.AgencyId!.Value)));
+    }
+
+    [Fact]
+    public async Task Answering_it_on_an_issued_citation_corrects_nothing_the_defendant_holds()
+    {
+        var citation = await CitationAsync();
+        await AnswerAsync(citation, null);
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
+        await Send(new AcquireCitationLockCommand(citation));
+        SaveCitationPageCommand Save(string description, bool? fromStop) => new(citation, null, description, new DateTime(2026, 7, 14, 22, 40, 0), null, "CT-1",
+            CorrectionReason: "Asked later", FromMotorVehicleStop: fromStop);
+        await Send(Versioned(Save("Speeding", true)));
+        Assert.True((await Send(new GetCitationByIdQuery(citation)))!.FromMotorVehicleStop);
+        Assert.Empty((await Send(new GetCitationCorrectionsQuery(citation)))!);
+        await Send(Versioned(Save("Speeding in a school zone", null)));
+        Assert.Single((await Send(new GetCitationCorrectionsQuery(citation)))!);
     }
 
     [Fact]

@@ -11,6 +11,7 @@ using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Officers;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Application.Involvements.ReportPersons;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -167,7 +168,7 @@ public sealed class RecordStopDataHandler(FieldContactServices services) : IRequ
 }
 
 /// <summary>The two ways a citation or an arrest gets its stop (A5). The record itself is not changed by either.</summary>
-public sealed class StopContactHandlers(FieldContactServices services, OfficersOfRecordWriter officers) :
+public sealed class StopContactHandlers(FieldContactServices services, OfficersOfRecordWriter officers, IUserOrganization organization) :
     IRequestHandler<RecordStopContactCommand, StopContactSavedDto>,
     IRequestHandler<LinkStopContactCommand, StopContactSavedDto>
 {
@@ -189,6 +190,9 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
         contact.RecordStopData(request.Details.StopData, rules, reason: null, services.Modification);
         var missing = contact.MissingForSubmit(rules);
 
+        // The stop belongs to its reporting officer's unit (D1); the save stamps the recorder's where that officer has none.
+        if (source.OfficerUserId is { } arresting && organization.For(source.AgencyId, arresting).PrimaryUnitId is { } unit)
+            ((IUnitOwned)contact).StampOwningUnit(unit);
         db.FieldContacts.Add(contact);
         await officers.NameFirstAsync(db, contact, officers: null, cancellationToken);
         await RestrictionCopy.AddToAsync(db, source.RecordType, source.Id, contact, me, cancellationToken);
@@ -260,15 +264,18 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
     private async Task<FieldContactPersonInput> DriverAsync(StopSource source, int? vehicleNumber, CancellationToken cancellationToken)
     {
         var (db, me) = (services.Db, services.Tenant.GetUserId());
-        if (source.NameId is not { } held)
-            throw FieldContact.Invalid($"The {source.Noun} names nobody yet. Add the person to it first.");
-        var name = await ActiveNames.FindAsync(db, held, services.Tenant.GetJurisdictionId(), cancellationToken, keptOnRecord: true);
+        // A person typed on the record without a name record is its copy alone.
+        var name = source.NameId is { } held
+            ? await ActiveNames.FindAsync(db, held, services.Tenant.GetJurisdictionId(), cancellationToken, keptOnRecord: true)
+            : null;
         var copy = await source.PersonAsync(db, me, cancellationToken);
         if (copy is null)
         {
-            // A record with no copy of its own, whose name record the user reads.
+            if (source.NameId is not { } named)
+                throw FieldContact.Invalid($"The {source.Noun} names nobody yet. Add the person to it first.");
+            // A record with no copy of its own: the name record is copied, for a user who reads it.
             var read = db.Access.CanReadNames
-                ? await ActiveNames.FindAsync(db, held, services.Tenant.GetJurisdictionId(), cancellationToken)
+                ? await ActiveNames.FindAsync(db, named, services.Tenant.GetJurisdictionId(), cancellationToken)
                 : null;
             copy = read is null
                 ? throw FieldContact.Invalid($"The person on the {source.Noun} is not shown to you, so you cannot record its stop.")

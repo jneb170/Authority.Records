@@ -271,7 +271,7 @@ public sealed class FieldContactPresenter(
             Id = r.Id,
             RecordNumber = r.RecordNumber,
             Kind = Enum.Parse<FieldContactKind>(r.Kind),
-            ReasonId = r.ReasonId,
+            ReasonId = stopReasons.Any(c => c.Code == r.StopReason) ? null : r.ReasonId,
             Reason = StopDataCodes.Label(stopReasons, r.StopReason) ?? Label(labels, r.ReasonId),
             StopReason = stopReasons.Any(c => c.Code == r.StopReason) ? r.StopReason : null,
             Status = Enum.Parse<FieldContactStatus>(r.ContactStatus),

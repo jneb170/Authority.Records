@@ -343,10 +343,11 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // the version as it was.
         await StopRecords.EnsureMayAnswerAsync(_dbContext, citation.AgencyId, request.FromMotorVehicleStop, citation.FromMotorVehicleStop,
             InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
-        if (request.FromMotorVehicleStop is { } fromStop)
-            besideChanged |= citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
+        // Reporting data, as the NIBRS arrestee fields are: the defendant's citation does not say it, so answering it after issue
+        // corrects nothing.
+        var answered = request.FromMotorVehicleStop is { } fromStop && citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 
-        if (besideChanged)
+        if (besideChanged || answered)
             citation.MarkContentChanged();
 
         // The reason is the validator's to require (CitationCorrectionReasonRule); a save that changed nothing is no correction.

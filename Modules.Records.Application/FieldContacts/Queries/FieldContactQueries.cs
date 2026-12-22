@@ -153,7 +153,11 @@ public sealed class FieldContactListHandlers(
             contacts = contacts.Where(c => kinds.Contains(c.Kind));
         }
         if (request.ReasonId is { } reason)
-            contacts = contacts.Where(c => c.ReasonId == reason);
+        {
+            // A stop whose stop data gives its reason is shown with that one (A7 a), and found by it.
+            var byStopData = settings.State.StopDataCodes is not null;
+            contacts = contacts.Where(c => c.ReasonId == reason && !(byStopData && c.StopReason != null));
+        }
         if (request.StopReason is { } stopReason)
             contacts = contacts.Where(c => c.StopReason == stopReason);
         if (request.HasStopData is { } hasStopData)
