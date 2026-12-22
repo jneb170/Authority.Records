@@ -122,7 +122,7 @@ TREE_WIDE = {
 # What the tests under scripts/ci read. CI runs them inside Build & unit tests, which a PR that changes only the other
 # workflows skips, so for those this run is the only one before the merge.
 SCRIPT_TESTED = ("scripts/ci/", "scripts/test-affected.py", "scripts/check-area-maps.py",
-                 "scripts/check-cjis-evidence.py", ".github/workflows/")
+                 "scripts/check-cjis-evidence.py", "scripts/redo-migration.py", ".github/workflows/")
 
 # Files outside the .NET projects that PasswordLiteralsTests scans. CI skips Build & Test on a PR that changes only
 # web/ (web/openapi/ aside), so for web/e2e this run is the only one before the merge.
