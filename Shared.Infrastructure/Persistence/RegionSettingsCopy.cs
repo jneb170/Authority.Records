@@ -75,20 +75,24 @@ public static class RegionSettingsCopy
         }
     }
 
+    // Each column had the name its setting's key has.
+
     /// <summary>Whether any of the columns is there. PR 4b-2 drops them together; one alone missing must fail, not be passed over.</summary>
     private const string HasOldColumns =
-        """
+        $"""
         SELECT EXISTS (
             SELECT 1 FROM pg_catalog.pg_attribute
             WHERE attrelid = '"JurisdictionConfigurations"'::regclass AND NOT attisdropped
-              AND attname IN ('HotkeyNew', 'HotkeyModify', 'HotkeySave', 'HotkeyRelease',
-                              'AutoLinkNamesOnDefinitiveIdentifier', 'MustCloseAllArrests', 'MustCloseAllCitations')) AS "Value"
+              AND attname IN ('{ConfigurationKeys.HotkeyNew}', '{ConfigurationKeys.HotkeyModify}', '{ConfigurationKeys.HotkeySave}',
+                              '{ConfigurationKeys.HotkeyRelease}', '{ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier}',
+                              '{ConfigurationKeys.MustCloseAllArrests}', '{ConfigurationKeys.MustCloseAllCitations}')) AS "Value"
         """;
 
     private const string ReadOldColumns =
-        """
-        SELECT "JurisdictionId", "HotkeyNew", "HotkeyModify", "HotkeySave", "HotkeyRelease",
-               "AutoLinkNamesOnDefinitiveIdentifier", "MustCloseAllArrests", "MustCloseAllCitations"
+        $"""
+        SELECT "JurisdictionId", "{ConfigurationKeys.HotkeyNew}", "{ConfigurationKeys.HotkeyModify}", "{ConfigurationKeys.HotkeySave}",
+               "{ConfigurationKeys.HotkeyRelease}", "{ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier}",
+               "{ConfigurationKeys.MustCloseAllArrests}", "{ConfigurationKeys.MustCloseAllCitations}"
         FROM "JurisdictionConfigurations"
         """;
 
