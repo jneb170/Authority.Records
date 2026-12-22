@@ -64,7 +64,7 @@ public sealed class RecordAccess
         bool warrants,
         bool sealedWarrants,
         bool courtOrders,
-        bool vehicles,
+        bool vehicles, bool calls,
         DeletedRecordTypes deleted,
         Lazy<RestrictedQualification>? qualifies = null,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
@@ -92,6 +92,7 @@ public sealed class RecordAccess
         CanReadSealedWarrants = warrants && sealedWarrants;
         CanReadCourtOrders = courtOrders;
         CanReadVehicles = vehicles;
+        CanReadCalls = calls;
         _deleted = deleted;
         _qualifies = qualifies ?? QualifiesEverywhere;
         RestrictedRecords = restrictedRecords;
@@ -314,7 +315,7 @@ public sealed class RecordAccess
         RecordUnitSources? recordUnits = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
+            CanReadVehicles, CanReadCalls, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
             _readScopes, _scopeUnits, recordUnits, _scopeOf);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -350,6 +351,15 @@ public sealed class RecordAccess
 
     /// <summary>The vehicle index and vehicles on reports (roadmap 1.9): <see cref="Permissions.VehicleRead"/> held.</summary>
     public bool CanReadVehicles { get; }
+
+    /// <summary>The calls for service dispatch sent (roadmap 1G.0, D11): the module switched on and <see cref="Permissions.CallRead"/> held.</summary>
+    public bool CanReadCalls { get; }
+
+    /// <summary>
+    /// True when the user sees a record about a child that no unit owns (a call for service, 1G.0 D11): <see cref="Permissions.RestrictedJuvenile"/>
+    /// at any scope, since a record of no unit is within every unit and division scope (D9).
+    /// </summary>
+    public bool QualifiesForUnownedJuvenile => ((Qualifies | QualifiesInUnitSubtree) & RecordRestrictions.Juvenile) != 0;
 
     /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
     public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
@@ -489,6 +499,7 @@ public sealed class RecordAccess
             hasPermission(Permissions.WarrantConfidential),
             hasPermission(Permissions.CourtOrderRead),
             hasPermission(Permissions.VehicleRead),
+            hasPermission(Permissions.CallRead),
             deleted,
             qualifies,
             coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } covering ? [.. covering] : []),
@@ -504,7 +515,7 @@ public sealed class RecordAccess
     /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
             AllQualified);
 
     private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(

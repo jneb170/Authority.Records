@@ -180,6 +180,8 @@ public static class CourtOrderStoreCatalog
         // ---- Links ----
         new("IncidentArrestLinks", CourtOrderStoreClass.Link),
         new("IncidentCitationLinks", CourtOrderStoreClass.Link),
+        // A report and the dispatch call it was started from (roadmap 1G.0, D12): it joins the two and goes when either goes.
+        new("CallIncidentLinks", CourtOrderStoreClass.Link),
         new("NameInvolvements", CourtOrderStoreClass.Link, null, "DescriptionAtTime"),
         new("LocationInvolvements", CourtOrderStoreClass.Link),
         new("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description"),
@@ -307,6 +309,11 @@ public static class CourtOrderStoreCatalog
         new("WarrantSubjectRelinks", CourtOrderStoreClass.OtherRecord, "Warrants", "Reason", "WithdrawReason"),
         new("WarrantValidations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
         new("ReleaseRequests", CourtOrderStoreClass.OtherRecord, null, "Description", "ClosingSummary"),
+        // Dispatch's calls for service (roadmap 1G.0 PR 5a, D11, D12, D36). A call is its own record, not a part of the report
+        // written from it: its address, units and remarks can still tell of an expunged event, so an order's work list shows the
+        // calls linked to the report (the link below). The caller and the remarks are encrypted, in a table of their own.
+        new("CallsForService", CourtOrderStoreClass.OtherRecord, null, "Units", "Officers"),
+        new("CallRemarks", CourtOrderStoreClass.OtherRecord, "CallsForService"),
         new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),
 
         // ---- The register itself ----
@@ -353,11 +360,13 @@ public static class CourtOrderStoreCatalog
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared
         // by their own rules (a test message after 7 days); the content of a received message is a log too, encrypted and
         // deleted after the agency's content period. What is sent keeps its content in a table of its own, class Sent (PR 12b).
-        // A message names no record or person by column until a message type is applied to one (InterfaceMessageRecords,
-        // D36, from PR 5a); its summary counts items and names our fields, and quotes nothing.
+        // The records a message is about are named in a table of their own, by type and id (InterfaceMessageRecords, D36, from
+        // PR 5a): a log too, by which an order finds every message, and so every stored content, about a record it reaches. A
+        // message's summary counts items and names our fields, and quotes nothing.
         new("InterfaceMessages", CourtOrderStoreClass.Log),
         new("InterfaceMessageAttempts", CourtOrderStoreClass.Log),
         new("InterfaceMessageContents", CourtOrderStoreClass.Log),
+        new("InterfaceMessageRecords", CourtOrderStoreClass.Log),
         // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with
         // constants an administrator typed; a crosswalk entry is a code of theirs and its answer, held only up to 100
         // characters (a longer value is not listed). An officer crosswalk (a later message type's) names users, as other

@@ -225,7 +225,7 @@ public static class IncidentApiEndpoints
         return incidents;
     }
 
-    private const string GetRouteName = "api.v1.incidents.get";
+    internal const string GetRouteName = "api.v1.incidents.get";
 
     private static Task<IncidentsPage> ListAsync([AsParameters] IncidentListParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetIncidentsPageQuery(

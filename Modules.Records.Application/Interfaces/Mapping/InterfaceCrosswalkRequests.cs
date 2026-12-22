@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Calls;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
@@ -39,7 +40,8 @@ public sealed record InterfaceCrosswalkEntryDto(
     long Revision);
 
 /// <summary>
-/// One crosswalk of the connection: the code list of ours it maps into, the answers a connection may give, and its values.
+/// One crosswalk of the connection: the code list of ours it maps into, the answers a connection may give, and its values. An
+/// agency's own list (its users, its units) offers those active today; an answer naming one no longer active keeps its label.
 /// <paramref name="Unmatched"/> counts the values with no answer yet, which hold the messages that carry them.
 /// </summary>
 public sealed record InterfaceCrosswalkDto(
@@ -92,7 +94,7 @@ public sealed class SetInterfaceCrosswalkEntryValidator : AbstractValidator<SetI
 
 public sealed class GetInterfaceCrosswalksHandler(
     IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
-    IUserLookupService users)
+    IUserLookupService users, IUserDirectory directory)
     : IRequestHandler<GetInterfaceCrosswalksQuery, IReadOnlyList<InterfaceCrosswalkDto>>
 {
     public async Task<IReadOnlyList<InterfaceCrosswalkDto>> Handle(GetInterfaceCrosswalksQuery request, CancellationToken cancellationToken)
@@ -100,6 +102,9 @@ public sealed class GetInterfaceCrosswalksHandler(
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var lists = registry.Find(connection.ConnectorKey) is { } connector ? InterfaceMappingRules.CodeLists(connector) : [];
+        var offered = (await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: true, cancellationToken))
+            .ToDictionary(l => l.Key, StringComparer.Ordinal);
+        lists = await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: false, cancellationToken);
         var entries = await db.InterfaceCrosswalkEntries.AsNoTracking()
             .Where(e => e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection && e.ConnectionOrProjectId == connection.Id && e.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
@@ -114,7 +119,7 @@ public sealed class GetInterfaceCrosswalksHandler(
             return new InterfaceCrosswalkDto(
                 list.Key,
                 list.Name,
-                list.Codes.Select(c => new InterfaceCodeDto(c.Value, c.Label)).ToList(),
+                offered[list.Key].Codes.Select(c => new InterfaceCodeDto(c.Value, c.Label)).ToList(),
                 answers,
                 mine.Count(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet),
                 mine.Where(e => !request.UnmatchedOnly || e.Disposition == InterfaceCrosswalkDisposition.NoneYet)
@@ -136,7 +141,7 @@ public sealed class GetInterfaceCrosswalksHandler(
 
 public sealed class SetInterfaceCrosswalkEntryHandler(
     IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
-    TimeProvider clock)
+    IUserDirectory directory, TimeProvider clock)
     : IRequestHandler<SetInterfaceCrosswalkEntryCommand, long>
 {
     public async Task<long> Handle(SetInterfaceCrosswalkEntryCommand request, CancellationToken cancellationToken)
@@ -149,6 +154,8 @@ public sealed class SetInterfaceCrosswalkEntryHandler(
         var list = InterfaceMappingRules.CodeLists(connector).FirstOrDefault(l => l.Key == request.ListKey)
             ?? throw new DomainException("interface.crosswalk.list", "This connection has no crosswalk for that list.");
 
+        list = (await InterfaceAgencyCodes.FillAsync([list], db, directory, agencyId, currentOnly: true, cancellationToken))[0];
+
         string? ours = null;
         if (request.Disposition == InterfaceCrosswalkDisposition.MapTo)
             ours = list.Ours(request.OurValue)
@@ -158,6 +165,7 @@ public sealed class SetInterfaceCrosswalkEntryHandler(
         var entry = await db.InterfaceCrosswalkEntries.FirstOrDefaultAsync(
             e => e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection && e.ConnectionOrProjectId == connection.Id && e.AgencyId == agencyId
                  && e.ListKey == list.Key && e.MatchKey == match, cancellationToken);
+        await CallTypeMark.EnsureMayAnswerAsync(db, connection, list.Key, match, entry, request.Disposition, ours, cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
         if (entry is null)
         {

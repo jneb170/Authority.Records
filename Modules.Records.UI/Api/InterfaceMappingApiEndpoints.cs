@@ -20,9 +20,6 @@ namespace Modules.Records.UI.Api;
 /// </remarks>
 public static class InterfaceMappingApiEndpoints
 {
-    /// <summary>The content types a sample may be sent as.</summary>
-    public static readonly IReadOnlyList<string> SampleContentTypes = ["text/csv", "text/plain", "application/json", "application/xml", "text/xml"];
-
     public static void MapInterfaceMappingApi(this RouteGroupBuilder connections)
     {
         var connection = connections.MapGroup("/{id:guid}");
@@ -145,48 +142,15 @@ public static class InterfaceMappingApiEndpoints
         return await sender.Send(new GetInterfaceMappingQuery(id, mappingId), ct);
     }
 
-    /// <summary>
-    /// The sample's body, checked from its headers before it is read (length, type, no encoding), then read into memory up to
-    /// the limit: one byte more is a 413, whatever the headers said.
-    /// </summary>
+    /// <summary>The sample's body, read within the sample's limit (<see cref="InterfaceFileBody"/>), then stored.</summary>
     private static async Task<IResult> UploadSampleAsync(
         Guid id, string messageTypeKey, int messageTypeVersion, HttpRequest http, ISender sender, CancellationToken ct)
     {
         var max = InterfaceFileLimits.Sample.MaxBytes;
-        if (http.ContentLength > max)
-            return TooLarge(max);
-        if (!string.IsNullOrEmpty(http.Headers.ContentEncoding))
-            return ApiProblems.FileRefused(StatusCodes.Status415UnsupportedMediaType, ApiProblems.UnsupportedMediaTypeCode,
-                "Unsupported media type", "Send the sample as it is, not compressed.");
-        var mediaType = http.ContentType?.Split(';', 2)[0].Trim();
-        if (mediaType is null || !SampleContentTypes.Contains(mediaType, StringComparer.OrdinalIgnoreCase))
-            return ApiProblems.FileRefused(StatusCodes.Status415UnsupportedMediaType, ApiProblems.UnsupportedMediaTypeCode,
-                "Unsupported media type", "Send the sample as CSV, JSON or XML text (text/csv, application/json, application/xml).");
-
-        byte[] content;
-        try
-        {
-            using var buffer = new MemoryStream();
-            var chunk = new byte[64 * 1024];
-            int read;
-            while ((read = await http.Body.ReadAsync(chunk, ct)) > 0)
-            {
-                if (buffer.Length + read > max)
-                    return TooLarge(max);
-                buffer.Write(chunk, 0, read);
-            }
-            content = buffer.ToArray();
-        }
-        catch (BadHttpRequestException tooLarge) when (tooLarge.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            return TooLarge(max);
-        }
-
-        return Results.Ok(await sender.Send(new UploadInterfaceMappingSampleCommand(id, messageTypeKey, messageTypeVersion, content), ct));
+        var (content, refused) = await InterfaceFileBody.ReadAsync(
+            http, max, "sample", $"A sample is at most {max / 1024 / 1024} MB: a few items are enough to map.", ct);
+        return refused ?? Results.Ok(await sender.Send(new UploadInterfaceMappingSampleCommand(id, messageTypeKey, messageTypeVersion, content!), ct));
     }
-
-    private static IResult TooLarge(int max) => ApiProblems.FileRefused(StatusCodes.Status413PayloadTooLarge, ApiProblems.TooLargeCode,
-        "Too large", $"A sample is at most {max / 1024 / 1024} MB: a few items are enough to map.");
 
     /// <summary>The engine's mapping enumerations as strings, for HTTP only.</summary>
     public static void AddJsonConverters(System.Text.Json.JsonSerializerOptions options)

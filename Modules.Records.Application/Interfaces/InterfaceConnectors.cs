@@ -186,6 +186,12 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// </summary>
     public IReadOnlyList<InterfaceMessageField> Fields { get; init; } = [];
 
+    /// <summary>
+    /// The permission that opens what a message of this type carries, besides <c>interface.content</c> (D32: an inbound call's
+    /// content takes <c>call.remarks</c>, PR 5a); null for a type that carries nobody's particulars.
+    /// </summary>
+    public string? ContentPermission { get; init; }
+
     /// <summary>The field with <paramref name="key"/>, or null.</summary>
     public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);
 
@@ -202,12 +208,16 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
                 || !InterfaceMessageField.KeyPattern.IsMatch(field.Key) || string.IsNullOrWhiteSpace(field.Name))
                 problems.Add($"a field of {Key} has no key or name");
             else if (field.Kind == InterfaceFieldKind.Code
-                     && (field.CodeList is null || field.CodeList.Codes.Count == 0
+                     && (field.CodeList is null || (field.CodeList.Source == InterfaceCodeSource.Fixed) != (field.CodeList.Codes.Count > 0)
                          || field.CodeList.Key.Length > InterfaceCrosswalkEntry.ListKeyMaxLength
                          || field.CodeList.Codes.Any(c => string.IsNullOrWhiteSpace(c.Value) || c.Value.Length > InterfaceCrosswalkEntry.OurValueMaxLength)))
                 problems.Add($"the code field {field.Key} of {Key} needs its list of codes");
             else if (field.Kind != InterfaceFieldKind.Code && field.CodeList is not null)
                 problems.Add($"the field {field.Key} of {Key} is not a code, so it has no list");
+            else if (field.CrosswalkOnly && field.Kind != InterfaceFieldKind.Code)
+                problems.Add($"the field {field.Key} of {Key} is not a code, so no crosswalk makes it");
+            else if (field.RequiredWith is { } with && (with == field.Key || Field(with) is null))
+                problems.Add($"the field {field.Key} of {Key} is required with a field it does not have");
             else if (field.MaxLength < 1)
                 problems.Add($"the field {field.Key} of {Key} has no length");
         }
@@ -236,13 +246,30 @@ public enum InterfaceFieldKind
 /// <summary>One code of ours in a code list.</summary>
 public sealed record InterfaceCode(string Value, string Label);
 
+/// <summary>Where a code list's codes come from.</summary>
+public enum InterfaceCodeSource
+{
+    /// <summary>Ours, declared with the message type (PR 4).</summary>
+    Fixed = 0,
+
+    /// <summary>The agency's users: an officer a dispatch system names (PR 5a). A code is the user's id.</summary>
+    AgencyUsers,
+
+    /// <summary>The agency's units (PR 5a). A code is the unit's id.</summary>
+    AgencyUnits,
+}
+
 /// <summary>
-/// One of our code lists a field takes its value from (PR 4). <see cref="Key"/> names the connection's crosswalk for it.
-/// PR 4 has fixed lists only, declared with the message type; a list read from the agency's picklists, users (officers) or
-/// units comes with the message type that first needs one, with the check of an answer against it.
+/// One of our code lists a field takes its value from (PR 4). <see cref="Key"/> names the connection's crosswalk for it. A fixed
+/// list declares its codes with the message type; an agency's own (its users, its units, PR 5a) declares only where they come
+/// from, and is filled for one agency when an answer is saved, a crosswalk is shown or a message is mapped
+/// (<c>InterfaceAgencyCodes</c>). A list read from a picklist or the charge catalog comes with the message type that first
+/// needs one.
 /// </summary>
 public sealed record InterfaceCodeList(string Key, string Name, IReadOnlyList<InterfaceCode> Codes)
 {
+    public InterfaceCodeSource Source { get; init; }
+
     /// <summary>Our code equal to <paramref name="value"/> (trimmed, any case), as we write it; or null.</summary>
     public string? Ours(string? value)
     {
@@ -271,11 +298,21 @@ public sealed record InterfaceMessageField(
     internal static readonly Regex KeyPattern = new("^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.CultureInvariant);
 
     public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>
+    /// Made by a crosswalk and nothing else (PR 5a): never copied, never a constant. For a code whose answer decides who may see
+    /// the record (a call type about a child, D11), so every value of theirs is answered by a person and no mapping line
+    /// answers for them all.
+    /// </summary>
+    public bool CrosswalkOnly { get; init; }
+
+    /// <summary>The key of a field that needs this one: when that one came out with a value and this one empty, the message is held (PR 5a).</summary>
+    public string? RequiredWith { get; init; }
 }
 
 /// <summary>
 /// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in, PR 4 the
-/// mapping test bench's test item; <c>call-for-service</c> comes with PR 5a and <c>arrest-for-booking</c> with PR 12a.
+/// mapping test bench's test item and PR 5a <c>call-for-service</c>; <c>arrest-for-booking</c> comes with PR 12a.
 /// </summary>
 public static class InterfaceMessageTypes
 {
@@ -320,7 +357,10 @@ public static class InterfaceMessageTypes
         ],
     };
 
-    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn];
+    /// <summary>One call from a dispatch system (PR 5a, D10): <see cref="Calls.CallForServiceMessage"/> has its fields.</summary>
+    public static readonly InterfaceMessageType CallForService = Calls.CallForServiceMessage.Type;
+
+    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>
