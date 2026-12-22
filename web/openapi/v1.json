@@ -36497,13 +36497,15 @@
           "TimeZone",
           "StateCode",
           "Coordinates",
-          "Structured"
+          "Structured",
+          "KeyCombination"
         ]
       },
       "SettingSource": {
         "enum": [
           "Default",
           "State",
+          "Region",
           "Agency"
         ]
       },

@@ -340,6 +340,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
         public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.JurisdictionSetting> JurisdictionSettings => Set<Modules.Records.Domain.Entities.JurisdictionSetting>();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
         public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 

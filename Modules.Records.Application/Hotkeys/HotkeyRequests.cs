@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -13,9 +14,9 @@ using System.Text.Json;
 
 namespace Modules.Records.Application.Hotkeys;
 
-// Per-user keyboard shortcuts (roadmap 5.3). The agency's shortcuts (the jurisdiction's, in JurisdictionConfiguration) are the
-// defaults; a user may set their own for any of the four actions and reset it to the agency's. Whose shortcuts and which
-// agency are the session's: no request names a user.
+// Per-user keyboard shortcuts (roadmap 5.3). The agency's shortcuts (its region's until an agency may set its own, roadmap
+// 3.11 PR 5) are the defaults; a user may set their own for any of the four actions and reset it to the agency's. Whose
+// shortcuts and which agency are the session's: no request names a user.
 
 /// <summary>
 /// The signed-in user's shortcuts: the agency's, the user's own overrides (null where they use the agency's), and what
@@ -75,10 +76,11 @@ public sealed class SetMyHotkeysValidator : AbstractValidator<SetMyHotkeysComman
 
 public static class MyHotkeysReader
 {
+    /// <param name="settings">The agency's settings where the caller has read them already; null reads them.</param>
     internal static async Task<MyHotkeysDto> ReadAsync(
-        IApplicationDbContext db, ITenantProvider tenant, IJurisdictionConfigurationRepository jurisdiction, CancellationToken ct)
+        IApplicationDbContext db, ITenantProvider tenant, CancellationToken ct, AgencySettings? settings = null)
     {
-        var agency = await AgencyAsync(tenant, jurisdiction, ct);
+        var agency = settings is null ? await AgencyAsync(db, tenant, ct) : Agency(MySettings.Over(settings));
         var me = tenant.GetUserId();
         var rows = me == Guid.Empty
             ? []
@@ -98,29 +100,25 @@ public static class MyHotkeysReader
     public static ClientHotkeysDto Apply(ClientHotkeysDto agency, MyHotkeyOverridesDto mine) =>
         new(mine.New ?? agency.New, mine.Modify ?? agency.Modify, mine.Save ?? agency.Save, mine.Release ?? agency.Release);
 
-    public static async Task<ClientHotkeysDto> AgencyAsync(
-        ITenantProvider tenant, IJurisdictionConfigurationRepository jurisdiction, CancellationToken ct)
-    {
-        var d = ClientHotkeysDto.Default;
-        var jurisdictionId = tenant.GetJurisdictionId();
-        if (jurisdictionId == Guid.Empty)
-            return d;
-        var config = await jurisdiction.GetByJurisdictionIdAsync(jurisdictionId, ct);
-        return new ClientHotkeysDto(
-            config?.HotkeyNew ?? d.New, config?.HotkeyModify ?? d.Modify, config?.HotkeySave ?? d.Save, config?.HotkeyRelease ?? d.Release);
-    }
+    /// <summary>The shortcuts before any of the user's own: the chain down to the agency (roadmap 3.11, D20).</summary>
+    internal static async Task<ClientHotkeysDto> AgencyAsync(IApplicationDbContext db, ITenantProvider tenant, CancellationToken ct) =>
+        Agency(await MySettings.ReadAsync(db, tenant.GetAgencyId(), ct));
+
+    private static ClientHotkeysDto Agency(MySettings settings) => new(
+        settings.Effective(ConfigurationKeys.HotkeyNew)!,
+        settings.Effective(ConfigurationKeys.HotkeyModify)!,
+        settings.Effective(ConfigurationKeys.HotkeySave)!,
+        settings.Effective(ConfigurationKeys.HotkeyRelease)!);
 }
 
-public sealed class GetMyHotkeysHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IJurisdictionConfigurationRepository jurisdiction)
+public sealed class GetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetMyHotkeysQuery, MyHotkeysDto>
 {
     public Task<MyHotkeysDto> Handle(GetMyHotkeysQuery request, CancellationToken cancellationToken) =>
-        MyHotkeysReader.ReadAsync(db, tenant, jurisdiction, cancellationToken);
+        MyHotkeysReader.ReadAsync(db, tenant, cancellationToken);
 }
 
-public sealed class SetMyHotkeysHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IJurisdictionConfigurationRepository jurisdiction)
+public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<SetMyHotkeysCommand, MyHotkeysDto>
 {
     /// <summary>The audit row's <c>RecordType</c>: a user's own preference, not a record.</summary>
@@ -132,7 +130,7 @@ public sealed class SetMyHotkeysHandler(
         if (me == Guid.Empty)
             throw new InvalidOperationException("Sign in to change your shortcuts.");
         var agencyId = tenant.GetAgencyId();
-        var agency = await MyHotkeysReader.AgencyAsync(tenant, jurisdiction, cancellationToken);
+        var agency = await MyHotkeysReader.AgencyAsync(db, tenant, cancellationToken);
 
         // What the user asks for, normalised; a value equal to the agency's is no override at all.
         var wanted = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -190,7 +188,7 @@ public sealed class SetMyHotkeysHandler(
             {
                 // The same user saved from another tab at the same moment (the unique key, or a row already removed): theirs
                 // came first, so answer with what is stored now rather than failing. Anything else is a failure.
-                var stored = await MyHotkeysReader.ReadAsync(db, tenant, jurisdiction, cancellationToken);
+                var stored = await MyHotkeysReader.ReadAsync(db, tenant, cancellationToken);
                 if (stored.Overrides != mine.Overrides)
                     throw;
                 return stored;

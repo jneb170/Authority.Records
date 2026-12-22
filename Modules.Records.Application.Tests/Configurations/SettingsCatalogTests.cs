@@ -406,16 +406,27 @@ public sealed class SettingsCatalogTests
     /// </summary>
     private static readonly string[] FormatKeys = [ConfigurationKeys.IncidentFormat, ConfigurationKeys.ArrestFormat, ConfigurationKeys.CitationFormat];
 
+    /// <summary>
+    /// Keys a region may hold, whose readers are checked against the real database, with and without a region's value, in
+    /// <c>Infrastructure.IntegrationTests/Configurations/RegionSettingsReaderTests</c>.
+    /// </summary>
+    private static readonly string[] RegionKeys =
+    [
+        ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeySave, ConfigurationKeys.HotkeyRelease,
+        ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllArrests, ConfigurationKeys.MustCloseAllCitations,
+    ];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
         var covered = StoredValues().Select(row => ((string)row[0]).Split('@')[0])
             .Concat(SharedParseValues().Select(row => (string)row[0]))
             .Concat(FormatKeys)
+            .Concat(RegionKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
-            "Add a reader test for these settings (StoredValues, SharedParseValues or RecordNumberFormatReaderTests): " + string.Join(", ", missing));
+            "Add a reader test for these settings (StoredValues, SharedParseValues, RecordNumberFormatReaderTests or RegionSettingsReaderTests): " + string.Join(", ", missing));
     }
 
     /// <summary>
@@ -1042,6 +1053,39 @@ public sealed class SettingsCatalogTests
         var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "16"), CancellationToken.None));
         Assert.Contains("at least 17", error.Message);
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 4a (D15): who may change the region's seven values does not change, so no agency settings command
+    /// writes one. The refusal says whose the value is, not that the setting is unknown.
+    /// </summary>
+    [Fact]
+    public async Task The_regions_values_are_refused_by_every_agency_settings_command_and_its_handler()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new DefaultAgencyRoles());
+
+        Assert.Equal(RegionKeys.Order(StringComparer.Ordinal),
+            SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
+        foreach (var key in RegionKeys)
+        {
+            var value = SettingsCatalog.Get(key).Default(StateProfile.Texas)!;
+            var results = new[]
+            {
+                Validator.Validate(new SetAgencyConfigurationCommand(key, value)),
+                new ResetAgencySettingCommandValidator().Validate(new ResetAgencySettingCommand(key)),
+                new DeleteAgencyConfigurationCommandValidator()
+                    .Validate(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(key)),
+            };
+            Assert.All(results, r => Assert.Contains("is set for the whole region", Assert.Single(r.Errors).ErrorMessage, StringComparison.Ordinal));
+
+            var past = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+                handler.Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None));
+            Assert.Contains("is set for the whole region", past.Message, StringComparison.Ordinal);
+        }
+        Assert.Empty(db.AgencyConfigurations);
+        // Nor does the setup of a new agency offer one.
+        Assert.All(Modules.Records.Application.Configurations.Setup.AgencySetupChoices.Keys, key => Assert.DoesNotContain(key, RegionKeys));
     }
 
     [Fact]
