@@ -68,13 +68,11 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
-    /// The files that may name the region's old table, whose seven columns moved to rows (D12). The region's commands write both until
-    /// PR 4b drops the columns (D14); the Maps key stays there, being a credential. Any other reader would see a value that is
-    /// no longer the one in use.
+    /// The files that may name the region's old table, whose seven columns moved to rows (D12) and are used by nothing since
+    /// PR 4b-1; PR 4b-2 drops them (D14). The Maps key stays there, being a credential.
     /// </summary>
     private static readonly Dictionary<string, string> OldRegionTableFiles = new(StringComparer.Ordinal)
     {
-        ["Modules.Records.Application/Configurations/Region/RegionSettingColumns.cs"] = "Writes the old columns beside the rows until PR 4b.",
         ["Shared.Infrastructure/Persistence/RegionSettingsCopy.cs"] = "Start-up step: copies the seven values once.",
 
         ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionGoogleMapsApiKey/UpdateJurisdictionGoogleMapsApiKeyHandler.cs"] = "The Maps key.",
@@ -158,7 +156,7 @@ public sealed partial class SettingsTableAccessTests
 
     [Fact]
     public void Only_the_listed_files_touch_the_regions_old_table() =>
-        AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: the old columns are only written, for the previous image");
+        AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: this table is for the Maps key alone, and its old columns are used by nothing");
 
     [Fact]
     public void Only_the_listed_files_touch_the_table_of_peoples_own_settings() =>

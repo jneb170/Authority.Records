@@ -317,8 +317,13 @@ Rules for writing a migration that is safe to deploy and to roll back:
    database must hold no row once migrated, or the start after the nightly reset does not move the audit chain heads to
    a new epoch (1.4 PR 5) and the new chains are reported as the old ones deleted
    (`MigrationSetModelTests.The_records_migrations_insert_no_row` fails on such a migration).
-3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
-   rename is an add, a copy and a later drop.
+3. **Remove later (contract), in two releases.** An image whose model still maps a column reads it with every row of the
+   entity, writes it, and refuses to start on a database without it (`PostgresDatabaseStartup.RequireTheModelsTablesAsync`),
+   whether or not anything uses the value. So first a release that takes the column out of the model: `migrations add`
+   proposes dropping it, and the migration is edited to leave it there, with a default (or nullable) where it is `NOT NULL`,
+   so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
+   release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
+   the model no longer has, and no test notices one left behind. A rename is an add, a copy and those two.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
    adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
    (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
