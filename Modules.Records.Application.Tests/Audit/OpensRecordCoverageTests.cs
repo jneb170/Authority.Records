@@ -106,8 +106,8 @@ public sealed class OpensRecordCoverageTests
     }
 
     /// <summary>
-    /// Prints and exports that open no incident, arrest, citation or case as a whole, and why. Each other print or export
-    /// must name what it opens, so the restricted ones among them get their row.
+    /// Prints and exports that open no incident, arrest, citation or case as a whole, or record those opens themselves, and
+    /// why. Each other print or export must name what it opens, so the restricted ones among them get their row.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> OpenNoRestrictableRecord = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -115,6 +115,8 @@ public sealed class OpensRecordCoverageTests
         ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
         ["PrintNameReportCommand"] = "a name's record, in the shared name index (D29); it lists no incident, arrest, citation or case",
         ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
+        ["PrintCourtOrderReturnPackageCommand"] = "it opens every record on the order, and its own row may not name one (1.20, D21, "
+            + "D25): its handler writes the row of each restricted record, without the order (CourtOrderReturnPackageTests)",
     };
 
     [Fact]

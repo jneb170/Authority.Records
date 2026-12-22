@@ -90,6 +90,22 @@ public sealed class RecordOutputLog(
     }
 
     /// <summary>
+    /// Adds one print of several records to the log (roadmap 1.11, D20 and D7: labels, a hand-off's receipt), naming each it covers;
+    /// the caller saves. Inside a request it is <c>Prepared</c> until its audit row confirms it.
+    /// </summary>
+    public RecordOutput AddPrintOfSeveral(
+        Reservation r, string outputType, string format, string subjectRecordType, IReadOnlyCollection<Guid> subjectIds,
+        IReadOnlyCollection<(string RecordType, Guid RecordId)> covers)
+    {
+        var scope = AuditScope.Current;
+        var output = RecordOutput.PrintOfSeveral(r.JurisdictionId, r.AgencyId, r.Year, r.Number, outputType, format,
+            subjectRecordType, subjectIds, covers, r.UserId, r.AtUtc, prepared: scope is not null);
+        db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
+        return output;
+    }
+
+    /// <summary>
     /// Adds an export that is being handed out; the caller saves. Inside a request it is <c>Prepared</c> until its audit
     /// row confirms it.
     /// </summary>

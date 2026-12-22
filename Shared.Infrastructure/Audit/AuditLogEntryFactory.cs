@@ -1456,7 +1456,8 @@ internal static partial class AuditLogEntryFactory
         }
         if (e.Kind == RecordOutputs.Print)
         {
-            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            // A print of several records (roadmap 1.11: labels, a receipt) says how many; its rows in the output log name each.
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : e.RowCount is { } several and > 1 ? $" ({several} records)" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
             var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {Scrubbed(e.Recipient, tokenizer)}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",

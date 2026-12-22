@@ -3,13 +3,17 @@ using System.Text.Json.Serialization;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.UI.Printing;
+using QuestPDF.Fluent;
 
 namespace Modules.Records.UI.Api;
 
@@ -29,6 +33,8 @@ namespace Modules.Records.UI.Api;
 /// <para>The counts (PR 6, D19): open an inventory (<c>evidence.custody</c>) or an audit (<c>evidence.audit</c>) of a location and
 /// those beneath it, record scans, complete or cancel it, and read it with its discrepancies. A count the caller may not read is not
 /// found (404); one they may read and not run is a 403; a second open count of the same locations is a 409.</para>
+/// <para>The prints (PR 7a, D20): barcode labels for items and for storage locations, and the receipt of a hand-off, each a PDF
+/// attachment and an output of the log. They need <c>records.print</c> besides the evidence permission.</para>
 /// <para>Digital evidence (PR 8, D22): the recordings other systems hold that an incident names, on the incident's own routes. It is
 /// part of the report, not of the property room: <c>records.read</c> and <c>records.write</c>, whatever the evidence module's switch.</para>
 /// </remarks>
@@ -58,7 +64,8 @@ public static class EvidenceApiEndpoints
                     Required(body.SortOrder, "sortOrder"), body.ExpectedVersion), ct)))
             .WithSummary("Change a storage location's code, name, kind, temporary flag, address or order")
             .WithDescription("Replaces every field but the parent: kind, isTemporary and sortOrder are required, and a missing address "
-                + "clears it. Send back the version the list returned.");
+                + "clears it. Send back the version the list returned. The code can be changed only while nothing names it: once its label "
+                + "is printed, or a custody event or a count records it, the code is fixed (422 evidence-location.code-used).");
         locations.MapPost("/{id:guid}/move", async (Guid id, MoveEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new MoveEvidenceLocationCommand(id, body.ParentId, body.ExpectedVersion), ct)))
             .WithSummary("Move a storage location, with the locations beneath it, under another or to the top")
@@ -77,11 +84,21 @@ public static class EvidenceApiEndpoints
             })
             .WithSummary("Reactivate a storage location (refused while the location above it is inactive)");
 
+        locations.MapPost("/labels", async (PrintEvidenceLocationLabelsRequest body, ISender sender, CancellationToken ct) =>
+                Labels(await sender.Send(new PrintEvidenceLocationLabelsCommand(body.LocationIds ?? []), ct)))
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print barcode labels for storage locations (evidence.manage and records.print)")
+            .WithDescription($"One label for each of locationIds, 1 to {RecordOutputs.MaxSubjects}, in that order and each location once: its code, its name and a "
+                + "barcode that says LOC: and the code, on the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). Answers the PDF. "
+                + "An inactive location is refused (422 evidence-location.inactive). A location whose label is printed keeps its code for good.");
+
         api.MapPost("/evidence-defaults", (ISender sender, CancellationToken ct) => sender.Send(new SeedEvidenceDefaultsCommand(), ct))
             .WithTags("Evidence")
             .WithSummary("Give the agency the starter storage locations and the evidence picklists' default items it has none of");
 
-        MapItems(api.MapGroup("/evidence").WithTags("Evidence"));
+        var items = api.MapGroup("/evidence").WithTags("Evidence");
+        MapItems(items);
+        MapPrints(items);
         MapInventories(api.MapGroup("/evidence-inventories").WithTags("Evidence"));
         MapDigitalEvidence(api.MapGroup("/incidents/{id:guid}/digital-evidence").WithTags("Digital evidence"));
         return locations;
@@ -186,6 +203,36 @@ public static class EvidenceApiEndpoints
             .WithSummary("Cancel an open count, with the reason")
             .WithDescription("Anyone who may run a count of its kind and, for an inventory, anyone with evidence.audit, since an inventory left open keeps an "
                 + "audit of the location out. Its lines stay, and it does not count as a completed audit.");
+    }
+
+    private const string Pdf = "application/pdf";
+
+    private static FileContentHttpResult Labels(EvidenceLabelPrint print) =>
+        TypedResults.File(new EvidenceLabelPdfDocument(print).GeneratePdf(), Pdf, print.FileName);
+
+    /// <summary>The prints (PR 7a, D20): labels and the hand-off receipt, each one output of the log however many items it covers.</summary>
+    private static void MapPrints(RouteGroupBuilder items)
+    {
+        items.MapPost("/labels", async (PrintEvidenceLabelsRequest body, ISender sender, CancellationToken ct) =>
+                Labels(await sender.Send(new PrintEvidenceLabelsCommand(body.ItemIds, body.Tags), ct)))
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print barcode labels for evidence items (records.print, and evidence.custody or evidence.intake)")
+            .WithDescription($"One label for each item of itemIds and then of tags, 1 to {RecordOutputs.MaxSubjects} together, each item once: the agency, the tag "
+                + "and its barcode, the category and the intake date, and the report and item number only when you may see that report. It never "
+                + "names a person, an owner, a value or an offense. On the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). "
+                + "Answers the PDF; an item you may not see is a 404 and nothing is printed.");
+        items.MapPost("/receipts", async (PrintEvidenceReceiptRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var receipt = await sender.Send(new PrintEvidenceReceiptCommand(body.HandOffs ?? []), ct);
+                return TypedResults.File(new RecordReportPdfDocument(receipt).GeneratePdf(), Pdf, receipt.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print the receipt of a recorded hand-off, for both to sign (records.print)")
+            .WithDescription("handOffs names each item and its CheckedOut or HandedOver event, 1 to "
+                + $"{RecordOutputs.MaxSubjects} items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person "
+                + "who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn "
+                + "(evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. "
+                + "The items' reports are named only when you may see them. Answers the PDF.");
     }
 
     private static void MapItems(RouteGroupBuilder items)

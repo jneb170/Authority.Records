@@ -62,7 +62,26 @@ public static class RecordOutputs
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
     public const string CitationForm = "CitationForm";
 
-    public static readonly IReadOnlyList<string> PrintTypes = [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm];
+    /// <summary>Barcode labels for evidence items (roadmap 1.11, D20): one label an item, one print for all of them.</summary>
+    public const string EvidenceLabels = "EvidenceLabels";
+    /// <summary>Barcode labels for evidence storage locations (roadmap 1.11, D10 and D20).</summary>
+    public const string EvidenceLocationLabels = "EvidenceLocationLabels";
+    /// <summary>The receipt signed when evidence is handed over (roadmap 1.11, D7).</summary>
+    public const string EvidenceReceipt = "EvidenceReceipt";
+    /// <summary>
+    /// The records a court order removes, printed for the court before they are deleted (roadmap 1.20 PR 4, D14). Its subject
+    /// is the order, never a record: the output log outlives both (D21).
+    /// </summary>
+    public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
+
+    public static readonly IReadOnlyList<string> PrintTypes =
+    [
+        IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
+        CourtOrderReturnPackage,
+    ];
+
+    /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
+    public static readonly IReadOnlyList<string> SeveralPrintTypes = [EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt];
 
     // ---- Output types: exports ----
 
@@ -118,6 +137,9 @@ public static class RecordOutputs
     public const int SectionsMaxLength = 200;
     public const int SubjectRecordTypeMaxLength = 40;
 
+    /// <summary>The most records one print of several covers: a batch of custody acts' limit (roadmap 1.11, D9).</summary>
+    public const int MaxSubjects = 200;
+
     /// <summary>The counter key the output numbers are drawn from, per agency and year.</summary>
     public const string SequenceKey = "RecordOutput";
 
@@ -135,6 +157,10 @@ public static class RecordOutputs
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",
+        EvidenceLabels => "Evidence labels",
+        EvidenceLocationLabels => "Storage location labels",
+        EvidenceReceipt => "Evidence hand-off receipt",
+        CourtOrderReturnPackage => "Court order return package",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",

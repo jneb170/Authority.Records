@@ -105,7 +105,13 @@ public static class EvidenceChainReplay
     /// The chain replayed from its first event, each corrected event replaced by what its correction says (its from and to) or set
     /// aside, and each correction checked against the rules of corrections. The first event that cannot be applied ends the replay.
     /// </summary>
-    public static EvidenceReplayResult Replay(IEnumerable<EvidenceCustodyEvent> chain)
+    public static EvidenceReplayResult Replay(IEnumerable<EvidenceCustodyEvent> chain) => Replay(chain, int.MaxValue);
+
+    /// <summary>
+    /// The state the item was in just before the event numbered <paramref name="before"/>, as the whole <paramref name="chain"/> now
+    /// tells it: the acts before that one, with what every correction in the chain, a later one too, says of them.
+    /// </summary>
+    public static EvidenceReplayResult Replay(IEnumerable<EvidenceCustodyEvent> chain, int before)
     {
         ArgumentNullException.ThrowIfNull(chain);
         var events = chain.OrderBy(e => e.Sequence).ToList();
@@ -132,7 +138,7 @@ public static class EvidenceChainReplay
             }
         }
 
-        foreach (var e in events)
+        foreach (var e in events.TakeWhile(e => e.Sequence < before))
         {
             try
             {

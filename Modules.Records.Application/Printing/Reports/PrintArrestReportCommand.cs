@@ -62,6 +62,20 @@ public sealed class PrintArrestReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintArrestReportCommand, RecordReport>
 {
+    public async Task<RecordReport> Handle(PrintArrestReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new ArrestReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The arrest report's own words, read as the arrest page reads them, before anything is logged.
+/// </summary>
+internal sealed class ArrestReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
     /// <summary>The largest photo drawn: the upload limit, so any stored photo prints.</summary>
     private const int MaxPhotoBytes = 5 * 1024 * 1024;
 
@@ -75,7 +89,7 @@ public sealed class PrintArrestReportHandler(
         [PrintSections.Attachments] = [Permissions.RecordsRead],
     };
 
-    public async Task<RecordReport> Handle(PrintArrestReportCommand request, CancellationToken cancellationToken)
+    public async Task<RecordReportBody> BuildAsync(PrintArrestReportCommand request, CancellationToken cancellationToken)
     {
         if (!currentUser.HasPermission(Permissions.ArrestRead))
             throw new UnauthorizedAccessException("Printing an arrest needs permission to read arrests.");
@@ -86,7 +100,6 @@ public sealed class PrintArrestReportHandler(
         if (arrest is null)
             throw new InvalidOperationException("Arrest record not found.");
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.ArrestSections, PrintSections.Arrest, Needs, notIncluded);
@@ -149,10 +162,14 @@ public sealed class PrintArrestReportHandler(
             ]),
         };
 
+        var photosNotPrinted = 0;
+        var attachedFiles = 0;
+        var filesWithheld = false;
         if (sections.Contains(PrintSections.Photo))
         {
             var mugshots = await sender.Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Arrest, arrest.Id), cancellationToken);
             var primary = mugshots.FirstOrDefault(m => m.IsPrimary) ?? mugshots.FirstOrDefault();
+            photosNotPrinted = mugshots.Count;
             ReportBlock block = new ReportNote(primary is null ? "No photo." : "The photo could not be printed.");
             // A photo would show who the pseudonym stands for.
             if (personPseudonym is not null && primary is not null)
@@ -164,6 +181,7 @@ public sealed class PrintArrestReportHandler(
                 using var buffer = new MemoryStream();
                 await stream.CopyToAsync(buffer, cancellationToken);
                 block = new ReportImage(buffer.ToArray(), $"Photo taken {p.AgencyDate(primary.CapturedAtUtc)}");
+                photosNotPrinted--;
             }
             built.Add(new ReportSection(PrintSections.Photo, "Photo", [block]));
         }
@@ -207,15 +225,15 @@ public sealed class PrintArrestReportHandler(
             // from (D12: a pseudonym in force on any incident the arrest is linked to), removed ones left out.
             var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Arrest, arrest.Id, cancellationToken);
             built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            attachedFiles = files.Count;
+            filesWithheld = files.Any(f => f.Withheld);
         }
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var printed = built.Select(s => s.Code).Where(c => c != PrintSections.Front).ToList();
-        var reservation = await p.LogAsync(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
-        return new RecordReport(header, "Arrest report", $"Arrest {number}",
-            arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, notIncluded);
+        return new RecordReportBody(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber, "Arrest report", $"Arrest {number}",
+            arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, printed, notIncluded, juvenile,
+            attachedFiles, photosNotPrinted, filesWithheld);
     }
 }

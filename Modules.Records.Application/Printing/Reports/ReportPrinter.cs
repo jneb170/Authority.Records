@@ -33,8 +33,11 @@ internal sealed class ReportPrinter(
     public StateProfile State { get; private set; } = StateProfile.Unknown;
     public PrintSettings Settings => _settings ?? throw new InvalidOperationException("Call LoadAsync first.");
 
+    /// <summary>Reads the agency's settings, once: a print of several records reads them for the first.</summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
+        if (_settings is not null)
+            return;
         var agencyId = tenant.GetAgencyId();
         _settings = await PrintSettings.ReadAsync(db, directory, agencyId, cancellationToken);
         Zone = timeZones.GetTimeZone(agencyId);
@@ -180,14 +183,26 @@ internal sealed class ReportPrinter(
         return reservation;
     }
 
+    /// <summary>Logs the print of one record's <paramref name="body"/> and hands it out with its header and output number.</summary>
+    public async Task<RecordReport> FinishAsync(RecordReportBody body, string? recipient, CancellationToken cancellationToken)
+    {
+        var outputType = body.OutputType ?? throw new InvalidOperationException($"A {body.RecordType} has no print of its own.");
+        var reservation = await LogAsync(outputType, body.RecordType, body.RecordId, body.RecordNumber,
+            body.Printed, recipient, cancellationToken);
+        var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken);
+        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded);
+    }
+
     /// <summary>The page header and footer of a print logged under <paramref name="reservation"/>.</summary>
+    /// <param name="marking">The handling line in place of the agency's internal-copy marking: a return package is the court's.</param>
     public async Task<ReportHeader> HeaderAsync(
-        RecordOutputLog.Reservation reservation, string? recipient, bool containsJuvenile, CancellationToken cancellationToken)
+        RecordOutputLog.Reservation reservation, string? recipient, bool containsJuvenile, CancellationToken cancellationToken,
+        string? marking = null)
     {
         var logo = await GetAgencyPrintLogoHandler.ReadAsync(db, storage, reservation.AgencyId, cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        var marking = containsJuvenile ? $"{Settings.Marking} Contains juvenile information." : Settings.Marking;
-        return new ReportHeader(Settings.HeaderText, logo?.Content, marking, reservation.DisplayNumber, printedBy,
+        var line = marking ?? Settings.Marking;
+        return new ReportHeader(Settings.HeaderText, logo?.Content, containsJuvenile ? $"{line} Contains juvenile information." : line, reservation.DisplayNumber, printedBy,
             Time(reservation.AtUtc), string.IsNullOrWhiteSpace(recipient) ? null : recipient.Trim(), containsJuvenile);
     }
 

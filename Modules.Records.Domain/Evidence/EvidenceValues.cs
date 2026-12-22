@@ -144,6 +144,48 @@ public static class EvidenceTagSources
         => All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.Ordinal)) ?? Default;
 }
 
+/// <summary>Values for <see cref="ConfigurationKeys.EvidenceBarcodeSymbology"/> (roadmap 1.11, D20).</summary>
+public static class EvidenceBarcodeSymbologies
+{
+    /// <summary>Bars (<see cref="Evidence.Code128"/>), which every barcode scanner reads. The default.</summary>
+    public const string Code128 = "Code128";
+
+    /// <summary>A QR code, which needs a scanner that reads two-dimensional codes.</summary>
+    public const string QrCode = "QrCode";
+
+    public const string Default = Code128;
+
+    public static readonly IReadOnlyList<string> All = [Code128, QrCode];
+
+    /// <summary>The symbology an agency's stored value means; unset or unknown is the default.</summary>
+    public static string FromSetting(string? value)
+        => All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.Ordinal)) ?? Default;
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.EvidenceLabelSize"/> (roadmap 1.11, D20).</summary>
+public static class EvidenceLabelSizes
+{
+    /// <summary>2.25 by 1.25 inches, one a page.</summary>
+    public const string Small = "Small";
+
+    /// <summary>4 by 2 inches, one a page. The default (owner, 6 December 2026).</summary>
+    public const string Medium = "Medium";
+
+    /// <summary>4 by 6 inches, one a page.</summary>
+    public const string Large = "Large";
+
+    /// <summary>A letter sheet of 30 labels, 2.625 by 1 inches.</summary>
+    public const string Sheet = "Sheet";
+
+    public const string Default = Medium;
+
+    public static readonly IReadOnlyList<string> All = [Small, Medium, Large, Sheet];
+
+    /// <summary>The size an agency's stored value means; unset or unknown is the default.</summary>
+    public static string FromSetting(string? value)
+        => All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.Ordinal)) ?? Default;
+}
+
 /// <summary>
 /// The rules of an evidence tag number (roadmap 1.11, D3 and D10). A tag names one item for ever, is printed on a bag and
 /// cited in court, and travels in a URL (<c>/evidence/by-tag/{tag}</c>): so it is letters, digits and dashes only, which also

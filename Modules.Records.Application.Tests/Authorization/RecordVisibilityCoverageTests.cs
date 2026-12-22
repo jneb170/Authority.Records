@@ -202,12 +202,18 @@ public sealed class RecordVisibilityCoverageTests
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.
         ["Evidence/Items/EvidencePeople.cs"] = 4,
+        // The receipt of a hand-off (1.11 PR 7a) reads past the caller's scope the items whose hand-off they recorded themselves:
+        // whoever gave an item to a court clerk no longer holds it. The report's restrictions are applied (WhereEvidenceReportAllows).
+        ["Evidence/Prints/EvidencePrintRequests.cs"] = 1,
         // The same for a reporting or arresting officer a save names (post-MVP item 1, D21): the read models are the sources
         // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
         // of those rows is shown.
         ["Officers/OfficersOfRecordWriter.cs"] = 4,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
+        // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, for the clerk who can open the
+        // arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
+        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>

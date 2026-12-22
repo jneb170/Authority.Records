@@ -27,6 +27,12 @@ public sealed record GetReportVehiclesQuery(string OwnerType, Guid OwnerId) : IR
 {
     /// <summary>The record whose vehicles are shown (roadmap 1.4); its type is in the request.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+
+    /// <summary>
+    /// The vehicles as recorded, with no victim pseudonym honoured (roadmap 1.27): for a print, which substitutes pseudonyms
+    /// itself. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
 }
 
 /// <param name="Vehicles">The vehicle involvements.</param>
@@ -205,7 +211,7 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
             })
             .ToList();
 
-        return new ReportVehiclesDto(await ScreenedAsync(request, vehicles, cancellationToken), await PropertyVehiclesAsync(request, cancellationToken));
+        return new ReportVehiclesDto(request.AsRecorded ? vehicles : await ScreenedAsync(request, vehicles, cancellationToken), await PropertyVehiclesAsync(request, cancellationToken));
     }
 
     /// <summary>
