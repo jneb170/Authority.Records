@@ -111,6 +111,22 @@ public sealed partial class PostgresEvidenceHoldTests
     }
 
     [PostgresFact]
+    public async Task Of_two_people_who_decide_one_item_at_once_the_second_is_told_to_read_again()
+    {
+        var itemId = (await TakenInAsync()).Item;
+        var asked = await AskAsync(itemId);
+        await using var second = Context();
+        Decide(await ReadAsync(second, asked.Id), itemId, approve: true);
+        await using (var first = Context())
+        {
+            Decide(await ReadAsync(first, asked.Id), itemId, approve: true);
+            await first.SaveChangesAsync();
+        }
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        Assert.Single(_database!.Query("SELECT \"Id\"::text FROM \"EvidenceDispositionDecisions\""));
+    }
+
+    [PostgresFact]
     public async Task An_items_facts_the_people_who_had_a_part_in_it_and_its_case_officer_are_read()
     {
         var (incident, itemId) = await TakenInAsync();

@@ -416,18 +416,23 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     private const string HoldLiftIndex = "IX_EvidenceHoldReleases_EvidenceHoldId";
 
     /// <summary>
-    /// True for two people asking for one evidence item's disposition at once (roadmap 1.11, D14): an item is open on one request, so the
-    /// second meets the first's row. A conflict to read again, as <see cref="IsCustodySequenceRace"/> is. By the index alone: of the rows
-    /// saved together, a request with its terms and items, <see cref="DbUpdateException.Entries"/> names another on PostgreSQL.
+    /// True for two people at once on the disposition of evidence (roadmap 1.11, D14): two requests for one item, which is open on one at a
+    /// time, or two of the same act on one request (a sign-off, a decision, new terms), each of which is kept once for a version of the terms.
+    /// EF writes the new rows before the request's update, so the second shows as this collision rather than the stale row version. A conflict
+    /// to read again, as <see cref="IsCustodySequenceRace"/> is. By the table alone: of the rows saved together,
+    /// <see cref="DbUpdateException.Entries"/> names another on PostgreSQL.
     /// </summary>
-    internal static bool IsDispositionItemRace(DbUpdateException ex) =>
+    internal static bool IsDispositionRace(DbUpdateException ex) =>
         IsUniqueViolation(ex.InnerException)
         && ex.InnerException switch
         {
-            Npgsql.PostgresException pg => pg.ConstraintName == Configurations.EvidenceDispositionItemConfiguration.OpenItemIndex,
-            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains("EvidenceDispositionItems.EvidenceItemId", StringComparison.Ordinal),
+            Npgsql.PostgresException { TableName: { } table } => DispositionTables.Contains(table),
+            Microsoft.Data.Sqlite.SqliteException lite => DispositionTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
             _ => false,
         };
+
+    private static readonly string[] DispositionTables =
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceSignOffs", "EvidenceDispositionDecisions"];
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -867,9 +872,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException("Someone else lifted this hold at the same moment. Read it again.", ex);
         }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsDispositionItemRace(ex))
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsDispositionRace(ex))
         {
-            throw new DbUpdateConcurrencyException("Someone else asked for one of these items at the same moment. Read them again.", ex);
+            throw new DbUpdateConcurrencyException("Someone else acted on the disposition of one of these items at the same moment. Read it again.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {

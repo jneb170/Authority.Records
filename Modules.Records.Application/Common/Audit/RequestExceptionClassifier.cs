@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Common.Audit;
 
@@ -47,13 +48,16 @@ public static partial class RequestExceptionClassifier
         {
             Error = exception.GetType().Name,
             batch.Code,
-            Codes = batch.Refusals.Select(r => r.Code).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
+            Codes = batch.Refusals.Select(r => Kept(r.Code)).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
         },
-        DomainException domain => new { Error = exception.GetType().Name, domain.Code },
+        DomainException domain => new { Error = exception.GetType().Name, Code = Kept(domain.Code) },
         // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
         Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },
         _ => new { Error = exception.GetType().Name },
     };
+
+    /// <summary>The code of a rule as the trail keeps it: one that would say a court order lies behind an evidence disposition is kept as any refusal of it.</summary>
+    private static string Kept(string code) => code == EvidenceDispositionCodes.Order ? EvidenceDispositionCodes.Refused : code;
 
     /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found.", "Evidence item record not found.", "Evidence inventory record not found.", "Evidence hold record not found.", "Evidence disposition record not found.", "Digital evidence reference not found." and "Field contact not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>

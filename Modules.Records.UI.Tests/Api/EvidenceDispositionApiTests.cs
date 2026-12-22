@@ -109,7 +109,8 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
         var response = await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, tags = new[] { agency.Tag.ToLowerInvariant() } });
         var opened = await JsonAsync(response, HttpStatusCode.Created);
         var id = opened.GetProperty("id").GetGuid();
-        Assert.Equal((1, 1, $"{Dispositions}/{id}"), (opened.GetProperty("termsVersion").GetInt32(), opened.GetProperty("itemCount").GetInt32(), response.Headers.Location!.OriginalString));
+        Assert.Equal((1, agency.Item, $"{Dispositions}/{id}"),
+            (opened.GetProperty("termsVersion").GetInt32(), Assert.Single(opened.GetProperty("itemIds").EnumerateArray()).GetGuid(), response.Headers.Location!.OriginalString));
 
         var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"));
         Assert.Equal(("Destroy", "Requested", "Shredding", true), (read.GetProperty("kind").GetString(), read.GetProperty("status").GetString(),
@@ -133,9 +134,9 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
         Assert.Equal(("Approved", 1), (decided.GetProperty("status").GetString(), decided.GetProperty("termsVersion").GetInt32()));
         Assert.Equal([id], await ListAsync(agency.Approver, $"?status=Approved&kind=Destroy&itemId={agency.Item}&sort=number&descending=false&page=1&pageSize=10"));
 
-        // Each act names the request and the item, and the rows hold nothing typed.
+        // Each act names the request and the item, named by its tag or not, and the rows hold nothing typed.
         var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).Concat(await host.AuditRowsForAsync(agency.ApproverAccount.UserId)).ToList();
-        foreach (var name in new[] { "GetEvidenceDispositionQuery", "DecideEvidenceDispositionCommand", "RecordProsecutorSignOffCommand" })
+        foreach (var name in new[] { "RequestEvidenceDispositionCommand", "GetEvidenceDispositionQuery", "DecideEvidenceDispositionCommand", "RecordProsecutorSignOffCommand" })
             Assert.Equal(new[] { agency.Item, id }.Order(), (await host.AuditSubjectsAsync(rows.Last(r => r.RequestName == name).Id)).Select(s => s.RecordId!.Value).Distinct().Order());
         Assert.Equal(["Approved", "Requested"], rows.Where(r => r.RecordType == AuditSubjects.EvidenceDisposition && r.RequestName is null).Select(r => r.ActionType).Order(StringComparer.Ordinal));
         foreach (var word in new[] { "Marigold", "Reyes", "Heliotrope", "26-114" })

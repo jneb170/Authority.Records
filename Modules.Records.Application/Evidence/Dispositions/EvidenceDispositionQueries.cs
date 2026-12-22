@@ -70,7 +70,10 @@ public sealed record EvidenceDispositionListItemDto(
 /// The reasons, notes, references and prosecutor's particulars are left out: they are for whoever works on it, who holds
 /// <c>evidence.custody</c> or <c>evidence.approve-disposition</c> or is the case officer of an item on it.
 /// </param>
-/// <param name="PartNotShown">Part of the request is out of the caller's sight, so they can neither change nor decide it.</param>
+/// <param name="PartNotShown">
+/// Part of the request is out of the caller's sight, so they can neither change what it asks for nor decide it. A holder of
+/// <c>evidence.custody</c> may still take an item they see off it, and cancel it.
+/// </param>
 /// <param name="NeedsDestructionWitness">For a destruction: whether the agency asks for a witness now.</param>
 public sealed record EvidenceDispositionDto(
     Guid Id,
@@ -116,7 +119,10 @@ public sealed record EvidenceDispositionTermsDto(
 /// <param name="SignOffsNeeded">The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request.</param>
 /// <param name="Blockers">The codes of the rules an approval would be refused by now, the sign-offs aside. None once it has left the request.</param>
 /// <param name="IsCaseOfficer">The caller is its case officer, who signs it off (not said of an item that has left the request).</param>
-/// <param name="CallerMayDecide">The caller may approve or deny it: they see all of the request, hold the permission and had no part in the item.</param>
+/// <param name="CallerMayDecide">
+/// The caller may approve or deny it: nobody has approved it on these terms, and they see all of the request, hold the permission and had no
+/// part in the item.
+/// </param>
 /// <param name="EarlierDenials">The denials of the item on other requests, newest first.</param>
 public sealed record EvidenceDispositionItemDto(
     Guid ItemId,
@@ -193,17 +199,19 @@ public sealed class GetEvidenceDispositionHandler(
             return null;
         var disposition = access.Request;
         var approves = currentUser.HasPermission(Permissions.EvidenceApproveDisposition);
-        var seesWords = approves || currentUser.HasPermission(Permissions.EvidenceCustody) || access.OwnCases.Count > 0;
+        var worksOnThem = approves || currentUser.HasPermission(Permissions.EvidenceCustody);
+        var seesWords = worksOnThem || access.OwnCases.Count > 0;
         var seesOrders = db.Access.CanReadCourtOrders;
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var shown = access.Seen.Values.Concat(access.OwnCases.Values).Distinct().ToList();
         var open = disposition.OpenItemIds.ToHashSet();
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, shown.Where(i => open.Contains(i.Id)).ToList(), cancellationToken);
-        // Judged on the terms as the caller is shown them, so nothing here tells of an order they may not know of: to them, its hold blocks.
-        var terms = seesOrders ? disposition.Terms : disposition.Terms with { CourtOrderId = null, OrderDirectsDisposition = false };
+        var terms = EvidenceDispositionAccess.TermsAsShown(disposition, db.Access);
         var unavailable = EvidenceDispositionRules.NotAvailable(disposition.Kind, settings.EvidenceStates);
-        var denials = await EarlierDenialsAsync(agencyId, disposition.Id, shown.Select(i => i.Id).ToList(), seesWords, cancellationToken);
+        // Why an item was denied before is for its own case officer, not for that of another item here.
+        var denials = await EarlierDenialsAsync(agencyId, disposition.Id, shown.Select(i => i.Id).ToList(),
+            itemId => worksOnThem || access.OwnCases.ContainsKey(itemId), cancellationToken);
 
         EvidenceDispositionItemDto Item(EvidenceDispositionItem row, EvidenceItem item)
         {
@@ -215,7 +223,7 @@ public sealed class GetEvidenceDispositionHandler(
                 verdict?.SignOffs.Where(k => !standing.Contains(k)).Order().ToList() ?? [],
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code]).Distinct().ToList(),
                 isOpen && access.OwnCases.ContainsKey(item.Id),
-                isOpen && approves && !access.PartUnseen && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
+                isOpen && approves && !access.PartUnseen && disposition.StandingDecision(item.Id) is null && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(
                     s.Kind, s.TermsVersion, s.TermsVersion == disposition.TermsVersion, s.ForOfficerWhoLeft,
                     seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null,
@@ -235,16 +243,19 @@ public sealed class GetEvidenceDispositionHandler(
             disposition.Id, disposition.RecordNumber, disposition.Kind, disposition.Status, disposition.TermsVersion, versions[0], versions.Skip(1).ToList(),
             disposition.RequestedByUserId, disposition.RequestedByName, disposition.RequestedAtUtc,
             disposition.CancelledAtUtc, disposition.CancelledByUserId, disposition.CancelledByName, seesWords ? disposition.CancelReason : null,
-            WordsWithheld: !seesWords, access.PartUnseen,
+            WordsWithheld: !seesWords, access.TellsPartUnseen(worksOnThem),
             disposition.Kind == EvidenceDispositionKind.Destroy
                 ? EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness))
                 : null,
             shown.OrderBy(i => i.TagNumber, StringComparer.Ordinal).Select(i => Item(last[i.Id], i)).ToList());
     }
 
-    /// <summary>The denials of items the caller sees, on other requests: they may read those too, since one of their items is on them.</summary>
+    /// <summary>
+    /// The denials of the items shown, on other requests. A caller who sees the item may read those requests; its case officer who sees it no
+    /// other way could while the item was on them, and is told here how that ended.
+    /// </summary>
     private async Task<ILookup<Guid, EvidenceDispositionDecisionDto>> EarlierDenialsAsync(
-        Guid agencyId, Guid requestId, List<Guid> itemIds, bool seesWords, CancellationToken cancellationToken) =>
+        Guid agencyId, Guid requestId, List<Guid> itemIds, Func<Guid, bool> seesNote, CancellationToken cancellationToken) =>
         (await db.EvidenceDispositionDecisions.AsNoTracking()
             .Where(d => d.AgencyId == agencyId && !d.Approved && d.EvidenceDispositionRequestId != requestId && itemIds.Contains(d.EvidenceItemId))
             .Join(db.EvidenceDispositionRequests, d => d.EvidenceDispositionRequestId, r => r.Id, (d, r) => new { Decision = d, r.RecordNumber, r.Kind, r.TermsVersion })
@@ -252,10 +263,10 @@ public sealed class GetEvidenceDispositionHandler(
         .OrderByDescending(d => d.Decision.DecidedAtUtc)
         .ToLookup(d => d.Decision.EvidenceItemId, d => new EvidenceDispositionDecisionDto(
             d.Decision.EvidenceDispositionRequestId, d.RecordNumber, d.Kind, d.Decision.TermsVersion, d.Decision.TermsVersion == d.TermsVersion, false,
-            seesWords ? d.Decision.Note : null, d.Decision.DecidedByUserId, d.Decision.DecidedByName, d.Decision.DecidedAtUtc));
+            seesNote(d.Decision.EvidenceItemId) ? d.Decision.Note : null, d.Decision.DecidedByUserId, d.Decision.DecidedByName, d.Decision.DecidedAtUtc));
 }
 
-public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones)
     : IRequestHandler<GetEvidenceDispositionsPageQuery, PagedResult<EvidenceDispositionListItemDto>>
 {
     public async Task<PagedResult<EvidenceDispositionListItemDto>> Handle(GetEvidenceDispositionsPageQuery request, CancellationToken cancellationToken)
@@ -277,9 +288,10 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
             query = query.Where(r => r.Items.Any(i => i.EvidenceItemId == itemId
                 && (visible.Any(v => v.Id == itemId) || (i.State == EvidenceDispositionItemState.Open && ownItems.Contains(itemId)))));
         if (request.AwaitingMySignOff)
-            query = query.Where(r => r.Status == EvidenceDispositionStatus.Requested && r.Kind != EvidenceDispositionKind.Retain
-                && r.Items.Any(i => i.State == EvidenceDispositionItemState.Open && ownItems.Contains(i.EvidenceItemId)
-                    && !r.SignOffs.Any(s => s.EvidenceItemId == i.EvidenceItemId && s.Kind == EvidenceSignOffKind.CaseOfficer && s.TermsVersion == r.TermsVersion)));
+        {
+            var awaiting = await AwaitingAsync(agencyId, ownCases, cancellationToken);
+            query = query.Where(r => awaiting.Contains(r.Id));
+        }
 
         var ordered = (request.SortField, request.SortDescending) switch
         {
@@ -294,5 +306,36 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
                     && (ownItems.Contains(i.EvidenceItemId) || visible.Any(v => v.Id == i.EvidenceItemId)))))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new PagedResult<EvidenceDispositionListItemDto>(rows, totalCount, page, request.PageSize);
+    }
+
+    /// <summary>
+    /// The requests that wait for the caller's sign-off on an item of <paramref name="ownCases"/>, by the rules
+    /// <see cref="GetEvidenceDispositionHandler"/> shows it by: many an item needs none, by its kind, its past or the agency's setting.
+    /// </summary>
+    private async Task<List<Guid>> AwaitingAsync(Guid agencyId, ILookup<Guid, Guid> ownCases, CancellationToken cancellationToken)
+    {
+        var requestIds = ownCases.Select(r => r.Key).ToList();
+        var requests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
+            .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id) && r.Status == EvidenceDispositionStatus.Requested)
+            .ToListAsync(cancellationToken);
+        if (requests.Count == 0)
+            return [];
+        var settled = (await db.EvidenceSignOffs.AsNoTracking()
+                .Where(s => requestIds.Contains(s.EvidenceDispositionRequestId) && s.Kind == EvidenceSignOffKind.CaseOfficer)
+                .Select(s => new { s.EvidenceDispositionRequestId, s.EvidenceItemId, s.TermsVersion })
+                .Concat(db.EvidenceDispositionDecisions
+                    .Where(d => requestIds.Contains(d.EvidenceDispositionRequestId))
+                    .Select(d => new { d.EvidenceDispositionRequestId, d.EvidenceItemId, d.TermsVersion }))
+                .ToListAsync(cancellationToken))
+            .Select(s => (s.EvidenceDispositionRequestId, s.EvidenceItemId, s.TermsVersion)).ToHashSet();
+        var itemIds = requests.SelectMany(r => ownCases[r.Id]).Distinct().ToList();
+        var items = await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id)).ToListAsync(cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
+        return requests
+            .Where(r => ownCases[r.Id].Any(itemId => !settled.Contains((r.Id, itemId, r.TermsVersion))
+                && checks.Verdict(itemId, r.Kind, EvidenceDispositionAccess.TermsAsShown(r, db.Access)).SignOffs.Contains(EvidenceSignOffKind.CaseOfficer)))
+            .Select(r => r.Id)
+            .ToList();
     }
 }

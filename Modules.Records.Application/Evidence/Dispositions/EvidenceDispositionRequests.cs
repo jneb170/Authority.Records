@@ -45,12 +45,15 @@ public sealed record ChangeDispositionRequestCommand(
     int TermsVersion,
     [property: AuditRedact(AuditMask.Omit)] EvidenceDispositionTerms Terms,
     IReadOnlyList<Guid>? AddItemIds = null,
-    IReadOnlyList<string>? AddTags = null) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
+    IReadOnlyList<string>? AddTags = null) : IRequest<EvidenceDispositionChanged>, IAuditSubjectSource
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => EvidenceDispositionActed.Subjects(RequestId, AddItemIds);
 }
 
-/// <summary>Takes items off a request, at any step (D14). The last one is not taken off: the request is cancelled instead.</summary>
+/// <summary>
+/// Takes items off a request, at any step (D14), by whoever sees them, though not all of the request. The last one is not taken off: the
+/// request is cancelled instead.
+/// </summary>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change)]
 public sealed record RemoveDispositionItemsCommand(Guid RequestId, IReadOnlyList<Guid> ItemIds) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
@@ -58,7 +61,10 @@ public sealed record RemoveDispositionItemsCommand(Guid RequestId, IReadOnlyList
     public IEnumerable<AuditSubject> GetAuditSubjects() => EvidenceDispositionActed.Subjects(RequestId, ItemIds);
 }
 
-/// <summary>Cancels a request, with the reason (D14): a holder of <c>evidence.custody</c> or of <c>evidence.approve-disposition</c>.</summary>
+/// <summary>
+/// Cancels a request, with the reason (D14): a holder of <c>evidence.custody</c> or of <c>evidence.approve-disposition</c> who may read it,
+/// though not all of it, since cancelling lets nothing go.
+/// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceDisposition, SubjectKey = nameof(RequestId))]
 public sealed record CancelEvidenceDispositionCommand(Guid RequestId, [property: AuditRedact(AuditMask.Omit)] string Reason)
@@ -102,9 +108,18 @@ public sealed record DecideEvidenceDispositionCommand(
 }
 
 /// <summary>A disposition asked for: its number, and the version of its terms the next act names.</summary>
-public sealed record EvidenceDispositionOpened(Guid Id, long RecordNumber, int TermsVersion, int ItemCount) : IAuditSubjects
+/// <param name="ItemIds">The items on it, however they were named: the access row names them too.</param>
+public sealed record EvidenceDispositionOpened(Guid Id, long RecordNumber, int TermsVersion, IReadOnlyList<Guid> ItemIds) : IAuditSubjects
 {
-    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.EvidenceDisposition, Id)];
+    public IEnumerable<AuditSubject> GetAuditSubjects() => EvidenceDispositionActed.Subjects(Id, ItemIds);
+}
+
+/// <summary>Where a request stands after a change of what it asks for.</summary>
+/// <param name="AddedItemIds">The items the change put on it, however they were named: the access row names them too.</param>
+public sealed record EvidenceDispositionChanged(Guid Id, long RecordNumber, EvidenceDispositionStatus Status, int TermsVersion, IReadOnlyList<Guid> AddedItemIds)
+    : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.EvidenceItem, AddedItemIds);
 }
 
 /// <summary>Where a request stands after an act on it.</summary>
@@ -290,7 +305,7 @@ public sealed class RequestEvidenceDispositionHandler(
             terms, actor, now, today);
         db.EvidenceDispositionRequests.Add(disposition);
         await db.SaveChangesAsync(cancellationToken);
-        return new EvidenceDispositionOpened(disposition.Id, disposition.RecordNumber, disposition.TermsVersion, items.Count);
+        return new EvidenceDispositionOpened(disposition.Id, disposition.RecordNumber, disposition.TermsVersion, items.Select(i => i.Id).ToList());
     }
 }
 
@@ -298,9 +313,9 @@ public sealed class ChangeDispositionRequestHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     IUserLookupService userNames,
-    IAgencyTimeZoneProvider timeZones) : IRequestHandler<ChangeDispositionRequestCommand, EvidenceDispositionActed>
+    IAgencyTimeZoneProvider timeZones) : IRequestHandler<ChangeDispositionRequestCommand, EvidenceDispositionChanged>
 {
-    public async Task<EvidenceDispositionActed> Handle(ChangeDispositionRequestCommand request, CancellationToken cancellationToken)
+    public async Task<EvidenceDispositionChanged> Handle(ChangeDispositionRequestCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
@@ -324,11 +339,12 @@ public sealed class ChangeDispositionRequestHandler(
         refusals.ThrowIfRefused(items);
 
         // Items first: changed terms set the sign-offs aside, and items are not added once there were any.
-        if (added.Count > 0)
-            disposition.AddItems(request.TermsVersion, added.Select(i => i.Id).ToList(), actor, now);
-        if (disposition.ChangeTerms(request.TermsVersion, terms, actor, now, today) || added.Count > 0)
+        var addedIds = added.Select(i => i.Id).ToList();
+        if (addedIds.Count > 0)
+            disposition.AddItems(request.TermsVersion, addedIds, actor, now);
+        if (disposition.ChangeTerms(request.TermsVersion, terms, actor, now, today) || addedIds.Count > 0)
             await db.SaveChangesAsync(cancellationToken);
-        return EvidenceDispositionActed.Of(disposition);
+        return new EvidenceDispositionChanged(disposition.Id, disposition.RecordNumber, disposition.Status, disposition.TermsVersion, addedIds);
     }
 }
 
@@ -389,13 +405,14 @@ public sealed class SignOffAsCaseOfficerHandler(
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
 
-        var standIn = new EvidenceCaseOfficerStandIn(db, currentUser, directory, agencyId);
+        var standsInFor = await new EvidenceCaseOfficerStandIn(db, currentUser, directory, agencyId)
+            .ReportsAsync(items.Where(i => !access.OwnCases.ContainsKey(i.Id)).Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
         var forOfficerWhoLeft = new Dictionary<Guid, bool>();
         foreach (var item in items)
         {
             if (access.OwnCases.ContainsKey(item.Id))
                 forOfficerWhoLeft[item.Id] = false;
-            else if (await standIn.MayAsync(item, cancellationToken))
+            else if (standsInFor.Contains(item.OwnerId))
                 forOfficerWhoLeft[item.Id] = true;
             else
                 refusals.Add(new EvidenceBatchRefusal(item.TagNumber, NotCaseOfficerCode, "You are not this item's case officer."));
@@ -414,46 +431,43 @@ public sealed class SignOffAsCaseOfficerHandler(
 /// </summary>
 internal sealed class EvidenceCaseOfficerStandIn(IApplicationDbContext db, ICurrentUserContext currentUser, IUserDirectory directory, Guid agencyId)
 {
-    private readonly Dictionary<Guid, bool> _may = [];
-    private readonly Dictionary<Guid, bool> _left = [];
-    private IReadOnlyDictionary<Guid, AgencyUserDto>? _users;
-
-    /// <param name="item">An item the caller sees: its case officers are read past their sight, and only this answer is told.</param>
-    public async Task<bool> MayAsync(EvidenceItem item, CancellationToken cancellationToken)
+    /// <summary>Those of <paramref name="reports"/> whose items the caller may sign for. Their case officers are read past the caller's sight, and only this answer is told.</summary>
+    public async Task<IReadOnlySet<Guid>> ReportsAsync(IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
     {
-        if (!currentUser.HasPermission(Permissions.CaseSupervise))
-            return false;
-        if (!_may.TryGetValue(item.OwnerId, out var may))
-            _may[item.OwnerId] = may = await SupervisesAsync(item, cancellationToken) && await AllLeftAsync(item, cancellationToken);
+        var asked = reports.Distinct().ToList();
+        var may = new HashSet<Guid>();
+        if (asked.Count == 0 || !currentUser.HasPermission(Permissions.CaseSupervise))
+            return may;
+        var visible = await EvidenceItemViews.VisibleReportsAsync(db, asked, cancellationToken);
+        var seen = asked.Where(r => visible.Contains(r.OwnerId)).ToList();
+        var officers = await EvidenceCaseOfficers.ForReportsAsync(db, seen, cancellationToken);
+        var left = await LeftAsync(officers.Values.SelectMany(o => o).ToHashSet(), cancellationToken);
+        foreach (var (ownerType, ownerId) in seen.Where(r => officers[r.OwnerId].All(left.Contains)))
+        {
+            var report = ownerType switch
+            {
+                InvolvementOwnerTypes.Arrest => RecordTarget.Arrest(ownerId),
+                InvolvementOwnerTypes.Citation => RecordTarget.Citation(ownerId),
+                _ => RecordTarget.Incident(ownerId),
+            };
+            if (await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, report, cancellationToken))
+                may.Add(ownerId);
+        }
         return may;
     }
 
-    private async Task<bool> SupervisesAsync(EvidenceItem item, CancellationToken cancellationToken)
+    /// <summary>Those of <paramref name="officers"/> who are inactive or no longer in the agency.</summary>
+    private async Task<IReadOnlySet<Guid>> LeftAsync(IReadOnlySet<Guid> officers, CancellationToken cancellationToken)
     {
-        if (!(await EvidenceItemViews.VisibleReportsAsync(db, [item], cancellationToken)).Contains(item.OwnerId))
-            return false;
-        var report = item.OwnerType switch
+        var users = (await directory.GetAgencyUsersAsync(agencyId, cancellationToken)).ToDictionary(u => u.UserId);
+        var left = new HashSet<Guid>();
+        foreach (var officer in officers)
         {
-            InvolvementOwnerTypes.Arrest => RecordTarget.Arrest(item.OwnerId),
-            InvolvementOwnerTypes.Citation => RecordTarget.Citation(item.OwnerId),
-            _ => RecordTarget.Incident(item.OwnerId),
-        };
-        return await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, report, cancellationToken);
-    }
-
-    private async Task<bool> AllLeftAsync(EvidenceItem item, CancellationToken cancellationToken)
-    {
-        _users ??= (await directory.GetAgencyUsersAsync(agencyId, cancellationToken)).ToDictionary(u => u.UserId);
-        var officers = await EvidenceCaseOfficers.ForReportsAsync(db, [(item.OwnerType, item.OwnerId)], cancellationToken);
-        foreach (var officer in officers[item.OwnerId])
-        {
-            if (!_left.TryGetValue(officer, out var left))
-                // The directory leaves out the public demo's accounts, which are still there.
-                _left[officer] = left = _users.TryGetValue(officer, out var user) ? !user.IsActive : !await directory.BelongsToAgencyAsync(officer, agencyId, cancellationToken);
-            if (!left)
-                return false;
+            // The directory leaves out the public demo's accounts, which are still there.
+            if (users.TryGetValue(officer, out var user) ? !user.IsActive : !await directory.BelongsToAgencyAsync(officer, agencyId, cancellationToken))
+                left.Add(officer);
         }
-        return true;
+        return left;
     }
 }
 

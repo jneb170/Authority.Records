@@ -42,7 +42,15 @@ internal sealed class EvidenceDispositionAccess
     public required bool OrderUnseen { get; init; }
 
     /// <summary>An item still on it, or its basis, is out of the caller's sight.</summary>
-    public bool PartUnseen => OrderUnseen || Request.OpenItemIds.Any(id => !Seen.ContainsKey(id));
+    public bool PartUnseen => OrderUnseen || ItemUnseen;
+
+    private bool ItemUnseen => Request.OpenItemIds.Any(id => !Seen.ContainsKey(id));
+
+    /// <summary>
+    /// What a reader is told of <see cref="PartUnseen"/>. Someone who sees every item of the agency can tell what else it must be, so an order
+    /// out of sight is said only to whom it stops: those who could otherwise change the request or decide it.
+    /// </summary>
+    public bool TellsPartUnseen(bool couldAct) => ItemUnseen || (OrderUnseen && couldAct);
 
     /// <summary>An approval, or a change of what is asked for, is made by someone who sees all of the request (D24).</summary>
     public void RequireSeesAll()
@@ -50,6 +58,13 @@ internal sealed class EvidenceDispositionAccess
         if (PartUnseen)
             throw new DomainException(UnseenCode, UnseenMessage);
     }
+
+    /// <summary>
+    /// The terms as a reader is shown them, and what a read judges its items by: so nothing it says tells of an order they may not know of. To
+    /// them, the order's hold blocks.
+    /// </summary>
+    public static EvidenceDispositionTerms TermsAsShown(EvidenceDispositionRequest request, RecordAccess access) =>
+        access.CanReadCourtOrders ? request.Terms : request.Terms with { CourtOrderId = null, OrderDirectsDisposition = false };
 
     /// <summary>The request, tracked with what is on it, or "Evidence disposition record not found."</summary>
     public static async Task<EvidenceDispositionAccess> FindAsync(

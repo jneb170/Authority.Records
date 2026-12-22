@@ -207,6 +207,8 @@ public sealed class RecordVisibilityCoverageTests
         // may sign, by the ids of the request and the item.
         ["Evidence/Dispositions/EvidenceDispositionAccess.cs"] = 1,
         ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = 1,
+        // The caller's own cases' items on open requests, whether or not they see them otherwise: only which requests wait for their sign-off.
+        ["Evidence/Dispositions/EvidenceDispositionQueries.cs"] = 1,
         // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
         // well. Yes or no, of no item in particular.
         ["Evidence/EvidenceStateChange.cs"] = 1,

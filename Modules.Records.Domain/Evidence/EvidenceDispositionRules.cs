@@ -32,6 +32,12 @@ public static class EvidenceDispositionCodes
     /// <summary>The order named does not hold the item, is not in the register, or is one the caller may not read.</summary>
     public const string Order = "evidence.disposition.order";
 
+    /// <summary>
+    /// What the audit trail keeps in place of <see cref="Order"/>: a refused act names its items there, and the trail never says that an order
+    /// of the register is, or was thought to be, the basis of a disposition (3.3, D21).
+    /// </summary>
+    public const string Refused = "evidence.disposition.refused";
+
     /// <summary>The terms changed since the caller read them: a 409, to read the request again.</summary>
     public const string TermsChanged = "evidence.disposition.terms-changed";
 }

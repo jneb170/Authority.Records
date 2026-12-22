@@ -915,7 +915,8 @@ public static class SettingsCatalog
             Description = "Who signs off each item that is or ever was held as evidence before its disposal can be approved: the case officer, " +
                           "in their own session, and the prosecutor, by the document they sent. Someone who had no part in the item always " +
                           "approves it as well. The prosecutor is still asked where the item is held for an open report or a prosecution, where " +
-                          "its retention rule waits for them, and for drugs to be returned. A sign-off added is asked for at once; one taken " +
+                          "its retention rule waits for them, and for drugs to be returned, and both are where a rule counts from the close of a " +
+                          "report that was closed before the day of its close was kept. A sign-off added is asked for at once; one taken " +
                           "out is asked for 30 more days. Needs evidence.manage as well.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = Choices((nameof(EvidenceSignOffKind.CaseOfficer), "Case officer"),

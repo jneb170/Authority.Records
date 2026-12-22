@@ -259,7 +259,7 @@ public static class EvidenceApiEndpoints
             .WithSummary("One request to dispose of evidence: its terms, its items, what each still needs, and its sign-offs and decisions")
             .WithDescription("Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on "
                 + "the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you sign it off, and callerMayDecide that you may approve or deny it. "
-                + "partNotShown says that part of the request is out of your sight, so that you can neither change nor decide it. wordsWithheld says that the reasons, notes, references and "
+                + "partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and "
                 + "prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.");
         dispositions.MapPost("/", async (RequestEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
             {
@@ -267,7 +267,7 @@ public static class EvidenceApiEndpoints
                     Required(body.Kind, "kind"), Terms(body.Terms), body.ItemIds, body.Tags), ct);
                 return TypedResults.Created($"/api/v1/evidence-dispositions/{opened.Id}", opened);
             })
-            .WithSummary("Ask to dispose of evidence, or to keep it: 201 with the request's id and number")
+            .WithSummary("Ask to dispose of evidence, or to keep it: 201 with the request's id, its number and the items on it")
             .WithDescription($"Needs evidence.custody. 1 to {EvidenceDispositionRequest.MaxItems} items by itemIds, tags or both; an item is on one open request at a time. " + terms + refused
                 + "422 evidence.disposition.not-available for a kind that is not offered yet: a ReturnToOwner anywhere, and for an agency in Texas every kind but Retain. It moves no item: the request waits for "
                 + "its sign-offs and an approval.");
@@ -279,7 +279,7 @@ public static class EvidenceApiEndpoints
         dispositions.MapPost("/{id:guid}/items/remove", (Guid id, RemoveEvidenceDispositionItemsRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new RemoveDispositionItemsCommand(id, body.ItemIds ?? []), ct))
             .WithSummary("Take items off a request, at any step")
-            .WithDescription("Needs evidence.custody. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.");
+            .WithDescription("Needs evidence.custody and sight of the items named, not of all of the request. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.");
         dispositions.MapPost("/{id:guid}/sign-offs", (Guid id, SignOffEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 Required(body.Kind, "kind") == EvidenceSignOffKind.CaseOfficer
                     ? sender.Send(new SignOffAsCaseOfficerCommand(id, body.TermsVersion, body.ItemIds ?? []), ct)
@@ -298,7 +298,7 @@ public static class EvidenceApiEndpoints
         dispositions.MapPost("/{id:guid}/cancel", (Guid id, CancelEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new CancelEvidenceDispositionCommand(id, body.Reason ?? ""), ct))
             .WithSummary("Cancel a request, with the reason")
-            .WithDescription("Needs evidence.custody or evidence.approve-disposition. Its items are free to be asked for again.");
+            .WithDescription("Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again.");
 
         static EvidenceDispositionTerms Terms(EvidenceDispositionTermsRequest? body) => (body ?? new EvidenceDispositionTermsRequest(null)).ToTerms();
     }

@@ -76,7 +76,9 @@ internal sealed class EvidenceDispositionChecks
     /// Who ended a hold over each item (D15): who lifted one placed on it or on a report that lists it, released a voided report that lists
     /// it, recorded the end of a prosecution of a report on it, or ended a link that held it. A report that listed the item once still counts,
     /// and so does one that was linked once: the link itself is gone, but ending it left a release that names the report
-    /// (<see cref="EvidenceReportGuard.EndLinksAsync"/>). Taking a report away afterwards frees nobody to approve.
+    /// (<see cref="EvidenceReportGuard.EndLinksAsync"/>). A prosecution counts too where only a case filing brings its arrest to the item: the
+    /// filing holds what is on its incident until that arrest's prosecution ends, whether or not the two are linked. Taking a report away
+    /// afterwards frees nobody to approve.
     /// </summary>
     private static async Task<ILookup<Guid, Guid>> ReleasedByAsync(
         IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
@@ -113,6 +115,14 @@ internal sealed class EvidenceDispositionChecks
             return (Listing: reports, All: reports.Concat(reports.SelectMany(r => linked[r]))
                 .Concat(ended[i.Id].Where(r => r.OwnerId is not null).Select(r => r.OwnerId!.Value)).ToHashSet());
         });
+        var reached = on.Values.SelectMany(r => r.All).Distinct().ToList();
+        var filedFor = (await EvidenceHoldFacts.SentFilings(db).AsNoTracking()
+                .Where(f => f.ArrestId != null && reached.Contains(f.IncidentId))
+                .Select(f => new { f.IncidentId, ArrestId = f.ArrestId!.Value })
+                .ToListAsync(cancellationToken))
+            .ToLookup(f => f.IncidentId, f => f.ArrestId);
+        foreach (var reports in on.Values)
+            reports.All.UnionWith(reports.All.SelectMany(r => filedFor[r]).ToList());
         var reportIds = on.Values.SelectMany(r => r.All).Distinct().ToList();
         var released = await db.EvidenceHoldReleases.AsNoTracking()
             .Where(r => r.AgencyId == agencyId && r.EvidenceItemId == null && r.OwnerId != null && reportIds.Contains(r.OwnerId.Value))

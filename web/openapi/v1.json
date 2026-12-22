@@ -11401,6 +11401,40 @@
         ],
         "type": "object"
       },
+      "EvidenceDispositionChanged": {
+        "properties": {
+          "addedItemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceDispositionStatus"
+          },
+          "termsVersion": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "status",
+          "termsVersion",
+          "addedItemIds"
+        ],
+        "type": "object"
+      },
       "EvidenceDispositionDecisionDto": {
         "properties": {
           "approved": {
@@ -11731,9 +11765,12 @@
             "format": "uuid",
             "type": "string"
           },
-          "itemCount": {
-            "format": "int32",
-            "type": "integer"
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           },
           "recordNumber": {
             "format": "int64",
@@ -11748,7 +11785,7 @@
           "id",
           "recordNumber",
           "termsVersion",
-          "itemCount"
+          "itemIds"
         ],
         "type": "object"
       },
@@ -56514,7 +56551,7 @@
             "description": "Created"
           }
         },
-        "summary": "Ask to dispose of evidence, or to keep it: 201 with the request's id and number",
+        "summary": "Ask to dispose of evidence, or to keep it: 201 with the request's id, its number and the items on it",
         "tags": [
           "Evidence"
         ]
@@ -56522,7 +56559,7 @@
     },
     "/api/v1/evidence-dispositions/{id}": {
       "get": {
-        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you sign it off, and callerMayDecide that you may approve or deny it. partNotShown says that part of the request is out of your sight, so that you can neither change nor decide it. wordsWithheld says that the reasons, notes, references and prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you sign it off, and callerMayDecide that you may approve or deny it. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
         "parameters": [
           {
             "in": "path",
@@ -56579,7 +56616,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EvidenceDispositionActed"
+                  "$ref": "#/components/schemas/EvidenceDispositionChanged"
                 }
               }
             },
@@ -56594,7 +56631,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/cancel": {
       "post": {
-        "description": "Needs evidence.custody or evidence.approve-disposition. Its items are free to be asked for again.",
+        "description": "Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again.",
         "parameters": [
           {
             "in": "path",
@@ -56678,7 +56715,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/items/remove": {
       "post": {
-        "description": "Needs evidence.custody. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.",
+        "description": "Needs evidence.custody and sight of the items named, not of all of the request. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.",
         "parameters": [
           {
             "in": "path",
