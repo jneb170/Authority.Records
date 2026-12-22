@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Exceptions;
@@ -13,6 +14,7 @@ using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
@@ -279,6 +281,9 @@ public sealed class FieldContactReadTests : FieldContactHarness
         As(Supervisor);
         gone = (await ViewAsync(contact.Id)).Links.Single(l => l.RecordId == citation);
         Assert.True(gone is { RecordNumber: > 0, IsDeleted: true });
+        // Nobody else is told that the contact was ever tied to it.
+        As(Colleague);
+        Assert.Equal([incident, arrest], (await ViewAsync(contact.Id)).Links.Select(l => l.RecordId));
     }
 
     // ---- Who is shown a contact, on every surface ----
@@ -693,6 +698,42 @@ public sealed class FieldContactReadTests : FieldContactHarness
         var view = await ViewAsync(contact.Id);
         Assert.Equal("John Pseudovictim said he pushed [A.B.]. Ms. [Withheld] left.", view.Narrative);
         Assert.Equal(("John Pseudovictim, tall", false), (view.Persons[1].DescriptionAtTime, view.Persons[1].DescriptionWithheld));
+
+        // So it is on another contact of the incident, until the one the relative is on is deleted.
+        As(Officer);
+        var alone = await CreateAsync((await EntryAsync(FieldContactKind.Consensual, null, Named(victim))) with { Narrative = "Ms. Pseudovictim left." });
+        await LinkAsync(alone.Id, InvolvementOwnerTypes.Incident, incident);
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        Assert.Equal("Ms. [Withheld] left.", (await ViewAsync(alone.Id)).Narrative);
+        As(Supervisor);
+        await Send(new SoftDeleteFieldContactCommand(contact.Id, "Entered twice"));
+        As(Officer);
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        Assert.Equal("Ms. [A.B.] left.", (await ViewAsync(alone.Id)).Narrative);
+    }
+
+    /// <summary>A reason typed on the contact can name the victim, and its audit rows hold it as written.</summary>
+    [Fact]
+    public async Task The_audit_viewer_withholds_the_contacts_rows_as_it_does_the_incidents()
+    {
+        var (contact, _, _, _, _) = await VictimAsync();
+        As(Supervisor);
+        await Send(new SoftDeleteFieldContactCommand(contact, "Alma Pseudovictim asked for it"));
+
+        async Task<List<AuditLogEntryDto>> RowsAsync(string? text = null) => (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+            SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-2), ToUtc: DateTime.UtcNow.AddDays(2), PageSize: 200)))).Items.Where(r => r.AggregateId == contact).ToList();
+
+        ActWith(new HashSet<string>(Permissions.Agency));
+        var written = await RowsAsync();
+        var naming = Assert.Single(written, r => r.Payload.Contains("Pseudovictim asked for it", StringComparison.Ordinal));
+        Assert.False(naming.VictimPseudonymWithheld);
+        Assert.Contains(await RowsAsync(naming.Message), r => r.Id == naming.Id);
+
+        ActWith(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
+        var shown = await RowsAsync();
+        Assert.Equal(written.Select(r => r.Id).Order(), shown.Select(r => r.Id).Order());
+        Assert.All(shown, r => Assert.Equal((true, AuditLogPseudonyms.WithheldMessage, string.Empty), (r.VictimPseudonymWithheld, r.Message, r.Payload)));
+        Assert.Empty(await RowsAsync(naming.Message));
     }
 
     /// <summary>A contact copies a person as they were recorded then: a name or phone only its copy still has is the victim's too.</summary>
@@ -716,6 +757,8 @@ public sealed class FieldContactReadTests : FieldContactHarness
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+            await db.IncidentReadModels.Where(i => i.Id == incident).ExecuteUpdateAsync(i => i.SetProperty(x => x.Description, "Marie Oldsurname called."));
         As(Officer);
         await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
 
@@ -724,6 +767,8 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.StartsWith("[A.B.] asked to be called on ", view.Narrative);
         Assert.Equal((true, false), (view.Persons[0].NameWithheld, view.Persons[1].NameWithheld));
         Assert.Null(view.Persons[1].Snapshot!.Phone); // the household's, as the contact copied it for the victim too
+        // The incident's own text is shown by the same rule: one screen does not give the name another replaces.
+        Assert.StartsWith("[A.B.] called", (await Send(new GetIncidentByIdQuery(incident)))!.Details.Description);
         foreach (var told in new[] { "Marie", "Oldsurname", "0144" })
             Assert.DoesNotContain(told, view.Narrative!, StringComparison.OrdinalIgnoreCase);
     }

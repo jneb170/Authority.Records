@@ -85,7 +85,7 @@ internal static class DemoFieldContacts
                             "Released at the scene.",
                 Persons =
                 [
-                    await PersonAsync(FieldContactPersonRole.Contacted, "Kim", "Jason", officerId, "Black hooded sweatshirt, tan work pants"),
+                    await PersonAsync(FieldContactPersonRole.Contacted, "Reyes", "Anthony", officerId, "Black hooded sweatshirt, tan work pants"),
                     new FieldContactPersonInput
                     {
                         Role = FieldContactPersonRole.Companion,
@@ -96,7 +96,7 @@ internal static class DemoFieldContacts
                 ],
                 Actions =
                 [
-                    await ActionAsync(FieldContactActions.Frisk, "Kim had a heavy, bulging object in the front pocket of his sweatshirt and kept his hand over it. It was a flashlight."),
+                    await ActionAsync(FieldContactActions.Frisk, "Reyes had a heavy, bulging object in the front pocket of his sweatshirt and kept his hand over it. It was a flashlight."),
                     await ActionAsync("Released"),
                 ],
             });
@@ -137,8 +137,8 @@ internal static class DemoFieldContacts
                 LocationId = citation.LocationId!.Value,
                 Narrative = "The driver went through the stop sign without slowing. See the linked citation.",
                 Persons = [(await PersonAsync(FieldContactPersonRole.Driver, "Morales", "Luis", officerId, "Gray polo shirt")) with { VehicleNumber = 1 }],
-                Vehicles = [new FieldContactVehicleInput { Description = "Silver four-door sedan, dent in the left rear door, temporary paper tag" }],
-                Actions = [await ActionAsync("Citation"), await ActionAsync("Released")],
+                Vehicles = [new FieldContactVehicleInput { Description = "Silver four-door sedan, dent in the left rear door" }],
+                Actions = [await ActionAsync("Citation")],
             };
         }
 

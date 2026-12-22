@@ -186,8 +186,8 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
             if (screen.Person(r.OwnerNameId) is not { } owner)
                 return screened;
             return owner.Hide
-                ? screened with { OwnerNameId = null, OwnerPseudonym = owner.Pseudonym, OwnerWithheld = true }
-                : screened with { OwnerPseudonym = owner.Pseudonym };
+                ? screened with { OwnerNameId = null, OwnerPseudonym = owner.PseudonymShown, OwnerWithheld = true }
+                : screened with { OwnerPseudonym = owner.PseudonymShown };
         }).ToList();
     }
 }

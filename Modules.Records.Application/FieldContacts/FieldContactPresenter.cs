@@ -48,6 +48,7 @@ public sealed class FieldContactPresenter(
         var detail = screen.Text(contact.LocationDetail);
         var basis = screen.Text(contact.LegalBasis);
         var narrative = screen.Text(contact.Narrative);
+        var steps = await StepsAsync(contact, settings, cancellationToken);
         var contactedAt = ContactedAt(contact.ContactedAtUtc, contact.ContactedAtOffsetMinutes);
         return new FieldContactDto
         {
@@ -81,7 +82,7 @@ public sealed class FieldContactPresenter(
                 return new FieldContactActionDto(a.ActionId, item.Value ?? string.Empty, item.Label ?? string.Empty, shown, shown != a.Basis);
             }).ToList(),
             Officers = officers.GetValueOrDefault(contact.Id) ?? [],
-            Links = await LinksOfAsync(contact, pseudonyms, cancellationToken),
+            Links = await LinksOfAsync(contact, pseudonyms, steps, cancellationToken),
             SubmittedAtUtc = contact.SubmittedAtUtc,
             SubmittedBy = UserName(contact.SubmittedByUserId),
             ReviewedAtUtc = contact.ReviewedAtUtc,
@@ -97,7 +98,7 @@ public sealed class FieldContactPresenter(
             IsLocked = contact.IsLocked,
             LockedByUserId = contact.IsLocked ? contact.LockedByUserId : null,
             Version = contact.ContentVersion,
-            Steps = await StepsAsync(contact, settings, cancellationToken),
+            Steps = steps,
         };
     }
 
@@ -178,11 +179,11 @@ public sealed class FieldContactPresenter(
     }
 
     /// <summary>
-    /// The ties to records the caller can see (D8), or could were they not deleted: such a tie is theirs to take away, so it is
-    /// there, with the record's number only for those who may see that type's deleted records (1.3 D30).
+    /// The ties to records the caller can see (D8). One to a deleted record is there for those who may see that type's deleted
+    /// records (1.3 D30), and, without its number, for whoever could read it before and may take the tie away.
     /// </summary>
     private async Task<IReadOnlyList<FieldContactLinkDto>> LinksOfAsync(
-        FieldContact contact, ScreenPseudonyms pseudonyms, CancellationToken cancellationToken)
+        FieldContact contact, ScreenPseudonyms pseudonyms, FieldContactStepsDto steps, CancellationToken cancellationToken)
     {
         if (contact.Links.Count == 0)
             return [];
@@ -203,10 +204,13 @@ public sealed class FieldContactPresenter(
                          .Select(c => new { c.Id, c.RecordNumber, c.CitationNum, c.IsDeleted }).ToListAsync(cancellationToken))
                 found[(InvolvementOwnerTypes.Citation, r.Id)] = (r.RecordNumber, r.CitationNum, r.IsDeleted);
 
-        return contact.Links.Where(l => found.ContainsKey((l.RecordType, l.RecordId))).OrderBy(l => l.LinkedAtUtc).Select(l =>
+        bool Numbered(FieldContactLink l) => !found[(l.RecordType, l.RecordId)].IsDeleted || db.Access.CanSeeDeletedOwner(l.RecordType);
+        bool MayTakeAway(FieldContactLink l) =>
+            (l.RecordType == InvolvementOwnerTypes.Incident ? steps.LinkIncident : steps.LinkCitationOrArrest).Allowed;
+        return contact.Links.Where(l => found.ContainsKey((l.RecordType, l.RecordId)) && (Numbered(l) || MayTakeAway(l))).OrderBy(l => l.LinkedAtUtc).Select(l =>
         {
             var record = found[(l.RecordType, l.RecordId)];
-            var numbered = !record.IsDeleted || db.Access.CanSeeDeletedOwner(l.RecordType);
+            var numbered = Numbered(l);
             return new FieldContactLinkDto(l.RecordType, l.RecordId, numbered ? record.RecordNumber : null, numbered ? record.Number : null,
                 record.IsDeleted, l.LinkedAtUtc,
                 l.RecordType == InvolvementOwnerTypes.Incident && FieldContactPseudonyms.HoldsTie(pseudonyms, l.RecordId));
