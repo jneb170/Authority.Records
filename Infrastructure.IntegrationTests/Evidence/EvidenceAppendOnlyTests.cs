@@ -680,7 +680,8 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             ("DELETE FROM \"EvidenceCustodyEvents\" WHERE \"Sequence\" = 2", "EvidenceCustodyEvents"),
             ("TRUNCATE \"EvidenceCustodyEvents\"", "EvidenceCustodyEvents"),
             ("DELETE FROM \"EvidenceItems\"", "EvidenceItems"),
-            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\", \"EvidenceInventoryLines\", \"EvidenceHolds\", \"EvidenceHoldReleases\"", "Evidence"),
+            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\", \"EvidenceInventoryLines\", \"EvidenceHolds\", \"EvidenceHoldReleases\", "
+             + "\"EvidenceDispositionItems\", \"EvidenceSignOffs\", \"EvidenceDispositionDecisions\"", "Evidence"),
             ("TRUNCATE \"EvidenceItems\" CASCADE", "Evidence"),
             // A table the items reference, truncated with everything that references it.
             ("TRUNCATE \"EvidenceStorageLocations\" CASCADE", "Evidence"),

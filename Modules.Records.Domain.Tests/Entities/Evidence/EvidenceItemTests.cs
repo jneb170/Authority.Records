@@ -1261,6 +1261,36 @@ public sealed class EvidenceItemTests
         Assert.True(HandedOn("COURT").IsOneActWith(HandedOn("COURT")));
         Assert.False(HandedOn("COURT").IsOneActWith(HandedOn("LAB")));
     }
+
+    // ------------------------------------------------------------------
+    // Who handled it, for its disposition (D15)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void Everyone_a_custody_event_names_handled_the_item_but_the_approver_who_answered_for_it()
+    {
+        var refuser = new EvidencePerson(Guid.NewGuid(), "Lt. Shaw", null);
+        var h = new Harness(witness: Witness);
+        var submitted = h.Last;
+        h.Do(i => i.ConfirmWitness(submitted, h.By(Witness)));
+        h.WithDetective();
+        h.Do(i => i.CheckIn(ShelfB, sealIntact: true, h.By(Custodian2)));
+        var reclassify = h.Do(i => i.RequestReclassification(i.Classification with { Reason = EvidenceCustodyReason.Safekeeping }, NoStateRules, h.By(Custodian, "Owner identified")));
+        h.Do(i => i.RefuseReclassification(reclassify, h.By(refuser, "It is evidence")));
+        var again = h.Do(i => i.RequestReclassification(i.Classification with { Reason = EvidenceCustodyReason.Safekeeping }, NoStateRules, h.By(Custodian, "Owner identified")));
+        h.Do(i => i.ConfirmReclassification(again, h.By(Approver)));
+        var missing = h.Do(i => i.ReportMissing(h.By(Custodian, "Not on shelf B at the count.")));
+        h.Do(i => i.ConfirmMissing(missing, h.By(Approver)));
+
+        Assert.Equal(new[] { Officer.UserId, Witness.UserId, Custodian.UserId, Custodian2.UserId, Detective.UserId }.Order(),
+            EvidenceSeparation.HandledBy(h.Chain).Order());
+
+        // An approver who once held it is a custodian too, whatever they confirmed besides.
+        var held = new Harness().Accepted();
+        var toApprover = held.Do(i => i.CheckOut(Approver, "COURT", Due, held.By(Custodian)));
+        held.Do(i => i.Receive(toApprover, held.By(Approver)));
+        Assert.Contains(Approver.UserId, EvidenceSeparation.HandledBy(held.Chain));
+    }
 }
 
 internal static class HarnessExtensions

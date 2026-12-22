@@ -296,6 +296,18 @@ internal static partial class AuditLogEntryFactory
     private static string HeldBy(string? tagNumber, string? ownerType) =>
         tagNumber is null ? $"every item on this {ownerType?.ToLowerInvariant()}" : tagNumber;
 
+    /// <summary>What was done to a disposition request, as a phrase of its row's message (1.11, D14).</summary>
+    private static string DispositionAct(string change) => change switch
+    {
+        EvidenceDispositionChanges.TermsChanged => "terms changed",
+        EvidenceDispositionChanges.ItemsAdded => "items added",
+        EvidenceDispositionChanges.ItemsRemoved => "items removed",
+        EvidenceDispositionChanges.CaseOfficerSignedOff => "signed off by the case officer",
+        EvidenceDispositionChanges.SupervisorSignedOff => "signed off by a supervisor for a case officer who has left",
+        EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
+        _ => change.ToLowerInvariant(),
+    };
+
     private static string Truncate(string value, int maxLength)
     {
         if (value.Length <= maxLength)
@@ -844,6 +856,17 @@ internal static partial class AuditLogEntryFactory
                         $"Evidence this {released.OwnerType.ToLowerInvariant()} held through a link released with the link.",
                     _ => $"Prosecution recorded as concluded for the evidence of this {released.OwnerType.ToLowerInvariant()}.",
                 }, AuditMessageMaxLength));
+        }
+
+        // A request to dispose of evidence (1.11, D14): the act, the kind asked for and how many items. Never the words typed, the
+        // prosecutor, the party, or that a court order is its basis (the spec's "What rows hold").
+        if (domainEvent is EvidenceDispositionChangedDomainEvent disposing)
+        {
+            return new AuditLogMetadata(
+                disposing.Change is EvidenceDispositionChanges.Approved or EvidenceDispositionChanges.Denied or EvidenceDispositionChanges.Cancelled
+                    ? "Warning" : "Information",
+                "EvidenceDisposition", disposing.Change,
+                Truncate($"Evidence disposition ({disposing.Kind}): {DispositionAct(disposing.Change)}, {disposing.EvidenceItemIds.Count} item(s).", AuditMessageMaxLength));
         }
 
         if (domainEvent is ShiftChangedDomainEvent shift)

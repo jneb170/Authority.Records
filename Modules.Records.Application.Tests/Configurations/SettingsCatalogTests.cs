@@ -821,6 +821,12 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
         { ConfigurationKeys.EvidenceRetentionRules, null }, { ConfigurationKeys.EvidenceRetentionRules, " general=reportclosed:120 " },
         { ConfigurationKeys.EvidenceRetentionRules, "Biological=Intake:1,SexualAssaultKit=Intake:365" }, { ConfigurationKeys.EvidenceRetentionRules, "Guns=Intake:1" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, null }, { ConfigurationKeys.EvidenceDispositionSignOffs, " prosecutor, caseofficer " },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor,None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "1" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "Judge" },
+        { ConfigurationKeys.EvidenceDestructionWitness, null }, { ConfigurationKeys.EvidenceDestructionWitness, " NotRequired " },
+        { ConfigurationKeys.EvidenceDestructionWitness, "Optional" }, { ConfigurationKeys.EvidenceDestructionWitness, "notrequired" },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, null }, { ConfigurationKeys.DigitalEvidenceLinkTemplates, "none" },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, " BodyWornCamera = HTTPS://video.example.gov/v/{id} | InCarVideo=https://car.example.gov/?clip={id} " },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=http://video.example.gov/v/{id}" },
@@ -915,6 +921,10 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(EvidenceRetentionRules.Write(EvidenceRetentionRules.AtLeast(
                     EvidenceRetentionRules.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
                 break;
+            case ConfigurationKeys.EvidenceDispositionSignOffs:
+                Assert.Equal(EvidenceDispositionSignOffs.Write(EvidenceDispositionSignOffs.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.EvidenceDestructionWitness:
+                Assert.Equal(EvidenceDestructionWitness.IsRequired(stored), resolved == EvidenceDestructionWitness.Required); break;
             case ConfigurationKeys.DigitalEvidenceLinkTemplates:
                 Assert.Equal(DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.FieldContactBasisRequiredKinds:

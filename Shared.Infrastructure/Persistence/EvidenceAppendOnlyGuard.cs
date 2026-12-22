@@ -13,9 +13,10 @@ namespace Shared.Infrastructure.Persistence;
 /// the PostgreSQL triggers of PR 3a's second part catch it.
 /// </summary>
 /// <remarks>
-/// Later PRs add their insert-only types (sign-offs, decisions and outcomes in PR 5a) to
-/// <see cref="AppendOnlyTypes"/>, and their never-deleted types to <see cref="NeverDeletedTypes"/> with what is fixed of each.
-/// A count (D19) is held the same way: its lines are insert-only and saved only with it, and once closed it never changes.
+/// A count (D19) is held the same way: its lines are insert-only and saved only with it, and once closed it never changes. So is a
+/// disposition request (D14): the terms, sign-offs and decisions on it are insert-only and saved only with it, an item on it ends once,
+/// and once closed it never changes. Later PRs add their insert-only types to <see cref="AppendOnlyTypes"/>, and their never-deleted
+/// types to <see cref="NeverDeletedTypes"/> with what is fixed of each.
 /// </remarks>
 internal static class EvidenceAppendOnlyGuard
 {
@@ -26,16 +27,21 @@ internal static class EvidenceAppendOnlyGuard
         typeof(EvidenceInventoryLine),
         typeof(EvidenceHold),
         typeof(EvidenceHoldRelease),
+        typeof(EvidenceDispositionTermsVersion),
+        typeof(EvidenceDispositionSignOff),
+        typeof(EvidenceDispositionDecision),
     };
 
     /// <summary>
-    /// Rows never deleted or soft deleted: an item's state columns change only with an event of its own, a count's only while it is
-    /// open.
+    /// Rows never deleted or soft deleted: an item's state columns change only with an event of its own, a count's and a disposition
+    /// request's only while it is open, and an item's on a request only to end it.
     /// </summary>
     internal static readonly IReadOnlySet<Type> NeverDeletedTypes = new HashSet<Type>
     {
         typeof(EvidenceItem),
         typeof(EvidenceInventory),
+        typeof(EvidenceDispositionRequest),
+        typeof(EvidenceDispositionItem),
     };
 
     /// <summary>
@@ -78,6 +84,36 @@ internal static class EvidenceAppendOnlyGuard
         nameof(EvidenceInventory.ExpectedCount),
     ];
 
+    /// <summary>What a disposition request is, fixed when it is made (D14): its tenant, kind and who asked. Its terms are rows of their own.</summary>
+    internal static readonly IReadOnlyList<string> FixedDispositionProperties =
+    [
+        nameof(EvidenceDispositionRequest.JurisdictionId),
+        nameof(EvidenceDispositionRequest.AgencyId),
+        nameof(EvidenceDispositionRequest.RecordNumber),
+        nameof(EvidenceDispositionRequest.Kind),
+        nameof(EvidenceDispositionRequest.RequestedByUserId),
+        nameof(EvidenceDispositionRequest.RequestedByName),
+        nameof(EvidenceDispositionRequest.RequestedAtUtc),
+    ];
+
+    /// <summary>What an item on a request is: everything but what happened to it there and how it ended.</summary>
+    internal static readonly IReadOnlyList<string> FixedDispositionItemProperties =
+    [
+        nameof(EvidenceDispositionItem.JurisdictionId),
+        nameof(EvidenceDispositionItem.AgencyId),
+        nameof(EvidenceDispositionItem.EvidenceDispositionRequestId),
+        nameof(EvidenceDispositionItem.EvidenceItemId),
+        nameof(EvidenceDispositionItem.AddedAtUtc),
+        nameof(EvidenceDispositionItem.AddedByUserId),
+    ];
+
+    /// <summary>What is said when one of <see cref="NeverDeletedTypes"/> is deleted or rewritten: how it ends, when it is fixed, and what is.</summary>
+    private static (string Ends, string FixedWhen, IReadOnlyList<string> Fixed) About(Type type) =>
+        type == typeof(EvidenceInventory) ? ("it is completed or cancelled", "opened", FixedInventoryProperties)
+        : type == typeof(EvidenceDispositionRequest) ? ("it is cancelled", "made", FixedDispositionProperties)
+        : type == typeof(EvidenceDispositionItem) ? ("it is taken off the request", "put on the request", FixedDispositionItemProperties)
+        : ("its custody ends by a disposition", "taken in", FixedItemProperties);
+
     /// <summary>
     /// The item's columns that change without a custody event: its notes (D4) and what the save itself stamps (versions, who
     /// changed it). Every other column of an item is its state, which moves only with an event (D25).
@@ -99,6 +135,7 @@ internal static class EvidenceAppendOnlyGuard
     {
         var added = CheckEventsMoveWithTheirItems(tracker);
         CheckLinesMoveWithTheirCounts(tracker);
+        CheckDispositionsMoveWhole(tracker);
 
         foreach (var entry in tracker.Entries())
         {
@@ -111,6 +148,8 @@ internal static class EvidenceAppendOnlyGuard
                     ? "A line of an evidence count is never changed or deleted; scan the tag again."
                     : type == typeof(EvidenceHold) || type == typeof(EvidenceHoldRelease)
                     ? $"An {type.Name} is never changed or deleted; lift the hold, or place another."
+                    : type != typeof(EvidenceCustodyEvent)
+                    ? $"An {type.Name} is never changed or deleted; it stays on file with its request."
                     : $"An entry of the chain of custody ({type.Name}) is never changed or deleted; record a correction instead.");
 
             if (entry.Metadata.IsOwned() && entry.Metadata.FindOwnership()?.PrincipalEntityType.ClrType is { } owner
@@ -119,14 +158,13 @@ internal static class EvidenceAppendOnlyGuard
 
             if (!NeverDeletedTypes.Contains(type))
                 continue;
-            var isCount = type == typeof(EvidenceInventory);
-            var ends = isCount ? "it is completed or cancelled" : "its custody ends by a disposition";
+            var (ends, fixedWhen, fixedProperties) = About(type);
             if (entry.State == EntityState.Deleted)
                 throw Refused($"An {type.Name} is never deleted; {ends}.");
-            if (entry.Property(nameof(AggregateRoot.IsDeleted)) is { IsModified: true, CurrentValue: true })
+            if (entry.Entity is AggregateRoot && entry.Property(nameof(AggregateRoot.IsDeleted)) is { IsModified: true, CurrentValue: true })
                 throw Refused($"An {type.Name} is never soft deleted; {ends}.");
-            if ((isCount ? FixedInventoryProperties : FixedItemProperties).FirstOrDefault(p => Changes(entry.Property(p))) is { } changed)
-                throw Refused($"An {type.Name}'s {changed} is fixed when it is {(isCount ? "opened" : "taken in")}.");
+            if (fixedProperties.FirstOrDefault(p => Changes(entry.Property(p))) is { } changed)
+                throw Refused($"An {type.Name}'s {changed} is fixed when it is {fixedWhen}.");
         }
         return added;
     }
@@ -196,6 +234,43 @@ internal static class EvidenceAppendOnlyGuard
 
         if (added.Count > 0)
             throw Refused("A line of an evidence count is saved only with its count (D19).");
+    }
+
+    /// <summary>
+    /// D14: everything on a disposition request is saved with it, so each act moves its row version and of two at once one conflicts: an
+    /// approval never lands on terms changed, or items added, at the same moment. An item on it ends once, and a request already denied or
+    /// cancelled when it was read never changes.
+    /// </summary>
+    private static void CheckDispositionsMoveWhole(ChangeTracker tracker)
+    {
+        var moved = new HashSet<Guid>();
+        foreach (var entry in tracker.Entries<EvidenceDispositionRequest>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+                continue;
+            if (entry.State == EntityState.Modified
+                && (EvidenceDispositionStatus)entry.Property(nameof(EvidenceDispositionRequest.Status)).OriginalValue!
+                    is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled)
+                throw Refused("A denied or cancelled disposition request never changes (D14).");
+            moved.Add(entry.Entity.Id);
+        }
+
+        foreach (var entry in tracker.Entries())
+        {
+            Guid? requestId = entry.Entity switch
+            {
+                EvidenceDispositionTermsVersion terms when entry.State == EntityState.Added => terms.EvidenceDispositionRequestId,
+                EvidenceDispositionSignOff signOff when entry.State == EntityState.Added => signOff.EvidenceDispositionRequestId,
+                EvidenceDispositionDecision decision when entry.State == EntityState.Added => decision.EvidenceDispositionRequestId,
+                EvidenceDispositionItem item when entry.State is EntityState.Added or EntityState.Modified => item.EvidenceDispositionRequestId,
+                _ => null,
+            };
+            if (requestId is { } id && !moved.Contains(id))
+                throw Refused("What is on a disposition request is saved only with the request (D14).");
+            if (entry.Entity is EvidenceDispositionItem && entry.State == EntityState.Modified
+                && (EvidenceDispositionItemState)entry.Property(nameof(EvidenceDispositionItem.State)).OriginalValue! != EvidenceDispositionItemState.Open)
+                throw Refused("An item's place on a disposition request ends once (D14).");
+        }
     }
 
     private static bool Changes(PropertyEntry property) =>

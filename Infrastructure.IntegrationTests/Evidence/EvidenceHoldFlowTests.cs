@@ -64,13 +64,17 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_keys.Ring);
-        services.AddSingleton<IUserDirectory>(new Directory()); // an act can name another person
+        services.AddSingleton<IUserDirectory>(new Directory(_directory)); // an act can name another person
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead));
     }
 
-    private sealed class Directory : IUserDirectory
+    /// <summary>The agency's users as its directory lists them, and whether each is still active; none unless a test puts one here.</summary>
+    private readonly Dictionary<Guid, bool> _directory = [];
+
+    private sealed class Directory(Dictionary<Guid, bool> users) : IUserDirectory
     {
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AgencyUserDto>>([]);
+            Task.FromResult<IReadOnlyList<AgencyUserDto>>(users.Select(u => new AgencyUserDto(u.Key, "Someone", null, u.Value, [])).ToList());
 
         public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
