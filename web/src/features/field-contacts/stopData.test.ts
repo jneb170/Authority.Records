@@ -109,11 +109,11 @@ describe('what is sent', () => {
     expect(sent).toMatchObject({ offenseChargeId: 'ch1', offenseText: null });
   });
 
-  it('sends a text the reader was not shown back as it came, whatever else changed', () => {
-    const sent = toAnswers({ ...ordinary, contrabandDescription: 'Bag of [name]', offenseText: 'Theft' }, options, {
-      textWithheld: true,
-    });
-    expect(sent).toMatchObject({ contrabandDescription: 'Bag of [name]', offenseText: 'Theft' });
+  it('sends no text under a question no longer asked: the server refuses to lose one it did not show', () => {
+    const texts = { contrabandDescription: 'Bag of [name]', offenseText: 'Theft' };
+    const found = { ...ordinary, ...texts, searched: 'yes', searchReason: 'CONSENT', contrabandFound: 'yes' };
+    expect(toAnswers({ ...found, result: 'ARREST' }, options)).toMatchObject(texts);
+    expect(toAnswers({ ...found, result: 'WARN' }, options)).toMatchObject({ ...texts, offenseText: null });
   });
 
   it('gives back what it read', () => {

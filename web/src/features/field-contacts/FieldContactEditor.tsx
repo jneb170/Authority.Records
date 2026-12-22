@@ -104,6 +104,7 @@ export function FieldContactEditor({
     [contact.stopData],
   );
   const shownStop = stop ?? storedStop;
+  const stopWithheld = contact.stopData?.textWithheld ?? false;
 
   const [sending, setSending] = useState(false);
   const dirty = formState.isDirty || stop !== undefined || officers !== undefined;
@@ -135,8 +136,7 @@ export function FieldContactEditor({
   }, [watch, lock]);
 
   const change = contact.steps.change;
-  // A place is read from the location index on save, so changing a contact needs location.read as recording one does.
-  const canEdit = Boolean(change?.allowed) && hasPermission(user, Permissions.locationRead) && !outdated;
+  const canEdit = Boolean(change?.allowed) && !outdated;
   const { data: names } = useQuery({
     ...displayNamesQuery([contact.lockedByUserId]),
     enabled: hasPermission(user, Permissions.recordsRead) && Boolean(contact.lockedByUserId),
@@ -199,7 +199,7 @@ export function FieldContactEditor({
           if (!stopData || !stop) return;
           const s = await contactCalls.saveStopData(
             contact.id,
-            toAnswers(stop, stopData, contact.stopData ?? undefined),
+            toAnswers(stop, stopData),
             baseVersion.current ?? null,
             why,
           );
@@ -228,8 +228,11 @@ export function FieldContactEditor({
           } else if (contactChanged) await saveContact();
           else if (stopChanged) await saveStop();
 
-          const updated = await queryClient.fetchQuery({ ...fieldContactQuery(contact.id), staleTime: 0 });
-          discard(contactValues(updated));
+          // All is saved: a read that fails now is the page's to say, not a refusal.
+          const updated = await queryClient
+            .fetchQuery({ ...fieldContactQuery(contact.id), staleTime: 0 })
+            .catch(() => undefined);
+          discard(updated ? contactValues(updated) : values);
           setSaved(true);
           await lock.stopEditing().catch(() => undefined);
           await contactsChanged(queryClient);
@@ -408,7 +411,10 @@ export function FieldContactEditor({
                       }}
                       errors={stopRefused}
                       isReadOnly={!editing}
-                      textWithheld={contact.stopData?.textWithheld ?? false}
+                      withheld={{
+                        contrabandDescription: stopWithheld && storedStop.contrabandDescription !== '',
+                        offenseText: stopWithheld && storedStop.offenseText !== '',
+                      }}
                       canReadCharges={hasPermission(user, Permissions.chargeRead)}
                       onDay={watch('contactedAt').slice(0, 10) || undefined}
                     />

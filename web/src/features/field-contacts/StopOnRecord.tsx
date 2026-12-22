@@ -18,6 +18,7 @@ import { LocationPicker } from '../../components/LocationPicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useContainHotkeys } from '../../layout/containHotkeys';
 import { SelectField, TextField } from '../../components/fields';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -147,9 +148,9 @@ export function StopOnRecord({ record, settings, isEditing }: StopOnRecordProps)
             Nobody has said yet whether this {noun} came from a motor vehicle stop. If it did, record the stop here.
           </p>
         )}
+        {mayRecord && isEditing && <p className={styles.note}>Save or release the {noun} first to record its stop.</p>}
         {mayRecord && !open && (
           <>
-            {isEditing && <p className={styles.note}>Save or release the {noun} first to record its stop.</p>}
             {record.blocked && <p className={styles.note}>{record.blocked}</p>}
             <div className={styles.actions}>
               <Button
@@ -260,6 +261,8 @@ function RecordStop({
     ...questions,
     results: questions.results.filter((r) => (isArrest ? r.includesArrest : r.includesCitation)),
   };
+  // The page's own hotkeys stop here: Save records the stop, and Modify never takes the citation or arrest under it.
+  const section = useRef<HTMLDivElement>(null);
   const ask = asked(stop, questions);
   // A citation says why the vehicle was stopped, so the basis is asked only where the server wants the officer's own
   // words (A7 b); an arrest says what was found, not why.
@@ -328,6 +331,8 @@ function RecordStop({
     }
   };
 
+  useContainHotkeys(section, settings.hotkeys, () => void submit());
+
   const taken = [
     'the driver',
     ...(record.needs.time ? [] : ['the time']),
@@ -337,194 +342,196 @@ function RecordStop({
   const summary = stopSummary(refused);
   const own = Object.fromEntries(Object.entries(errors).map(([k, message]) => [k, { message }]));
   return (
-    <Form
-      id={formId}
-      label="Record the stop"
-      className={styles.stack}
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void submit();
-      }}
-    >
-      <h3 ref={title} tabIndex={-1} className={styles.subTitle}>
-        Record the stop
-      </h3>
-      <ErrorSummary<Record<string, string>>
-        formId={formId}
-        errors={{ ...own, ...summary.errors } as never}
-        labels={{
-          contactedAt: 'When the stop was made',
-          contactedAtChoice: 'Which of the two times',
-          locationId: 'Place of the stop',
-          plateNumber: 'Vehicle',
-          ...summary.labels,
-        }}
-        other={other}
-        submitCount={failed}
-      />
-      <p className={styles.note}>
-        Taken from the {noun}: {new Intl.ListFormat('en').format(taken)}.{' '}
-        {isArrest
-          ? `The arresting officer${record.officer ? `, ${record.officer},` : ''} becomes the stop’s reporting officer.`
-          : `You become the stop’s reporting officer.${record.officer ? ` The citation names ${record.officer} as its officer.` : ''}`}
-      </p>
-      {record.needs.time && (
-        <div>
-          <DateTimeField
-            id={fieldId(formId, 'contactedAt')}
-            label="When the stop was made"
-            description={`In ${zone}. The ${noun} has no time of day.`}
-            timeZone={zone}
-            isRequired
-            value={time}
-            onChange={(v) => {
-              setTime(v);
-              setTimeChoice(undefined);
-            }}
-            error={errors.contactedAt}
-          />
-          {resolved?.kind === 'ambiguous' && settings.ambiguousLocalTime === 'Ask' && (
-            <SelectField
-              id={fieldId(formId, 'contactedAtChoice')}
-              label="That time happens twice (the clocks went back). Which one?"
-              options={occurredOnChoices}
-              selectedKey={timeChoice ?? ''}
-              onSelectionChange={(k) => setTimeChoice((k || undefined) as 'earlier' | 'later' | undefined)}
-              {...(errors.contactedAtChoice ? { error: errors.contactedAtChoice } : {})}
-            />
-          )}
-        </div>
-      )}
-      {record.needs.place && (
-        <LocationPicker
-          id={fieldId(formId, 'locationId')}
-          label="Place of the stop"
-          isRequired
-          value={locationId}
-          onChange={setLocationId}
-          canRead={hasPermission(user, Permissions.locationRead)}
-          canCreate={hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)}
-          canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-          agencyState={settings.state}
-          error={errors.locationId}
-        />
-      )}
-      {record.needs.vehicle && (
-        <fieldset className={styles.group}>
-          <legend className={styles.subTitle}>Vehicle stopped</legend>
-          {vehicle.vehicleId ? (
-            <p className={styles.chosen}>
-              <strong>{vehicle.label}</strong>
-              <Button variant="quiet" onPress={() => setVehicle({ ...noVehicle, state: settings.state })}>
-                Choose another vehicle
-              </Button>
-            </p>
-          ) : (
-            <>
-              {hasPermission(user, Permissions.vehicleRead) && (
-                <VehiclePicker
-                  isRequired={false}
-                  id={`${formId}-vehicle-search`}
-                  onChoose={(v) =>
-                    setVehicle({
-                      ...noVehicle,
-                      vehicleId: v.id,
-                      label: [v.title, v.plate].filter(Boolean).join(' · '),
-                    })
-                  }
-                />
-              )}
-              <div className={styles.grid}>
-                <TextField
-                  id={fieldId(formId, 'plateNumber')}
-                  label="Plate"
-                  value={vehicle.plate}
-                  onChange={(plate) => setVehicle((v) => ({ ...v, plate }))}
-                  maxLength={limits.plateTyped}
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  mono
-                  error={errors.plateNumber}
-                />
-                <TextField
-                  label="Plate state"
-                  value={vehicle.state}
-                  onChange={(state) => setVehicle((v) => ({ ...v, state }))}
-                  maxLength={2}
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                />
-              </div>
-              <TextField
-                label="Or describe the vehicle"
-                value={vehicle.description}
-                onChange={(description) => setVehicle((v) => ({ ...v, description }))}
-                maxLength={limits.description}
-              />
-            </>
-          )}
-        </fieldset>
-      )}
-      <StopDataFields
-        formId={formId}
-        options={offered}
-        value={stop}
-        onChange={(change) => setStop((v) => ({ ...v, ...change }))}
-        errors={refused}
-        canReadCharges={hasPermission(user, Permissions.chargeRead)}
-        onDay={(record.needs.time ? time.slice(0, 10) : undefined) || record.day}
-        chargesKnown={record.hasCharges}
-        raceNote={`Answer from the stop itself. What the ${noun} says of the person’s race, ethnicity or sex is not filled in here.`}
-      />
-      {asksBasis && (
-        <TextField
-          id={fieldId(formId, 'legalBasis')}
-          label="Legal basis"
-          multiline
-          rows={3}
-          maxLength={limits.legalBasis}
-          value={legalBasis}
-          onChange={setLegalBasis}
-          description={
-            ask.typedBasis
-              ? 'In your own words: what justified the search, or the force used.'
-              : 'What was seen or known that justified the stop. The arrest says what was found, not why.'
-          }
-        />
-      )}
-      {failure !== undefined && (
-        <ProblemMessage error={failure} action="Could not record the stop" onDismiss={() => setFailure(undefined)} />
-      )}
-      <p role="status" className={styles.note}>
-        {missing === 0
-          ? 'Everything is answered: the stop is submitted when you record it.'
-          : `${missing === 1 ? '1 answer is' : `${missing} answers are`} still open. Recorded now, the stop stays a draft until they are given.`}
-      </p>
-      <div className={styles.actions}>
-        <Button type="submit" variant="primary" isDisabled={sending || isEditing}>
-          Record the stop
-        </Button>
-        <Button variant="quiet" isDisabled={sending} onPress={() => (typed ? setDiscarding(true) : onCancel())}>
-          Cancel
-        </Button>
-      </div>
-      <ConfirmDialog
-        isOpen={discarding || blocker.status === 'blocked'}
-        title="Leave without recording the stop?"
-        confirmLabel="Discard"
-        onCancel={() => {
-          setDiscarding(false);
-          blocker.reset?.();
-        }}
-        onConfirm={() => {
-          if (blocker.status === 'blocked') blocker.proceed?.();
-          else onCancel();
+    <div ref={section}>
+      <Form
+        id={formId}
+        label="Record the stop"
+        className={styles.stack}
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void submit();
         }}
       >
-        The answers you have given are not saved.
-      </ConfirmDialog>
-    </Form>
+        <h3 ref={title} tabIndex={-1} className={styles.subTitle}>
+          Record the stop
+        </h3>
+        <ErrorSummary<Record<string, string>>
+          formId={formId}
+          errors={{ ...own, ...summary.errors } as never}
+          labels={{
+            contactedAt: 'When the stop was made',
+            contactedAtChoice: 'Which of the two times',
+            locationId: 'Place of the stop',
+            plateNumber: 'Vehicle',
+            ...summary.labels,
+          }}
+          other={other}
+          submitCount={failed}
+        />
+        <p className={styles.note}>
+          Taken from the {noun}: {new Intl.ListFormat('en').format(taken)}.{' '}
+          {isArrest
+            ? `The arresting officer${record.officer ? `, ${record.officer},` : ''} becomes the stop’s reporting officer.`
+            : `You become the stop’s reporting officer.${record.officer ? ` The citation names ${record.officer} as its officer.` : ''}`}
+        </p>
+        {record.needs.time && (
+          <div>
+            <DateTimeField
+              id={fieldId(formId, 'contactedAt')}
+              label="When the stop was made"
+              description={`In ${zone}. The ${noun} has no time of day.`}
+              timeZone={zone}
+              isRequired
+              value={time}
+              onChange={(v) => {
+                setTime(v);
+                setTimeChoice(undefined);
+              }}
+              error={errors.contactedAt}
+            />
+            {resolved?.kind === 'ambiguous' && settings.ambiguousLocalTime === 'Ask' && (
+              <SelectField
+                id={fieldId(formId, 'contactedAtChoice')}
+                label="That time happens twice (the clocks went back). Which one?"
+                options={occurredOnChoices}
+                selectedKey={timeChoice ?? ''}
+                onSelectionChange={(k) => setTimeChoice((k || undefined) as 'earlier' | 'later' | undefined)}
+                {...(errors.contactedAtChoice ? { error: errors.contactedAtChoice } : {})}
+              />
+            )}
+          </div>
+        )}
+        {record.needs.place && (
+          <LocationPicker
+            id={fieldId(formId, 'locationId')}
+            label="Place of the stop"
+            isRequired
+            value={locationId}
+            onChange={setLocationId}
+            canRead={hasPermission(user, Permissions.locationRead)}
+            canCreate={hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)}
+            canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+            agencyState={settings.state}
+            error={errors.locationId}
+          />
+        )}
+        {record.needs.vehicle && (
+          <fieldset className={styles.group}>
+            <legend className={styles.subTitle}>Vehicle stopped</legend>
+            {vehicle.vehicleId ? (
+              <p className={styles.chosen}>
+                <strong>{vehicle.label}</strong>
+                <Button variant="quiet" onPress={() => setVehicle({ ...noVehicle, state: settings.state })}>
+                  Choose another vehicle
+                </Button>
+              </p>
+            ) : (
+              <>
+                {hasPermission(user, Permissions.vehicleRead) && (
+                  <VehiclePicker
+                    isRequired={false}
+                    id={`${formId}-vehicle-search`}
+                    onChoose={(v) =>
+                      setVehicle({
+                        ...noVehicle,
+                        vehicleId: v.id,
+                        label: [v.title, v.plate].filter(Boolean).join(' · '),
+                      })
+                    }
+                  />
+                )}
+                <div className={styles.grid}>
+                  <TextField
+                    id={fieldId(formId, 'plateNumber')}
+                    label="Plate"
+                    value={vehicle.plate}
+                    onChange={(plate) => setVehicle((v) => ({ ...v, plate }))}
+                    maxLength={limits.plateTyped}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    mono
+                    error={errors.plateNumber}
+                  />
+                  <TextField
+                    label="Plate state"
+                    value={vehicle.state}
+                    onChange={(state) => setVehicle((v) => ({ ...v, state }))}
+                    maxLength={2}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                  />
+                </div>
+                <TextField
+                  label="Or describe the vehicle"
+                  value={vehicle.description}
+                  onChange={(description) => setVehicle((v) => ({ ...v, description }))}
+                  maxLength={limits.description}
+                />
+              </>
+            )}
+          </fieldset>
+        )}
+        <StopDataFields
+          formId={formId}
+          options={offered}
+          value={stop}
+          onChange={(change) => setStop((v) => ({ ...v, ...change }))}
+          errors={refused}
+          canReadCharges={hasPermission(user, Permissions.chargeRead)}
+          onDay={(record.needs.time ? time.slice(0, 10) : undefined) || record.day}
+          chargesKnown={record.hasCharges}
+          raceNote={`Answer from the stop itself. What the ${noun} says of the person’s race, ethnicity or sex is not filled in here.`}
+        />
+        {asksBasis && (
+          <TextField
+            id={fieldId(formId, 'legalBasis')}
+            label="Legal basis"
+            multiline
+            rows={3}
+            maxLength={limits.legalBasis}
+            value={legalBasis}
+            onChange={setLegalBasis}
+            description={
+              ask.typedBasis
+                ? 'In your own words: what justified the search, or the force used.'
+                : 'What was seen or known that justified the stop. The arrest says what was found, not why.'
+            }
+          />
+        )}
+        {failure !== undefined && (
+          <ProblemMessage error={failure} action="Could not record the stop" onDismiss={() => setFailure(undefined)} />
+        )}
+        <p role="status" className={styles.note}>
+          {missing === 0
+            ? 'Everything is answered: the stop is submitted when you record it.'
+            : `${missing === 1 ? '1 answer is' : `${missing} answers are`} still open. Recorded now, the stop stays a draft until they are given.`}
+        </p>
+        <div className={styles.actions}>
+          <Button type="submit" variant="primary" isDisabled={sending || isEditing}>
+            Record the stop
+          </Button>
+          <Button variant="quiet" isDisabled={sending} onPress={() => (typed ? setDiscarding(true) : onCancel())}>
+            Cancel
+          </Button>
+        </div>
+        <ConfirmDialog
+          isOpen={discarding || blocker.status === 'blocked'}
+          title="Leave without recording the stop?"
+          confirmLabel="Discard"
+          onCancel={() => {
+            setDiscarding(false);
+            blocker.reset?.();
+          }}
+          onConfirm={() => {
+            if (blocker.status === 'blocked') blocker.proceed?.();
+            else onCancel();
+          }}
+        >
+          The answers you have given are not saved.
+        </ConfirmDialog>
+      </Form>
+    </div>
   );
 }
 
@@ -560,7 +567,9 @@ function LinkStop({
       await contactsChanged(queryClient);
       onDone(answer.contact.recordNumber, answer.missing);
     } catch (e) {
-      if (e instanceof ApiProblem && e.code === ProblemCodes.notFound)
+      // A number that is not there is a record the request names (422, FieldContactApiEndpoints.StopContactAsync); a 404 is
+      // the citation or the arrest itself.
+      if (e instanceof ApiProblem && e.status === 422 && e.problem.detail?.startsWith('Field contact not found'))
         setError('There is no field contact with that number that you can see.');
       else setFailure(e);
     } finally {
@@ -591,7 +600,7 @@ function LinkStop({
         />
         <TextField
           label="Reason"
-          description="Needed only when the stop is already reviewed."
+          description="Needed when the stop is another officer’s or already reviewed."
           maxLength={limits.reason}
           value={reason}
           onChange={setReason}

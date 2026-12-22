@@ -17,6 +17,8 @@ const server = vi.hoisted(() => ({
   version: 0,
   contact: undefined as unknown,
 }));
+const everything = ['fieldcontact.read', 'fieldcontact.write', 'location.read', 'vehicle.read', 'name.read'];
+let permissions = everything;
 const navigate = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const stopEditing = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 
@@ -29,7 +31,7 @@ vi.mock('../../auth/session', () => ({
   useCurrentUser: () => ({
     userId: 'me',
     displayName: 'Officer Me',
-    permissions: ['fieldcontact.read', 'fieldcontact.write', 'location.read', 'vehicle.read', 'name.read'],
+    permissions,
   }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
@@ -73,8 +75,8 @@ vi.mock('../../locks/useRecordLock', () => ({
   useRecordLock: () => ({ mode: 'editing', noteActivity: () => undefined, stopEditing }),
 }));
 vi.mock('../../locks/LockBanner', () => ({
-  LockBanner: ({ form }: { form: string }) => (
-    <button type="submit" form={form}>
+  LockBanner: ({ form, canEdit }: { form: string; canEdit: boolean }) => (
+    <button type="submit" form={form} data-may-edit={canEdit}>
       Save
     </button>
   ),
@@ -101,6 +103,7 @@ beforeEach(() => {
   server.sent = [];
   server.refuse = {};
   server.version = 0;
+  permissions = everything;
   navigate.mockClear();
   stopEditing.mockClear();
 });
@@ -114,6 +117,21 @@ describe('recording a contact', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle by plate or description' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Plate seen' }), 'ABC123');
   }
+
+  it('puts the driver in the vehicle when a contact already entered is made a stop', async () => {
+    show(<FieldContactCreateScreen />);
+    await screen.findByRole('radiogroup', { name: /^Kind of contact/ });
+    await choose(/^Kind of contact/, 'Detention');
+    await userEvent.click(screen.getByRole('button', { name: 'Choose the place' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle by plate or description' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Plate seen' }), 'ABC123');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a person not identified' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Description at the time/ }), 'Red cap');
+    await choose(/^Kind of contact/, 'Motor vehicle stop');
+    await userEvent.click(screen.getByRole('button', { name: /Save as draft/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(server.sent[0]?.body).toMatchObject({ details: { persons: [{ role: 'Driver', vehicleNumber: 1 }] } });
+  });
 
   it('creates it, then saves the answers and submits it under one lock, each on the version before', async () => {
     await aStop();
@@ -261,6 +279,33 @@ describe('changing a contact', () => {
     expect(screen.getByRole('radio', { name: 'Observation' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Where exactly' })).toHaveAttribute('readonly');
     expect(screen.getAllByRole('button', { name: /^Remove/ }).map((b) => b.textContent)).toEqual(['Remove person 1']);
+  });
+
+  it('says it is saved when only the read after it fails', async () => {
+    edit(stop);
+    await choose('Reason for the stop', 'MOVING words');
+    server.contact = undefined; // the read answers nothing, which is an error
+    await save();
+    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+    expect(screen.queryByText(/Part of your changes/)).toBeNull();
+    expect(stopEditing).toHaveBeenCalled();
+  });
+
+  it('lets a blank basis be typed where another text is shown in part, and is offered without location.read', async () => {
+    permissions = permissions.filter((p) => p !== 'location.read');
+    edit(
+      contact({ textWithheld: true, narrative: 'Spoke to [name withheld]', legalBasis: null, vehicles: stop.vehicles }),
+    );
+    expect(screen.getByRole('textbox', { name: 'Narrative' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'Legal basis' })).not.toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('data-may-edit', 'true');
+  });
+
+  it('warns that a stop made another kind loses its stop data', async () => {
+    edit(stop);
+    expect(screen.queryByText(/loses its stop data/)).toBeNull();
+    await choose(/^Kind of contact/, 'Detention');
+    expect(screen.getByText(/loses its stop data/)).toBeInTheDocument();
   });
 
   it('keeps the rest typed when one half is refused, and says a part was saved', async () => {

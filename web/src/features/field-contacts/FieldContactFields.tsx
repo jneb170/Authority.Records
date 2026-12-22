@@ -13,6 +13,7 @@ import { ChoiceField } from '../../components/ChoiceField';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { FormDateTimeField, FormTextField, fieldId } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
+import { StatusMessage } from '../../components/StatusMessage';
 import { resolveLocal } from '../../time/zonedTime';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
@@ -121,6 +122,9 @@ export function FieldContactFields({
   const kindsOffered = kinds.filter(
     (k) => options.kinds.some((o) => o.value === k.id) && (mayBecomeStop || k.id !== 'MotorVehicleStop'),
   );
+  // The contact says that some of its texts are shown in part, not which: one that holds nothing is free to fill in.
+  const held = (name: 'locationDetail' | 'legalBasis' | 'narrative') =>
+    Boolean(stored?.textWithheld) && Boolean(stored?.[name]);
   const kindRules = options.kinds.find((k) => k.value === kind);
   const reasons = [
     { id: '', label: 'Choose the reason' },
@@ -185,10 +189,20 @@ export function FieldContactFields({
               const only = people.length === 1 && !people[0]?.lineId ? people[0] : undefined;
               if (only && (only.role === 'Contacted' || only.role === 'Driver'))
                 setValue('persons.0.role', nextRole(k, []), { shouldDirty: true });
+              // A stop needs its driver in its vehicle.
+              const [car, another] = form.getValues('vehicles');
+              if (only && !only.vehicleKey && k === 'MotorVehicleStop' && car && !another)
+                setValue('persons.0.vehicleKey', car.key, { shouldDirty: true });
             }}
             description={kinds.find((k) => k.id === kind)?.help}
             error={formState.errors.kind?.message}
           />
+          {!isReadOnly && !isStop && stored?.kind === 'MotorVehicleStop' && stored.stopData && (
+            <StatusMessage kind="warning">
+              Saved as another kind, this contact loses its stop data. Choosing a motor vehicle stop again does not
+              bring it back.
+            </StatusMessage>
+          )}
           {kind !== '' && asksReason(kind, context) && (
             <FormSelect
               formId={formId}
@@ -232,8 +246,8 @@ export function FieldContactFields({
             control={control}
             label={contactLabels.locationDetail ?? ''}
             maxLength={limits.locationDetail}
-            isReadOnly={isReadOnly || Boolean(stored?.textWithheld)}
-            description={stored?.textWithheld ? withheldText : 'Such as a direction of travel or a parking lot.'}
+            isReadOnly={isReadOnly || held('locationDetail')}
+            description={held('locationDetail') ? withheldText : 'Such as a direction of travel or a parking lot.'}
           />
         </div>
       </section>
@@ -258,9 +272,9 @@ export function FieldContactFields({
             multiline
             rows={3}
             maxLength={limits.legalBasis}
-            isReadOnly={isReadOnly || Boolean(stored?.textWithheld)}
+            isReadOnly={isReadOnly || held('legalBasis')}
             description={
-              stored?.textWithheld
+              held('legalBasis')
                 ? withheldText
                 : isStop
                   ? 'What was seen or known that justified the stop. A linked citation answers it.'
@@ -277,8 +291,8 @@ export function FieldContactFields({
             multiline
             rows={5}
             maxLength={limits.narrative}
-            isReadOnly={isReadOnly || Boolean(stored?.textWithheld)}
-            {...(stored?.textWithheld ? { description: withheldText } : {})}
+            isReadOnly={isReadOnly || held('narrative')}
+            {...(held('narrative') ? { description: withheldText } : {})}
           />
         </div>
       </section>

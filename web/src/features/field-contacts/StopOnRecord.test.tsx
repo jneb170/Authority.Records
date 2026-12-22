@@ -51,6 +51,7 @@ const settings = {
   ambiguousLocalTime: 'Ask',
   nonexistentLocalTime: 'Reject',
   state: 'TX',
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
 } as unknown as Props['settings'];
 const record: Props['record'] = {
   type: 'Citation',
@@ -229,8 +230,46 @@ describe('recording the stop', () => {
     expect(section).toHaveFocus();
   });
 
+  it('does not blame the number when the citation itself is gone', async () => {
+    recordStopContact.mockRejectedValueOnce(
+      new ApiProblem(404, { status: 404, code: 'not-found', detail: 'There is no such citation in your agency.' }),
+    );
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Link a stop already recorded…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Link a stop already recorded' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Field contact number/ }), '70003');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link the stop' }));
+    expect(await within(dialog).findByText(/no such citation/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/no field contact with that number/)).toBeNull();
+  });
+
+  it('keeps the page’s hotkeys out of the form: Save records the stop, Modify does nothing', async () => {
+    recordStopContact.mockResolvedValue({ contact: { recordNumber: 70009 }, missing: [] });
+    const onPage = vi.fn();
+    window.addEventListener('keydown', onPage);
+    try {
+      show();
+      await userEvent.click(await screen.findByRole('button', { name: 'Record stop data' }));
+      onPage.mockClear();
+      await userEvent.keyboard('{F2}');
+      expect(onPage).not.toHaveBeenCalled();
+      await userEvent.keyboard('{Alt>}s{/Alt}');
+      expect(await screen.findByText(/Field contact #70009 is recorded/)).toBeInTheDocument();
+    } finally {
+      window.removeEventListener('keydown', onPage);
+    }
+  });
+
   it('links a stop recorded before by its number', async () => {
-    recordStopContact.mockRejectedValueOnce(new ApiProblem(404, { status: 404, code: 'not-found' }));
+    // As FieldContactApiEndpoints.StopContactAsync answers a number that is not there (FieldContactApiTests).
+    recordStopContact.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        status: 422,
+        code: 'refused',
+        detail:
+          'Field contact not found. The record the route names is there; check the other records the request refers to.',
+      }),
+    );
     recordStopContact.mockResolvedValueOnce({ contact: { recordNumber: 70003 }, missing: [] });
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Link a stop already recorded…' }));

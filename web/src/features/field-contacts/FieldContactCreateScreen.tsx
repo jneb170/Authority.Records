@@ -20,7 +20,6 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { toLocalInput } from '../../time/zonedTime';
 import { OfficersSection } from '../incidents/OfficersSection';
 import { fieldContactOfficerParts, OfficerRoles, type StagedOfficer } from '../incidents/officers';
 import {
@@ -76,7 +75,7 @@ function CreateForm({ settings, options }: { settings: AgencySettings; options: 
     }),
     [settings, stopData],
   );
-  const [defaults] = useState(() => emptyContact(toLocalInput(Date.now(), settings.timeZoneId)));
+  const [defaults] = useState(() => emptyContact(settings.timeZoneId));
   const schema = useMemo(() => fieldContactSchema(context), [context]);
   const form = useForm<FieldContactValues>({
     resolver: zodResolver(schema),

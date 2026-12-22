@@ -25,8 +25,8 @@ export interface StopDataFieldsProps {
   /** By answer, for the fields. */
   errors?: Partial<Record<keyof StopValues, string | undefined>> | undefined;
   isReadOnly?: boolean;
-  /** The two typed answers name someone the reader is not shown: read only, and sent back as they came. */
-  textWithheld?: boolean;
+  /** Which of the two typed answers may name someone the reader is not shown: read only, and sent back as they came. */
+  withheld?: { contrabandDescription: boolean; offenseText: boolean };
   /** charge.read: the catalog's search needs it; without it the offense is typed. */
   canReadCharges: boolean;
   /** The day of the stop (yyyy-mm-dd), whose charges are offered. */
@@ -44,7 +44,7 @@ export function StopDataFields({
   onChange,
   errors = {},
   isReadOnly = false,
-  textWithheld = false,
+  withheld = { contrabandDescription: false, offenseText: false },
   canReadCharges,
   onDay,
   chargesKnown = false,
@@ -104,8 +104,8 @@ export function StopDataFields({
               value={value.contrabandDescription}
               onChange={(contrabandDescription) => onChange({ contrabandDescription })}
               maxLength={stopTextMax}
-              isReadOnly={isReadOnly || textWithheld}
-              description={textWithheld ? withheldNote : 'Optional, in a few words.'}
+              isReadOnly={isReadOnly || withheld.contrabandDescription}
+              description={withheld.contrabandDescription ? withheldNote : 'Optional, in a few words.'}
               {...(errors.contrabandDescription ? { error: errors.contrabandDescription } : {})}
             />
             {ask.ledToArrest && choice('contrabandLedToArrest', yesNo)}
@@ -127,7 +127,7 @@ export function StopDataFields({
                 onChange={onChange}
                 error={errors.offenseText ?? errors.offenseChargeId}
                 isReadOnly={isReadOnly}
-                withheld={textWithheld ? withheldNote : undefined}
+                withheld={withheld.offenseText ? withheldNote : undefined}
                 canReadCharges={canReadCharges}
                 onDay={onDay}
               />

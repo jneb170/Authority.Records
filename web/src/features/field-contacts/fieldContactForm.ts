@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { resolveLocal, toLocalInput, utcInstant } from '../../time/zonedTime';
-import { instantIso, localValue } from '../incidents/incidentForm';
+import { instantIso, localValue, nowValues } from '../incidents/incidentForm';
 import { fromRecord, toOfficersRequest, type StagedOfficer } from '../incidents/officers';
 import type { FieldContact, FieldContactKind, FieldContactOptions, FieldContactRequest, FieldContactRole } from './api';
 import { personText } from './labels';
@@ -217,14 +217,15 @@ export function nextRole(kind: string, persons: readonly Pick<PersonLine, 'role'
   return persons.length === 0 ? 'Contacted' : 'Companion';
 }
 
-/** A new contact's form: it began now, on the agency's clock. */
-export function emptyContact(now: string): FieldContactValues {
+/** A new contact's form: it began now, on the agency's clock, and in an hour the clocks repeat in the one it is. */
+export function emptyContact(zone: string, now = Date.now()): FieldContactValues {
+  const began = nowValues(zone, now);
   return {
     kind: '',
     reasonId: '',
-    contactedAt: now,
+    contactedAt: began.reportedOn,
     endedAt: '',
-    contactedAtChoice: undefined,
+    contactedAtChoice: began.reportedOnChoice,
     endedAtChoice: undefined,
     locationId: null,
     locationDetail: '',

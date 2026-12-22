@@ -1204,6 +1204,13 @@ function ArrestEditor({
                 day: wallClockParts(arrest.arrestedAt)?.date,
                 hasCharges: (linkedCharges.data?.length ?? 0) > 0,
                 officer: answeringOf(fromRecord(arrest.officers))?.name,
+                // As RecordStopContact asks (StopDataCommands.DriverAsync).
+                blocked:
+                  arrest.atTimeOfName?.nameType === 'Business'
+                    ? 'The arrest names a business, which cannot be the driver of a stop.'
+                    : !arrest.atTimeOfName && !arrest.nameId
+                      ? 'Choose the arrestee first: they are the stop’s driver.'
+                      : undefined,
               }}
               settings={settings}
               isEditing={editing}

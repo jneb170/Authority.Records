@@ -1,6 +1,7 @@
 import {
   asksReason,
   contactValues,
+  emptyContact,
   emptyPerson,
   emptyVehicle,
   fieldContactSchema,
@@ -90,6 +91,13 @@ describe('the rules that need no server', () => {
     expect(problems(values({ vehicles: [bare] }))).toEqual(['vehicles.0.plateNumber']);
     expect(problems(values({ vehicles: [chosen, { ...chosen, key: 'other' }] }))).toEqual(['vehicles.1.plateNumber']);
   });
+});
+
+it('begins a new contact now, in the hour it is when the clocks repeat one', () => {
+  const at = (iso: string) => emptyContact(ctx.zone, Date.parse(iso));
+  expect(at('2026-11-20T20:05:30Z')).toMatchObject({ contactedAt: '2026-11-20T14:05', contactedAtChoice: undefined });
+  expect(at('2026-11-01T06:30:00Z')).toMatchObject({ contactedAt: '2026-11-01T01:30', contactedAtChoice: 'earlier' });
+  expect(at('2026-11-01T07:30:00Z')).toMatchObject({ contactedAt: '2026-11-01T01:30', contactedAtChoice: 'later' });
 });
 
 describe('what is sent', () => {

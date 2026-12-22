@@ -307,7 +307,7 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
         <ReturnReviewDialog
           busy={busy}
           title={`Unlink ${name(removing)}?`}
-          lead="The contact is reviewed, so the change needs a reason, which its history keeps."
+          lead="The change needs a reason, which the contact’s history keeps."
           fieldId="contact-unlink-reason"
           fieldLabel="Reason"
           fieldName="reason"
@@ -384,18 +384,24 @@ function LinkDialog({
     if (wantsReason && !reason.trim()) next.reason = 'Give a reason.';
     setErrors(next);
     if (next.record || next.reason) return;
+    let id: string | undefined;
     try {
-      const id = await find();
-      if (!id) return;
+      id = await find();
+    } catch (e) {
+      if (e instanceof ApiProblem && e.code === ProblemCodes.notFound)
+        setErrors({ record: `There is no ${word} with that number that you can see.` });
+      else setFailure(e);
+      return;
+    }
+    if (!id) return;
+    try {
       if (isLinked(id)) {
         setErrors({ record: `This ${word} is linked already.` });
         return;
       }
       await onLink(type, id, wantsReason ? reason.trim() : null);
     } catch (e) {
-      if (e instanceof ApiProblem && e.code === ProblemCodes.notFound)
-        setErrors({ record: `There is no ${word} with that number that you can see.` });
-      else setFailure(e);
+      setFailure(e);
     }
   };
 
@@ -456,7 +462,7 @@ function LinkDialog({
         {wantsReason && (
           <TextField
             label="Reason"
-            description="The contact is reviewed: its history keeps why it changed."
+            description="The contact’s history keeps why its links changed."
             isRequired
             value={reason}
             onChange={setReason}

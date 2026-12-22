@@ -109,12 +109,11 @@ const text = (v: string) => v.trim() || null;
 
 /**
  * The answers as the server takes them, whole. An answer left under a question that is no longer asked (a search's reason
- * once no search was made) is left out: the server refuses one that another answer contradicts. A text withheld from
- * this reader is sent back as it came, whatever else changed, so that nobody clears what they were not shown.
+ * once no search was made) is left out: the server refuses one that another answer contradicts. A text shown in part
+ * goes back as it came, which keeps what is recorded; the server refuses to lose one (ScreenPseudonyms.TextToSave).
  */
-export function toAnswers(v: StopValues, options: StopDataOptions, held?: { textWithheld: boolean }): StopAnswers {
+export function toAnswers(v: StopValues, options: StopDataOptions): StopAnswers {
   const ask = asked(v, options);
-  const withheld = held?.textWithheld ?? false;
   const charge = ask.arrest ? text(v.offenseChargeId) : null;
   return {
     placeKind: text(v.placeKind),
@@ -129,12 +128,12 @@ export function toAnswers(v: StopValues, options: StopDataOptions, held?: { text
     searchConsented: ask.consent ? yesNoValue(v.searchConsented) : null,
     contrabandFound: ask.search ? yesNoValue(v.contrabandFound) : null,
     contrabandKind: ask.contraband ? text(v.contrabandKind) : null,
-    contrabandDescription: ask.contraband || withheld ? text(v.contrabandDescription) : null,
+    contrabandDescription: ask.contraband ? text(v.contrabandDescription) : null,
     contrabandLedToArrest: ask.contraband ? (ask.ledToArrest ? yesNoValue(v.contrabandLedToArrest) : false) : null,
     result: text(v.result),
     arrestBasis: ask.arrest ? text(v.arrestBasis) : null,
     offenseChargeId: charge,
-    offenseText: withheld || (ask.arrest && !charge) ? text(v.offenseText) : null,
+    offenseText: ask.arrest && !charge ? text(v.offenseText) : null,
     forceUsed: yesNoValue(v.forceUsed),
     injuryTo: ask.injury ? text(v.injuryTo) : null,
   };
