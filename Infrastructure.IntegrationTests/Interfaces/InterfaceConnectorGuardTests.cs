@@ -4,6 +4,7 @@ using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
+using Shared.Infrastructure.Interfaces.Simulators;
 
 namespace Infrastructure.IntegrationTests.Interfaces;
 
@@ -18,11 +19,14 @@ public sealed class InterfaceConnectorGuardTests
         .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IInterfaceConnector).IsAssignableFrom(t))
         .ToArray();
 
-    private static ServiceProvider Host()
+    /// <summary>A host with the demo's simulators, unless <paramref name="simulators"/> is false: an agency's own installation.</summary>
+    private static ServiceProvider Host(bool simulators = true)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInterfaceConnectors();
+        if (simulators)
+            services.AddInterfaceSimulators();
         return services.BuildServiceProvider();
     }
 
@@ -34,7 +38,23 @@ public sealed class InterfaceConnectorGuardTests
 
         Assert.NotEmpty(ConnectorTypes);
         Assert.All(ConnectorTypes, type => Assert.True(registered.Contains(type),
-            $"{type.Name} is not registered: add it to InterfaceConnectorRegistration.AddInterfaceConnectors."));
+            $"{type.Name} is not registered: add it to InterfaceConnectorRegistration.AddInterfaceConnectors (a simulator, to AddInterfaceSimulators)."));
+    }
+
+    [Fact]
+    public void Only_a_host_with_the_demos_simulators_offers_one()
+    {
+        using var agencys = Host(simulators: false);
+        using var demos = Host();
+        var simulators = ConnectorTypes.Where(t => t.Namespace == typeof(NorthlineCadConnector).Namespace).ToHashSet();
+        var offered = agencys.GetRequiredService<IInterfaceConnectorRegistry>().All;
+
+        Assert.Contains(typeof(NorthlineCadConnector), simulators);
+        Assert.DoesNotContain(offered, c => simulators.Contains(c.GetType()));
+        Assert.Equal(ConnectorTypes.Length - simulators.Count, offered.Count);
+        // What a simulator plays runs inside the host: it reaches no real system, so it needs no agreement (D3, D5).
+        Assert.All(demos.GetRequiredService<IInterfaceConnectorRegistry>().All.Where(c => simulators.Contains(c.GetType())), c =>
+            Assert.Equal((InterfaceTransport.InProcess, false, false), (c.Descriptor.Transport, c.Descriptor.ReachesRealSystem, c.Descriptor.NeedsAgreement)));
     }
 
     [Fact]
@@ -93,7 +113,9 @@ public sealed class InterfaceConnectorGuardTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInterfaceConnectors();
+        services.AddInterfaceSimulators();
         services.AddInterfaceConnectors();
+        services.AddInterfaceSimulators();
         using var host = services.BuildServiceProvider();
 
         var keys = host.GetRequiredService<IInterfaceConnectorRegistry>().All.Select(c => c.Descriptor.Key).ToList();

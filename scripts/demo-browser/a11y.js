@@ -240,18 +240,30 @@ const DEFAULT_PAGES = [
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
-    // The interface engine (roadmap 1G.0 PR 6), for interface.read, which the demo admin holds. The crawl makes no
-    // connection: a connection's own pages are checked by their Vitest tests and web/e2e/interfaces.spec.ts.
-    { route: '/app/admin/interfaces', admin: true },
+    // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections the demo is seeded with
+    // (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
+    // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds
+    // of the start and keeps some waiting. The crawl changes nothing: a draft, a sample and an upload are checked by their
+    // Vitest tests and web/e2e (interfaces, messages and incoming).
+    { route: '/app/admin/interfaces', admin: true, waitFor: '[role="row"]:has-text("Northline CAD upgrade")' },
+    { route: '/app/admin/interfaces', waitFor: '[role="row"]:has-text("Northline CAD upgrade")', as: 'as a visitor' },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
-    // The message monitor (roadmap 1G.0 PR 9), empty until the demo holds messages (PR 10): with messages it is checked by
-    // web/e2e/messages.spec.ts (the layout rules) and its Vitest tests (axe).
-    { route: '/app/admin/interfaces/messages', admin: true },
-    // What dispatch sent and what of it waits (roadmap 1G.0 PR 8). The demo holds no calls yet (PR 10): the screens with
-    // calls in them are checked by web/e2e/incoming.spec.ts (the layout rules) and their Vitest tests (axe).
-    { route: '/app/incoming', admin: true },
-    { route: '/app/calls', admin: true },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Messages by day")'], waitFor: '#traffic-days', as: 'connection messages by day' },
+    { route: '/app/admin/interfaces/messages', admin: true, waitFor: 'h3:has-text("a code nobody has matched")' },
+    { route: '/app/admin/interfaces/messages', admin: true, clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'interface message' },
+    // What dispatch sent and what of it waits (roadmap 1G.0 PR 8): the queue with one opened, the calls, one call, and a
+    // report started beside its call.
+    { route: '/app/incoming', admin: true, waitFor: 'a:has-text("New report")' },
+    { route: '/app/incoming', clicks: ['a:has-text("New report")'], waitFor: 'h2:has-text(", call N")', as: 'new report in the queue' },
+    { route: '/app/incoming', clicks: ['a:has-text("New report")', 'button:has-text("Reject")'], waitFor: '[role="dialog"]', as: 'reject dialog' },
+    { route: '/app/calls', admin: true, waitFor: '[role="row"][data-href]' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")'], waitFor: 'h1:has-text("Call N")', as: 'call' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")', 'a:has-text("Start a report")'], waitFor: 'h2:has-text("Call N")', as: 'report beside its call' },
     { route: '/app/calls/import', admin: true },
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },

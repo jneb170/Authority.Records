@@ -409,7 +409,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
 
         Hold();
         Assert.Null((await Send(new GetInterfaceMessageQuery(id)))!.ContentRefusal);
-        var content = (await Send(new GetInterfaceMessageContentQuery(id)))!;
+        var content = await Send(new GetInterfaceMessageContentQuery(id));
         var item = Assert.Single(content.Items);
         Assert.Equal((CallerName, RemarkText), (item.Single(f => f.Name == "Caller").Value, item.Single(f => f.Name == "Remarks").Value));
         Assert.Equal([(AuditSubjects.InterfaceMessage, id), (AuditSubjects.CallForService, (await StoredCallAsync("E-1")).Id)],
@@ -422,7 +422,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         // Another agency has no such message.
         ActAs(UserB, AgencyB);
         ActWith(all.ToHashSet());
-        Assert.Null(await Send(new GetInterfaceMessageContentQuery(id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceMessageContentQuery(id)));
         Assert.Null(await Send(new GetInterfaceMessageQuery(id)));
         await Assert.ThrowsAnyAsync<Exception>(() => { ActWith(null); return Send(new ProcessInterfaceMessageAgainCommand(id)); });
         AssertNoLogLineHoldsTheContent();
@@ -451,7 +451,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         Assert.NotNull(await Send(new GetInterfaceMessageContentQuery(held[1].Id)));
         ActWith(may.Append(Permissions.RestrictedSensitive).ToHashSet());
         // Who may see it is shown it, and the audit row names the call though the message's row does not.
-        var content = (await Send(new GetInterfaceMessageContentQuery(held[0].Id)))!;
+        var content = await Send(new GetInterfaceMessageContentQuery(held[0].Id));
         Assert.Contains(AuditSubject.ById(AuditSubjects.CallForService, (await StoredCallAsync("f-1")).Id), content.GetAuditSubjects());
     }
 
@@ -522,7 +522,12 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
             (await Assert.ThrowsAsync<DomainException>(() => Send(new GetInterfaceMessageContentQuery(bytes.MessageId)))).Code);
         Assert.Equal("interface.message.content-gone",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new GetInterfaceMessageContentQuery(cleared.MessageId)))).Code);
-        Assert.Null(await Send(new GetInterfaceMessageContentQuery(Guid.NewGuid())));
+        // One the agency does not have: nothing was opened, and the audit log does not say it was.
+        var unknown = Guid.NewGuid();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceMessageContentQuery(unknown)));
+        await using var db = CreateDb();
+        Assert.Equal(AuditOutcomes.NotFound, (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(a => a.RequestName == nameof(GetInterfaceMessageContentQuery) && a.AggregateId == unknown)).Outcome);
     }
 
     [Theory]

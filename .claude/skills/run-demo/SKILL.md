@@ -233,6 +233,12 @@ visitors hold, has `release.prepare` and `release.issue`: a visitor can prepare 
 refuses the issue of a copy they prepared (another visitor issues it). The stalking report is approved, so it has a case
 in "To screen" too.
 
+**Dispatch** (`Demo/DemoInterfaces.cs`, roadmap 1G.0 PR 10): two connections to a simulated dispatch system, "Northline CAD" (live) and
+"Northline CAD upgrade" (in test, two of its four messages held for a code nobody matched). Its calls come from a background service
+(`Demo/NorthlineCadSimulator.cs`) some seconds after the start, not from the seeder: twelve in `/app/calls` (`N104401` on), five
+waiting in `/app/incoming`, topped up to five within about 20 seconds once fewer than three wait. A test that needs one to be there waits for it. A visitor holds
+`interface.read` and `interface.review`. `scripts/demo-assets/northline-cad-sample.json` is the sample to set another connection up with.
+
 **Public outputs (1.21):** the demo's Supervisor role holds `reports.public` and the restricted permissions agency-wide,
 and the agency names Supervisor beside Command as a preparer (`Demo/DemoPublicOutputs.cs`), so a visitor prepares a media
 blotter or a public table at `/app/reports/public`; the default separation refuses the issue to whoever prepared it, so a
