@@ -552,7 +552,7 @@ Data Protection keys are lost, the alerts acknowledged in the last 30 days read 
 ## Background processing
 
 Inside the UI host: the outbox processor (domain events to projections; they are also
-dispatched in-process on save), outbox cleanup, lock cleanup (expired record locks),
+dispatched in-process on save), lock cleanup (expired record locks),
 scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
 until the app has been idle. The audit sealer chains audit rows, and the refusal drain
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows

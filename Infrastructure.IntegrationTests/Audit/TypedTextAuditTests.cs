@@ -294,7 +294,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|ConnectionName|AttachmentTitle|AttachmentDescription";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*PlaceName|AptSuite";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))
