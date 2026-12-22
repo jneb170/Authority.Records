@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222025754_CallsForService")]
-    partial class CallsForService
+    [Migration("20261222004902_AddDigitalEvidenceReferences")]
+    partial class AddDigitalEvidenceReferences
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -661,97 +661,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "RecordNumber");
 
                     b.ToTable("CitationReadModels", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Application.ReadModels.FieldContactReadModel", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ContactStatus")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<short>("ContactedAtOffsetMinutes")
-                        .HasColumnType("smallint");
-
-                    b.Property<DateTime>("ContactedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("ContentVersion")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("EndedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsLocked")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<Guid?>("LocationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("LockedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("OwningUnitId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ReasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<long>("RecordNumber")
-                        .HasColumnType("bigint");
-
-                    b.Property<DateTime?>("ReviewedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("SubmittedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("TimeZoneId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<DateTime>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("JurisdictionId");
-
-                    b.HasIndex("LocationId");
-
-                    b.HasIndex("AgencyId", "ContactedAtUtc");
-
-                    b.HasIndex("AgencyId", "RecordNumber");
-
-                    b.ToTable("FieldContactReadModels", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Application.ReadModels.IncidentArrestLinkReadModel", b =>
@@ -5531,6 +5440,92 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("CourtOrders", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CapturedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CategoryCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SystemCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("WithdrawalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("WithdrawnAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("WithdrawnByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "IncidentId");
+
+                    b.HasIndex("IncidentId", "SystemCode", "ExternalId")
+                        .IsUnique()
+                        .HasFilter("\"WithdrawnAtUtc\" IS NULL");
+
+                    b.ToTable("DigitalEvidenceReferences", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6282,145 +6277,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("EvidenceStorageLocations", (string)null);
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContact", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ContactStatus")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<short>("ContactedAtOffsetMinutes")
-                        .HasColumnType("smallint");
-
-                    b.Property<DateTime>("ContactedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DeleteReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTime?>("DeletedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("DeletedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("EndedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<string>("LegalBasis")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("LocationDetail")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid?>("LocationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("LockedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("LockedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Narrative")
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)");
-
-                    b.Property<Guid?>("OwningUnitId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ReasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<long>("RecordNumber")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
-                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 70000L, null, null, null, null, null);
-
-                    b.Property<string>("ReturnReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTime?>("ReviewedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ReviewedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("SubmittedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("SubmittedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("TimeZoneId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("LocationId");
-
-                    b.HasIndex("OwningUnitId");
-
-                    b.HasIndex("RecordNumber")
-                        .IsUnique();
-
-                    b.HasIndex("AgencyId", "ContactedAtUtc");
-
-                    b.ToTable("FieldContacts", (string)null);
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6836,256 +6692,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("IncidentContributors", (string)null);
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Address")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ArrivedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("CallNumber")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<DateTime>("CallReceivedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("City")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<DateTime?>("ClearedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("ConnectionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DispatchReportNumber")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<DateTime?>("DispatchedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Disposition")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<DateTime?>("EnrouteUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("FirstHeldUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("HasCaller")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("HasRemarks")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("LastChangedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("LastMessagePosition")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("LastMessageReceivedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("OfficerUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Officers")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("PlaceName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("Priority")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<string>("ReportNeed")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<string>("SourceCallId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("SourceKey")
-                        .IsRequired()
-                        .HasMaxLength(67)
-                        .HasColumnType("character varying(67)");
-
-                    b.Property<int>("SourceKeyUse")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("SourceUpdatedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("TypeClosed")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("TypeClosedKey")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("TypeReceived")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("TypeReceivedKey")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<Guid?>("UnitId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Units")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<int?>("UpdateSequence")
-                        .HasColumnType("integer");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AgencyId", "CallReceivedUtc");
-
-                    b.HasIndex("ConnectionId", "CallNumber");
-
-                    b.HasIndex("ConnectionId", "CallReceivedUtc");
-
-                    b.HasIndex("ConnectionId", "SourceKey", "SourceKeyUse")
-                        .IsUnique()
-                        .HasDatabaseName("IX_CallsForService_Connection_SourceKey_Use");
-
-                    b.ToTable("CallsForService", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallIncidentLink", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("CallId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("IncidentId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("LinkedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("LinkedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("IncidentId");
-
-                    b.HasIndex("CallId", "IncidentId")
-                        .IsUnique();
-
-                    b.ToTable("CallIncidentLinks", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallRemarks", b =>
-                {
-                    b.Property<Guid>("CallId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<byte[]>("Protected")
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<DateTime>("StoredUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("CallId");
-
-                    b.HasIndex("AgencyId");
-
-                    b.ToTable("CallRemarks", (string)null);
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7465,12 +7071,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int>("Attempts")
                         .HasColumnType("integer");
 
-                    b.Property<Guid?>("BatchId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("BatchPosition")
-                        .HasColumnType("integer");
-
                     b.Property<Guid>("ConnectionId")
                         .HasColumnType("uuid");
 
@@ -7494,9 +7094,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("DuplicateOfMessageId")
                         .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("FileFirstReceivedUtc")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("HeldCause")
                         .IsRequired()
@@ -7570,10 +7167,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("BatchId")
-                        .HasDatabaseName("IX_InterfaceMessages_Batch")
-                        .HasFilter("\"BatchId\" IS NOT NULL");
 
                     b.HasIndex("AgencyId", "ReceivedUtc");
 
@@ -7654,38 +7247,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "StoredUtc");
 
                     b.ToTable("InterfaceMessageContents", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMessageRecord", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("RecordId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("RecordType")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RecordType", "RecordId");
-
-                    b.HasIndex("MessageId", "RecordType", "RecordId")
-                        .IsUnique();
-
-                    b.ToTable("InterfaceMessageRecords", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.IssuedPublicOutput", b =>
@@ -13618,6 +13179,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("SetAsides");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
@@ -13769,365 +13339,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Navigation("IntakeCopy")
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContact", b =>
-                {
-                    b.HasOne("Modules.Records.Domain.Entities.Location", null)
-                        .WithMany()
-                        .HasForeignKey("LocationId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactActionTaken", "Actions", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("ActionId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Basis")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)");
-
-                            b1.Property<Guid>("FieldContactId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<int>("Sequence")
-                                .HasColumnType("integer");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("FieldContactId");
-
-                            b1.ToTable("FieldContactActions", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("FieldContactId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactLink", "Links", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("FieldContactId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateTime>("LinkedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("LinkedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("RecordId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("RecordType")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("RecordType", "RecordId");
-
-                            b1.HasIndex("FieldContactId", "RecordType", "RecordId")
-                                .IsUnique();
-
-                            b1.ToTable("FieldContactLinks", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("FieldContactId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactPerson", "Persons", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("DescriptionAtTime")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)");
-
-                            b1.Property<int?>("EstimatedAgeHigh")
-                                .HasColumnType("integer");
-
-                            b1.Property<int?>("EstimatedAgeLow")
-                                .HasColumnType("integer");
-
-                            b1.Property<Guid>("FieldContactId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("InVehicleLineId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("NameId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Role")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<int>("Sequence")
-                                .HasColumnType("integer");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("FieldContactId");
-
-                            b1.HasIndex("NameId");
-
-                            b1.ToTable("FieldContactPersons", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("FieldContactId");
-
-                            b1.HasOne("Modules.Records.Domain.Entities.Name", null)
-                                .WithMany()
-                                .HasForeignKey("NameId")
-                                .OnDelete(DeleteBehavior.Restrict);
-
-                            b1.OwnsOne("Modules.Records.Domain.Entities.ReportPersonSnapshot", "Snapshot", b2 =>
-                                {
-                                    b2.Property<Guid>("FieldContactPersonId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<string>("Address")
-                                        .HasMaxLength(500)
-                                        .HasColumnType("character varying(500)");
-
-                                    b2.Property<DateTime>("CapturedAtUtc")
-                                        .HasColumnType("timestamp with time zone");
-
-                                    b2.Property<Guid>("CapturedByUserId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<DateTime?>("DateOfBirth")
-                                        .HasColumnType("timestamp without time zone");
-
-                                    b2.Property<Guid?>("EthnicityId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<Guid?>("EyeColorId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<string>("FirstName")
-                                        .HasMaxLength(100)
-                                        .HasColumnType("character varying(100)");
-
-                                    b2.Property<Guid?>("HairColorId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<int?>("HeightInches")
-                                        .HasColumnType("integer");
-
-                                    b2.Property<bool>("IsUnidentified")
-                                        .HasColumnType("boolean");
-
-                                    b2.Property<string>("LastOrBusinessName")
-                                        .IsRequired()
-                                        .HasMaxLength(250)
-                                        .HasColumnType("character varying(250)");
-
-                                    b2.Property<string>("MiddleName")
-                                        .HasMaxLength(100)
-                                        .HasColumnType("character varying(100)");
-
-                                    b2.Property<string>("NameType")
-                                        .IsRequired()
-                                        .HasMaxLength(20)
-                                        .HasColumnType("character varying(20)");
-
-                                    b2.Property<string>("Phone")
-                                        .HasMaxLength(25)
-                                        .HasColumnType("character varying(25)");
-
-                                    b2.Property<string>("PhoneExtension")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<Guid?>("RaceId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<Guid?>("SexId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<Guid?>("SkinToneId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<long>("SourceNameRecordNumber")
-                                        .HasColumnType("bigint");
-
-                                    b2.Property<Guid?>("SuffixId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<int?>("WeightLbs")
-                                        .HasColumnType("integer");
-
-                                    b2.HasKey("FieldContactPersonId");
-
-                                    b2.ToTable("FieldContactPersons");
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("FieldContactPersonId");
-                                });
-
-                            b1.Navigation("Snapshot");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactVehicle", "Vehicles", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Description")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)");
-
-                            b1.Property<Guid>("FieldContactId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("PlateNumber")
-                                .HasMaxLength(10)
-                                .HasColumnType("character varying(10)");
-
-                            b1.Property<string>("PlateStateCode")
-                                .HasMaxLength(10)
-                                .HasColumnType("character varying(10)");
-
-                            b1.Property<int>("Sequence")
-                                .HasColumnType("integer");
-
-                            b1.Property<Guid?>("VehicleId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("FieldContactId");
-
-                            b1.HasIndex("VehicleId");
-
-                            b1.ToTable("FieldContactVehicles", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("FieldContactId");
-
-                            b1.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
-                                .WithMany()
-                                .HasForeignKey("VehicleId")
-                                .OnDelete(DeleteBehavior.Restrict);
-
-                            b1.OwnsOne("Modules.Records.Domain.Entities.ReportVehicleSnapshot", "Snapshot", b2 =>
-                                {
-                                    b2.Property<Guid>("FieldContactVehicleId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<DateTime>("CopiedAtUtc")
-                                        .HasColumnType("timestamp with time zone");
-
-                                    b2.Property<Guid>("CopiedByUserId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<string>("Features")
-                                        .HasMaxLength(2000)
-                                        .HasColumnType("character varying(2000)");
-
-                                    b2.Property<string>("MakeCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("Model")
-                                        .HasMaxLength(50)
-                                        .HasColumnType("character varying(50)");
-
-                                    b2.Property<string>("ModelCode")
-                                        .HasMaxLength(3)
-                                        .HasColumnType("character varying(3)");
-
-                                    b2.Property<int?>("ModelYear")
-                                        .HasColumnType("integer");
-
-                                    b2.Property<string>("OwnerAppliedNumber")
-                                        .HasMaxLength(30)
-                                        .HasColumnType("character varying(30)");
-
-                                    b2.Property<string>("OwnerAppliedNumberAsMarked")
-                                        .HasMaxLength(40)
-                                        .HasColumnType("character varying(40)");
-
-                                    b2.Property<int?>("PlateExpiryYear")
-                                        .HasColumnType("integer");
-
-                                    b2.Property<Guid?>("PlateId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<bool>("PlateIsNonExpiring")
-                                        .HasColumnType("boolean");
-
-                                    b2.Property<string>("PlateNumber")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("PlateStateCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("PlateTypeCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("PrimaryColorCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("SecondaryColorCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<long>("SourceRecordNumber")
-                                        .HasColumnType("bigint");
-
-                                    b2.Property<string>("StyleCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("VehicleTypeCode")
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("Vin")
-                                        .HasMaxLength(20)
-                                        .HasColumnType("character varying(20)");
-
-                                    b2.Property<string>("VinState")
-                                        .IsRequired()
-                                        .HasMaxLength(10)
-                                        .HasColumnType("character varying(10)");
-
-                                    b2.Property<string>("VinWarnings")
-                                        .HasMaxLength(60)
-                                        .HasColumnType("character varying(60)");
-
-                                    b2.HasKey("FieldContactVehicleId");
-
-                                    b2.ToTable("FieldContactVehicles");
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("FieldContactVehicleId");
-                                });
-
-                            b1.Navigation("Snapshot");
-                        });
-
-                    b.Navigation("Actions");
-
-                    b.Navigation("Links");
-
-                    b.Navigation("Persons");
-
-                    b.Navigation("Vehicles");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
@@ -14641,33 +13852,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
-                {
-                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
-                        .WithMany()
-                        .HasForeignKey("ConnectionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallIncidentLink", b =>
-                {
-                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.CallForService", null)
-                        .WithMany()
-                        .HasForeignKey("CallId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallRemarks", b =>
-                {
-                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.CallForService", null)
-                        .WithOne()
-                        .HasForeignKey("Modules.Records.Domain.Entities.Interfaces.CallRemarks", "CallId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
@@ -14718,15 +13902,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceMessage", null)
                         .WithOne()
                         .HasForeignKey("Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent", "MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMessageRecord", b =>
-                {
-                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceMessage", null)
-                        .WithMany()
-                        .HasForeignKey("MessageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

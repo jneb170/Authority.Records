@@ -860,7 +860,17 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
             Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
-            output.WriteLine($"Evidence: {runs + 5} requests.");
+            // The recordings the report names (PR 8): one withdrawn and one in force, both read.
+            foreach (var recording in new[] { "SWEEP-1", "SWEEP-2" })
+                await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence",
+                        new { systemCode = "BodyWornCamera", externalId = recording, categoryCode = "Search", capturedAt = "2026-11-20T03:15:00Z" }),
+                    "POST digital-evidence", HttpStatusCode.Created);
+            var named = (await GetOkAsync(writer, $"/api/v1/incidents/{incident}/digital-evidence")).EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ToList();
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence/{named[0]}/withdraw", new { reason = "Swept." })).StatusCode);
+            Assert.Equal(named[1], Assert.Single((await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence")).EnumerateArray()).GetProperty("id").GetGuid());
+            Assert.Equal(2, (await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence?includeWithdrawn=true")).GetArrayLength());
+            output.WriteLine($"Evidence: {runs + 11} requests.");
             await SweepCountsAsync(tech, locations["MAIN"], locations["MAIN-GEN"], tag);
         }
         finally

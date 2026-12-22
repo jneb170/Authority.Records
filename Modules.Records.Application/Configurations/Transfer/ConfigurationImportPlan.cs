@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
@@ -256,6 +257,10 @@ internal static partial class ConfigurationImportPlan
         if (definition.Scope == SettingScope.Audit)
             return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
                 "An audit setting, changed only by an audit manager; never imported.");
+        // An export never holds one either (roadmap 3.11, D4), and an import never writes a region's row (D17).
+        if (!SettingLayerRules.HeldByAgency(definition))
+            return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
+                $"{SettingWrites.RegionSettingRefusal(definition.Key)} It is never imported.");
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
@@ -306,6 +311,9 @@ internal static partial class ConfigurationImportPlan
             return null;
         // An audit setting is never exported either (roadmap 1.4, D20), and never reset by an import.
         if (definition.Scope == SettingScope.Audit)
+            return null;
+        // Nor is one the agency may not hold (roadmap 3.11, D4); its row, if there is one, is not read either.
+        if (!SettingLayerRules.HeldByAgency(definition))
             return null;
         // Never in an export, so its absence means nothing: kept, and not worth a row.
         if (definition.IdentifiesAgency)

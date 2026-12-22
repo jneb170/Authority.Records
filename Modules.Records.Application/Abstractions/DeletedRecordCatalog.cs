@@ -101,6 +101,8 @@ public static class DeletedRecordCatalog
             "A court order is withdrawn or closed, never deleted (roadmap 1.20 and 3.3): no request sets the flag, and a row that carried it would be seen by nobody."),
         new("VictimPseudonym", Kind.RemovedForEveryone, null, null, null,
             "A victim's pseudonym (1.19) is kept so every release names them the same way, never deleted; were one deleted, no one would see it."),
+        new("DigitalEvidenceReference", Kind.RemovedForEveryone, null, null, null,
+            "A reference to a recording another system holds (1.11, D22): withdrawn with a reason and kept, never deleted; were one deleted, no one would see it."),
         new("NibrsReportState", Kind.RemovedForEveryone, null, null, null,
             "What the state program holds of a report (1.2): kept, never deleted (a report the state deleted is a status of the row); were a row deleted, no one would see it. "
             + "It is not part of its source: it stays listed after the source is deleted, which is when the state must be asked to delete the report (the ruling of 2026-11-29)."),
@@ -117,6 +119,7 @@ public static class DeletedRecordCatalog
         new("NarrativeTemplate", Kind.NotARecord, null, null, null, "An agency's narrative template (2.4): switched off, never deleted; seen by its administrators."),
         new("PicklistSetting", Kind.NotARecord, null, null, null, "Picklist configuration."),
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
+        new("JurisdictionSetting", Kind.NotARecord, null, null, null, "A region's setting (3.11): deleting it restores the default for its agencies."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),
         new("AgencyModule", Kind.NotARecord, null, null, null, "An agency's module state."),
         new("PermissionConflict", Kind.NotARecord, null, null, null,

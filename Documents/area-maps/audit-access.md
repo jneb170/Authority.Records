@@ -18,7 +18,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
 | `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
-| `AuditSubject.cs` | 7-196 | `AuditSubjects` (15), `IAuditSubjectSource` (181), `IAuditSubjects` (187), `IAuditSubject` (193) | Record types; the request, response and item interfaces. |
+| `AuditSubject.cs` | 7-202 | `AuditSubjects` (15), `IAuditSubjectSource` (187), `IAuditSubjects` (193), `IAuditSubject` (199) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
 | `AuditIdentifierTokens.cs` | 25-187 | `Normalize` (78), `Format` (102) | Token shape; a token holds no digit. |
 
@@ -72,15 +72,15 @@ Under `Modules.Records.Application/`:
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 416-526 | `For` (416) | The only map from permissions to flags. Digest. |
-| `Common/Extensions/AgencyScopeExtensions.cs` | 690-729 | `ReadToDecide` (690) | And `WhereVisibleTo`. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 699-738 | `ReadToDecide` (699) | And `WhereVisibleTo`. Digest. |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 650-793 | `SaveChangesAsync` (650), `Collect` (773), `ApplyAsync` (786) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1428-1472 | `ApplyGlobalFilters` (1428) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 652-795 | `SaveChangesAsync` (652), `Collect` (775), `ApplyAsync` (788) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1430-1474 | `ApplyGlobalFilters` (1430) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 135-259 | `Collect` (135), `ApplyAsync` (259) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

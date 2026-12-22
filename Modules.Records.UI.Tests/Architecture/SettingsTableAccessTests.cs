@@ -48,6 +48,54 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
+    /// The files that may name the region's table (roadmap 3.11 PR 4a): the one reader, the one writer, and what declares it.
+    /// A region's value read on its own would pass over the agency's, and its lock and its state's floor with it.
+    /// </summary>
+    private static readonly Dictionary<string, string> RegionTableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Settings/AgencySettings.cs"] = "The reader.",
+        ["Modules.Records.Application/Configurations/Commands/RegionSettingRows.cs"] = "The writer: the region's commands and the start-up copy go through it.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/Configurations/JurisdictionSettingConfiguration.cs"] = "Maps the table.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
+    };
+
+    /// <summary>
+    /// The files that may name the region's old table, whose seven columns moved to rows (D12). Two commands write both until
+    /// PR 4b drops the columns (D14); the Maps key stays there, being a credential. Any other reader would see a value that is
+    /// no longer the one in use.
+    /// </summary>
+    private static readonly Dictionary<string, string> OldRegionTableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionHotkeys/UpdateJurisdictionHotkeysHandler.cs"] = "Writes both stores until PR 4b.",
+        ["Modules.Records.Application/Configurations/Commands/UpdateNameAutoLinking/UpdateNameAutoLinkingHandler.cs"] = "Writes both stores until PR 4b.",
+        ["Shared.Infrastructure/Persistence/RegionSettingsCopy.cs"] = "Start-up step: copies the seven values once.",
+
+        ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionGoogleMapsApiKey/UpdateJurisdictionGoogleMapsApiKeyHandler.cs"] = "The Maps key.",
+        ["Modules.Records.Application/Locations/Queries/GetLocationMapSettings/GetLocationMapSettingsQuery.cs"] = "The Maps key.",
+        ["Modules.Records.UI/Services/GoogleMapsConfigService.cs"] = "The Maps key.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
+        ["Modules.Records.Domain/Abstractions/IJurisdictionConfigurationRepository.cs"] = "Declares its repository, for the Maps key.",
+        ["Shared.Infrastructure/Jurisdiction/JurisdictionConfigurationRepository.cs"] = "Its repository, for the Maps key.",
+        ["Shared.Infrastructure/DependencyInjection.cs"] = "Registers its repository.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares and maps the table.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
+    };
+
+    /// <summary>
+    /// The files that may read an experience setting (D19): only what shows a person their own screens. A validator, a
+    /// permission check or a record's handler here would make a rule depend on who asks.
+    /// </summary>
+    private static readonly Dictionary<string, string> ExperienceReaders = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
+        ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
+    };
+
+    /// <summary>
     /// The files that may ask for the agency's own row, by <see cref="AgencySettings.StoredValue"/> or in the list of them
     /// (<see cref="AgencySettings.StoredRows"/>). A reader that acts on a value asks
     /// <see cref="AgencySettings.Effective(string)"/>, which the region's value joins.
@@ -71,6 +119,18 @@ public sealed partial class SettingsTableAccessTests
         AssertOnly(TableFiles, SettingsTable(),
             "read a setting through AgencySettings (ReadAsync, or ReadEveryAgencyAsync and ReadAgenciesAsync for many agencies), " +
             "which resolves it through the layers");
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_regions_table() =>
+        AssertOnly(RegionTableFiles, RegionTable(), "read the value in use through AgencySettings or MySettings, and write a region's through RegionSettingRows");
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_regions_old_table() =>
+        AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: the old columns are only written, for the previous image");
+
+    [Fact]
+    public void Only_the_listed_files_read_an_experience_setting() =>
+        AssertOnly(ExperienceReaders, ExperienceReader(), "read a rule through AgencySettings, which is the same for everyone in the agency");
 
     [Fact]
     public void Only_the_listed_files_ask_for_the_stored_row() =>
@@ -164,6 +224,15 @@ public sealed partial class SettingsTableAccessTests
     /// </summary>
     [GeneratedRegex(@"\bAgencyConfigurations\b|<\s*(global::)?([\w.]+\.)?AgencyConfiguration\s*>")]
     private static partial Regex SettingsTable();
+
+    [GeneratedRegex(@"\bJurisdictionSettings\b|<\s*(global::)?([\w.]+\.)?JurisdictionSetting\s*>")]
+    private static partial Regex RegionTable();
+
+    [GeneratedRegex(@"\bJurisdictionConfigurations\b|\bIJurisdictionConfigurationRepository\b|<\s*(global::)?([\w.]+\.)?JurisdictionConfiguration\s*>")]
+    private static partial Regex OldRegionTable();
+
+    [GeneratedRegex(@"\bMySettings\b")]
+    private static partial Regex ExperienceReader();
 
     [GeneratedRegex(@"\.(StoredValue|StoredRows)\b")]
     private static partial Regex StoredValueCall();

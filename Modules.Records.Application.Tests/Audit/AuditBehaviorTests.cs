@@ -639,6 +639,7 @@ public sealed class AuditBehaviorTests
         Assert.Equal("issued output", RequestExceptionClassifier.NotFoundRecordType("Issued output not found."));
         Assert.Equal("evidence location", RequestExceptionClassifier.NotFoundRecordType("Evidence location record not found."));
         Assert.Equal("evidence inventory", RequestExceptionClassifier.NotFoundRecordType("Evidence inventory record not found."));
+        Assert.Equal("digital evidence reference", RequestExceptionClassifier.NotFoundRecordType("Digital evidence reference not found."));
         Assert.Equal("picklist item", RequestExceptionClassifier.NotFoundRecordType("Picklist item not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }

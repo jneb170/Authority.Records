@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Tests.Infrastructure;
 using Modules.Records.Domain.Common;
 
@@ -8,7 +9,8 @@ namespace Modules.Records.Application.Tests.Configurations;
 /// <summary>
 /// Roadmap 3.11 PR 1: every setting declares its layers, its purpose and, where law or the CJIS Security Policy bounds it,
 /// which way is stricter (D3, D4, D5, D8, D18); the rule reader resolves through the layers and says where each value came
-/// from (D6, D29), and with nothing above the agency its answer is today's to the character.
+/// from (D6, D29), and with nothing above the agency its answer is today's to the character. PR 4a puts the region's value
+/// between the agency's and the state's (D6, D7, D9), with seven settings that take one.
 /// </summary>
 public sealed class SettingLayerRulesTests
 {
@@ -25,16 +27,36 @@ public sealed class SettingLayerRulesTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    /// <summary>
+    /// D12: the seven values the region has always held, and nothing else, take its layer; every other setting is the
+    /// agency's alone. A setting added to this list changes who may decide it, so it is added here on purpose.
+    /// </summary>
     [Fact]
-    public void Every_setting_is_the_agencys_alone_until_the_readers_are_moved()
+    public void Only_the_listed_settings_may_be_held_above_or_below_the_agency()
     {
-        // D10: no setting takes the region layer while any reader of it queries the table itself (PRs 2 and 3), and the
-        // role and user layers have no table before PRs 8 and 10. PR 4a changes this test with the seven region values.
-        Assert.All(SettingsCatalog.All, d =>
+        const SettingLayers shortcut = SettingLayers.Region | SettingLayers.Agency | SettingLayers.User;
+        var expected = new Dictionary<string, (SettingLayers, SettingPurpose)>
         {
-            Assert.Equal(SettingLayers.Agency, d.Layers);
-            Assert.Equal(SettingPurpose.Rule, d.Purpose);
-        });
+            [ConfigurationKeys.HotkeyNew] = (shortcut, SettingPurpose.Experience),
+            [ConfigurationKeys.HotkeyModify] = (shortcut, SettingPurpose.Experience),
+            [ConfigurationKeys.HotkeySave] = (shortcut, SettingPurpose.Experience),
+            [ConfigurationKeys.HotkeyRelease] = (shortcut, SettingPurpose.Experience),
+            // One name index for the region, so no agency of it may link names another way.
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
+            [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            [ConfigurationKeys.MustCloseAllCitations] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+        };
+
+        Assert.Equal(
+            expected.OrderBy(p => p.Key, StringComparer.Ordinal),
+            SettingsCatalog.All.Where(d => d.Layers != SettingLayers.Agency || d.Purpose != SettingPurpose.Rule)
+                .ToDictionary(d => d.Key, d => (d.Layers, d.Purpose)).OrderBy(p => p.Key, StringComparer.Ordinal));
+
+        // D15: who may change a value is what it was until PR 5, so none of the seven is an agency's to set yet.
+        Assert.Equal(
+            expected.Keys.Order(StringComparer.Ordinal),
+            SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
+        Assert.All(SettingLayerRules.AgencyLayerNotOpenYet, key => Assert.True(SettingsCatalog.Get(key).Layers.HasFlag(SettingLayers.Agency), key));
     }
 
     [Fact]
@@ -128,8 +150,22 @@ public sealed class SettingLayerRulesTests
         }
 
         // A plain rule an agency would share with its region, and one whose agency check reads only the state.
-        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CitationMinimumDaysToAppearance })
+        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.PseudonymOnScreens })
             Assert.Empty(SettingLayerRules.Problems(SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency }));
+    }
+
+    /// <summary>
+    /// D8: a region may only tighten a bounded setting. The reader does not compare the two values yet, so until PR 5 builds
+    /// that limit no bounded setting may take the region layer: a region's looser value would be the agency's.
+    /// </summary>
+    [Fact]
+    public void No_bounded_setting_takes_the_region_layer_before_its_limit_is_built()
+    {
+        var bounded = SettingsCatalog.All.Where(d => d.StricterIs is not null).ToList();
+        Assert.Contains(bounded, d => d.Key == ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.All(bounded, d => Assert.Contains(
+            SettingLayerRules.Problems(d with { Layers = SettingLayers.Region | SettingLayers.Agency }),
+            p => p.Contains("(D8)", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -192,10 +228,10 @@ public sealed class SettingLayerRulesTests
                     if (stored is not null)
                         rows.Add(new StoredSetting(d.Key, stored, null));
                     var settings = AgencySettings.From(rows);
-                    var expected = d.Resolve(stored, settings.State);
+                    // A row under a key that is not the agency's to hold is not its value: the answer is the unset one.
+                    var held = SettingLayerRules.HeldByAgency(d) ? stored : null;
+                    var expected = d.Resolve(held, settings.State);
 
-                    // In PR 1 the chain is the agency's row over the default, so these hold the reader to Resolve until
-                    // PR 4a puts the region between them.
                     Assert.True(expected == settings.Effective(d.Key), $"{d.Key} \"{stored}\" in {stateCode}: Effective");
                     var context = Context(settings.State);
                     var inUse = settings.InUse(d.Key, context);
@@ -204,7 +240,7 @@ public sealed class SettingLayerRulesTests
                     // The source: unset is never the agency's; a value every rule accepts always is (pinned to the default
                     // included); a refused value the default replaces is not.
                     var why = $"{d.Key} \"{stored}\" in {stateCode}: Source {inUse.Source}";
-                    if (stored is null)
+                    if (held is null)
                         Assert.True(inUse.Source != SettingSource.Agency, why);
                     else if (d.Validate(stored, context) is null)
                         Assert.True(inUse.Source == SettingSource.Agency, why);
@@ -294,7 +330,124 @@ public sealed class SettingLayerRulesTests
         Assert.Equal("Home", settings.Effective(experience with { Purpose = SettingPurpose.Rule }));
     }
 
+    // ---- The region's value (D6, D7, D9) --------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The chain on a setting a region may share with its agencies (a stalled-case reminder in days, product default 30):
+    /// the agency's own value, unless the region locked its; else the region's; else the default.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, false, "30", SettingSource.Default)]
+    [InlineData("14", null, false, "14", SettingSource.Agency)]
+    [InlineData(null, "21", false, "21", SettingSource.Region)]
+    [InlineData("14", "21", false, "14", SettingSource.Agency)]
+    [InlineData("21", "21", false, "21", SettingSource.Agency)]
+    [InlineData("14", "21", true, "21", SettingSource.Region)]
+    [InlineData(null, "21", true, "21", SettingSource.Region)]
+    // An agency row nobody can read is no value, so the region's applies, not the product's.
+    [InlineData("soon", "21", false, "21", SettingSource.Region)]
+    // A region value nobody can read is no value either, and its lock goes with it.
+    [InlineData("14", "soon", true, "14", SettingSource.Agency)]
+    [InlineData(null, "soon", true, "30", SettingSource.Default)]
+    public void The_regions_value_sits_between_the_agencys_and_the_default(
+        string? agency, string? region, bool locked, string expected, SettingSource source)
+    {
+        var d = Regional(ConfigurationKeys.CaseStalledAfterDays);
+        var settings = Settings(UsStates.Texas, d, agency, region, locked);
+
+        Assert.Equal(expected, settings.Effective(d));
+        Assert.Equal(new SettingInUse(expected, source), settings.InUse(d, Context(settings.State)));
+    }
+
+    /// <summary>
+    /// D9: a region that spans states sets one value, and each agency's own state judges it. Texas has an agency show a
+    /// victim's pseudonym on all its own records, so a region's Off is not a Texas agency's, and neither is its lock; an
+    /// agency outside Texas has the region's Off.
+    /// </summary>
+    [Fact]
+    public void A_regions_value_an_agencys_state_refuses_is_skipped_for_that_agency_with_its_lock()
+    {
+        const string On = PseudonymScreens.On, Off = PseudonymScreens.Off;
+        var d = Regional(ConfigurationKeys.PseudonymOnScreens);
+        SettingInUse InUse(string state, string? agency, string region, bool locked)
+        {
+            var settings = Settings(state, d, agency, region, locked);
+            Assert.Equal(settings.InUse(d, Context(settings.State)).Value, settings.Effective(d));
+            return settings.InUse(d, Context(settings.State));
+        }
+
+        Assert.Equal(new SettingInUse(On, SettingSource.State), InUse(UsStates.Texas, null, Off, locked: false));
+        Assert.Equal(new SettingInUse(On, SettingSource.State), InUse(UsStates.Texas, null, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Agency), InUse(UsStates.Texas, On, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Region), InUse(UsStates.Texas, On, On, locked: true));
+
+        Assert.Equal(new SettingInUse(Off, SettingSource.Region), InUse("NM", null, Off, locked: false));
+        Assert.Equal(new SettingInUse(Off, SettingSource.Region), InUse("NM", On, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Agency), InUse("NM", On, Off, locked: false));
+    }
+
+    /// <summary>With no region row the answer is today's, whatever the setting and the stored value (acceptance criterion 1).</summary>
+    [Fact]
+    public void A_region_with_no_value_of_a_setting_changes_nothing()
+    {
+        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.PseudonymOnScreens, ConfigurationKeys.CitationFineAlternativesNotice })
+        {
+            var d = Regional(key);
+            foreach (var state in new[] { UsStates.Texas, "OK" })
+            {
+                foreach (var stored in StoredValues(d, new StateProfile(state)))
+                {
+                    var with = Settings(state, d, stored, region: null, locked: false);
+                    var without = AgencySettings.From(with.StoredRows);
+                    Assert.Equal(without.InUse(SettingsCatalog.Get(key), Context(without.State)), with.InUse(d, Context(with.State)));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_region_row_under_a_key_that_is_not_the_regions_is_never_read()
+    {
+        var settings = AgencySettings.From([], [new RegionSetting(ConfigurationKeys.CaseStalledAfterDays, "7", Locked: true)]);
+
+        Assert.Equal("30", settings.Effective(ConfigurationKeys.CaseStalledAfterDays));
+        Assert.Equal(SettingSource.Default, settings.InUse(ConfigurationKeys.CaseStalledAfterDays, Context(settings.State)).Source);
+    }
+
+    /// <summary>
+    /// D15: until PR 5 the close rules are the region's alone, as they have been. A row an agency holds under one all the
+    /// same (a hand edit of the table, or a file from a newer version) neither loosens nor tightens anything.
+    /// </summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.MustCloseAllArrests)]
+    [InlineData(ConfigurationKeys.MustCloseAllCitations)]
+    [InlineData(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier)]
+    public void An_agencys_row_under_a_region_value_is_not_read(string key)
+    {
+        Assert.Equal("On", AgencySettings.From([new StoredSetting(key, "Off", null)], [new RegionSetting(key, "On")]).Effective(key));
+        var none = AgencySettings.From([new StoredSetting(key, "On", null)]);
+        Assert.Equal("Off", none.Effective(key));
+        Assert.Null(none.StoredValue(key));
+        Assert.Equal(SettingSource.Default, none.InUse(key, Context(none.State)).Source);
+    }
+
     // ---- Helpers ------------------------------------------------------------------------------------------------------
+
+    /// <summary>A catalog setting that is the agency's alone, as it will read once its region may hold it too (PR 5 on).</summary>
+    private static SettingDefinition Regional(string key)
+    {
+        var d = SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency };
+        Assert.Empty(SettingLayerRules.Problems(d));
+        return d;
+    }
+
+    private static AgencySettings Settings(string state, SettingDefinition d, string? agency, string? region, bool locked)
+    {
+        var rows = new List<StoredSetting> { new(ConfigurationKeys.AgencyState, state, null) };
+        if (agency is not null)
+            rows.Add(new StoredSetting(d.Key, agency, null));
+        return AgencySettings.From(rows, region is null ? null : [new RegionSetting(d.Key, region, locked)]);
+    }
 
     private static SettingDefinition Bounded(Stricter direction) =>
         SettingsCatalog.Get(ConfigurationKeys.SessionIdleLockMinutes) with { StricterIs = direction };

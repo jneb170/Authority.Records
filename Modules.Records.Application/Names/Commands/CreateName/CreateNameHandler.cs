@@ -4,6 +4,7 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Matching;
@@ -277,12 +278,8 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         if (fbiKey.Length == 0)
             return null;
 
-        var enabled = await _dbContext.JurisdictionConfigurations
-            .AsNoTracking()
-            .Where(c => c.JurisdictionId == jurisdictionId)
-            .Select(c => c.AutoLinkNamesOnDefinitiveIdentifier)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (!enabled)
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        if (settings.Effective(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier) != AttachmentSettingValues.On)
             return null;
 
         var candidateIds = await _dbContext.NameMatchKeyReadModels

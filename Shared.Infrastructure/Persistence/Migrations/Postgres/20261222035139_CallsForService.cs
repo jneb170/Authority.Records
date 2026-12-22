@@ -195,11 +195,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_CallsForService_ConnectionId_CallNumber",
-                table: "CallsForService",
-                columns: new[] { "ConnectionId", "CallNumber" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_CallsForService_ConnectionId_CallReceivedUtc",
                 table: "CallsForService",
                 columns: new[] { "ConnectionId", "CallReceivedUtc" });
