@@ -25,7 +25,7 @@ public sealed record GetEvidenceDispositionQuery(Guid RequestId) : IRequest<Evid
 /// <summary>One page of the disposition requests the caller may see, newest first unless asked otherwise.</summary>
 /// <param name="ItemId">Those that item is or was on; none for an item the caller may not see.</param>
 /// <param name="AwaitingMySignOff">
-/// Those still waiting, to let something go, with an item whose case officer the caller is and that needs that sign-off. An item they may only
+/// Those still open, to let something go, with an item whose case officer the caller is and that needs that sign-off. An item they may only
 /// sign for in place of an officer who left is not among them (<see cref="EvidenceDispositionItemDto.CallerMaySignAsCaseOfficer"/>).
 /// </param>
 [RequiresPermission(Permissions.EvidenceRead)]
@@ -124,8 +124,8 @@ public sealed record EvidenceDispositionTermsDto(
 /// It still needs the case officer's sign-off, and the caller may give it: as its case officer, or as a supervisor in place of one who left.
 /// </param>
 /// <param name="CallerMayDecide">
-/// The caller may approve or deny it: nobody has approved it on these terms, and they see all of the request, hold the permission and had no
-/// part in the item.
+/// The caller may approve or deny it: it has no approval that counts, and they see all of the request, hold the permission and had no part in
+/// the item.
 /// </param>
 /// <param name="EarlierDenials">The denials of the item on other requests, newest first.</param>
 public sealed record EvidenceDispositionItemDto(
@@ -149,8 +149,8 @@ public sealed record EvidenceDispositionItemDto(
 
 /// <summary>A sign-off of an item.</summary>
 /// <param name="Stands">
-/// It still counts. A change of the terms or of the item's class sets it aside, and a hold that began since sets aside a prosecutor's that the
-/// hold asks for: it is then given again.
+/// It still counts. Changed terms set it aside, and so does what happened to the item since: a hold that began, though it ended again, another
+/// class or custody reason, or that it was found after it was missing. It is then given again.
 /// </param>
 /// <param name="ForOfficerWhoLeft">A supervisor gave it because the case officer had left the agency.</param>
 public sealed record EvidenceDispositionSignOffDto(
@@ -168,7 +168,7 @@ public sealed record EvidenceDispositionSignOffDto(
 
 /// <summary>A decision on an item.</summary>
 /// <param name="RequestNumber">The number of the request it was made on.</param>
-/// <param name="Stands">It still counts; a change of the terms or of the item's class sets an approval aside.</param>
+/// <param name="Stands">It still counts; an approval is set aside as a sign-off is (<see cref="EvidenceDispositionSignOffDto"/>).</param>
 public sealed record EvidenceDispositionDecisionDto(
     Guid RequestId,
     long RequestNumber,
@@ -237,10 +237,10 @@ public sealed class GetEvidenceDispositionHandler(
                 missing.GetValueOrDefault(item.Id) ?? [],
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code]).Distinct().ToList(),
                 isOpen && access.OwnCases.ContainsKey(item.Id),
-                NeedsCaseOfficer(item) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
-                isOpen && approves && !access.PartUnseen && disposition.StandingDecision(item.Id) is null && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
+                NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
+                isOpen && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id]) && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(
-                    s.Kind, s.TermsVersion, disposition.Stands(s, verdict?.ProsecutorAnswersHold == true), s.ForOfficerWhoLeft,
+                    s.Kind, s.TermsVersion, disposition.Stands(s), s.ForOfficerWhoLeft,
                     seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null,
                     s.RecordedByUserId, s.RecordedByName, s.RecordedAtUtc)).ToList(),
                 disposition.Decisions.Where(d => d.EvidenceItemId == item.Id).OrderBy(d => d.DecidedAtUtc).Select(d => new EvidenceDispositionDecisionDto(
@@ -304,7 +304,7 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
                 && (visible.Any(v => v.Id == itemId) || (i.State == EvidenceDispositionItemState.Open && ownItems.Contains(itemId)))));
         if (request.AwaitingMySignOff)
         {
-            var awaiting = await AwaitingAsync(agencyId, ownCases, cancellationToken);
+            var awaiting = await AwaitingAsync(agencyId, tenant.GetUserId(), ownCases, cancellationToken);
             query = query.Where(r => awaiting.Contains(r.Id));
         }
 
@@ -325,13 +325,14 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
 
     /// <summary>
     /// The requests that wait for the caller's sign-off on an item of <paramref name="ownCases"/>, by the rules
-    /// <see cref="GetEvidenceDispositionHandler"/> shows it by: many an item needs none, by its kind, its past or the agency's setting.
+    /// <see cref="GetEvidenceDispositionHandler"/> shows it by: many an item needs none, by its kind, its past or the agency's setting. An
+    /// approved request counts too, as the rules may ask for one since.
     /// </summary>
-    private async Task<List<Guid>> AwaitingAsync(Guid agencyId, ILookup<Guid, Guid> ownCases, CancellationToken cancellationToken)
+    private async Task<List<Guid>> AwaitingAsync(Guid agencyId, Guid userId, ILookup<Guid, Guid> ownCases, CancellationToken cancellationToken)
     {
         var requestIds = ownCases.Select(r => r.Key).ToList();
         var requests = await db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
-            .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id) && r.Status == EvidenceDispositionStatus.Requested)
+            .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id))
             .ToListAsync(cancellationToken);
         if (requests.Count == 0)
             return [];
@@ -344,7 +345,7 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         return requests
-            .Where(r => ownCases[r.Id].Any(itemId => r.StandingDecision(itemId) is null
+            .Where(r => ownCases[r.Id].Any(itemId => !r.HasApproved(itemId, userId)
                 && r.MissingSignOffs(itemId, checks.Verdict(itemId, r.Kind, EvidenceDispositionAccess.TermsAsShown(r, db.Access))).Contains(EvidenceSignOffKind.CaseOfficer)))
             .Select(r => r.Id)
             .ToList();

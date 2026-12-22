@@ -148,11 +148,6 @@ public sealed class EvidenceDispositionRulesTests
             Assert.Empty(Verdict(EvidenceDispositionKind.TransferPermanently, party).SignOffs);
         foreach (var party in new[] { "OtherAgency", "CountyCourt" })
             Assert.Equal([EvidenceSignOffKind.Prosecutor], Verdict(EvidenceDispositionKind.TransferPermanently, party).SignOffs);
-        // And one that answers the hold, not one given before it began.
-        Assert.True(Verdict(EvidenceDispositionKind.ReturnToOwner).ProsecutorAnswersHold);
-        Assert.True(Verdict(EvidenceDispositionKind.TransferPermanently, "OtherAgency").ProsecutorAnswersHold);
-        Assert.False(Verdict(EvidenceDispositionKind.TransferPermanently, EvidenceParties.Court).ProsecutorAnswersHold);
-        Assert.False(EvidenceDispositionRules.Check(EvidenceDispositionKind.ReturnToOwner, Plain, Item).ProsecutorAnswersHold);
         foreach (var kind in new[] { EvidenceDispositionKind.KeptByParty, EvidenceDispositionKind.WriteOff, EvidenceDispositionKind.Retain })
             Assert.Equal((0, 0), (Verdict(kind).Problems.Count, Verdict(kind).SignOffs.Count));
     }

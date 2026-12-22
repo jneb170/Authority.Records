@@ -190,13 +190,10 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
     public Guid AddedByUserId { get; private set; }
 
     /// <summary>
-    /// When a hold over it last began while it was open here, or null. Kept because a hold the records give has no time of its own; a save that
-    /// starts one writes it (<c>EvidenceDispositionMarks</c>), and it may name one that reached the item and holds it no longer.
+    /// When what was signed off and approved about it here was last set aside by what happened to it (<see cref="EvidenceDispositionRequest.SetAside"/>),
+    /// or null. Kept because a hold the records give has no time of its own.
     /// </summary>
-    public DateTime? HoldStartedAtUtc { get; private set; }
-
-    /// <summary>When its class or the reason it is held for last changed while it was open here, or null.</summary>
-    public DateTime? ReclassifiedAtUtc { get; private set; }
+    public DateTime? SetAsideAtUtc { get; private set; }
 
     public EvidenceDispositionItemState State { get; private set; }
     public DateTime? EndedAtUtc { get; private set; }
@@ -216,12 +213,11 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
         AddedByUserId = by.UserId,
     };
 
-    internal void Mark(DateTime? holdStartedAtUtc, DateTime? reclassifiedAtUtc)
+    internal void SetAside(DateTime nowUtc)
     {
         if (State != EvidenceDispositionItemState.Open)
             throw new InvalidOperationException("An item that left a request is kept as it was.");
-        HoldStartedAtUtc = holdStartedAtUtc ?? HoldStartedAtUtc;
-        ReclassifiedAtUtc = reclassifiedAtUtc ?? ReclassifiedAtUtc;
+        SetAsideAtUtc = nowUtc;
     }
 
     internal void End(EvidenceDispositionItemState state, EvidencePerson by, DateTime nowUtc)
@@ -237,7 +233,7 @@ public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
 
 /// <summary>
 /// A sign-off of one item (roadmap 1.11, D14 and D15): the case officer's own, or the prosecutor's as someone recorded it from their
-/// document. Inserted once and never changed (D6). Whether it stands is <see cref="EvidenceDispositionRequest.Stands(EvidenceDispositionSignOff, bool)"/>'s:
+/// document. Inserted once and never changed (D6). Whether it stands is <see cref="EvidenceDispositionRequest.Stands(EvidenceDispositionSignOff)"/>'s:
 /// one set aside is given again, as another row.
 /// </summary>
 public sealed class EvidenceDispositionSignOff : IMultiTenant, IAgencyOwned

@@ -127,10 +127,16 @@ public sealed partial class PostgresEvidenceHoldTests
     }
 
     [PostgresFact]
-    public async Task A_hold_that_starts_is_noted_on_the_items_open_request_and_a_sign_off_at_the_same_moment_conflicts()
+    public async Task A_hold_that_starts_sets_the_items_sign_offs_aside_and_one_at_the_same_moment_conflicts()
     {
         var itemId = (await TakenInAsync()).Item;
         var asked = await AskAsync(itemId);
+        var prosecutor = new EvidenceProsecutorSignOff("A. Reyes", "County Attorney", Today, "Letter 26-114");
+        await using (var first = Context())
+        {
+            (await ReadAsync(first, asked.Id)).RecordProsecutorSignOff(1, [itemId], prosecutor, Approver, Now, DateOnly.FromDateTime);
+            await first.SaveChangesAsync();
+        }
         await using var signing = Context();
         (await ReadAsync(signing, asked.Id)).SignOffAsCaseOfficer(1, new Dictionary<Guid, bool> { [itemId] = false }, Commander, Now);
         await PlaceAsync(itemId);
@@ -138,12 +144,11 @@ public sealed partial class PostgresEvidenceHoldTests
 
         await using var db = Context();
         var request = await ReadAsync(db, asked.Id);
-        Assert.True(request.Items.Single() is { HoldStartedAtUtc: not null, ReclassifiedAtUtc: null, State: EvidenceDispositionItemState.Open });
-        Assert.Empty(request.SignOffs);
-        // Signed twice on one version of the terms, once the first was set aside: both are kept.
-        var prosecutor = new EvidenceProsecutorSignOff("A. Reyes", "County Attorney", Today, "Letter 26-114");
-        request.RecordProsecutorSignOff(1, [itemId], prosecutor, Approver, Now, Today);
-        request.RecordProsecutorSignOff(1, [itemId], prosecutor, Approver, DateTime.UtcNow, Today);
+        Assert.True(request.Items.Single() is { SetAsideAtUtc: not null, State: EvidenceDispositionItemState.Open });
+        Assert.False(request.Stands(Assert.Single(request.SignOffs)));
+        // Signed again on the same version of the terms: both are kept.
+        var since = request.Items.Single().SetAsideAtUtc!.Value.AddHours(1);
+        request.RecordProsecutorSignOff(1, [itemId], prosecutor with { SignedOn = DateOnly.FromDateTime(since) }, Approver, since, DateOnly.FromDateTime);
         await db.SaveChangesAsync();
         Assert.Equal(["2"], _database!.Query("SELECT COUNT(*)::text FROM \"EvidenceSignOffs\""));
     }

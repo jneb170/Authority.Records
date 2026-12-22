@@ -6062,13 +6062,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("EvidenceItemId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime?>("HoldStartedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime?>("ReclassifiedAtUtc")
+                    b.Property<DateTime?>("SetAsideAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("State")

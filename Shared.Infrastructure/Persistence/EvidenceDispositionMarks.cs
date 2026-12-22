@@ -1,12 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Roadmap 1.11, D14: a save that starts a hold on an item, or changes its class or the reason it is held for, says so on the open disposition
-/// request the item is on, in the same save. What was signed off or approved before then no longer counts where it was about something else
-/// (<see cref="EvidenceDispositionRequest.Mark"/>).
+/// Roadmap 1.11, D14: a save that starts a hold on an item, gives it another class or custody reason, or finds it after it was missing, sets
+/// aside what was signed off and approved about it on the open disposition request it is on, in the same save
+/// (<see cref="EvidenceDispositionRequest.SetAside"/>).
 /// </summary>
 /// <remarks>
 /// Here and not in each handler, for the reason <see cref="EvidenceHoldTokens"/> gives. The request's row version is written too: a sign-off
@@ -18,12 +20,13 @@ internal static class EvidenceDispositionMarks
     /// <param name="held">The items a hold starts on in this save (<see cref="EvidenceHoldTokens"/>).</param>
     public static async Task ApplyAsync(AppDbContext db, IReadOnlySet<Guid> held, CancellationToken cancellationToken)
     {
-        var reclassified = db.ChangeTracker.Entries<EvidenceItem>()
+        var changed = db.ChangeTracker.Entries<EvidenceItem>()
             .Where(e => e.State == EntityState.Modified
-                && (Changed(e.Property(i => i.RetentionClass)) || Changed(e.Property(i => i.CustodyReason))))
+                && (Changed(e.Property(i => i.RetentionClass)) || Changed(e.Property(i => i.CustodyReason))
+                    || (e.Property(i => i.Status).OriginalValue == EvidenceStatus.Missing && e.Entity.Status != EvidenceStatus.Missing)))
             .Select(e => e.Entity.Id)
             .ToHashSet();
-        var ids = held.Union(reclassified).ToList();
+        var ids = held.Union(changed).ToList();
         if (ids.Count == 0)
             return;
 
@@ -43,11 +46,14 @@ internal static class EvidenceDispositionMarks
         foreach (var row in rows)
         {
             var request = requests[row.EvidenceDispositionRequestId];
-            request.Mark(row, held.Contains(row.EvidenceItemId) ? now : null, reclassified.Contains(row.EvidenceItemId) ? now : null);
+            // Keeping an item is what a hold asks for.
+            if (request.Kind == EvidenceDispositionKind.Retain && !changed.Contains(row.EvidenceItemId))
+                continue;
+            request.SetAside(row, now);
             db.TouchConcurrencyToken(request);
         }
     }
 
-    private static bool Changed<T>(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyEntry<EvidenceItem, T> property) =>
+    private static bool Changed<T>(PropertyEntry<EvidenceItem, T> property) =>
         !EqualityComparer<T>.Default.Equals(property.OriginalValue, property.CurrentValue);
 }

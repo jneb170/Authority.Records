@@ -83,7 +83,8 @@ public sealed record SignOffAsCaseOfficerCommand(Guid RequestId, int TermsVersio
 }
 
 /// <summary>
-/// Records that the prosecutor signed items off, by the document they sent (D15): never by someone who asked for the items' disposition.
+/// Records that the prosecutor signed items off, by the document they sent (D15): never by someone who asked for the items' disposition or
+/// approved it, nor by a document older than what set an item's sign-offs aside.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change)]
@@ -481,15 +482,17 @@ public sealed class RecordProsecutorSignOffHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow);
-        if (request.Prosecutor.Problem(today) is { } problem)
+        DateOnly DateOf(DateTime atUtc) => EvidenceItemRules.AgencyDate(timeZones, agencyId, atUtc);
+        if (request.Prosecutor.Problem(DateOf(DateTime.UtcNow)) is { } problem)
             throw new ValidationException([new FluentValidation.Results.ValidationFailure($"{nameof(request.Prosecutor)}.{problem.Field}", problem.Message)]);
         var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
+        foreach (var item in items.Where(i => access.Request.IsOldDocument(i.Id, request.Prosecutor, DateOf)))
+            refusals.Refuse(item, [new EvidenceDispositionProblem(EvidenceDispositionCodes.OldDocument, EvidenceDispositionRequest.OldDocumentMessage)]);
         refusals.ThrowIfRefused(items);
-        access.Request.RecordProsecutorSignOff(request.TermsVersion, items.Select(i => i.Id).ToList(), request.Prosecutor, actor, DateTime.UtcNow, today);
+        access.Request.RecordProsecutorSignOff(request.TermsVersion, items.Select(i => i.Id).ToList(), request.Prosecutor, actor, DateTime.UtcNow, DateOf);
         await db.SaveChangesAsync(cancellationToken);
         return EvidenceDispositionActed.Of(access.Request);
     }

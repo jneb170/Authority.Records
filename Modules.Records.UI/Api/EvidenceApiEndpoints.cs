@@ -251,7 +251,7 @@ public static class EvidenceApiEndpoints
         dispositions.MapGet("/", ([AsParameters] EvidenceDispositionListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
             .WithSummary("One page of the requests to dispose of evidence")
             .WithDescription("Needs evidence.read; it lists the requests with an item you may see, and those with an item whose case officer you are. Every filter is optional: status, kind, "
-                + "itemId (those the item is or was on) and awaitingMySignOff (those waiting for your sign-off as the case officer; not those you may only sign for in place of an officer who left). sort is requested (the default, newest first) or number. "
+                + "itemId (those the item is or was on) and awaitingMySignOff (those still open with an item that needs your sign-off as the case officer, an approved one too where the rules have come to ask for it; not those you may only sign for in place of an officer who left). sort is requested (the default, newest first) or number. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. itemCount counts the items still on it that you may see.");
         dispositions.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceDispositionQuery(id), ct) is { } disposition ? Results.Ok(disposition) : ApiProblems.NotFound("evidence disposition"))
@@ -259,7 +259,7 @@ public static class EvidenceApiEndpoints
             .WithSummary("One request to dispose of evidence: its terms, its items, what each still needs, and its sign-offs and decisions")
             .WithDescription("Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on "
                 + "the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), and callerMayDecide that you may approve or deny it. "
-                + "stands on a sign-off or a decision says that it still counts: changed terms and a new class or custody reason of the item set it aside, and so does a hold that began since, for a prosecutor's sign-off that hold asks for. "
+                + "stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class or custody reason, or that it was found after it was missing. It is then given again. "
                 + "partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and "
                 + "prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.");
         dispositions.MapPost("/", async (RequestEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
@@ -289,7 +289,8 @@ public static class EvidenceApiEndpoints
             .WithSummary("Sign items off as their case officer, or record the prosecutor's sign-off")
             .WithDescription("kind CaseOfficer needs evidence.read, and you to be the primary investigator of the item's case, else the officer who answers for its report; where they have all left the agency, a "
                 + "holder of case.supervise over the report signs (422 evidence.sign-off.not-case-officer). kind Prosecutor needs evidence.custody, and takes prosecutorName, prosecutorOffice, signedOn and "
-                + "documentReference, all required; whoever asked for an item's disposition does not record it (422 evidence.separation-of-duties). One set aside is given again; one that still counts is 422 evidence.disposition.signed-off. " + version);
+                + "documentReference, all required; whoever asked for an item's disposition does not record it (422 evidence.separation-of-duties). Neither kind is given by whoever approved the item (the same code). One set aside is given again, "
+                + "by a prosecutor's document no older than the day that set it aside (422 with refusals, evidence.disposition.old-document); one that still counts is 422 evidence.disposition.signed-off. " + version);
         dispositions.MapPost("/{id:guid}/decisions", (Guid id, DecideEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new DecideEvidenceDispositionCommand(id, body.TermsVersion, Required(body.Approve, "approve"), body.ItemIds ?? [], body.Note), ct))
             .WithSummary("Approve or deny items of a request")

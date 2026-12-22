@@ -35,6 +35,9 @@ public static class EvidenceDispositionCodes
     /// <summary>The day a kept item was to be looked at again came before the request was approved.</summary>
     public const string ReviewDay = "evidence.disposition.review-day";
 
+    /// <summary>The prosecutor's document is older than what set the item's sign-offs aside.</summary>
+    public const string OldDocument = "evidence.disposition.old-document";
+
     /// <summary>The terms changed since the caller read them: a 409, to read the request again.</summary>
     public const string TermsChanged = "evidence.disposition.terms-changed";
 }
@@ -65,11 +68,8 @@ public sealed record EvidenceDispositionFacts(
     DateOnly Today);
 
 /// <summary>What stands in a disposition's way for one item, and the sign-offs it needs before it may be approved.</summary>
-/// <param name="ProsecutorAnswersHold">
-/// A hold in force lets the item go only with the prosecutor's sign-off, so one recorded before the hold began does not answer it.
-/// </param>
 public sealed record EvidenceDispositionVerdict(
-    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs, bool ProsecutorAnswersHold = false);
+    IReadOnlyList<EvidenceDispositionProblem> Problems, IReadOnlySet<EvidenceSignOffKind> SignOffs);
 
 /// <summary>
 /// Whether one item may be disposed of in one way (roadmap 1.11, D11, D12, D14, D16 to D18), but for who decides it, which is
@@ -129,7 +129,7 @@ public static class EvidenceDispositionRules
         var orderDirects = byOrder && terms.OrderDirectsDisposition && kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner;
 
         var toCourtOrLaboratory = kind == EvidenceDispositionKind.TransferPermanently && EvidenceParties.IsCourtOrLaboratory(terms.PartyCode);
-        var (held, prosecutorAnswersHold) = (false, false);
+        var held = false;
         foreach (var hold in item.Holds)
         {
             switch (EvidenceHoldRules.Effect(hold.Reason, hold.IsDerived, kind))
@@ -140,10 +140,11 @@ public static class EvidenceDispositionRules
                     held |= !(byOrder && hold.CourtOrderId == terms.CourtOrderId);
                     break;
                 case EvidenceHoldEffect.WithProsecutorSignOff:
-                    prosecutorAnswersHold = true;
+                    signOffs.Add(EvidenceSignOffKind.Prosecutor);
                     break;
                 case EvidenceHoldEffect.ToCourtOrLaboratoryOrWithSignOff:
-                    prosecutorAnswersHold |= !toCourtOrLaboratory;
+                    if (!toCourtOrLaboratory)
+                        signOffs.Add(EvidenceSignOffKind.Prosecutor);
                     break;
                 default:
                     held = true;
@@ -152,8 +153,6 @@ public static class EvidenceDispositionRules
         }
         if (held)
             Refuse(EvidenceDispositionCodes.OnHold, "The item is on hold.");
-        if (prosecutorAnswersHold)
-            signOffs.Add(EvidenceSignOffKind.Prosecutor);
 
         if (WaitsForRetention(kind))
         {
@@ -176,7 +175,7 @@ public static class EvidenceDispositionRules
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn <= item.Today)
             Refuse(EvidenceDispositionCodes.ReviewDay, "The day to look at the item again has come. Give a later one.");
 
-        return new EvidenceDispositionVerdict(problems, signOffs, prosecutorAnswersHold);
+        return new EvidenceDispositionVerdict(problems, signOffs);
     }
 
     /// <summary>What is wrong with where the item is, or null: a disposition ends the custody of an item the agency can account for.</summary>
