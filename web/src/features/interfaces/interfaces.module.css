@@ -1,0 +1,393 @@
+/* The interface engine's screens (InterfacesScreen.tsx, CatalogScreen.tsx, ConnectionScreen.tsx and their dialogs).
+   Tokens only (web/src/theme/tokens.css). Violet (--color-test) is test mode's and nothing else's. */
+.note {
+  margin: 0 0 var(--space-3);
+  max-width: 48rem;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.below {
+  margin-top: var(--space-3);
+}
+
+.breadcrumb {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-200);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.primaryLink,
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primaryLink {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.primaryLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.secondaryLink {
+  border: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.secondaryLink:hover {
+  background: var(--color-surface-sunken);
+}
+
+/* A connection's status: a word, a shape, then a colour. Test and set-up are dashed, so neither ever looks like Live. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--status-radius);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.mark svg {
+  width: 0.75em;
+  height: 0.75em;
+  flex: none;
+}
+
+.live {
+  background: var(--status-closed-bg);
+  color: var(--status-closed-fg);
+}
+
+.paused {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+.retired {
+  background: var(--status-archived-bg);
+  color: var(--status-archived-fg);
+}
+
+.test {
+  border: var(--border-width) dashed var(--color-test);
+  background: var(--color-test-subtle);
+  color: var(--color-test);
+}
+
+.setup {
+  border: var(--border-width) dashed var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.direction {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.direction svg {
+  width: 1em;
+  height: 1lh;
+  flex: none;
+}
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Test mode: hatched, so it survives a grey print, with the words on plain ground. */
+.testBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: calc(var(--border-width) * 2) solid var(--color-test);
+  border-radius: var(--radius-md);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-test-subtle) 0 var(--space-2),
+    var(--color-surface) var(--space-2) var(--space-4)
+  );
+}
+
+.testChip {
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--color-test);
+  color: var(--color-on-test);
+  font-size: var(--font-size-200);
+  font-weight: 700;
+}
+
+.testText {
+  padding: 0 var(--space-2);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.needs,
+.mine {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mine li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* The catalog. */
+.group {
+  margin: 0 0 var(--space-5);
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.groupHead h2,
+.section h2 {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.groupHead p {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.card h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.card p {
+  margin: 0;
+  font-size: var(--font-size-200);
+}
+
+.card .actions {
+  margin-top: auto;
+}
+
+.planned {
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+  background: transparent;
+}
+
+.facts {
+  display: grid;
+  /* A long label wraps rather than squeeze its value on a phone. */
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.facts dt {
+  max-width: 16rem;
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A connection's page. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.section .note {
+  margin: 0;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.tile {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.tile dt {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.tile dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.figure,
+.when {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure {
+  font-size: var(--font-size-500);
+}
+
+.when {
+  font-size: var(--font-size-300);
+}
+
+.tileNote {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+  border-left: var(--nav-indicator-width) solid transparent;
+}
+
+.step svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.step .stepDone {
+  color: var(--color-success);
+}
+
+.nextStep {
+  border-left-color: var(--color-accent);
+  background: var(--color-row-hover);
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.stepBody h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.stepBody p {
+  margin: 0;
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+
+.stepState {
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+/* The dialogs. */
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogForm .note {
+  margin: 0;
+}
+
+.dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

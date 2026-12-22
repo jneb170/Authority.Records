@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
@@ -20,8 +21,9 @@ namespace Modules.Records.UI.Demo;
 /// Property and evidence custody on the demo (roadmap 1.11 PR 3c, <c>Documents/specs/1.11-evidence-custody.md</c>, "How the demo
 /// keeps working"), every person in it made up:
 /// <list type="bullet">
-/// <item>an evidence technician, Priya Holloway, and a patrol officer, Marcus Feld, who witnesses (accounts with no password:
-/// never signed in to, like the demo investigators and the records clerk);</item>
+/// <item>an evidence technician, Priya Holloway, a patrol officer, Marcus Feld, who witnesses, and the commander over the property
+/// room, Renee Alvarado, who holds (accounts with no password: never signed in to, like the demo investigators and the records
+/// clerk);</item>
 /// <item>the three items <see cref="DemoProperty"/> put on the seeded reports, taken in by the property detective, Dana
 /// Whitfield, each with its chain recorded by the person whose act it is, through the same commands as anyone's: the
 /// marijuana from Haggard Park submitted with a witness, witnessed, accepted into the drug vault, checked out to the crime
@@ -33,6 +35,8 @@ namespace Modules.Records.UI.Demo;
 /// <item>one completed inventory of the main property room by the technician (PR 6, D19), with one discrepancy: the duffel bag is
 /// scanned on general shelving while the system has it in bulk storage. Counted once, when the three items are all the room holds
 /// and are where their chains left them;</item>
+/// <item>one hold placed (PR 4a, D11), the prosecutor's request to keep the duffel bag, by the commander, once: whoever lifts it is not
+/// overruled by the next start. Every seeded item is also held by its records, as any agency's is while its report is open;</item>
 /// <item>the demo agency's Supervisor role, which visitors hold, given every evidence permission the demo lets a visitor use
 /// (<see cref="SupervisorGains"/>: custody too, in the demo only, the owner's answer to the spec's question 4), written to the
 /// role's row as <see cref="DemoRelease"/> writes its own, since that row no longer follows new defaults. The separation rules
@@ -53,6 +57,7 @@ internal static class DemoEvidence
 
     internal static readonly Person Technician = new("evidence.tech@demo.authorityrecords.dev", "Priya", "Holloway", RoleNames.EvidenceTechnician);
     internal static readonly Person Witness = new("officer.feld@demo.authorityrecords.dev", "Marcus", "Feld", RoleNames.Officer);
+    internal static readonly Person Commander = new("commander.alvarado@demo.authorityrecords.dev", "Renee", "Alvarado", RoleNames.Command);
 
     /// <summary>The submitter: the property detective <see cref="DemoCases"/> creates.</summary>
     private static string Submitter => DemoCases.PropertyDetective.Email;
@@ -67,11 +72,11 @@ internal static class DemoEvidence
     /// <summary>Why each seeded act is a late entry (D8).</summary>
     internal const string LateEntryReason = "Demo data: recorded when the demo was set up.";
 
-    /// <summary>Creates the evidence technician and the witnessing officer, each in their role, with the demo agency (idempotent).</summary>
+    /// <summary>Creates the evidence technician, the witnessing officer and the commander, each in their role, with the demo agency (idempotent).</summary>
     public static async Task EnsureStaffAsync(
         UserManager<ApplicationUser> userMgr, RoleManager<IdentityRole> roleMgr, AuthDbContext authDb, Guid jurisdictionId, Guid agencyId)
     {
-        foreach (var person in new[] { Technician, Witness })
+        foreach (var person in new[] { Technician, Witness, Commander })
         {
             if (!await roleMgr.RoleExistsAsync(person.Role))
                 await roleMgr.CreateAsync(new IdentityRole(person.Role));
@@ -124,6 +129,7 @@ internal static class DemoEvidence
             if (plans.All(p => p.Next is null))
             {
                 await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
+                await HoldSafelyAsync(sp, db, agencyId, submitterId, logger);
                 return;
             }
             await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
@@ -156,6 +162,7 @@ internal static class DemoEvidence
                 }
             }
             await CountSafelyAsync(sp, db, agencyId, submitterId, logger);
+            await HoldSafelyAsync(sp, db, agencyId, submitterId, logger);
         }
         catch (Exception ex)
         {
@@ -170,7 +177,7 @@ internal static class DemoEvidence
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
             ["the marijuana"] = ("MAIN-DRUG", "MAIN-DRUG"),
-            ["the duffel bag"] = ("MAIN-BULK", "MAIN-GEN"), // the one discrepancy: moved in the system, still on the shelf
+            [DuffelBag] = ("MAIN-BULK", "MAIN-GEN"), // the one discrepancy: moved in the system, still on the shelf
             ["the robbery cash"] = ("MAIN-CASH", "MAIN-CASH"),
         };
 
@@ -225,7 +232,34 @@ internal static class DemoEvidence
         }
     }
 
+    // ---- The hold (PR 4a) ----
+
+    internal const string HoldNote = "Demo data: the district attorney's office asked us to keep this bag until the burglary is tried.";
+
+    /// <summary>The prosecutor's request to keep the duffel bag, placed once by the commander, whatever became of it since.</summary>
+    private static async Task HoldSafelyAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, Guid submitterId, ILogger logger)
+    {
+        try
+        {
+            var bag = (await PlansAsync(db, agencyId, submitterId)).SingleOrDefault(p => p.Label == DuffelBag);
+            // Only once its chain is recorded, and only on the item the seeder took in: never on one a visitor did.
+            if (bag?.Item is not { } item || bag.Next is not null || item.SubmittedByUserId != submitterId || item.Status == EvidenceStatus.Disposed
+                || await db.EvidenceHolds.AsNoTracking().AnyAsync(h => h.EvidenceItemId == item.Id && h.Note == HoldNote)
+                || !sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
+                return;
+            await AsAsync(sp, Commander.Email, scope => scope.GetRequiredService<ISender>()
+                .Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, item.Id, Note: HoldNote)));
+            logger.LogInformation("Demo dataset: held {Item} ({Tag}) for the prosecutor.", bag.Label, item.TagNumber);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not hold the seeded evidence.");
+        }
+    }
+
     // ---- The three items and their chains ----
+
+    private const string DuffelBag = "the duffel bag";
 
     /// <summary>What every act needs: the agency's storage locations by code, its time zone and state, and the witness's id.</summary>
     private sealed record Facts(IReadOnlyDictionary<string, Guid> Locations, TimeZoneInfo Zone, StateProfile State, Guid WitnessId);
@@ -274,7 +308,7 @@ internal static class DemoEvidence
                 LocationId = s.Facts.Locations["MAIN-DRUG"], SealIntact = true,
             }),
         ]),
-        ("the duffel bag", "26-004512", "EVIDENCE", "25",
+        (DuffelBag, "26-004512", "EVIDENCE", "25",
         [
             new(EvidenceCustodyKind.Submitted, Submitter, Days(4) + Hours(22), s => Intake(s, EvidenceCategories.GeneralEvidence,
                 new EvidenceValuesInput(1, "TaggedLooseItem"), witness: false)),

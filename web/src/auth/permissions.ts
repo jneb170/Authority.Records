@@ -85,6 +85,10 @@ export const Permissions = {
   recordRestrict: 'record.restrict',
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
+  // The interface engine (roadmap 1G.0): see the connections; set one up; turn one on, pause or retire it.
+  interfaceRead: 'interface.read',
+  interfaceConfigure: 'interface.configure',
+  interfaceActivate: 'interface.activate',
   adminPicklists: 'admin.picklists',
   // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
   adminCodeTables: 'admin.code-tables',

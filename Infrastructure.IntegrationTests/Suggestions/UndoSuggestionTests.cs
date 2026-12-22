@@ -230,7 +230,7 @@ public sealed class UndoSuggestionTests : SuggestionHarness
         Assert.Equal("Incident not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UndoSuggestionCommand(suggestion)))).Message);
     }
 
-    public static TheoryData<string> Additions => ["opened", "saved", "narrative", "arrest", "footage", "restriction", "other call"];
+    public static TheoryData<string> Additions => ["opened", "saved", "narrative", "arrest", "footage", "evidence hold", "restriction", "other call"];
 
     [Theory]
     [MemberData(nameof(Additions))]
@@ -262,6 +262,14 @@ public sealed class UndoSuggestionTests : SuggestionHarness
                 {
                     db.DigitalEvidenceReferences.Add(DigitalEvidenceReference.Add(
                         JurisdictionId, AgencyA, report, "BodyWornCamera", "AX-1", "Arrest", Now.AddDays(-1), null, Officer, Now));
+                    await db.SaveChangesAsync();
+                }
+                break;
+            case "evidence hold":
+                await using (var db = CreateDb())
+                {
+                    db.EvidenceHolds.Add(EvidenceHold.OnReport(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, report,
+                        new EvidenceHoldTerms(Modules.Records.Domain.Evidence.EvidenceHoldReason.LegalHold, null, null, null), new EvidencePerson(Officer, "Officer Lane", null), Now));
                     await db.SaveChangesAsync();
                 }
                 break;

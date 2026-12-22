@@ -283,3 +283,65 @@ internal sealed class DigitalEvidenceReferenceConfiguration : IEntityTypeConfigu
         builder.HasIndex(x => new { x.IncidentId, x.SystemCode, x.ExternalId }).IsUnique().HasFilter(InForceFilter);
     }
 }
+
+/// <summary>
+/// The holds people place on evidence (roadmap 1.11, D11): insert-only rows (D6), each on one item or on one report.
+/// </summary>
+internal sealed class EvidenceHoldConfiguration : IEntityTypeConfiguration<EvidenceHold>
+{
+    public void Configure(EntityTypeBuilder<EvidenceHold> builder)
+    {
+        builder.ToTable("EvidenceHolds", t => t.HasCheckConstraint("CK_EvidenceHolds_ItemOrReport",
+            "(\"EvidenceItemId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR "
+            + "(\"EvidenceItemId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)"));
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
+        builder.Property(x => x.OwnerType).HasMaxLength(20);
+        builder.Property(x => x.Reason).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.Court).HasMaxLength(EvidenceHold.CourtMaxLength);
+        builder.Property(x => x.OrderNumber).HasMaxLength(EvidenceHold.NumberMaxLength);
+        builder.Property(x => x.Note).HasMaxLength(EvidenceHold.NoteMaxLength);
+        builder.Property(x => x.PlacedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.AgencyId, x.OwnerId });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>
+/// How holds ended (roadmap 1.11, D11): insert-only rows (D6). A hold is lifted at most once; a derived hold's release names its
+/// report.
+/// </summary>
+internal sealed class EvidenceHoldReleaseConfiguration : IEntityTypeConfiguration<EvidenceHoldRelease>
+{
+    public void Configure(EntityTypeBuilder<EvidenceHoldRelease> builder)
+    {
+        builder.ToTable("EvidenceHoldReleases", t =>
+        {
+            t.HasCheckConstraint("CK_EvidenceHoldReleases_HoldOrReport",
+                "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR "
+                + "(\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_EvidenceHoldReleases_ItemOfALink", "(\"EvidenceItemId\" IS NOT NULL) = (\"Kind\" = 'LinkEnded')");
+        });
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.OwnerType).HasMaxLength(20);
+        builder.Property(x => x.Court).HasMaxLength(EvidenceHold.CourtMaxLength);
+        builder.Property(x => x.Reference).HasMaxLength(EvidenceHold.NumberMaxLength);
+        builder.Property(x => x.Reason).HasMaxLength(EvidenceHold.NoteMaxLength);
+        builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+
+        builder.HasOne<EvidenceHold>().WithMany().HasForeignKey(x => x.EvidenceHoldId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        // Of two people lifting one hold at once, the second is refused (AppDbContext.IsHoldLiftRace).
+        builder.HasIndex(x => x.EvidenceHoldId).IsUnique();
+        builder.HasIndex(x => new { x.AgencyId, x.OwnerId });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}

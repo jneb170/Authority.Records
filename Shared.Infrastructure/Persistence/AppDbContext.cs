@@ -185,6 +185,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
         => Set<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHold> EvidenceHolds
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHold>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -383,6 +387,22 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private const string InventorySequenceIndex = "IX_EvidenceInventoryLines_EvidenceInventoryId_Sequence";
+
+    /// <summary>
+    /// True for two people lifting one hold on evidence at once (roadmap 1.11, D11): a hold is lifted once, so the second meets the
+    /// first's row. A conflict to read again, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsHoldLiftRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == HoldLiftIndex,
+            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains("EvidenceHoldReleases.EvidenceHoldId", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string HoldLiftIndex = "IX_EvidenceHoldReleases_EvidenceHoldId";
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -675,6 +695,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         await ArrestReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
         var contentChanges = UpdateContentVersions();
+        // Roadmap 1.11 (D9, D11): a save that starts a hold on evidence moves the token of every active item it reaches, so a
+        // disposition completing at the same moment fails and checks its holds again. Before the row versions are written.
+        await EvidenceHoldTokens.ApplyAsync(this, cancellationToken);
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
@@ -808,6 +831,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException(
                 "Someone else scanned or closed this count at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsHoldLiftRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else lifted this hold at the same moment. Read it again.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {

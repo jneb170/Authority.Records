@@ -11,6 +11,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -21,6 +22,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
 
@@ -29,11 +31,13 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        ILocalTimeEntryPolicyProvider? entryPolicies = null)
+        ILocalTimeEntryPolicyProvider? entryPolicies = null,
+        EvidenceLinkHolds? linkHolds = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
         _entryPolicies = entryPolicies;
@@ -233,7 +237,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
             // A link to a voided or archived incident stays (the conductor's ruling, IncidentLinkRules); only the links
             // this save removes are asked about.
-            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id,
+                linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
 
             foreach (var link in linksToRemove)
             {

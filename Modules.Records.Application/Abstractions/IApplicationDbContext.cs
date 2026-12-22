@@ -194,6 +194,16 @@ public interface IApplicationDbContext
     /// </summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
         => throw new NotSupportedException("This context has no digital evidence references.");
+
+    /// <summary>
+    /// The holds people placed on evidence (roadmap 1.11, D11) and how holds ended: inserted once, never changed or deleted. Which
+    /// holds an item is under is <c>EvidenceHoldFacts</c>'s to say, never read here alone. The defaults are for the application
+    /// tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHold> EvidenceHolds
+        => throw new NotSupportedException("This context has no evidence holds.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
+        => throw new NotSupportedException("This context has no evidence hold releases.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

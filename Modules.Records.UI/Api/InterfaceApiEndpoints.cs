@@ -31,6 +31,14 @@ public static class InterfaceApiEndpoints
             .WithDescription("Needs interface.read. Every connector in this release but another state's. canGoLive is false for one that "
                 + "reaches a real outside system while this server allows no real traffic: a connection to it stays in test.");
 
+        interfaces.MapGet("/activity", (ISender sender, CancellationToken ct) => sender.Send(new GetInterfaceActivityQuery(), ct))
+            .Produces<IReadOnlyList<InterfaceConnectionActivityDto>>()
+            .WithSummary("The traffic of each connection, in counts")
+            .WithDescription("Needs interface.read. Every connection of the agency, retired ones included: when its last message came, how "
+                + "many came today on the agency's clock, how many wait to be processed, are held for a person or failed, and how many of "
+                + "its codes have no answer. Of test messages while the connection is in set-up or test (testMode), otherwise of live ones, "
+                + "over the days the agency keeps a message's content, or the 7 days a test message is kept (days). Counts only: no message is named.");
+
         var connections = interfaces.MapGroup("/connections");
 
         connections.MapGet("/", (bool? includeRetired, ISender sender, CancellationToken ct) =>

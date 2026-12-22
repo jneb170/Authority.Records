@@ -11369,6 +11369,187 @@
         ],
         "type": "object"
       },
+      "EvidenceHoldDto": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtOrderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holdId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lift": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceHoldReleaseDto"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onUnseenReport": {
+            "type": "boolean"
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/EvidenceHoldReason"
+          }
+        },
+        "required": [
+          "reason",
+          "holdId",
+          "ownerType",
+          "ownerId",
+          "onUnseenReport",
+          "courtOrderId",
+          "court",
+          "orderNumber",
+          "note",
+          "placedAtUtc",
+          "placedByUserId",
+          "placedByName",
+          "lift"
+        ],
+        "type": "object"
+      },
+      "EvidenceHoldReason": {
+        "enum": [
+          "CourtOrder",
+          "LegalHold",
+          "Prosecutor",
+          "Other",
+          "ReportOpen",
+          "ReportVoided",
+          "CaseOpen",
+          "ProsecutionPending"
+        ]
+      },
+      "EvidenceHoldReleaseDto": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceHoldReleaseKind"
+          },
+          "prosecutionConcludedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "court",
+          "reference",
+          "prosecutionConcludedOn",
+          "reason",
+          "recordedAtUtc",
+          "recordedByUserId",
+          "recordedByName"
+        ],
+        "type": "object"
+      },
+      "EvidenceHoldReleaseKind": {
+        "enum": [
+          "Lifted",
+          "VoidedReport",
+          "ProsecutionConcluded",
+          "LinkEnded",
+          null
+        ]
+      },
       "EvidenceIntakeCopyDto": {
         "properties": {
           "articleTypeCode": {
@@ -12232,6 +12413,29 @@
         ],
         "type": "object"
       },
+      "EvidenceItemHoldsDto": {
+        "properties": {
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceHoldDto"
+            },
+            "type": "array"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "holds"
+        ],
+        "type": "object"
+      },
       "EvidenceItemListItemDto": {
         "properties": {
           "categoryCode": {
@@ -12474,6 +12678,44 @@
           "userId",
           "name",
           "isCustodian"
+        ],
+        "type": "object"
+      },
+      "EvidenceReportHoldsDto": {
+        "properties": {
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceHoldDto"
+            },
+            "type": "array"
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerType": {
+            "type": "string"
+          },
+          "prosecutionPending": {
+            "type": "boolean"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceHoldReleaseDto"
+            },
+            "type": "array"
+          },
+          "voidedReportHeld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ownerType",
+          "ownerId",
+          "holds",
+          "voidedReportHeld",
+          "prosecutionPending",
+          "releases"
         ],
         "type": "object"
       },
@@ -16414,6 +16656,60 @@
         ],
         "type": "object"
       },
+      "InterfaceConnectionActivityDto": {
+        "properties": {
+          "codesToAnswer": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "days": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastMessageUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "testMode": {
+            "type": "boolean"
+          },
+          "today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "waiting": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectionId",
+          "testMode",
+          "days",
+          "lastMessageUtc",
+          "today",
+          "waiting",
+          "held",
+          "failed",
+          "codesToAnswer"
+        ],
+        "type": "object"
+      },
       "InterfaceConnectionChangeDto": {
         "properties": {
           "changedAtUtc": {
@@ -16605,6 +16901,9 @@
           "key": {
             "type": "string"
           },
+          "mapped": {
+            "type": "boolean"
+          },
           "messageTypes": {
             "items": {
               "$ref": "#/components/schemas/InterfaceMessageTypeDto"
@@ -16647,7 +16946,8 @@
           "reachesRealSystem",
           "needsAgreement",
           "canGoLive",
-          "carries"
+          "carries",
+          "mapped"
         ],
         "type": "object"
       },
@@ -17920,6 +18220,32 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "LiftEvidenceHoldRequest": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -27618,6 +27944,90 @@
         ],
         "type": "object"
       },
+      "PlaceEvidenceHoldRequest": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceHoldReason"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "PlaceReportEvidenceHoldRequest": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceHoldReason"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ownerType",
+          "ownerId",
+          "reason"
+        ],
+        "type": "object"
+      },
       "PossibleDuplicateIncidentDto": {
         "properties": {
           "cfsNumber": {
@@ -33074,6 +33484,61 @@
           "note",
           "reviewed",
           "spans"
+        ],
+        "type": "object"
+      },
+      "ReleaseEvidenceHoldRequest": {
+        "properties": {
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceHoldReleaseKind"
+              }
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutionConcludedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "ownerType",
+          "ownerId"
         ],
         "type": "object"
       },
@@ -53853,7 +54318,7 @@
     },
     "/api/v1/evidence": {
       "get": {
-        "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. It lists what your evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only if you qualify for that report or hold evidence.custody, which shows the item without its report.",
+        "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. It lists what your evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only if you qualify for that report or hold evidence.custody, which shows the item without its report.",
         "parameters": [
           {
             "in": "query",
@@ -53894,6 +54359,13 @@
           {
             "in": "query",
             "name": "Overdue",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OnHold",
             "schema": {
               "type": "boolean"
             }
@@ -54006,6 +54478,148 @@
           }
         },
         "summary": "Give the agency the starter storage locations and the evidence picklists' default items it has none of",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-hold-releases": {
+      "post": {
+        "description": "Needs evidence.hold and the report itself (404 otherwise). kind VoidedReport takes reason alone. kind ProsecutionConcluded takes court (or the prosecutor's office that declined), reference (the cause number or theirs) and prosecutionConcludedOn, on the arrest or citation it is about, or on an incident whose case was sent to the prosecutor. 422 evidence.hold.nothing-to-release when the report gives no such hold. A conclusion recorded wrongly is recorded again, and the one recorded last on a record stands; a filing sent to the prosecutor later holds the evidence again. LinkEnded is no kind to send: the server records it when a link that holds evidence is ended.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseEvidenceHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Release the evidence a voided report or a concluded prosecution holds; 201 with the release's id",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-holds": {
+      "get": {
+        "description": "Needs evidence.read and the report itself (404 otherwise). ownerType is Incident, Arrest or Citation. voidedReportHeld and prosecutionPending say what POST /evidence-hold-releases would release; releases, those already recorded, are given only with evidence.hold. reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with nothing else is one you may not have the particulars of.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ownerType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ownerId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeLifted",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceReportHoldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a report holds: the holds placed on it, and whether its voiding or its prosecution holds its evidence",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "post": {
+        "description": "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the list are holds the records give, and are refused (400). ownerType is Incident, Arrest or Citation; the report must be one you may see (404 otherwise).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceReportEvidenceHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Hold every evidence item on a report, those added later included; 201 with the hold's id",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-holds/{id}/lift": {
+      "post": {
+        "description": "Needs evidence.hold and the item or report it is on (404 otherwise). One placed for a court's order also needs the releasing order's court and orderNumber (422). 422 evidence.hold.lifted when it already was. A hold the records give is not lifted: see /evidence-hold-releases.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftEvidenceHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Lift a hold someone placed, with the reason (the hold and its lift are kept)",
         "tags": [
           "Evidence"
         ]
@@ -54807,6 +55421,85 @@
           }
         },
         "summary": "Set an earlier event of the item aside, with the reason, and where the item really came from and went to",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/holds": {
+      "get": {
+        "description": "Needs evidence.read and the item (404 otherwise). The records hold an item while an incident it is on is open (ReportOpen), a report it is on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded (ProsecutionPending). reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with nothing else is one you may not have the particulars of. includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeLifted",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceItemHoldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The holds over one evidence item: those placed on it or on its reports, and those the records give",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "post": {
+        "description": "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the list are holds the records give, and are refused (400). 422 evidence.hold.disposed when its custody has ended. Placing it moves no version of the item.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceEvidenceHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Hold one evidence item; 201 with the hold's id",
         "tags": [
           "Evidence"
         ]
@@ -59993,6 +60686,30 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/interfaces/activity": {
+      "get": {
+        "description": "Needs interface.read. Every connection of the agency, retired ones included: when its last message came, how many came today on the agency's clock, how many wait to be processed, are held for a person or failed, and how many of its codes have no answer. Of test messages while the connection is in set-up or test (testMode), otherwise of live ones, over the days the agency keeps a message's content, or the 7 days a test message is kept (days). Counts only: no message is named.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceConnectionActivityDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The traffic of each connection, in counts",
+        "tags": [
+          "Interfaces"
         ]
       }
     },

@@ -55,6 +55,14 @@ describe('visibleNavigation', () => {
     expect(labels(['admin.org', 'admin.roles'])).toEqual(['Roles', 'Units', 'Shifts', 'Personnel', 'Modules']);
   });
 
+  it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
+    expect(labels(['interface.read'])).toEqual(['Interfaces']);
+    expect(visibleNavigation(['interface.read'], false).map((s) => s.title)).toEqual(['Administration']);
+    for (const other of ['interface.configure', 'interface.activate', 'interface.review', 'admin.config']) {
+      expect(labels([other])).not.toContain('Interfaces');
+    }
+  });
+
   it('shows Public outputs in the Reports section to a holder of reports.public', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
     expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);

@@ -11,6 +11,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -21,6 +22,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly Officers.OfficersOfRecordWriter? _officers;
@@ -31,12 +33,14 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
-        Officers.OfficersOfRecordWriter? officers = null)
+        Officers.OfficersOfRecordWriter? officers = null,
+        EvidenceLinkHolds? linkHolds = null)
     {
         _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
         _entryPolicies = entryPolicies;
@@ -217,7 +221,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .ToListAsync(cancellationToken);
 
             // Not from a voided or archived incident (1.25 PR 8).
-            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id,
+                linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
 
             foreach (var link in linksToRemove)
             {
