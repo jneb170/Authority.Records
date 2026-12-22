@@ -22,7 +22,7 @@ namespace Modules.Records.Application.Abstractions;
 /// soft-deletable type and the permission that sees it; a case follows its incident.
 /// </para>
 /// <para>
-/// Record restrictions (D11 to D21): an incident, arrest or citation carrying a restriction (<see cref="RestrictedRecord"/>)
+/// Record restrictions (D11 to D21): an incident, arrest, citation or field contact carrying a restriction (<see cref="RestrictedRecord"/>)
 /// is visible only to a user who holds the permission for each of its categories at a scope that reaches the record (see
 /// "Restricted access at a scope" below), or who took part in it (a <see cref="RecordAccessGrant"/>); a case and the
 /// children of a record follow it. Anyone else gets "not

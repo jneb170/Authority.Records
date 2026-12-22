@@ -5,7 +5,7 @@ using Modules.Records.Domain.Common.Exceptions;
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// One restriction a person applied to an incident, arrest or citation (roadmap 1.3, PR 4c): the ledger. Sensitive or
+/// One restriction a person applied to an incident, arrest, citation or field contact (roadmap 1.3, PR 4c): the ledger. Sensitive or
 /// Internal, with who applied it, when and why, and, once lifted, who lifted it, when and why. A record carries a category
 /// while it has an entry of that category that is not lifted; the persistence layer adds the ledger's active categories
 /// to the computed Juvenile flag in <see cref="RestrictedRecord"/>, in the transaction of the save that changes the ledger.

@@ -147,7 +147,7 @@ const categoryPermission: Record<string, string> = {
 };
 
 /**
- * The restriction the unit's new incidents, arrests and citations carry from their creation. Setting, changing or
+ * The restriction the unit's new incidents, arrests, citations and field contacts carry from their creation. Setting, changing or
  * clearing it needs record.restrict and the permission of each category it sets or lifts, so only those are offered;
  * a reason is required either way, and records already created keep what they carry.
  */
@@ -234,8 +234,8 @@ function DefaultRestriction({
     <section className={styles.subsection} aria-labelledby={headingId}>
       <h3 id={headingId}>Default restriction</h3>
       <p className={styles.note}>
-        Incidents, arrests and citations created afterwards with this unit as their owning unit carry it, with the unit on
-        their access list. Records already created keep what they carry.
+        Incidents, arrests, citations and field contacts created afterwards with this unit as their owning unit carry it,
+        with the unit on their access list. Records already created keep what they carry.
       </p>
       <form
         ref={formRef}

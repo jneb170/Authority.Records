@@ -6,7 +6,7 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// Restrictions applied by a person and the access list (roadmap 1.3, PR 4c). <c>{type}</c> is <c>incidents</c>,
-/// <c>arrests</c> or <c>citations</c> (or the singular). Reading needs the record's read permission; changing needs
+/// <c>arrests</c>, <c>citations</c> or <c>field-contacts</c> (or the singular). Reading needs the record's read permission; changing needs
 /// <c>record.restrict</c>. Every route acts only on a record its caller can see now: any other is 404, as an id that does
 /// not exist. Juvenile cannot be applied or lifted by hand, and Sealed follows a court order (roadmap 1.20).
 /// </summary>
@@ -54,8 +54,10 @@ public static class RestrictionApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Replace a record's access list: the users and units who see it past its restrictions")
             .WithDescription("Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those "
-                + "assigned to it or to a unit beneath it, on the day they look. An entry a unit's default restriction wrote lets "
-                + "its members past that category only (limitedTo in the read), and stays as it is while the unit stays on the list.");
+                + "assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or "
+                + "unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the "
+                + "record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything "
+                + "the record carries, take them off in one request and name them again in another.");
 
         // A unit's default restriction (PR 4c): the records it owns carry it from their creation.
         api.MapPut("/units/{unitId:guid}/default-restriction", async (Guid unitId, SetUnitDefaultRestrictionRequest body, ISender sender, CancellationToken ct) =>

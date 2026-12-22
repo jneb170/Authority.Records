@@ -605,6 +605,16 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
 
         Assert.True(await SeesAsync(contact.Id, Supervisor, RoleNames.Supervisor));
         Assert.False(await SeesAsync(contact.Id, Partner, RoleNames.Officer)); // listed for Sensitive only
+
+        // The list's rows: one for the copy, and one that says the supervisor's place on it was widened, not that they were added.
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == contact.Id && a.EventType == "RecordAccessListChanged").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        var widened = JsonDocument.Parse(Assert.Single(rows, r => r.UserId == Supervisor).Payload).RootElement;
+        Assert.False(widened.TryGetProperty("usersAdded", out _));
+        Assert.Equal((Supervisor, "Sensitive", "Sensitive,Internal"), (widened.GetProperty("listedUserId").GetGuid(),
+            string.Join(',', widened.GetProperty("limitedToBefore").EnumerateArray()), string.Join(',', widened.GetProperty("limitedToNow").EnumerateArray())));
     }
 
     [Fact]
@@ -622,7 +632,7 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
             await db.Set<RestrictedRecord>().Where(r => r.RecordId == sealedCitation)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)(RecordRestrictions.Sensitive | RecordRestrictions.Sealed)));
         // The author sees it still, whatever it carries short of a seal; a sealed one is not theirs to copy.
-        await Assert.ThrowsAnyAsync<Exception>(() => MadeFromAsync(sealedCitation, UserA));
+        Assert.Equal("record.sealed", (await Assert.ThrowsAsync<DomainException>(() => MadeFromAsync(sealedCitation, UserA))).Code);
         await using (var db = CreateDb())
             Assert.Equal(1, await db.FieldContacts.IgnoreQueryFilters().CountAsync());
     }

@@ -446,7 +446,7 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
-    /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)
+    /// Keeps the rows whose restrictable record (an incident, arrest, citation or field contact id, picked by <paramref name="recordId"/>)
     /// the user may see (roadmap 1.3, D11 to D21): one that carries no restriction the user does not qualify for, or one
     /// they took part in. The same test as the aggregates' Visibility filter, in SQL as correlated <c>EXISTS</c>. A category
     /// the user holds at unit or division scope (PR 5, second part) qualifies them where the record's owning unit, looked up
@@ -464,7 +464,7 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> for rows that carry
-    /// their record's owning unit (<paramref name="owningUnit"/>: the incident, arrest and citation aggregates and read
+    /// their record's owning unit (<paramref name="owningUnit"/>: the incident, arrest, citation and field contact aggregates and read
     /// models), which a unit or division grant then decides on without a lookup, deleted records included.
     /// </summary>
     internal static IQueryable<T> WhereRestrictionsAllow<T>(

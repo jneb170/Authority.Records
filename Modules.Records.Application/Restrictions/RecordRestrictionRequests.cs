@@ -428,18 +428,29 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
         db.RecordRestrictionLedger.Add(entry);
 
         // The person applying it keeps sight of it (spec, "Categories and who qualifies"): they go on the access list, and
-        // the list's change is audited as any other is. One a copied list let past some categories only (roadmap 1.17, A9) is
-        // let past what the record carries from now on, all of which they hold or are applying.
+        // the list's change is audited as any other is.
         var own = await db.RecordAccessListEntries.FirstOrDefaultAsync(e => e.RecordId == record.Id && e.UserId == userId, cancellationToken);
-        if (own is null || own.LimitedTo is not null)
+        if (own is null)
         {
-            if (own is null)
-                db.RecordAccessListEntries.Add(RecordAccessListEntry.ForUser(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, userId, userId, now));
-            else
-                own.AlsoPast(carried | category);
+            db.RecordAccessListEntries.Add(RecordAccessListEntry.ForUser(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, userId, userId, now));
             db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
                 $"The {RestrictableRecordTypes.Noun(record.RecordType)}'s access list changed: the person marking it was added.",
                 new { usersAdded = new[] { userId }, usersRemoved = Array.Empty<Guid>(), unitsAdded = Array.Empty<Guid>(), unitsRemoved = Array.Empty<Guid>() },
+                userId, now));
+        }
+        // One a copied list let past some categories only (roadmap 1.17, A9) is let past what the record carries from now on,
+        // all of which they hold or are applying.
+        else if (own.LimitedTo is { } limited && !((RecordRestrictions)limited).HasFlag(carried | category))
+        {
+            own.AlsoPast(carried | category);
+            db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
+                $"The {RestrictableRecordTypes.Noun(record.RecordType)}'s access list changed: the person marking it, on it already, is let past more of its restrictions.",
+                new
+                {
+                    listedUserId = userId,
+                    limitedToBefore = RestrictionCategories.Names((RecordRestrictions)limited),
+                    limitedToNow = RestrictionCategories.Names((RecordRestrictions)limited | carried | category),
+                },
                 userId, now));
         }
 
