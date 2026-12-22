@@ -31,6 +31,7 @@ const side = (over: Partial<MergeSide> = {}): MergeSide => ({
   detailRows: 4,
   protectionOrders: null,
   warrants: null,
+  fieldContacts: null,
   ...over,
 });
 
@@ -75,8 +76,8 @@ describe('mergeChoices', () => {
     expect(linkedCounts(side())).toBe(
       '2 arrests, 0 citations, 1 filing, 3 report involvements, 1 NIBRS victim or offender',
     );
-    expect(linkedCounts(side({ arrests: null, protectionOrders: 1, warrants: 2, nibrsSegments: 2 }))).toBe(
-      '0 citations, 1 filing, 3 report involvements, 2 NIBRS victims and offenders, 1 protection order, 2 warrants',
+    expect(linkedCounts(side({ arrests: null, protectionOrders: 1, warrants: 2, fieldContacts: 1, nibrsSegments: 2 }))).toBe(
+      '0 citations, 1 filing, 3 report involvements, 2 NIBRS victims and offenders, 1 protection order, 2 warrants, 1 field contact',
     );
     expect(
       linkedCounts(side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null })),

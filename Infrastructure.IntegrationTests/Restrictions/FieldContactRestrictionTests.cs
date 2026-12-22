@@ -10,6 +10,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
@@ -26,8 +27,8 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// Roadmap 1.17 PR 3 (D17, D18): a field contact is restrictable as a report is. A contact about a juvenile is Juvenile from
 /// the save that makes it so; a person may mark one Sensitive or Internal; a unit's default and a source record's restrictions
 /// reach it in its creating save. Whoever does not qualify cannot open, list, count or search it, and is not told it exists.
-/// No request reads a contact before PR 4b, so sight is asked of the query filter (the aggregate) and of
-/// <c>WhereVisibleTo</c> (the read model), which must agree. Runs the real pipeline on in-memory SQLite.
+/// Sight is asked of the query filter (the aggregate) and of <c>WhereVisibleTo</c> (the read model), which must agree; what
+/// the requests show is <c>FieldContactReadTests</c>'. Runs the real pipeline on in-memory SQLite.
 /// </summary>
 public sealed class FieldContactRestrictionTests : MasterIndexHarness
 {
@@ -671,21 +672,11 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         await using (var db = CreateDb())
             number = await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contact.Id).Select(c => c.RecordNumber).SingleAsync();
 
-        // No request opens a contact before PR 4b, so the log is asked as AuditBehavior asks it: an open by number, and an
-        // attempt answered "not found".
-        RestrictedAccessAttempt By(Guid user) => new("GetFieldContactByRecordNumberQuery", AuditKind.View, JurisdictionId, AgencyA, user,
-            AuditSources.Web, "203.0.113.9", "s-1", Guid.NewGuid());
-        var subject = new AuditSubject(AuditSubjects.FieldContact, null, number);
         As(Supervisor, RoleNames.Supervisor);
-        using (var scope = Provider.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<IRestrictedRecordAccessLog>().RecordOpenedAsync(By(Supervisor), [subject], CancellationToken.None);
+        Assert.Equal(contact.Id, (await Send(new GetFieldContactByRecordNumberQuery(number)))!.Id);
         As(Officer, RoleNames.Officer);
-        AuditAccessEntry? refused;
-        using (var scope = Provider.CreateScope())
-        {
-            var log = scope.ServiceProvider.GetRequiredService<IRestrictedRecordAccessLog>();
-            refused = await log.DecideRefusalAsync(log.RefusalCheck(By(Officer), [subject], DateTime.UtcNow)!, CancellationToken.None);
-        }
+        Assert.Null(await Send(new GetFieldContactByRecordNumberQuery(number)));
+        await DrainRefusalChecksAsync();
 
         await using (var db = CreateDb())
         {
@@ -693,10 +684,10 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
             Assert.Equal((contact.Id, number, "FieldContact", Supervisor), (opened.AggregateId, opened.RecordNumber!.Value, opened.RecordType, opened.UserId!.Value));
             Assert.Contains($"field contact {number}", opened.Message);
             Assert.Contains(Permissions.RestrictedJuvenile, JsonDocument.Parse(opened.Payload).RootElement.GetRawText());
+            var refused = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Refused);
+            Assert.Equal((contact.Id, Officer), (refused.AggregateId, refused.UserId!.Value));
+            Assert.Contains($"field contact {number}", refused.Message);
         }
-        Assert.NotNull(refused);
-        Assert.Equal((IRestrictedRecordAccessLog.Refused, Officer), (refused.EventType, refused.UserId!.Value));
-        Assert.Contains($"field contact {number}", refused.Message);
     }
 
     [Fact]

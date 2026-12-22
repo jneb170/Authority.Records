@@ -305,6 +305,18 @@ describe('a connection', () => {
     expect(await screen.findByText('Set up as “Practice”')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Set-up' })).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/Who sees the calls/)).toBeNull();
+  });
+
+  it('leads a retired connection that brought calls to its codes, and one that brought none nowhere', async () => {
+    const { unmount } = await open(aCadConnection({ status: 'Retired' }));
+    expect(screen.getByText(/Who sees the calls it brought/)).toContainElement(
+      screen.getByRole('link', { name: 'Match codes' }),
+    );
+    unmount();
+    const testItems = { ...cadFile, messageTypes: [{ ...cadFile.messageTypes[0], key: 'test-item' }] };
+    await open(aCadConnection({ status: 'Retired', connector: testItems as typeof cadFile }));
+    expect(screen.queryByText(/Who sees the calls/)).toBeNull();
   });
 
   it('says the connection was not found', async () => {
@@ -313,13 +325,15 @@ describe('a connection', () => {
     expect(await screen.findByRole('heading', { name: 'Connection not found' })).toBeInTheDocument();
   });
 
-  it('says a connection that is on must keep its agreement complete, and which steps have no screen yet', async () => {
+  it('says a connection that is on must keep its agreement complete, and leads to the screen of each step', async () => {
     mappings = [mapping()];
     activity = [traffic({ testMode: false, codesToAnswer: 2 })];
     await open(aCadConnection({ status: 'Live', agreement: signed, agreementMissing: [], beforeLive: [] }));
     const codes = step(/Match their codes/);
     expect(await within(codes).findByText(/2 codes have no answer/)).toBeInTheDocument();
-    expect(within(codes).getByText('The screen for this step is not in this release yet.')).toBeInTheDocument();
+    expect(within(codes).getByRole('link', { name: 'Match codes' })).toBeInTheDocument();
+    const fields = step(/Match their fields/);
+    expect(within(fields).getByRole('link', { name: /fields/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change the agreement' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/must stay complete/)).toBeInTheDocument();
@@ -333,7 +347,6 @@ describe('a connection', () => {
     expect(await screen.findByText('Could not load the field matching')).toBeInTheDocument();
     for (const name of [/Match their fields/, /Match their codes/]) {
       expect(within(step(name)).getByText('Not known yet')).toBeInTheDocument();
-      expect(within(step(name)).queryByText(/not in this release yet/)).toBeNull();
     }
     expect(within(step(/Turn it on/)).getByText('Done')).toBeInTheDocument();
     expect(screen.queryByText(/steps done/)).toBeNull();

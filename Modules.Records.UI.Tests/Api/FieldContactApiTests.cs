@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -259,6 +260,8 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var response in new[]
                  {
                      await officer.GetAsync($"{Contacts}/options"), await officer.GetAsync($"{Contacts}/officer-choices"),
+                     await officer.GetAsync(Contacts), await officer.GetAsync($"{Contacts}/{id}"), await admin.GetAsync($"{Contacts}/review-queue"),
+                     await officer.GetAsync($"/api/v1/citations/{Guid.NewGuid()}/field-contacts"),
                      await officer.PostAsync(Contacts, new { details }), await officer.PutAsync($"{Contacts}/{id}", new { details }),
                      await officer.PostAsync($"{Contacts}/{id}/submit"), await officer.PostAsync($"{Contacts}/{id}/lock"),
                      await officer.GetAsync($"{Contacts}/{id}/lock"), await officer.DeleteAsync($"{Contacts}/{id}/links/Arrest/{Guid.NewGuid()}"),
@@ -285,5 +288,78 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
         Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.AggregateId == id && r.Outcome != "Succeeded");
+    }
+
+    // ---- Reading (PR 4b) ----
+
+    private static async Task<List<Guid>> IdsAsync(ApiClient client, string path) =>
+        (await JsonAsync(await client.GetAsync(path))) is var answer && answer.ValueKind == JsonValueKind.Array
+            ? answer.EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).ToList()
+            : answer.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).ToList();
+
+    [Fact]
+    public async Task A_contact_is_at_the_address_its_creation_gave_and_is_listed_queued_and_on_its_report()
+    {
+        var (officer, account, colleague, supervisor) = await AgencyAsync();
+        var citation = await CreateCitationAsync(officer);
+        var response = await officer.PostAsync(Contacts, new { details = await DetailsAsync(officer, "Detention", "Matched the broadcast description") });
+        var created = await JsonAsync(response, HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal($"{Contacts}/{id}", response.Headers.Location?.OriginalString);
+
+        var contact = await JsonAsync(await officer.GetAsync(response.Headers.Location!.OriginalString));
+        Assert.Equal(("Detention", "Draft", "2026-07-14T22:30:00-05:00"),
+            (contact.GetProperty("kind").GetString(), contact.GetProperty("status").GetString(), contact.GetProperty("contactedAt").GetString()));
+        Assert.Equal(created.GetProperty("version").GetGuid(), contact.GetProperty("version").GetGuid());
+        Assert.True(contact.GetProperty("steps").GetProperty("change").GetProperty("allowed").GetBoolean());
+        Assert.Equal(id, (await JsonAsync(await colleague.GetAsync($"{Contacts}/by-number/{created.GetProperty("recordNumber").GetInt64()}"))).GetProperty("id").GetGuid());
+
+        await LockAsync(officer, id);
+        await JsonAsync(await officer.PostAsync($"{Contacts}/{id}/links", new { recordType = "Citation", recordId = citation }));
+        await JsonAsync(await officer.PostAsync($"{Contacts}/{id}/submit"));
+        await UnlockAsync(officer, id);
+
+        Assert.Equal([id], await IdsAsync(colleague, $"{Contacts}?kind=Detention&kind=Observation&status=Submitted&awaitingReview=true&reportingOfficerUserId={account.UserId}&from=2026-07-14&to=2026-07-14"));
+        Assert.Empty(await IdsAsync(colleague, $"{Contacts}?from=2026-07-15"));
+        Assert.Equal([id], await IdsAsync(supervisor, $"{Contacts}/review-queue?pageSize=10"));
+        Assert.Equal([id], await IdsAsync(officer, $"/api/v1/citations/{citation}/field-contacts"));
+        await Problem.ReadAsync(await officer.GetAsync($"{Contacts}/review-queue"), HttpStatusCode.Forbidden);
+        foreach (var report in new[] { "incidents", "arrests", "citations" })
+            await Problem.ReadAsync(await officer.GetAsync($"/api/v1/{report}/{Guid.NewGuid()}/field-contacts"), HttpStatusCode.NotFound);
+
+        // Days the wrong way round, and a page too large, are said on their fields.
+        var refused = await Problem.ReadAsync(await officer.GetAsync($"{Contacts}?from=2026-07-15&to=2026-07-14"), HttpStatusCode.BadRequest);
+        Assert.True(refused.GetProperty("errors").TryGetProperty("To", out _), refused.GetRawText());
+        await Problem.ReadAsync(await officer.GetAsync($"{Contacts}?pageSize=5000"), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await officer.GetAsync($"{Contacts}?kind=Frisk"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Opening_a_contact_leaves_a_row_and_a_restricted_ones_opening_a_second_and_nobody_else_learns_of_it()
+    {
+        var agency = Guid.NewGuid();
+        var (officer, account, colleague, _) = await AgencyAsync(agency);
+        var reviewer = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(reviewer);
+        var created = await CreateAsync(officer, await DetailsAsync(officer, persons: [new { role = "Contacted", descriptionAtTime = "Slim, grey hood", estimatedAgeLow = 13, estimatedAgeHigh = 15 }]));
+        var (id, number) = (created.GetProperty("id").GetGuid(), created.GetProperty("recordNumber").GetInt64());
+
+        Assert.Equal(id, (await JsonAsync(await supervisor.GetAsync($"{Contacts}/{id}"))).GetProperty("id").GetGuid());
+        Assert.Equal([id], await IdsAsync(supervisor, Contacts));
+        var rows = await host.AuditRowsForAsync(reviewer.UserId);
+        Assert.Contains(rows, r => r.RequestName == "GetFieldContactByIdQuery" && r.Outcome == AuditOutcomes.Succeeded && r.AggregateId == id);
+        Assert.Contains(rows, r => r.EventType == IRestrictedRecordAccessLog.Opened && r.AggregateId == id);
+        Assert.Contains(rows, r => r.RequestName == "GetFieldContactsPageQuery" && r.Outcome == AuditOutcomes.Succeeded);
+
+        // A colleague is given the answer of a contact that is not there, by either address, and an empty list.
+        var other = await Problem.ReadAsync(await colleague.GetAsync($"{Contacts}/{Guid.NewGuid()}"), HttpStatusCode.NotFound);
+        foreach (var path in new[] { $"{Contacts}/{id}", $"{Contacts}/by-number/{number}" })
+        {
+            var missing = await Problem.ReadAsync(await colleague.GetAsync(path), HttpStatusCode.NotFound);
+            Assert.Equal((other.GetProperty("title").GetString(), other.GetProperty("detail").GetString()),
+                (missing.GetProperty("title").GetString(), missing.GetProperty("detail").GetString()));
+        }
+        Assert.Empty(await IdsAsync(colleague, Contacts));
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.AggregateId == id); // the officer's own, who entered it
     }
 }

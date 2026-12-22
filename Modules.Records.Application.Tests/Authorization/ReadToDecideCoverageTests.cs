@@ -107,6 +107,9 @@ public sealed class ReadToDecideCoverageTests
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
                 + "PseudonymsProtectingAsync's to pseudonym, incident and name ids (roadmap 1.8, D12 b); nothing of them is shown."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList"],
+                "The field contacts linked to an incident whose pseudonyms changed, tracked so that their versions move with it (roadmap "
+                + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
             ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
@@ -231,9 +234,10 @@ public sealed class ReadToDecideCoverageTests
                 "Whether anything was added to a draft since an accept made it (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying what."),
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),
-            ["Printing/PrintPseudonyms.cs"] = (7,
-                "Pseudonyms in force and the victims' names, births, phones and streets: the terms a print replaces, with the "
-                + "pseudonym shown only on incidents the reader sees."),
+            ["Printing/PrintPseudonyms.cs"] = (8,
+                "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
+                + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
+                + "incidents the reader sees."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
             ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (4, "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),
@@ -251,7 +255,7 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms and identifiers of everyone on the incident and its linked records: the juvenile refusal, "
                 + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (7, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (9, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests, a field contact's incidents): where a pseudonym replaces a name; and the field contacts linked to an incident, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),

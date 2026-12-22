@@ -296,11 +296,11 @@ internal static class AgencyScopeExtensions
     // someone else: the state must be asked to delete the NIBRS report of a deleted record (roadmap 1.2), which is the work
     // of nibrs.report. A second is a court order (roadmap 1.20 and 3.3, D8): an order to destroy or seal reaches a
     // deleted record too, and the records clerk who puts it in the order's scope is not the one who may restore it.
-    // WhereReadableDeletedOrNot is the read for those two and for nothing else: the type's read permission, the agency
-    // and the record's restrictions all still apply, and only the deleted-record rule is lifted. It decides whether the
-    // caller may act; never select a deleted record's values through it to show them (the court order's scope line
-    // takes the record's number, which names the line to the register's readers who could open the record, and nothing
-    // else).
+    // A third is a field contact's tie to a report since deleted (roadmap 1.17), which stays its officer's to take away.
+    // WhereReadableDeletedOrNot is the read for those three and nothing else: the read permission, the agency and the
+    // record's restrictions still apply, and only the deleted-record rule is lifted. It decides whether the caller may act;
+    // never select a deleted record's values through it to show them (the court order's scope line takes the number, for the
+    // register's readers who could open the record; the contact's view, for those who may see that type's deleted records).
 
     /// <summary>The active agency's incidents the user could read were none of them deleted. See the note above.</summary>
     public static IQueryable<Incident> WhereReadableDeletedOrNot(this IQueryable<Incident> query, RecordAccess access)

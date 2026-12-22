@@ -22,6 +22,7 @@ public sealed class FieldContactServices(
     internal IApplicationDbContext Db { get; } = db;
     internal ITenantProvider Tenant { get; } = tenant;
     internal IModificationContext Modification { get; } = modification;
+    internal ICurrentUserContext CurrentUser { get; } = currentUser;
 
     /// <summary>The contact the caller sees, at the version they saw it at, with what they may do to it.</summary>
     internal async Task<(FieldContact Contact, FieldContactAuthority Authority)> FindAsync(
@@ -69,7 +70,9 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         var (contact, authority) = await services.FindAsync(request.FieldContactId, request.ExpectedVersion, cancellationToken);
         authority.EnsureMayChange(request.Reason);
         var settings = await services.SettingsAsync(contact, cancellationToken);
-        var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken);
+        // What a victim's pseudonym on a linked incident hid from this caller comes back as they were shown it, and is kept (1.27).
+        var kept = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
+        var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken, kept);
 
         var changed = contact.Update(details, await services.RulesAsync(contact, settings, cancellationToken), request.Reason, services.Modification);
         if (request.Details.Officers is { } desired)
@@ -126,14 +129,7 @@ public sealed class FieldContactReviewHandlers(FieldContactServices services) :
     {
         var (contact, authority) = await services.FindAsync(request.FieldContactId, request.ExpectedVersion, cancellationToken);
         var settings = await services.SettingsAsync(contact, cancellationToken);
-        // The agency's rule that someone else than a report's author approves it holds here too, so that one person never
-        // makes a contact and passes it: not the officer whose contact it is, nor whoever submitted it for them. A reviewer who
-        // changed the draft may, once its officer has submitted it and so answered for what it says.
-        if ((authority.IsOwn || contact.SubmittedByUserId == services.Tenant.GetUserId())
-            && SeparationRules.IsOn(SeparationRules.AuthorApprover, settings))
-            throw new DomainException(OwnContactCode, authority.IsOwn
-                ? "This is your own contact, so another reviewer marks it reviewed."
-                : "You submitted this contact, so another reviewer marks it reviewed.");
+        authority.EnsureMayMarkReviewed(settings);
         contact.MarkReviewed(services.Modification);
         await services.Db.SaveChangesAsync(cancellationToken);
         return FieldContactRules.Saved(contact, settings);
@@ -183,6 +179,8 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
             || !await IsVisibleAsync(request.RecordType, request.RecordId, cancellationToken, deletedOrNot: true))
             throw new DomainException(LinkNotFoundCode, "The contact is not linked to that record.");
         authority.EnsureMayLink(request.RecordType, request.Reason);
+        if (request.RecordType == InvolvementOwnerTypes.Incident)
+            await FieldContactPseudonyms.EnsureMayUnlinkAsync(services.Db, services.CurrentUser, request.RecordId, cancellationToken);
 
         var settings = await services.SettingsAsync(contact, cancellationToken);
         if (contact.RemoveLink(request.RecordType, request.RecordId,

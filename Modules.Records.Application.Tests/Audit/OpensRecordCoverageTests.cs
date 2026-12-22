@@ -17,10 +17,10 @@ namespace Modules.Records.Application.Tests.Audit;
 /// </summary>
 public sealed class OpensRecordCoverageTests
 {
-    /// <summary>The answers that are a restrictable record whole: an incident, an arrest, a citation, a case.</summary>
+    /// <summary>The answers that are a restrictable record whole: an incident, an arrest, a citation, a field contact, a case.</summary>
     private static readonly IReadOnlySet<string> WholeRecords = new HashSet<string>(StringComparer.Ordinal)
     {
-        "IncidentDto", "ArrestDto", "CitationDto", "CaseDetailDto",
+        "IncidentDto", "ArrestDto", "CitationDto", "FieldContactDto", "CaseDetailDto",
     };
 
     private static Type? ResponseType(Type request) => request.GetInterfaces()
@@ -36,10 +36,10 @@ public sealed class OpensRecordCoverageTests
             .ToList();
 
         // The opens by id and by number of each type, and the case's two: the discovery found them.
-        Assert.True(views.Count >= 8, $"Found only {views.Count} views of a whole record.");
+        Assert.True(views.Count >= 10, $"Found only {views.Count} views of a whole record.");
         var unmarked = views.Where(t => !AuditRequestRule.For(t).OpensRecord).Select(t => t.Name).ToList();
         Assert.True(unmarked.Count == 0,
-            "A view answering with a whole incident, arrest, citation or case opens it: mark it "
+            "A view answering with a whole incident, arrest, citation, field contact or case opens it: mark it "
             + "[Audited(AuditKind.View, ..., OpensRecord = true)] so an open of a restricted one is recorded (1.3, D22): "
             + string.Join(", ", unmarked));
     }
@@ -72,7 +72,7 @@ public sealed class OpensRecordCoverageTests
             .Select(t => t.Name)
             .ToList();
         Assert.True(marked.Count == 0,
-            "Only a view of a whole incident, arrest, citation or case (or a hand-marked one) opens a record (D28); review views "
+            "Only a view of a whole incident, arrest, citation, field contact or case (or a hand-marked one) opens a record (D28); review views "
             + "and part lists are not opens: " + string.Join(", ", marked));
     }
 

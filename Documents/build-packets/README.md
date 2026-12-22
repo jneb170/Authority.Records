@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.11 PR 4b (PRs 3c, 4a, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 4b (PRs 2, 3 and 4a are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2, 1.17 PR 5 (PRs 2, 3, 4a and 4b are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -137,9 +137,8 @@ No unbuilt dependency at `b3c335b`:
 
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
-  4b is to carry the protected-name exclusion (otherwise whichever lands second adds it). Since 20 December:
-  1.14 PRs 3a and 3b are on `master`, and the exclusion is 1.17 PR 4c's (the contact search moved there).
+- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4c**,
+  whose contact search carries the protected-name exclusion (1.14 PRs 3a and 3b are on `master`).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December). Neither waits for the other; whichever lands second wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
@@ -244,7 +243,7 @@ Counts are packets whose "Files" list names the file.
 | `RecordAccess.cs` | 4 | 1.20 PR 4, 6, 7; 1.8 PR 4a |
 | `AgencyScopeExtensions.cs` | 5 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.8 PR 3; 1.9 PR 7 |
-| Demo seed (`Modules.Records.UI/Demo/`) | 15 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
+| Demo seed (`Modules.Records.UI/Demo/`) | 15 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 5; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
 | `deploy/aws/` | 3 | 1.5 PR 4, 6a, 7a |
 | `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
@@ -505,14 +504,14 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 ### 1.17 Field interviews and field contacts
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
-part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3
-and 4a (built), then PRs 4b, 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
-so PR 7 is no longer a PR. Ten build PRs: the 4b packet also serves 4c, and the 8 packet serves 8a and 8b.
+part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3,
+4a and 4b (built), then PRs 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
+so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is left, is 4c's, and the 8 packet serves 8a and 8b.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.17-pr4b](1.17-pr4b.md) | 4b: the view, the list and the linked-record sections, with their routes. 4c (later): search, the index sections and the export | M, then L | Opus `xhigh` | 4b and 4c | 4b: nothing unmerged. 4c: 4b |
-| [1.17-pr5](1.17-pr5.md) | stop data: the block on the contact, the citation and the arrest, with their routes | L | Opus `xhigh` | proposed (5a, 5b) | 1.17 PR 4b |
+| [1.17-pr4b](1.17-pr4b.md) | 4c (later): search, the index sections and the export, with their routes (4b, the view, the list and the contacts on reports, is built) | L | Opus `xhigh` |  | nothing unmerged |
+| [1.17-pr5](1.17-pr5.md) | stop data: the block on the contact, the citation and the arrest, with their routes | L | Opus `xhigh` | proposed (5a, 5b) | nothing unmerged |
 | [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c and 5 (calls 1.20 PR 9's tombstones if merged) |
 | [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
 | [1.17-pr8](1.17-pr8.md) | 8a: the stop screens. 8b (later): the search form, the index sections, the queues | M, then M | Opus `high` | 8a and 8b | 8a: 1.17 PR 5. 8b: 1.17 PR 4c and 6 |
