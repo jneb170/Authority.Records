@@ -33,6 +33,7 @@ import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
+import { DispatchCard } from '../calls/DispatchCard';
 import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
@@ -1027,6 +1028,7 @@ function IncidentEditor({
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
           <IncidentCaseCard incident={incident} />
+          <DispatchCard incidentId={incident.id} settings={settings} />
           {/* The related records (classic retirement B3); GetRecordRelationshipsQuery needs records.read, which a customised
               role may leave out. */}
           {hasPermission(user, Permissions.recordsRead) && (

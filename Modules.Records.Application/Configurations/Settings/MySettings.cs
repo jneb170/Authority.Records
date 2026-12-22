@@ -1,4 +1,8 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -7,26 +11,74 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// is recorded, required or allowed. It refuses a rule setting, as <see cref="AgencySettings"/> refuses an experience one,
 /// and no validator, permission check or record handler takes it (D19, held by <c>SettingsTableAccessTests</c>).
 /// <para>
-/// So far it is the chain down to the agency, with no user: the agency's value, else its region's, else the product's. A
-/// region's locked value stops the agency's. The user's own shortcuts are laid over it by their reader
-/// (<c>MyHotkeysReader</c>) until the user's rows join the chain (PRs 8 and 9a), and a role's do in PR 10.
+/// The person's own value (<see cref="ReadMineAsync"/> alone reads it), else the agency's, else its region's, else the
+/// product's. A region's locked value stops every value below it. The user's own shortcuts are laid over it by their reader
+/// (<c>MyHotkeysReader</c>) until their rows move to <c>UserSettings</c> (PR 9a), and a role's values join in PR 10.
 /// </para>
 /// </summary>
 public sealed class MySettings
 {
     private readonly AgencySettings _layers;
 
-    private MySettings(AgencySettings layers) => _layers = layers;
+    /// <summary>The person's own rows, by key; empty where the settings were read with no user.</summary>
+    private readonly IReadOnlyDictionary<string, string> _own;
+
+    private MySettings(AgencySettings layers, IReadOnlyDictionary<string, string> own)
+    {
+        _layers = layers;
+        _own = own;
+    }
 
     /// <summary>
-    /// The experience settings of the agency and of the signed-in user's region. With no agency (<see cref="Guid.Empty"/>)
-    /// the region's still apply.
+    /// The signed-in person's, their own values included, in the agency they are working in (D20, D25). Somebody who works in
+    /// none has their region's and their own; a Super user, who has no region either, the product's and their own (D23).
+    /// </summary>
+    public static async Task<MySettings> ReadMineAsync(IApplicationDbContext db, ITenantProvider tenant, CancellationToken cancellationToken)
+    {
+        var (_, agencyId, _) = AuditActor.Of(tenant);
+        var region = RegionOf(tenant);
+        var layers = region is null ? AgencySettings.From([]) : await AgencySettings.ReadAsync(db, agencyId ?? Guid.Empty, cancellationToken);
+        var own = await OwnRows(db, region, tenant.GetUserId()).AsNoTracking()
+            .ToDictionaryAsync(s => s.Key, s => s.Value, StringComparer.Ordinal, cancellationToken);
+        return new MySettings(layers, own);
+    }
+
+    /// <summary>The signed-in person's region, or null for a Super user, who has none.</summary>
+    internal static Guid? RegionOf(ITenantProvider tenant)
+    {
+        try
+        {
+            return tenant.GetJurisdictionId() is var region && region != Guid.Empty ? region : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The person's own rows, theirs alone. A Super user's are the rows of no region: the region's filter cannot run for them,
+    /// since it asks the session for one.
+    /// </summary>
+    internal static IQueryable<UserSetting> OwnRows(IApplicationDbContext db, Guid? region, Guid userId) =>
+        region is null
+            ? db.UserSettings.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).Where(s => s.JurisdictionId == Guid.Empty && s.UserId == userId)
+            : db.UserSettings.Where(s => s.UserId == userId);
+
+    /// <summary>For tests and callers that hold the person's own rows already.</summary>
+    public static MySettings Over(AgencySettings settings, IReadOnlyDictionary<string, string> own) => new(settings, own);
+
+    private static readonly Dictionary<string, string> NoneOfTheirOwn = [];
+
+    /// <summary>
+    /// The experience settings of the agency and of the signed-in user's region, with no person's own. With no agency
+    /// (<see cref="Guid.Empty"/>) the region's still apply.
     /// </summary>
     public static async Task<MySettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
-        new(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
+        new(await AgencySettings.ReadAsync(db, agencyId, cancellationToken), NoneOfTheirOwn);
 
-    /// <summary>For a caller that has read the agency's settings already: the same rows, with no second read.</summary>
-    public static MySettings Over(AgencySettings settings) => new(settings);
+    /// <summary>For a caller that has read the agency's settings already: the same rows, with no second read and no person's own.</summary>
+    public static MySettings Over(AgencySettings settings) => new(settings, NoneOfTheirOwn);
 
     /// <summary>The value in use.</summary>
     public string? Effective(string key) => InUse(key).Value;
@@ -35,6 +87,20 @@ public sealed class MySettings
     public SettingInUse InUse(string key) => InUse(SettingsCatalog.Get(key));
 
     internal SettingInUse InUse(SettingDefinition definition)
+    {
+        var without = WithoutOwn(definition);
+        return LockedBy(definition) is null && Own(definition) is { } own ? new SettingInUse(own, SettingSource.User) : without;
+    }
+
+    /// <summary>The layer whose lock stops a person's own value (D20), or null when none does. So far only a region can lock.</summary>
+    internal SettingSource? LockedBy(SettingDefinition definition) => IsLocked(definition) ? SettingSource.Region : null;
+
+    /// <summary>The person's own row as it is stored: a value the setting no longer has is none.</summary>
+    private string? Own(SettingDefinition definition) =>
+        definition.Layers.HasFlag(SettingLayers.User) ? Taken(definition, _own.GetValueOrDefault(definition.Key)) : null;
+
+    /// <summary>What the person would have with no value of their own, which taking theirs away goes back to.</summary>
+    internal SettingInUse WithoutOwn(SettingDefinition definition)
     {
         if (definition.Purpose != SettingPurpose.Experience)
             throw new InvalidOperationException(

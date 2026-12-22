@@ -21037,6 +21037,9 @@
           "agency": {
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
+          "canSave": {
+            "type": "boolean"
+          },
           "effective": {
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
@@ -21047,7 +21050,8 @@
         "required": [
           "agency",
           "overrides",
-          "effective"
+          "effective",
+          "canSave"
         ],
         "type": "object"
       },
@@ -21151,6 +21155,75 @@
           "drafts",
           "draftCount",
           "recent"
+        ],
+        "type": "object"
+      },
+      "MySettingChange": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "MySettingDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lockedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SettingSource"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "source",
+          "lockedBy"
+        ],
+        "type": "object"
+      },
+      "MySettingsDto": {
+        "properties": {
+          "canSave": {
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/MySettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "canSave",
+          "settings"
         ],
         "type": "object"
       },
@@ -39725,6 +39798,20 @@
         ],
         "type": "object"
       },
+      "SetMySettingsRequest": {
+        "properties": {
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/MySettingChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "type": "object"
+      },
       "SetOffensePropertyLossRequest": {
         "properties": {
           "drugTypesNotSeized": {
@@ -40015,7 +40102,8 @@
           "Default",
           "State",
           "Region",
-          "Agency"
+          "Agency",
+          "User"
         ]
       },
       "SettingStatus": {
@@ -64917,7 +65005,7 @@
     },
     "/api/v1/me/hotkeys": {
       "get": {
-        "description": "Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what /agency/settings reports as hotkeys.",
+        "description": "Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what /agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.",
         "responses": {
           "200": {
             "content": {
@@ -64936,7 +65024,7 @@
         ]
       },
       "put": {
-        "description": "Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your shortcuts would share. Returns what GET returns.",
+        "description": "Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your shortcuts would share. 422 own-settings.shared-demo-account for the shared demo account, which keeps none. Returns what GET returns.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -65125,6 +65213,56 @@
           }
         },
         "summary": "Your drafts, the reports returned to you, and the records you last created or changed",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. canSave is false for the shared demo account, which keeps none.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your own settings",
+        "tags": [
+          "My work"
+        ]
+      },
+      "put": {
+        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the value you would have without one. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or a value the setting does not have, on settings[n].value; your shortcuts are changed with PUT /me/hotkeys. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMySettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change your own settings",
         "tags": [
           "My work"
         ]

@@ -70,7 +70,7 @@ Covered by `agency-structure-and-permissions`
 (`references/authority-records-today.md`). In short: every command and query carries
 `[RequiresPermission(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
 pipeline (issue #125, roadmap 1.3), and `CommandAuthorizationCoverageTests` fails when a new request
-lacks it. Permissions are a fixed catalogue (`Permissions`); each agency can change which permissions
+lacks it (a person's own theme and density, on its closed list, ask only for a signed-in user). Permissions are a fixed catalogue (`Permissions`); each agency can change which permissions
 its roles hold (Administration > Roles) and limit a module or a permission to a user's own or unit's
 records. Juvenile, sensitive and internal records are hidden from those who do not qualify (1.3 PR 4b
 and 4c, `Documents/architecture/record-restrictions.md`). Still to come: giving someone a role the

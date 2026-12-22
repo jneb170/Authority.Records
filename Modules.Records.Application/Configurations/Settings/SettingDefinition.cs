@@ -384,6 +384,9 @@ public static class SettingAreas
     /// <summary>The four keyboard shortcuts (roadmap 5.3 and 3.11): changed on the Keyboard shortcuts page, not on the settings page.</summary>
     public const string KeyboardShortcuts = "Keyboard shortcuts";
 
+    /// <summary>How the product looks for a person (roadmap 3.11, D26): their own choices, never on the settings page.</summary>
+    public const string Display = "Display";
+
     /// <summary>Field interviews and stops (roadmap 1.17): the basis, the review, juveniles and retention.</summary>
     public const string FieldContacts = "Field contacts";
     public const string PrintsAndExports = "Prints and exports";
@@ -417,5 +420,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

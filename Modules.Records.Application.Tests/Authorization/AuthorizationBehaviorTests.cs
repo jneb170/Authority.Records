@@ -5,6 +5,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Mine;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
@@ -49,6 +50,29 @@ public sealed class AuthorizationBehaviorTests
     {
         Assert.True(await Run(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "UTC"), RoleNames.Admin));
         Assert.True(await Run(new RebuildReadModelsCommand(), RoleNames.Admin));
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 8: a person's own settings ask for a signed-in user and nothing else, so a Super user, an account in no
+    /// agency and one whose role holds nothing have them, and nobody signed in does not.
+    /// </summary>
+    [Fact]
+    public async Task A_persons_own_settings_need_a_signed_in_user_and_no_permission()
+    {
+        var query = new GetMySettingsQuery();
+        var command = new SetMySettingsCommand([new MySettingChange(ConfigurationKeys.Theme, DisplayThemes.Dark)]);
+
+        foreach (var role in new[] { RoleNames.Officer, RoleNames.Super, "NoSuchRole" })
+        {
+            Assert.True(await Run(query, role, tenant: new SignedInNoAgency(Guid.NewGuid())));
+            Assert.True(await Run(command, role, tenant: new SignedInNoAgency(Guid.NewGuid())));
+        }
+
+        foreach (var nobody in new ITenantProvider[] { new SignedInNoAgency(Guid.Empty), new SignedInNoAgency(null) })
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(query, RoleNames.Admin, tenant: nobody));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(command, RoleNames.Admin, tenant: nobody));
+        }
     }
 
     [Theory]
@@ -354,6 +378,15 @@ public sealed class AuthorizationBehaviorTests
         public Guid GetJurisdictionId() => Guid.Empty;
         public Guid GetAgencyId() => agencyId;
         public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>Somebody who works in no agency; a null user is one the provider cannot read.</summary>
+    private sealed class SignedInNoAgency(Guid? userId) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => throw new InvalidOperationException("Missing required claim: agency");
+        public Guid GetUserId() => userId ?? throw new InvalidOperationException("Missing required claim: user");
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 

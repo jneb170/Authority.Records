@@ -234,6 +234,12 @@ public interface IApplicationDbContext
     DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; }
 
     /// <summary>
+    /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through
+    /// <c>MySettings</c>, never the row.
+    /// </summary>
+    DbSet<UserSetting> UserSettings { get; }
+
+    /// <summary>
     /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
     /// transaction of the save that changes them; read through <c>WhereVisibleTo</c>, never to show.
     /// </summary>
