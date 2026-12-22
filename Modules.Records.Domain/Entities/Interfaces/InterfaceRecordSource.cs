@@ -25,7 +25,8 @@ public sealed record InterfaceFieldChange(InterfaceReportField Field, string? Be
 /// <summary>
 /// Which message a report, or a change to one, came from (roadmap 1G.0, D15): the connection and the message, beside the person
 /// who accepted it, written in the same save as the report's own change. The report's history shows it. It is not part of what
-/// the report says (<c>ReviewFreezeCoverageTests</c>), and no engine worker writes one (D24).
+/// the report says: it is only ever saved with a change to the report, so the review freeze refuses or allows the two together.
+/// No engine worker writes one (D24).
 /// </summary>
 /// <remarks>
 /// For a change it keeps what the fields held before and what the accept wrote, which is what undoing it puts back, and only

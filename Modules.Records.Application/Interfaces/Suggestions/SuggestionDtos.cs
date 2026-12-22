@@ -98,9 +98,19 @@ public sealed record SuggestionDto(
     IReadOnlyList<PossibleDuplicateIncidentDto> PossibleReports,
     IReadOnlyList<SuggestedPlaceDto> PossiblePlaces) : IAuditSubjects
 {
-    /// <summary>The report shown, beside the suggestion the request names. The searches name what they found on rows of their own.</summary>
-    public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        Report is { } report ? [new AuditSubject(AuditSubjects.Incident, report.IncidentId, report.RecordNumber)] : [];
+    /// <summary>
+    /// Every record shown, beside the suggestion the request names: the report, and the reports and places found. A search sent from
+    /// inside a request leaves no row of its own (D4), so this one names what they found.
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects()
+    {
+        if (Report is { } report)
+            yield return new AuditSubject(AuditSubjects.Incident, report.IncidentId, report.RecordNumber);
+        foreach (var match in PossibleReports)
+            yield return match.GetAuditSubject();
+        foreach (var place in PossiblePlaces)
+            yield return new AuditSubject(AuditSubjects.Location, place.LocationId, place.RecordNumber);
+    }
 }
 
 /// <summary>What accepting a suggestion made or changed. <paramref name="RecordNumber"/> is null for who may not read the report.</summary>

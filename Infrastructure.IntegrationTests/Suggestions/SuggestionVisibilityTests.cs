@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
@@ -117,6 +118,15 @@ public sealed class SuggestionVisibilityTests : SuggestionHarness
         Assert.Equal(typed.Id, Assert.Single(shown.PossibleReports).IncidentId);
         Assert.StartsWith("100 Oak", Assert.Single(shown.PossiblePlaces).Address);
         Assert.Null(shown.Report);
+        // The searches run inside this request, so its own row names what they found.
+        var row = Assert.Single(Audit.Entries, e => e.UserId == Supervisor && e.RequestName == nameof(GetSuggestionQuery));
+        Assert.Equal(
+            [
+                AuditSubject.ById(AuditSubjects.InterfaceSuggestion, suggestion.Id),
+                new AuditSubject(AuditSubjects.Incident, typed.Id, typed.RecordNumber),
+                new AuditSubject(AuditSubjects.Location, shown.PossiblePlaces[0].LocationId, shown.PossiblePlaces[0].RecordNumber),
+            ],
+            row.Subjects);
 
         // Without a permission to read them, none is offered and nothing says there are any.
         ActWith(new HashSet<string> { Permissions.InterfaceReview, Permissions.CallRead });

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces.Files;
 using Modules.Records.Application.Interfaces.Suggestions;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -173,8 +174,53 @@ public sealed class SuggestionMakingTests : SuggestionHarness
         await Send(new SoftDeleteIncidentCommand(first));
         Assert.Equal([second], (await QueueAsync()).Items.Select(i => i.IncidentId!.Value));
         await ImportAsync(connection, new Row("26-0001") { Seq = "3", Received = "12/20/2026 13:30" });
-        Assert.Equal((InterfaceSuggestionStatus.Withdrawn, InterfaceSuggestionStatus.Waiting),
-            ((await StoredSuggestionsAsync()).Single(s => s.RecordId == first).Status, (await StoredSuggestionsAsync()).Single(s => s.RecordId == second).Status));
+        Assert.Equal([second], (await QueueAsync()).Items.Select(i => i.IncidentId!.Value));
+
+        // Restored, it opens again with what dispatch says by now.
+        await Send(new RestoreIncidentCommand(first));
+        Assert.Equal(new[] { first, second }.Order(), (await QueueAsync()).Items.Select(i => i.IncidentId!.Value).Order());
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal(
+            [new InterfaceProposedValue("received-at", "2026-12-20T19:30:00Z", "2026-12-20T20:05:00Z")], s.Proposed));
+    }
+
+    [Fact]
+    public async Task Nothing_new_is_suggested_for_a_deleted_report()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "1" });
+        var report = await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        await Send(new SoftDeleteIncidentCommand(report));
+
+        var changed = await ImportAsync(connection, new Row("26-0001") { Seq = "2", Received = "12/20/2026 13:45" });
+        Assert.Equal(1, Of(changed, InterfaceMessageOutcome.Stored));
+        Assert.Empty(await StoredSuggestionsAsync());
+    }
+
+    [Fact]
+    public async Task A_correction_after_a_rejected_one_is_suggested_while_the_report_holds_the_older_value()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "1" });
+        await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "2", Received = "12/20/2026 13:45" });
+        await Send(new RejectSuggestionCommand((await StoredSuggestionAsync()).Id, 1, InterfaceSuggestionRejection.WrongInformation));
+
+        // Saying the same again asks nothing.
+        await ImportAsync(connection, new Row("26-0001") { Seq = "3", Received = "12/20/2026 13:45", Units = "12A" });
+        Assert.Equal(InterfaceSuggestionStatus.Rejected, (await StoredSuggestionAsync()).Status);
+        // Nor does going back to what the report holds.
+        await ImportAsync(connection, new Row("26-0001") { Seq = "4" });
+        Assert.Equal(InterfaceSuggestionStatus.Rejected, (await StoredSuggestionAsync()).Status);
+        await ImportAsync(connection, new Row("26-0001") { Seq = "5", Received = "12/20/2026 13:45" });
+        await Send(new RejectSuggestionCommand(
+            (await StoredSuggestionsAsync()).Single(s => s.IsOpen).Id, 1, InterfaceSuggestionRejection.WrongInformation));
+
+        await ImportAsync(connection, new Row("26-0001") { Seq = "6", Received = "12/20/2026 13:30" });
+        Assert.Equal(
+            [new InterfaceProposedValue("received-at", "2026-12-20T19:30:00Z", "2026-12-20T20:05:00Z")],
+            (await StoredSuggestionsAsync()).Single(s => s.IsOpen).Proposed);
     }
 
     [Fact]
@@ -196,9 +242,15 @@ public sealed class SuggestionMakingTests : SuggestionHarness
             Assert.Equal(InterfaceSuggestion.SettledCode, (await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(answer)).Code);
         Assert.Single(await ReportsAsync());
 
+        // Dispatch sends more of the call while the report stands: the one that waits keeps up, and nobody is asked.
         AsAdmin();
+        var more = await ImportAsync(connection, Needed("26-0001") with { Seq = "2", Address = "700 Elm St" });
+        Assert.Equal(1, Of(more, InterfaceMessageOutcome.Stored));
+        Assert.Empty((await QueueAsync()).Items);
+
         await Send(new SoftDeleteIncidentCommand(report));
         Assert.True(Assert.Single((await QueueAsync()).Items).CanAnswer);
+        Assert.Equal("700 Elm St", Proposed(await StoredSuggestionAsync(), "address"));
     }
 
     [Fact]

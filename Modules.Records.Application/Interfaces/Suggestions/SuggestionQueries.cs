@@ -205,8 +205,8 @@ internal static class SuggestionReading
         TimeSpan.FromMinutes((await InterfaceSettings.ReadAsync(db, agencyId, cancellationToken)).QueueFlagMinutes);
 
     /// <summary>
-    /// How many of the agency's suggestions wait that the reader may not see (D14). A count and nothing else: it takes no filter, so it
-    /// cannot be narrowed to one call.
+    /// How many of the agency's suggestions wait that the reader may not see (D14). A count and nothing else, of the whole agency
+    /// whatever the page's filters.
     /// </summary>
     public static async Task<int> WithheldAsync(IApplicationDbContext db, CancellationToken cancellationToken)
     {
