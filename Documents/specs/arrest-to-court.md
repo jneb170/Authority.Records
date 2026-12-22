@@ -67,3 +67,48 @@ Later PRs' design is in their packets. PR 1's is what was built, below.
 ## As built
 
 ### PR 1: charges and tracking numbers
+
+**Charge lines.** `ArrestChargeLink` gained `Sequence`, `Counts` (default 1), `OffenseDate` and `FamilyViolence`
+(yes, no or not answered). The create and save requests take `charges`, the whole list in order; the old
+`chargeIds`, `chargeIdsToAdd` and `chargeIdsToRemove` still work for a client that has not moved, and a request may
+not send both. `Modules.Records.Application/Arrests/ArrestChargeLines.cs` holds the rules for both commands:
+
+- a line keeps its id when it is sent back with it, so its suffixes stay with it; a line left out is removed;
+- the same charge twice needs another offense date or family violence answer (D1), and at most 100 lines;
+- a new line, a changed charge and a changed offense date are checked to be in effect on the offense date, else the
+  arrest's (D2). A line saved before and unchanged is never checked again;
+- the lines are part of the report: they freeze under review, need the lock, move the arrest's version and are an
+  amendment on a closed arrest, as before. Sending the same list back changes nothing;
+- `charges` needs `charge.read`, because the list replaces lines a user without it was never shown.
+
+There is no unique index over the lines. The old one, one line per charge and arrest, is dropped by the migration
+because D1 allows two. One over charge, date and answer would refuse two lines trading their dates in one save, so
+the validator refuses the repeat, and the arrest's version stops two saves from each adding one.
+
+**Tracking numbers.** `ArrestTracking` is a row beside the arrest, with its suffixes in `ArrestChargeSuffixes`. A
+suffix goes with its charge line when the line is removed. `GET` and `PUT /api/v1/arrests/{id}/tracking` answer and
+save the numbers with the state's names for them (`labels`), the suffixes by charge line, and the other arrests the
+reader may see with the same TRN (D8). The save has its own version (D4); a stale one is the `concurrency` conflict.
+It holds the arrest's row while it runs, so the arrest cannot be archived or lose a line underneath it. `chargeNumbers`
+null keeps the suffixes as they are and is the only thing a user without `charge.read` may send.
+
+- **Not stopped, on purpose:** a report save that removes a line with a suffix, or lowers its counts below its
+  suffixes. The next save of the numbers refuses the extra one. PR 2's screen warns first.
+- **Read with `arrest.read`,** as the rest of the arrest. In the audit log the SID is a token; the booking number and
+  the TRN stay readable, because they name an event, not a person, and an auditor looks an arrest up by them. The
+  event names the fields that changed, not their values.
+
+**Prints.** The arrest report shows the numbers under the arrest, and its charge table gets counts, offense date and
+TRS columns only when a line has something to say in them. Under a pseudonym the three numbers are withheld. The return
+package for a court order prints them all, and each family violence answer.
+
+**Filing packet (D10).** The numbers are on the cover and the TRS with each charge. **One fix beside it:** the packet
+named the user who entered the incident and the arrest as the reporting and arresting officer. It now names the
+officers of record, and says "Not named" where there is none. A charge on two lines is offered once on the filing form,
+with its counts added up (at most 99).
+
+**Expunction.** Both tables are in the court order catalog as part of the arrest, so an order's Remove deletes them.
+
+**Left for later items:** attempt or conspiracy (DPS's General Offense Character), the warrant and the bond of a charge,
+the incident a charge belongs to when an arrest covers several, proposing the SID to the person's record, and the queue
+of arrests waiting to be reported to DPS (1G.4).

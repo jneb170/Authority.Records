@@ -1039,7 +1039,7 @@ agency is usually what gets us access.
 | 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (merged in #180); query screens against the fake |
 | 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls arrive on the engine's own routes for systems with a key (1G.0, D25), not the signed-in API (1.25) |
 | 1G.3 | Texas NIBRS certification | Texas DPS UCR | Finish 1.15 against published specifications first |
-| 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | Carry the TRN and TRS fields on arrests (see the `texas-arrest-to-court` skill) |
+| 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | The TRN, TRS, SID and booking number are on arrests since post-MVP item 5 ([arrest to court](specs/arrest-to-court.md)) |
 | 1G.5 | Crash reports through TxDOT CRIS | TxDOT | Low urgency: Texas agencies can enter CR-3 reports in CRIS directly. Link a CRIS crash ID to the incident |
 | 1G.6 | Electronic filing with the prosecutor | County or district attorney's system | 3.8 (prosecutor portal) covers counties without a system |
 | 1G.7 | Jail booking interface | The county's or the agency's jail system | The arrest-for-booking message, the release decision and a jail simulator (1G.0's PRs 12a to 13). Does not need the booking record (1.22) |

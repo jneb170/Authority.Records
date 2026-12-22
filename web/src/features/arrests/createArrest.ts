@@ -184,6 +184,8 @@ export function toFollowUpRequest(
     officers: null,
     // Null keeps the answer the create took.
     fromMotorVehicleStop: null,
+    // Arrest to court PR 1: null keeps the lines' counts, dates and answers. PR 2's screens send the lines instead of ids.
+    charges: null,
   } satisfies Required<UpdateArrestRequest>;
 }
 
