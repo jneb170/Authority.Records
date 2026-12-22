@@ -317,8 +317,13 @@ Rules for writing a migration that is safe to deploy and to roll back:
    database must hold no row once migrated, or the start after the nightly reset does not move the audit chain heads to
    a new epoch (1.4 PR 5) and the new chains are reported as the old ones deleted
    (`MigrationSetModelTests.The_records_migrations_insert_no_row` fails on such a migration).
-3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
-   rename is an add, a copy and a later drop.
+3. **Remove later (contract), in two releases.** An image whose model still maps a column reads it with every row of the
+   entity, writes it, and refuses to start on a database without it (`PostgresDatabaseStartup.RequireTheModelsTablesAsync`),
+   whether or not anything uses the value. So first a release that takes the column out of the model: `migrations add`
+   proposes dropping it, and the migration is edited to leave it there, with a default (or nullable) where it is `NOT NULL`,
+   so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
+   release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
+   the model no longer has, and no test notices one left behind. A rename is an add, a copy and those two.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
    adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
    (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
@@ -518,11 +523,11 @@ of before the deploy back); the nightly reset is not (an empty database has noth
 
    | What it says | What to do |
    |---|---|
-   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first |
+   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first. An order that the backup has as confirmed, the system finishes by itself with the last of its records: until then nobody can change, hold, close or carry out that order. One that the backup has from before that is a person's (next row): do not close it as withdrawn, or its records stay hidden for good. Evidence taken on the record since, a hold on it, a case opened on it since, or another agency's print of a name record since cannot be removed yet (1.20 PR 4d): the order stays open and the record hidden until a version that can |
    | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed, or from while it could not be matched. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
    | Records that stay have text that may speak of them | The restored narratives and notes of the records that stay may name the person, and so may a proposed update that waits on somebody else's name. Read them |
    | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, the records they name are hidden, and whoever reads the entry decides. A file that cannot be read, of an entry the accounts database does not have, names none: make it readable (step 1) |
-   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. Find out who wrote it |
+   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. The other records of the same order are hidden with them. Find out who wrote it. If the entry cannot be put right, an order that is still confirmed can be carried out again by hand, unless the system had already begun to finish it: that one waits for the entry |
    | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
 
    **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not

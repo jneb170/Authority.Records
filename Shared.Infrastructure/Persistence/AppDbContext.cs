@@ -1572,12 +1572,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
             builder.HasIndex(x => x.JurisdictionId)
                    .IsUnique();
-
-            builder.Property(x => x.MustCloseAllArrests)
-                   .IsRequired();
-
-            builder.Property(x => x.MustCloseAllCitations)
-                   .IsRequired();
         });
 
         // AgencySequenceCounter is not an AggregateRoot so the global filter doesn't apply; add tenant filter manually

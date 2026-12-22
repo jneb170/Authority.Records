@@ -42,9 +42,9 @@ public sealed class CourtOrderStoreCount
 }
 
 /// <summary>
-/// A copy of one of an order's records that left the agency, as the list stood when the order was carried out (D30): whom,
-/// when, how and by whom, never what it said. The rows the list was read from went with the records. Deleted when the order is
-/// reduced (D28).
+/// A copy of one of an order's records that left the agency, as the list stood when the order was carried out (D30), or when the
+/// system first waited to remove its records again after a restore: whom, when, how and by whom, never what it said. The rows the
+/// list was read from go with the records. Deleted when the order is reduced (D28).
 /// </summary>
 public sealed class CourtOrderCopyLeft
 {

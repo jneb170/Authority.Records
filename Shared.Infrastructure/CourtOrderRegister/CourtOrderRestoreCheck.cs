@@ -186,26 +186,36 @@ public sealed class CourtOrderRestoreCheck(
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
         }
         var back = await CameBackAsync(known, cancellationToken);
+        var toFinish = apply ? await AwaitedAsync(known.Where(e => !doubted.Contains(e.Id)), cancellationToken) : [];
+
+        // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
+        // leave an order that neither the check nor a person can finish. A line that a person carried out by hand since has a later entry.
+        var latest = known.GroupBy(e => e.Entry!.LineId).ToDictionary(g => g.Key, g => g.Max(e => e.Entry!.WrittenAtUtc));
+        var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0])
+            .Where(c => !latest.TryGetValue(c.LineId, out var since) || since <= c.WrittenAtUtc).Select(c => c.OrderId).ToHashSet();
+        bool CanRepeat(IEnumerable<CourtOrderJournaled> order) => !order.Any(e => doubted.Contains(e.Id) || notUnderstood.Contains(e.Entry!.OrderId));
 
         var (again, unresolved, held) = (0, 0, 0);
         // An order carried out later can have found the traces of an earlier one gone: in the order they were carried out in.
-        // One entry in doubt keeps the others of its order too: they were removed as one.
-        foreach (var order in known.GroupBy(e => e.Entry!.OrderId).Where(g => g.Any(e => back.Contains(e.Id))).OrderBy(g => g.Min(e => e.Entry!.WrittenAtUtc)))
+        foreach (var order in known.GroupBy(e => e.Entry!.OrderId).Where(g => g.Any(e => back.Contains(e.Id)) || toFinish.Contains(g.Key)).OrderBy(g => g.Min(e => e.Entry!.WrittenAtUtc)))
         {
             var left = order.OrderBy(e => e.Entry!.WrittenAtUtc).ToList();
             if (!apply)
                 left.RemoveAll(e => !back.Contains(e.Id));
-            else if (left.Any(e => doubted.Contains(e.Id)))
+            else if (!CanRepeat(left))
                 logger.LogError(
-                    "Records that court order {OrderId} removed are back, and its entry in the journal cannot be relied on: its end cannot be read, or the "
-                    + "register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
+                    "Records that court order {OrderId} removed are back, and an entry of its in the journal cannot be relied on: it or its end cannot be read, "
+                    + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
                 (var removed, left) = await RepeatAsync(left, back, cancellationToken);
                 again += removed;
             }
-            if (left.Count == 0)
+            // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
+            if (left.Count == 0 || !order.Any(e => back.Contains(e.Id)))
                 continue;
+            if (apply && CanRepeat(order)) // otherwise it is a person's to carry out again
+                await LeaveToTheSystemAsync(order.ToList(), cancellationToken);
             unresolved += left.DistinctBy(e => e.Entry!.LineId).Count();
             held += (await KeepAsync(left, isBack: true, apply, cancellationToken)).Hidden;
         }
@@ -356,10 +366,50 @@ public sealed class CourtOrderRestoreCheck(
     }
 
     /// <summary>
+    /// The orders that an earlier check could not finish and this one can. What stood in the way can be gone with its record, when another
+    /// order named that too: then nothing is back any more, and nobody but the check may finish the order
+    /// (<see cref="CourtOrder.IsFinishedBySystem"/>).
+    /// </summary>
+    private async Task<HashSet<Guid>> AwaitedAsync(IEnumerable<CourtOrderJournaled> known, CancellationToken cancellationToken)
+    {
+        var lines = known.ToLookup(e => e.Entry!.OrderId, e => e.Entry!.LineId);
+        var ids = lines.Select(l => l.Key).ToList();
+        await using var scope = scopes.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<AppDbContext>().CourtOrders.IgnoreQueryFilters().AsNoTracking()
+                .Where(o => ids.Contains(o.Id) && o.CarriedOutAtUtc == null
+                            && (o.RemovalAwaitedSinceUtc != null || o.ScopeLines.Any(l => l.JournalEntryId != null))).ToListAsync(cancellationToken))
+            .Where(o => o.WasCarriedOutAs(lines[o.Id].ToList())).Select(o => o.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Writes on an order of which something is back and could not be removed again that nobody else is to change or end it, when the
+    /// backup holds it as it was before it was carried out. What fails is logged: the records are hidden all the same, and the next check
+    /// tries again.
+    /// </summary>
+    private async Task LeaveToTheSystemAsync(IReadOnlyList<CourtOrderJournaled> entries, CancellationToken cancellationToken)
+    {
+        var of = entries[0].Entry!;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(of.JurisdictionId);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var order = await CourtOrderRepeat.FindAsync(db, RecordAccess.AllOf(of.AgencyId), of.OrderId, entries.Select(e => e.Entry!.LineId).Distinct().ToList(),
+                scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(of.AgencyId), cancellationToken);
+            if (order is not null && await order.AwaitAsync(db, DateTime.UtcNow, cancellationToken))
+                await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Court order {OrderId}, whose records are back from a restored backup, could not be kept from being changed. The next check tries again.", of.OrderId);
+        }
+    }
+
+    /// <summary>
     /// Removes again what went with one order, all of its lines in one transaction. A line that something stands in the way of is
     /// left out and the others are planned again without it: a court ordered each of them destroyed.
     /// </summary>
-    /// <param name="back">The entries of which something is there again.</param>
+    /// <param name="back">The entries of which something is there again. None are when all that is left is to finish the order (<see cref="AwaitedAsync"/>).</param>
     /// <returns>How many lines were done, and the entries of those that were not.</returns>
     private async Task<(int Removed, List<CourtOrderJournaled> Blocked)> RepeatAsync(
         List<CourtOrderJournaled> entries, HashSet<Guid> back, CancellationToken cancellationToken)
@@ -378,16 +428,16 @@ public sealed class CourtOrderRestoreCheck(
         while (lines.Where(l => !blocked.Contains(l.Id)).ToList() is { Count: > 0 } todo)
         {
             // The others went at an earlier check: there is nothing to do, and nothing to tell, until what is in the way of this one is gone.
-            if (!entries.Any(e => back.Contains(e.Id) && !blocked.Contains(e.Entry!.LineId)))
+            if (blocked.Count > 0 && !entries.Any(e => back.Contains(e.Id) && !blocked.Contains(e.Entry!.LineId)))
                 return (0, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
             try
             {
                 var carriedOutAt = entries.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
-                var obstacles = await RepeatOnceAsync(
+                var (obstacles, removed) = await RepeatOnceAsync(
                     new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true),
                     lines, carriedOutAt, cancellationToken);
                 if (obstacles.Count == 0)
-                    return (todo.Count, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
+                    return (removed ? todo.Count : 0, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
                 foreach (var reasons in obstacles.GroupBy(o => o.LineId))
                 {
                     blocked.Add(reasons.Key);
@@ -407,7 +457,8 @@ public sealed class CourtOrderRestoreCheck(
     }
 
     /// <param name="all">Every line the order removed, those included that something stands in the way of now.</param>
-    private async Task<IReadOnlyList<CourtOrderObstacle>> RepeatOnceAsync(
+    /// <returns>What stands in the way, or else whether anything was left to remove.</returns>
+    private async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, bool Removed)> RepeatOnceAsync(
         CourtOrderSubject of, IReadOnlyCollection<CourtOrderSubjectLine> all, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -425,33 +476,46 @@ public sealed class CourtOrderRestoreCheck(
                 db, access, of.Lines.Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList(), cancellationToken),
             cancellationToken);
         if (plan.Obstacles.Count > 0)
-            return plan.Obstacles;
+            return (plan.Obstacles, false);
 
         // Of those left out too: what goes now can be what says that one of them was restricted.
         var restricted = await removal.RestrictedAsync(all, cancellationToken);
+        var gone = await removal.GoneAsync(all, cancellationToken);
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
         if (order is not null)
-            await order.CompleteAsync(db, done, restricted, carriedOutAtUtc, cancellationToken);
+            await order.CompleteAsync(db, done, restricted, gone, carriedOutAtUtc, cancellationToken);
         // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
         var orderStands = order is not null
             || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
+        var removed = removal.RowsDeleted > 0 || files > 0 || order is null;
+        var finished = order is { IsFinished: true };
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredRecordsRemoved, of.OrderId, of.JurisdictionId, of.AgencyId,
-            "Records that a court order had removed were back, as after a restored backup, and were removed again."
+            (removed
+                ? "Records that a court order had removed were back, as after a restored backup, and were removed again."
+                : finished
+                    ? "The last of the records that a court order had removed, and a restored backup had brought back, was gone already: the order is finished."
+                    : "Records that a court order had removed, and a restored backup had brought back, were gone already. The order is not finished: it has others.")
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
             + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
             new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsToRead = removal.TextsToRead }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
 
+        if (!removed)
+        {
+            logger.LogWarning(
+                "Records that court order {OrderId} removed and a restored backup had brought back were gone already. The order is finished: {Finished}.", of.OrderId, finished);
+            return ([], false);
+        }
         logger.LogWarning(
             "Records that court order {OrderId} removed were back, as after a restored backup, and were removed again ({Rows} rows, {Files} files). "
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
         afterCommit.RemovedAgain(of.OrderId, of.Lines.Select(l => l.Id), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
-        return [];
+        return ([], true);
     }
 
     /// <summary>What was found of the whole records some entries name.</summary>
