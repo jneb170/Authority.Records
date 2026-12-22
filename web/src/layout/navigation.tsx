@@ -8,6 +8,7 @@ import {
   Archive,
   BarChart3,
   Blocks,
+  Cable,
   BookOpen,
   ClipboardCheck,
   Clock,
@@ -215,6 +216,13 @@ export const navigation: NavSection[] = [
       { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg], to: '/admin/personnel' },
       // The agency's modules and their unit limits stay with admin.roles (R23).
       { label: 'Modules', icon: icon(Blocks), anyOf: [Permissions.adminRoles], to: '/admin/modules' },
+      // The interface engine's connections (roadmap 1G.0 PR 6): React only.
+      {
+        label: 'Interfaces',
+        icon: icon(Cable),
+        anyOf: [Permissions.interfaceRead],
+        to: '/admin/interfaces',
+      },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       {

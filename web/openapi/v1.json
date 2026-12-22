@@ -17283,6 +17283,60 @@
         ],
         "type": "object"
       },
+      "InterfaceConnectionActivityDto": {
+        "properties": {
+          "codesToAnswer": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "days": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastMessageUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "testMode": {
+            "type": "boolean"
+          },
+          "today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "waiting": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectionId",
+          "testMode",
+          "days",
+          "lastMessageUtc",
+          "today",
+          "waiting",
+          "held",
+          "failed",
+          "codesToAnswer"
+        ],
+        "type": "object"
+      },
       "InterfaceConnectionChangeDto": {
         "properties": {
           "changedAtUtc": {
@@ -17474,6 +17528,9 @@
           "key": {
             "type": "string"
           },
+          "mapped": {
+            "type": "boolean"
+          },
           "messageTypes": {
             "items": {
               "$ref": "#/components/schemas/InterfaceMessageTypeDto"
@@ -17516,7 +17573,8 @@
           "reachesRealSystem",
           "needsAgreement",
           "canGoLive",
-          "carries"
+          "carries",
+          "mapped"
         ],
         "type": "object"
       },
@@ -61610,6 +61668,30 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/interfaces/activity": {
+      "get": {
+        "description": "Needs interface.read. Every connection of the agency, retired ones included: when its last message came, how many came today on the agency's clock, how many wait to be processed, are held for a person or failed, and how many of its codes have no answer. Of test messages while the connection is in set-up or test (testMode), otherwise of live ones, over the days the agency keeps a message's content, or the 7 days a test message is kept (days). Counts only: no message is named.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceConnectionActivityDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The traffic of each connection, in counts",
+        "tags": [
+          "Interfaces"
         ]
       }
     },
