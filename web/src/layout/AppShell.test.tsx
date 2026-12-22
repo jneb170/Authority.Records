@@ -16,7 +16,13 @@ import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
-import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
+import {
+  installationNoticeQuery,
+  installationNoticeSettingQuery,
+  maintenanceNoticeQuery,
+  type InstallationNotice,
+  type MaintenanceNotice,
+} from './maintenanceNotice';
 
 vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'auto' }),
@@ -34,7 +40,17 @@ function mountAt(
   notice: MaintenanceNotice | null = null,
   // The session as /auth/me describes it, over a user of one agency; `agencyReads: false` leaves the agency's settings
   // and maintenance notice out of the cache, so a read of either would go to the server.
-  { session = {}, agencyReads = true }: { session?: Partial<CurrentUser>; agencyReads?: boolean } = {},
+  {
+    session = {},
+    agencyReads = true,
+    installation = null,
+    installationSetting = null,
+  }: {
+    session?: Partial<CurrentUser>;
+    agencyReads?: boolean;
+    installation?: MaintenanceNotice | null;
+    installationSetting?: InstallationNotice | null;
+  } = {},
 ) {
   const root = createRootRoute({
     component: () => (
@@ -85,6 +101,8 @@ function mountAt(
     } as never);
     client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
   }
+  client.setQueryData(installationNoticeQuery.queryKey, installation);
+  client.setQueryData(installationNoticeSettingQuery.queryKey, installationSetting);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
   const view = render(
     <QueryClientProvider client={client}>
@@ -279,6 +297,66 @@ describe('AppShell maintenance banner', () => {
     mountAt('/app/');
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+    expect(screen.queryByTestId('installation-banner')).toBeNull();
+  });
+
+  // The notice for every agency (roadmap 1.6, D32) beside the agency's own, never in its place.
+  const forEveryAgency = { message: 'A new version tonight.', atUtc: '2099-12-08T09:07:00Z' };
+  const setBySuper = { ...forEveryAgency, setAtUtc: '2099-12-07T01:00:00Z', setBy: 'Super', version: 'v1' };
+
+  it('shows both notices, and dismissing one leaves the other', async () => {
+    const own = { message: 'Our own maintenance.', atUtc: '2099-12-07T09:07:00Z' };
+    mountAt('/app/', ['records.read', 'config.read'], undefined, own, { installation: forEveryAgency });
+    const every = await screen.findByTestId('installation-banner');
+    expect(every).toHaveTextContent('System maintenance. A new version tonight. (Dec 8, 2099, 03:07 CST)');
+    expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Our own maintenance.');
+    expect((await axe(every)).violations).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss the system maintenance notice' }));
+    expect(screen.queryByTestId('installation-banner')).toBeNull();
+    expect(screen.getByTestId('maintenance-banner')).toBeInTheDocument();
+  });
+
+  it('shows the notice for every agency, in UTC, to a session in no agency: a jurisdiction administrator and Super', async () => {
+    const nowhere = { agencyId: null, agencyName: null, homeAgencyId: null };
+    const admin = mountAt('/app/', ['records.read', 'config.read'], undefined, null, {
+      session: { ...nowhere, roles: ['Admin'] },
+      agencyReads: false,
+      installation: forEveryAgency,
+    });
+    expect(await screen.findByTestId('installation-banner')).toHaveTextContent('(Dec 8, 2099, 09:07 UTC)');
+    admin.unmount();
+
+    // Super reads it as set: the read everyone else makes needs config.read, which Super does not hold.
+    mountAt('/app/', ['super.jurisdictions'], undefined, null, {
+      session: { ...nowhere, roles: ['Super'] },
+      agencyReads: false,
+      installationSetting: setBySuper,
+    });
+    expect(await screen.findByTestId('installation-banner')).toHaveTextContent('A new version tonight.');
+  });
+
+  it('asks for the notice for every agency only where the server answers it', async () => {
+    const asked = (client: QueryClient, of: QueryKey) =>
+      client.getQueryCache().find({ queryKey: of, exact: true })?.isActive();
+    const reads = (client: QueryClient) => [
+      asked(client, installationNoticeQuery.queryKey),
+      asked(client, installationNoticeSettingQuery.queryKey),
+    ];
+    for (const [permissions, expected] of [
+      [
+        ['records.read', 'config.read'],
+        [true, false],
+      ],
+      [['super.jurisdictions'], [false, true]],
+      // An account with no agency left holds nothing: its pages are unavailable, and nothing is asked.
+      [[], [false, false]],
+    ] as const) {
+      const { client, unmount } = mountAt('/app/', [...permissions]);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      expect(reads(client)).toEqual(expected);
+      unmount();
+    }
   });
 });
 

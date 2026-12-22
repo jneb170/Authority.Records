@@ -30,6 +30,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Megaphone,
   Network,
   Newspaper,
   Package,
@@ -60,6 +61,8 @@ export interface NavEntry {
   href?: string;
   /** Shown only where the server offers the demo (the Test Data page refuses otherwise). */
   demoOnly?: boolean;
+  /** Never where /app lands (`landingEntry`): a page opened now and then, not one to start a day on. */
+  neverLanding?: boolean;
   /**
    * Other screens this entry is current on, nearer than any entry's own path: Organizations is a redirect to the Names
    * list of organizations, so it is current there, on a new organization started from it and on the classify screen,
@@ -255,6 +258,13 @@ export const navigation: NavSection[] = [
         icon: icon(Building2),
         anyOf: [Permissions.superJurisdictions],
         href: '/super/jurisdictions',
+      },
+      {
+        label: 'Installation notice',
+        icon: icon(Megaphone),
+        anyOf: [Permissions.superJurisdictions],
+        to: '/installation-notice',
+        neverLanding: true,
       },
       { label: 'System logs', icon: icon(ScrollText), anyOf: [Permissions.superAuditRead], href: '/super/logs' },
     ],

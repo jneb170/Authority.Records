@@ -288,6 +288,7 @@ public static class RecordsApi
         api.MapOrganizationApi();
         api.MapRestrictionApi();
         api.MapAgencyApi();
+        api.MapInstallationApi();
         api.MapConfigurationApi();
         api.MapAgencySetupApi();
         api.MapRegionApi();

@@ -13,7 +13,7 @@ import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
 import { LockScreen } from './LockScreen';
-import { MaintenanceBanner } from './MaintenanceBanner';
+import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
@@ -50,7 +50,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
   // shell does not ask for the agency's settings or maintenance notice, which the server refuses the first two (classic
   // B0, D10) and answers the third with no agency's defaults, and shows the classic agency banner's message instead
-  // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them).
+  // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them). The notice for every
+  // agency (roadmap 1.6, D32) belongs to none, so the third is shown it, and Super through a request of its own.
   const inAgency = worksInAgency(user);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const current = currentEntryOf(
@@ -123,6 +124,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               </div>
             )}
             <NoAgencyBanner user={user} />
+            <InstallationNoticeBanner user={user} />
             {inAgency && <MaintenanceBanner />}
             <SessionWarning inAgency={inAgency} />
           </>

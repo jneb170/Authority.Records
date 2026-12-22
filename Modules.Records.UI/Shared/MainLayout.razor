@@ -125,9 +125,18 @@
         }
         @if (!_suppressBody)
         {
-            <AuthorizeView>
+            <AuthorizeView Context="notices">
                 <Authorized>
-                    <MaintenanceBanner />
+                    @* The notice for every agency (roadmap 1.6, D32), beside the agency's own. Super works in no agency and has only the first. *@
+                    @if (notices.User.IsInRole(RoleNames.Super))
+                    {
+                        <MaintenanceBanner Of="MaintenanceBanner.NoticeOf.InstallationForSuper" />
+                    }
+                    else
+                    {
+                        <MaintenanceBanner Of="MaintenanceBanner.NoticeOf.Installation" />
+                        <MaintenanceBanner />
+                    }
                 </Authorized>
             </AuthorizeView>
             @* Open audit alerts (roadmap 1.4 PR 6c), for those who may read the Logs page it links to. *@
