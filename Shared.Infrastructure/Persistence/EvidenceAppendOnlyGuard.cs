@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Persistence;
 /// the PostgreSQL triggers of PR 3a's second part catch it.
 /// </summary>
 /// <remarks>
-/// Later PRs add their insert-only types (holds and releases in PR 4, sign-offs, decisions and outcomes in PR 5a) to
+/// Later PRs add their insert-only types (sign-offs, decisions and outcomes in PR 5a) to
 /// <see cref="AppendOnlyTypes"/>, and their never-deleted types to <see cref="NeverDeletedTypes"/> with what is fixed of each.
 /// A count (D19) is held the same way: its lines are insert-only and saved only with it, and once closed it never changes.
 /// </remarks>
@@ -24,6 +24,8 @@ internal static class EvidenceAppendOnlyGuard
     {
         typeof(EvidenceCustodyEvent),
         typeof(EvidenceInventoryLine),
+        typeof(EvidenceHold),
+        typeof(EvidenceHoldRelease),
     };
 
     /// <summary>
@@ -107,6 +109,8 @@ internal static class EvidenceAppendOnlyGuard
             if (AppendOnlyTypes.Contains(type))
                 throw Refused(type == typeof(EvidenceInventoryLine)
                     ? "A line of an evidence count is never changed or deleted; scan the tag again."
+                    : type == typeof(EvidenceHold) || type == typeof(EvidenceHoldRelease)
+                    ? $"An {type.Name} is never changed or deleted; lift the hold, or place another."
                     : $"An entry of the chain of custody ({type.Name}) is never changed or deleted; record a correction instead.");
 
             if (entry.Metadata.IsOwned() && entry.Metadata.FindOwnership()?.PrincipalEntityType.ClrType is { } owner

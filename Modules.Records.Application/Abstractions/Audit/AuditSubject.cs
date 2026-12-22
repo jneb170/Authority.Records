@@ -117,6 +117,12 @@ public static class AuditSubjects
     public const string DigitalEvidenceReference = "DigitalEvidenceReference";
 
     /// <summary>
+    /// A hold someone placed on evidence, or the release of a hold (roadmap 1.11, D11), by its id: the record type their change rows
+    /// carry, with the item or the report in their payload.
+    /// </summary>
+    public const string EvidenceHold = "EvidenceHold";
+
+    /// <summary>
     /// A file on a record (roadmap 1.8, D21), by its id: what a request on the attachment alone is about, and the record type
     /// its change rows carry. <c>AuditRecordStamp</c> and the audit viewer resolve it to the record it is on (D34), a case's to
     /// the case's incident.
@@ -137,7 +143,7 @@ public static class AuditSubjects
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, PicklistItem, NameNickname, Attachment,
+        NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, PicklistItem, NameNickname, Attachment,
         CallForService,
     };
 

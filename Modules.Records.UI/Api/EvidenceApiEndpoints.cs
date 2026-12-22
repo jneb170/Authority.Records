@@ -6,12 +6,14 @@ using MediatR;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.DigitalEvidence;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.UI.Printing;
 using QuestPDF.Fluent;
 
@@ -100,6 +102,7 @@ public static class EvidenceApiEndpoints
         MapItems(items);
         MapPrints(items);
         MapInventories(api.MapGroup("/evidence-inventories").WithTags("Evidence"));
+        MapHolds(api, items);
         MapDigitalEvidence(api.MapGroup("/incidents/{id:guid}/digital-evidence").WithTags("Digital evidence"));
         return locations;
     }
@@ -115,6 +118,8 @@ public static class EvidenceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryStatus>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryResult>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryShow>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceHoldReason>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceHoldReleaseKind>());
     }
 
     private static void MapDigitalEvidence(RouteGroupBuilder references)
@@ -150,6 +155,70 @@ public static class EvidenceApiEndpoints
             .WithSummary("Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)")
             .WithDescription($"Needs records.write and the incident itself; 422 on a voided or archived one. reason is {DigitalEvidenceReference.ReasonMinLength} to "
                 + $"{DigitalEvidenceReference.ReasonMaxLength} characters. 422 digital-evidence.withdrawn when it already was.");
+    }
+
+    private static void MapHolds(IEndpointRouteBuilder api, RouteGroupBuilder items)
+    {
+        const string whatIsShown = "reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). "
+            + "holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with "
+            + "nothing else is one you may not have the particulars of.";
+        const string placing = "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with "
+            + "no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the "
+            + "list are holds the records give, and are refused (400). ";
+
+        items.MapGet("/{id:guid}/holds", async (Guid id, bool? includeLifted, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetEvidenceHoldsQuery(id, includeLifted ?? false), ct) is { } holds ? Results.Ok(holds) : ApiProblems.NotFound("evidence item"))
+            .Produces<EvidenceItemHoldsDto>()
+            .WithSummary("The holds over one evidence item: those placed on it or on its reports, and those the records give")
+            .WithDescription("Needs evidence.read and the item (404 otherwise). The records hold an item while an incident it is on is open (ReportOpen), a report it is "
+                + "on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded "
+                + "(ProsecutionPending). " + whatIsShown + " includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold.");
+        items.MapPost("/{id:guid}/holds", async (Guid id, PlaceEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var holdId = await sender.Send(new PlaceEvidenceHoldCommand(
+                    Required(body.Reason, "reason"), id, Court: body.Court, OrderNumber: body.OrderNumber, Note: body.Note), ct);
+                return TypedResults.Created((string?)null, new CreatedIdResponse(holdId));
+            })
+            .WithSummary("Hold one evidence item; 201 with the hold's id")
+            .WithDescription(placing + "422 evidence.hold.disposed when its custody has ended. It moves the item's version, so whoever read it before must read it again.");
+
+        var holds = api.MapGroup("/evidence-holds").WithTags("Evidence");
+        holds.MapGet("/", async (string ownerType, Guid ownerId, bool? includeLifted, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetReportEvidenceHoldsQuery(ownerType, ownerId, includeLifted ?? false), ct) is { } report
+                    ? Results.Ok(report) : ApiProblems.NotFound("report"))
+            .Produces<EvidenceReportHoldsDto>()
+            .WithSummary("What a report holds: the holds placed on it, and whether its voiding or its prosecution holds its evidence")
+            .WithDescription("Needs evidence.read and the report itself (404 otherwise). ownerType is Incident, Arrest or Citation. voidedReportHeld and prosecutionPending say "
+                + "what POST /evidence-hold-releases would release; releases, those already recorded, are given only with evidence.hold. " + whatIsShown);
+        holds.MapPost("/", async (PlaceReportEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var holdId = await sender.Send(new PlaceEvidenceHoldCommand(
+                    Required(body.Reason, "reason"), null, body.OwnerType ?? "", body.OwnerId, body.Court, body.OrderNumber, body.Note), ct);
+                return TypedResults.Created((string?)null, new CreatedIdResponse(holdId));
+            })
+            .WithSummary("Hold every evidence item on a report, those added later included; 201 with the hold's id")
+            .WithDescription(placing + "ownerType is Incident, Arrest or Citation; the report must be one you may see (404 otherwise).");
+        holds.MapPost("/{id:guid}/lift", async (Guid id, LiftEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new LiftEvidenceHoldCommand(id, body.Reason ?? "", body.Court, body.OrderNumber), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Lift a hold someone placed, with the reason (the hold and its lift are kept)")
+            .WithDescription("Needs evidence.hold and the item or report it is on (404 otherwise). One placed for a court's order also needs the releasing order's court and "
+                + "orderNumber (422). 422 evidence.hold.lifted when it already was. A hold the records give is not lifted: see /evidence-hold-releases.");
+
+        api.MapPost("/evidence-hold-releases", async (ReleaseEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var releaseId = await sender.Send(new ReleaseDerivedHoldCommand(
+                    Required(body.Kind, "kind"), body.OwnerType ?? "", body.OwnerId, body.Reason, body.Court, body.Reference, body.ProsecutionConcludedOn), ct);
+                return TypedResults.Created((string?)null, new CreatedIdResponse(releaseId));
+            })
+            .WithTags("Evidence")
+            .WithSummary("Release the evidence a voided report or a concluded prosecution holds; 201 with the release's id")
+            .WithDescription("Needs evidence.hold and the report itself (404 otherwise). kind VoidedReport takes reason alone. kind ProsecutionConcluded takes court (or the "
+                + "prosecutor's office that declined), reference (the cause number or theirs) and prosecutionConcludedOn, on the arrest or citation it is about, or on an "
+                + "incident whose case was sent to the prosecutor. 422 evidence.hold.nothing-to-release when the report gives no such hold. A conclusion recorded "
+                + "wrongly is recorded again; a filing sent to the prosecutor later holds the evidence again.");
     }
 
     private static void MapInventories(RouteGroupBuilder counts)
@@ -240,7 +309,7 @@ public static class EvidenceApiEndpoints
         items.MapGet("/", ([AsParameters] EvidenceListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
             .WithSummary("One page of the agency's evidence items, filtered and sorted")
             .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
-                + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, "
+                + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), and a report (ownerType Incident, "
                 + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. It lists what your "
                 + "evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only "

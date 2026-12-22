@@ -122,6 +122,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceInventories, userId, cutoff, cancellationToken)
             + await CountSince(_db.DigitalEvidenceReferences, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceHolds, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
             + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
             + await ResponsesLoadedSince(userId, cutoff, cancellationToken)
             + await ScansRecordedSince(userId, cutoff, cancellationToken);
@@ -157,6 +159,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceInventories, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.DigitalEvidenceReferences, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceHolds, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceHoldReleases, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);

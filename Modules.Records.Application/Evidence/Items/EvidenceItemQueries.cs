@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -33,8 +34,9 @@ public sealed record GetEvidenceChainQuery(Guid ItemId) : IRequest<EvidenceChain
 /// <paramref name="Status"/>, <paramref name="LocationId"/> (that location and every one beneath it),
 /// <paramref name="CustodyReason"/>, <paramref name="RetentionClass"/>, <paramref name="HeldByMe"/> (items the caller holds),
 /// <paramref name="Overdue"/> (out past their due date on the agency's calendar), and the report (<paramref name="OwnerType"/>
-/// and <paramref name="OwnerId"/>). Sorted by tag, intake time or due date (<see cref="EvidenceListSortFields"/>), the tag
-/// breaking ties. "Eligible" and "on hold" come with holds and retention (PR 4).
+/// and <paramref name="OwnerId"/>), <paramref name="OnHold"/> (active items under any hold, placed or derived, whatever of it the
+/// caller may know: PR 4a). Sorted by tag, intake time or due date (<see cref="EvidenceListSortFields"/>), the tag breaking ties.
+/// "Eligible" comes with retention (PR 4b).
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.List)]
@@ -45,6 +47,7 @@ public sealed record GetEvidenceItemsPageQuery(
     [property: AuditKeep] string? RetentionClass = null,
     bool HeldByMe = false,
     bool Overdue = false,
+    bool OnHold = false,
     [property: AuditKeep] string? OwnerType = null,
     Guid? OwnerId = null,
     [property: AuditKeep] string SortField = EvidenceListSortFields.Intake,
@@ -112,12 +115,16 @@ internal static class EvidenceItemViews
     /// the read filters (its scope, restrictions and deletion), so a report outside a narrowed read is not named by the evidence
     /// taken in from it.
     /// </summary>
-    public static async Task<IReadOnlySet<Guid>> VisibleReportsAsync(IApplicationDbContext db, IEnumerable<EvidenceItem> items,
+    public static Task<IReadOnlySet<Guid>> VisibleReportsAsync(IApplicationDbContext db, IEnumerable<EvidenceItem> items,
+        CancellationToken cancellationToken) => VisibleReportsAsync(db, items.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+
+    /// <summary>Of <paramref name="reports"/>, those the caller may see, as above.</summary>
+    public static async Task<IReadOnlySet<Guid>> VisibleReportsAsync(IApplicationDbContext db, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
         CancellationToken cancellationToken)
     {
         var access = db.Access;
         var visible = new HashSet<Guid>();
-        foreach (var kind in items.GroupBy(i => i.OwnerType).Where(g => access.CanReadOwner(g.Key)))
+        foreach (var kind in reports.GroupBy(i => i.OwnerType).Where(g => access.CanReadOwner(g.Key)))
         {
             var ids = kind.Select(i => i.OwnerId).Distinct().ToList();
             visible.UnionWith(kind.Key switch
@@ -261,6 +268,8 @@ public sealed class GetEvidenceItemsPageHandler(
             var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow);
             query = query.Where(i => (i.Status == EvidenceStatus.CheckedOut || i.Status == EvidenceStatus.InTransit) && i.DueOn != null && i.DueOn < today);
         }
+        if (request.OnHold)
+            query = EvidenceHoldFacts.WhereOnHold(db, query);
         if (request.OwnerType is { } ownerType)
         {
             // Only the reports the caller may see (their kind, and the record itself through the read filters: scope,

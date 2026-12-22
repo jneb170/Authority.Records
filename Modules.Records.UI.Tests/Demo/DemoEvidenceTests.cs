@@ -161,6 +161,11 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         Assert.Equal((EvidenceInventoryResult.Found, EvidenceInventoryResult.Found), (last[cash.Id].Result, last[drugs.Id].Result));
         var bag = last[items.Single(i => codes[i.LocationId!.Value] == "MAIN-BULK").Id];
         Assert.Equal((EvidenceInventoryResult.FoundElsewhere, "MAIN-GEN"), (bag.Result, codes[bag.ScannedLocationId!.Value]));
+
+        // The prosecutor's request to keep the bag (PR 4a), placed once by the technician.
+        var hold = Assert.Single(await InScopeAsync(db => db.EvidenceHolds.IgnoreQueryFilters().AsNoTracking().Where(h => h.AgencyId == agencyId).ToListAsync()));
+        Assert.Equal((bag.EvidenceItemId, EvidenceHoldReason.Prosecutor, DemoEvidence.HoldNote), (hold.EvidenceItemId, hold.Reason, hold.Note));
+        Assert.Contains("Holloway", hold.PlacedByName, StringComparison.Ordinal);
     }
 
     private Task StartAgainAsync() =>

@@ -786,6 +786,16 @@ internal static class AgencyScopeExtensions
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
+    /// The active agency's court orders, whatever the caller's permission on the register, read only to decide whether one holds
+    /// evidence (roadmap 1.11, D11). Who may learn that an order exists is <c>court-order.read</c>'s to say (D24, 3.3 D21).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: "no order" would release what one holds.</exception>
+    public static IQueryable<CourtOrder> ReadToDecide(this IQueryable<CourtOrder> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Holds cannot be read without an active agency.")
+            : query.Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
     /// The jurisdiction's names (a shared index, D29), deleted ones and those hidden from the caller as only a juvenile
     /// subject (D15) included, read only to decide a protective check. <paramref name="access"/> is taken for symmetry and
     /// so a later restriction can narrow it.
