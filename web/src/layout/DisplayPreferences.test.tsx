@@ -1,7 +1,7 @@
 // Roadmap 3.11 PR 8, D26 and D27: the Theme and Density controls set this device and, unless told otherwise, the user's
 // default on the server; the user's default is handed to theme/preferences.ts, whose own tests say which comes first; and a
 // default that could not be saved is said and can be saved again.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
@@ -127,6 +127,24 @@ describe('display preferences', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mock.save).toHaveBeenLastCalledWith([{ key: 'Theme', value: 'dark' }]);
     await waitFor(() => expect(screen.queryByText('Not saved as your default')).not.toBeInTheDocument());
+    // The button is gone with the message: the keyboard stays at the controls, and the outcome is read out.
+    expect(screen.getByRole('group', { name: 'Display' })).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('Saved as your default.');
+
+    await choose('Theme', 'Light');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('says so at once when the browser is offline', async () => {
+    mock.save.mockRejectedValue(new TypeError('Failed to fetch'));
+    onlineManager.setOnline(false);
+    try {
+      show();
+      await choose('Theme', 'Dark');
+      expect(await screen.findByText(/The server could not be reached/)).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('saves again every default that was not saved, the last choice of each', async () => {

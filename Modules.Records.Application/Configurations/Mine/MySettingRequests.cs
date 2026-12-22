@@ -156,7 +156,7 @@ public sealed class SetMySettingsHandler(IApplicationDbContext db, ITenantProvid
             }
             catch (DbUpdateException)
             {
-                // The same person saved from another device at the same moment (the unique key, or a row already removed).
+                // The same person saved from another device at the same moment (the unique key, or a row changed or removed).
                 // Theirs came first: when it says the same, there is nothing left to do, and when it says otherwise this one
                 // is refused, to be made again. With nothing changed since the read, the database failed for another reason.
                 var stored = await MySettings.OwnRows(db, region, me).AsNoTracking()

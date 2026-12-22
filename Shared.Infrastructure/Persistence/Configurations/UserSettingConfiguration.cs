@@ -14,8 +14,9 @@ public sealed class UserSettingConfiguration : IEntityTypeConfiguration<UserSett
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Key).HasMaxLength(100).IsRequired();
-        // As long as an agency's value of the same setting.
-        builder.Property(x => x.Value).HasMaxLength(ConfigurationKeys.MaxValueLength).IsRequired();
+        // As long as an agency's value of the same setting. The value is its own concurrency token: a save is refused when another
+        // device of the person's changed the row since it was read, and the audit row's old value is the one that was replaced.
+        builder.Property(x => x.Value).HasMaxLength(ConfigurationKeys.MaxValueLength).IsRequired().IsConcurrencyToken();
         builder.HasIndex(x => new { x.JurisdictionId, x.UserId, x.Key }).IsUnique();
     }
 }

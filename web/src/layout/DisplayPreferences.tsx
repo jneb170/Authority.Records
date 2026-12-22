@@ -1,7 +1,7 @@
 // The Theme and Density controls in the navigation, and the user's defaults for them (roadmap 3.11, D26). A choice always
 // applies on this device; it is also kept on the server as the user's default, for a device where they have chosen nothing,
 // unless they tick "Only on this device" or use the shared demo account, which keeps nothing (D27).
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import {
@@ -51,6 +51,8 @@ export function useDisplayDefaults() {
     mutationFn: setMySettings,
     // One after another, so the last choice made is the last one saved.
     scope: { id: 'my-settings' },
+    // Offline, a save fails and is said, where the default would hold it back unsaid until the browser is online again.
+    networkMode: 'always',
     // A read already on its way would answer with what was there before.
     onMutate: () => queryClient.cancelQueries({ queryKey: mySettingsQuery.queryKey }),
     onSuccess: (saved, changes) => {
@@ -75,7 +77,7 @@ export function useDisplayDefaults() {
       else mutate([change]);
     },
     unsaved,
-    saveAgain: () => unsaved && mutate(unsaved.changes),
+    saveAgain: (onSaved: () => void) => unsaved && mutate(unsaved.changes, { onSuccess: onSaved }),
     isSaving: isPending,
   };
 }
@@ -88,9 +90,16 @@ const themeIcons: Record<ThemeChoice, ReactNode> = {
 
 export function DisplayPreferences({ display }: { display: ReturnType<typeof useDisplayDefaults> }) {
   const { theme, density } = usePreferences();
-  const { canSave, onlyHere, setOnlyHere, chosen, unsaved, saveAgain, isSaving } = display;
+  const { canSave, onlyHere, setOnlyHere, unsaved, saveAgain, isSaving } = display;
+  const group = useRef<HTMLDivElement>(null);
+  const warning = useRef<HTMLDivElement>(null);
+  const [savedAgain, setSavedAgain] = useState(false);
+  const chosen = (change: MySettingChange) => {
+    setSavedAgain(false);
+    display.chosen(change);
+  };
   return (
-    <div className={styles.preferences} role="group" aria-label="Display">
+    <div className={styles.preferences} role="group" aria-label="Display" ref={group} tabIndex={-1}>
       <span className={styles.themeIcon}>{themeIcons[theme]}</span>
       <SelectField
         label="Theme"
@@ -134,22 +143,36 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
           <p className={styles.note}>This demo account is shared, so a change here stays on this device.</p>
         )}
         {unsaved && (
-          <StatusMessage
-            kind="warning"
-            title="Not saved as your default"
-            actions={
-              <Button onPress={saveAgain} isPending={isSaving}>
-                Try again
-              </Button>
-            }
-          >
-            {`It is changed on this device. ${
-              unsaved.error instanceof ApiProblem
-                ? (unsaved.error.problem.detail ?? '')
-                : 'The server could not be reached.'
-            }`}
-          </StatusMessage>
+          <div ref={warning}>
+            <StatusMessage
+              kind="warning"
+              title="Not saved as your default"
+              actions={
+                <Button
+                  isPending={isSaving}
+                  onPress={() =>
+                    saveAgain(() => {
+                      setSavedAgain(true);
+                      // The button goes with the message, and the keyboard would start at the top of the page again.
+                      if (warning.current?.contains(document.activeElement)) group.current?.focus();
+                    })
+                  }
+                >
+                  Try again
+                </Button>
+              }
+            >
+              {`It is changed on this device. ${
+                unsaved.error instanceof ApiProblem
+                  ? (unsaved.error.problem.detail ?? '')
+                  : 'The server could not be reached.'
+              }`}
+            </StatusMessage>
+          </div>
         )}
+        <p role="status" className="sr-only">
+          {savedAgain && 'Saved as your default.'}
+        </p>
       </div>
     </div>
   );

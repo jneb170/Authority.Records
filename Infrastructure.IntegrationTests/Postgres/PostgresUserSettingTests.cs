@@ -43,7 +43,7 @@ public sealed class PostgresUserSettingTests : IDisposable
 
     private PostgresTestDatabase Database => _database!;
 
-    private static SetMySettingsCommand Theme(string? value) => new([new MySettingChange(ConfigurationKeys.Theme, value)]);
+    private static SetMySettingsCommand Choice(string key, string? value) => new([new MySettingChange(key, value)]);
 
     [PostgresFact]
     public async Task The_same_choice_made_twice_at_once_is_kept_once()
@@ -61,6 +61,52 @@ public sealed class PostgresUserSettingTests : IDisposable
 
         Assert.Equal(RecordVersionConflictException.ConflictCode, refused.Code);
         Assert.Equal(["light"], await StoredAsync());
+    }
+
+    /// <summary>The same where they already had a choice: a row changed since it was read is not taken away unseen.</summary>
+    [PostgresFact]
+    public async Task Taking_away_an_earlier_choice_changed_at_the_same_moment_is_refused()
+    {
+        await SaveAsync("light");
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => RaceAsync(first: null, rival: "dark"));
+
+        Assert.Equal(["dark"], await StoredAsync());
+        Assert.Equal(2, await AuditedAsync());
+    }
+
+    [PostgresFact]
+    public async Task Changing_an_earlier_choice_taken_away_at_the_same_moment_is_refused()
+    {
+        await SaveAsync("light");
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => RaceAsync(first: "dark", rival: null));
+
+        Assert.Empty(await StoredAsync());
+        Assert.Equal(2, await AuditedAsync());
+    }
+
+    [PostgresFact]
+    public async Task Changing_an_earlier_choice_two_ways_at_once_keeps_the_first()
+    {
+        await SaveAsync("standard", ConfigurationKeys.Density);
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(
+            () => RaceAsync(first: "compact", rival: "comfortable", ConfigurationKeys.Density));
+
+        Assert.Equal(["comfortable"], await StoredAsync());
+        Assert.Equal(2, await AuditedAsync());
+    }
+
+    [PostgresFact]
+    public async Task The_same_change_of_an_earlier_choice_twice_at_once_is_no_failure()
+    {
+        await SaveAsync("light");
+
+        var mine = await RaceAsync(first: "dark", rival: "dark");
+
+        Assert.Equal("dark", mine.Settings.Single(s => s.Key == ConfigurationKeys.Theme).Value);
+        Assert.Equal(["dark"], await StoredAsync());
     }
 
     [PostgresFact]
@@ -98,22 +144,22 @@ public sealed class PostgresUserSettingTests : IDisposable
 
     private UserTenant Tenant => new(Database.TenantId, Database.AgencyId, User);
 
-    private async Task SaveAsync(string? value)
+    private async Task SaveAsync(string? value, string key = ConfigurationKeys.Theme)
     {
         await using var context = Database.CreateAppContext();
-        await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Theme(value), CancellationToken.None);
+        await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Choice(key, value), CancellationToken.None);
     }
 
     /// <summary>Saves <paramref name="first"/>, with <paramref name="rival"/> saved on another connection in the middle of it.</summary>
-    private async Task<MySettingsDto> RaceAsync(string? first, string? rival)
+    private async Task<MySettingsDto> RaceAsync(string? first, string? rival, string key = ConfigurationKeys.Theme)
     {
-        var interceptor = new RivalBeforeSave(() => SaveAsync(rival));
+        var interceptor = new RivalBeforeSave(() => SaveAsync(rival, key));
         await using var context = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).AddInterceptors(interceptor).Options,
             new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher());
         try
         {
-            return await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Theme(first), CancellationToken.None);
+            return await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Choice(key, first), CancellationToken.None);
         }
         finally
         {
@@ -125,6 +171,12 @@ public sealed class PostgresUserSettingTests : IDisposable
     {
         await using var context = Database.CreateAppContext();
         return await context.UserSettings.Where(s => s.UserId == User).Select(s => s.Value).ToListAsync();
+    }
+
+    private async Task<int> AuditedAsync()
+    {
+        await using var context = Database.CreateAppContext();
+        return await context.AuditLogReadModels.IgnoreQueryFilters().CountAsync(a => a.EventType == "UserSettingsChanged");
     }
 
     private sealed class RivalBeforeSave(Func<Task> rival) : SaveChangesInterceptor
