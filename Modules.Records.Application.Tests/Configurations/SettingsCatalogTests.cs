@@ -424,21 +424,85 @@ public sealed class SettingsCatalogTests
     /// </summary>
     [Theory]
     [MemberData(nameof(StoredValues))]
-    public async Task Each_reader_does_what_the_catalog_says(string key, string? stored)
+    public Task Each_reader_does_what_the_catalog_says(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: null);
+
+    /// <summary>
+    /// The same for an agency outside Texas, whose defaults and floors differ and which has no Texas notice: a reader that
+    /// resolved a value without the agency's own state would answer with Texas's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredValues))]
+    public Task Each_reader_does_what_the_catalog_says_outside_Texas(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: "OK");
+
+    /// <summary>
+    /// The readers' answers to values the settings page refuses today and an older version or an import may have stored,
+    /// written out: the readers take the catalog's answer (roadmap 3.11 PR 2), so comparing the two cannot show a changed
+    /// answer. These are the answers the readers gave when each parsed the row itself.
+    /// </summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "0", "TX", "600")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "86401", "TX", "86401")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "x", "TX", "14400")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin; Records", "TX", "Admin,Records")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "Nobody,Admin", "TX", "Supervisor,Admin")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "none", "TX", "None")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "16", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "40", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "17", "OK", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, null, "OK", "18")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "61", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "OK", "3")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, "selfapproval", "TX", "Supervisor")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, " SelfApproval ", "TX", "SelfApproval")]
+    [InlineData(ConfigurationKeys.CaseIntakeMode, "manual", "TX", "Queue")]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "366", "TX", "30")]
+    [InlineData(ConfigurationKeys.CaseSupplementIntervalDays, "0", "TX", "0")]
+    [InlineData(ConfigurationKeys.CaseFilingInCustodyDays, "31", "TX", "0")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, " 090 ", "TX", "90")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "1441", "TX", "60")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "TX", "OccurredOn,Location,Narrative")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, ",", "TX", "None")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mountain Standard Time", "TX", "America/Denver")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mars/Olympus", "TX", "America/Chicago")]
+    [InlineData(ConfigurationKeys.ExportMaxRows, "99", "TX", "10000")]
+    [InlineData(ConfigurationKeys.AgencyOri, " tx1234567 ", "TX", "TX1234567")]
+    [InlineData(ConfigurationKeys.AgencyOri, "TX-12345", "TX", null)]
+    [InlineData(ConfigurationKeys.NibrsReportsCargoTheft, "Maybe", "TX", "Yes")]
+    public async Task A_stored_value_is_answered_as_it_was_when_each_reader_parsed_it(string key, string? stored, string agencyState, string? expected)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
-        var state = StateProfile.Texas;
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        if (stored is not null)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, stored));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(expected, await ReadAsync(db, agencyId, key));
+    }
+
+    private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var state = StateProfile.FromConfigValue(agencyState);
         var settingKey = key.Split('@')[0];
         if (stored is not null)
-        {
             db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, settingKey, stored));
-            await db.SaveChangesAsync();
-        }
+        if (agencyState is not null && key != ConfigurationKeys.AgencyState)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        await db.SaveChangesAsync();
         if (key == ConfigurationKeys.AgencyState)
             state = StateProfile.FromConfigValue(stored);
 
         var expected = SettingsCatalog.Get(settingKey).Resolve(stored, state);
+        // The reader gives the holidays as a list, empty both for "None" and for a state with no optional holidays.
+        if (key == ConfigurationKeys.ReleaseObservedOptionalHolidays)
+            expected ??= ReleaseSettingValues.None;
         var actual = await ReadAsync(db, agencyId, key);
 
         Assert.Equal(expected, actual);

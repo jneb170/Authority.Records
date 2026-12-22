@@ -100,12 +100,8 @@ internal sealed class AuditLogPseudonyms
     /// </summary>
     private static async Task<bool> ScreensShowPseudonymsAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var stored = await db.AgencyConfigurations.AsNoTracking()
-            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction])
-            .Where(c => c.AgencyId == agencyId)
-            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return AgencySettings.From(stored).Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, anyJurisdiction: true, cancellationToken);
+        return settings.Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On;
     }
 
     /// <summary>

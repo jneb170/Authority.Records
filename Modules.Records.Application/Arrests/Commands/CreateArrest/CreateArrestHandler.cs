@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -180,11 +181,8 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         var now = DateTime.UtcNow;
         var year = now.Year;
 
-        var config = await _dbContext.AgencyConfigurations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.ArrestFormat, cancellationToken);
-
-        var formatTemplate = config?.Value ?? ConfigurationKeys.DefaultArrestFormat;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var formatTemplate = settings.Effective(ConfigurationKeys.ArrestFormat)!;
 
         AgencySequenceCounter? counter = null;
 

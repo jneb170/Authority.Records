@@ -32,13 +32,38 @@ public sealed class AgencySettings
     /// <summary>Every stored row, the keys the catalog does not declare included.</summary>
     public IEnumerable<StoredSetting> Stored => _stored.Values;
 
-    public static async Task<AgencySettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The settings of an agency of the signed-in user's jurisdiction. An agency of another jurisdiction reads as one with
+    /// nothing stored, and a row that was reset (soft-deleted) is not read.
+    /// </summary>
+    public static Task<AgencySettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        ReadAsync(db, agencyId, anyJurisdiction: false, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="ReadAsync(IApplicationDbContext, Guid, CancellationToken)"/>, and with
+    /// <paramref name="anyJurisdiction"/> past the jurisdiction filter: for an answer that must not depend on whose request
+    /// asked, such as one kept for every user of the agency or given to a Super user. Only that filter is lifted, so a reset
+    /// row stays out, and only the named agency is read.
+    /// </summary>
+    public static async Task<AgencySettings> ReadAsync(
+        IApplicationDbContext db, Guid agencyId, bool anyJurisdiction, CancellationToken cancellationToken) =>
+        From(await Rows(db, agencyId, anyJurisdiction).ToListAsync(cancellationToken));
+
+    /// <summary>
+    /// <see cref="ReadAsync(IApplicationDbContext, Guid, bool, CancellationToken)"/> for a caller that cannot wait: a
+    /// validator, a domain policy or a permission check, which run synchronously.
+    /// </summary>
+    public static AgencySettings Read(IApplicationDbContext db, Guid agencyId, bool anyJurisdiction = false) =>
+        From(Rows(db, agencyId, anyJurisdiction).ToList());
+
+    private static IQueryable<StoredSetting> Rows(IApplicationDbContext db, Guid agencyId, bool anyJurisdiction)
     {
-        var rows = await db.AgencyConfigurations.AsNoTracking()
+        var rows = db.AgencyConfigurations.AsNoTracking();
+        if (anyJurisdiction)
+            rows = rows.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]);
+        return rows
             .Where(c => c.AgencyId == agencyId)
-            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy))
-            .ToListAsync(cancellationToken);
-        return From(rows);
+            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt, c.ModifiedBy ?? c.CreatedBy));
     }
 
     /// <summary>For tests and callers that already hold the rows.</summary>

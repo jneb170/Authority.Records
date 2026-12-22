@@ -103,6 +103,10 @@ Why it grew:
 
 ## 2. The changes
 
+> **21 December 2026.** The repository is public now, so job minutes are not billed and only the wait counts
+> (measured: a ready PR's two workflows took a median of 16 minutes, both about equally long). Integration tests now run
+> in 3 shards, the end-to-end tests in 2 and the layout crawl in 2. The figures below are the 29 November ones.
+
 ### A. GitHub Actions: cost and wait
 
 | # | Change | Billed minutes saved | Wait | Coverage |

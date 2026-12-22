@@ -1,6 +1,6 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.ReadModels;
@@ -107,15 +107,9 @@ internal sealed class NameEditDuplicateCheck
         if (scored.Count == 0)
             return [];
 
-        string[] keys = [ConfigurationKeys.NameDuplicateIdentifierMatch, ConfigurationKeys.NameDuplicateStrongMatch];
-        var settings = await _db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Setting(string key) => settings.FirstOrDefault(s => s.Key == key)?.Value;
-        var identifierBlocks = NameDuplicateIdentifierModes.Blocks(Setting(ConfigurationKeys.NameDuplicateIdentifierMatch));
-        var strongNeedsReason = NameDuplicateStrongMatchModes.RequiresReason(Setting(ConfigurationKeys.NameDuplicateStrongMatch));
+        var settings = await AgencySettings.ReadAsync(_db, agencyId, cancellationToken);
+        var identifierBlocks = NameDuplicateIdentifierModes.Blocks(settings.Effective(ConfigurationKeys.NameDuplicateIdentifierMatch));
+        var strongNeedsReason = NameDuplicateStrongMatchModes.RequiresReason(settings.Effective(ConfigurationKeys.NameDuplicateStrongMatch));
         NameCreateMatchAction ActionFor(NameMatchResult result) =>
             NameCreateDuplicateCheck.ActionFor(result, identifierBlocks, strongNeedsReason);
 

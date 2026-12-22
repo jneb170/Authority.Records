@@ -454,7 +454,7 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
-            // LockTimeoutResolver.ResolveAsync(..., NarrativeLockTimeoutSeconds, default): any positive whole number is used.
+            // What LockTimeoutResolver gives the narrative locks: any positive whole number is used.
             ResolveWith = (stored, _state) => int.TryParse(stored, out var seconds) && seconds > 0
                 ? seconds.ToString()
                 : ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
@@ -481,7 +481,7 @@ public static class SettingsCatalog
                     : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
                       "Give the role records.write and records.read on the Roles page first, or leave it out.";
             },
-            // LockTakeoverRoles.ResolveAsync: any parsable list, the records.write rule not applied.
+            // What a takeover is checked against: any parsable list, the records.write rule not applied.
             ResolveWith = (stored, _state) => stored is not null && LockTakeoverRoles.TryParse(stored, out var roles, out _)
                 ? JoinOrNone(roles, LockTakeoverRoles.None)
                 : LockTakeoverRoles.DefaultValue,
@@ -1244,7 +1244,7 @@ public static class SettingsCatalog
             Check = v => string.IsNullOrWhiteSpace(v)
                 ? $"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}."
                 : CitationIssueRequirements.TryParseOptional(v, out _, out var error) ? null : $"CitationIssueRequiredFields: {error}",
-            // CitationIssueReadiness.LoadPolicyAsync: the parsed set, or the recommended set when unset or unparsable.
+            // What a citation is checked against at issue: the parsed set, or the recommended set when unset or unparsable.
             ResolveWith = (stored, _state) =>
             {
                 CitationIssueRequirements.TryParseOptional(stored?.Trim(), out var codes, out _);
@@ -1280,7 +1280,7 @@ public static class SettingsCatalog
                 ? $"{s.Name} sets {s.MinimumCitationDaysToAppearance} days for a traffic notice to appear ({law}). The product applies the floor to every " +
                   "citation, which is stricter than the law for non-traffic ones."
                 : null,
-            // CitationIssueReadiness.LoadPolicyAsync: never below the state's floor, even for a value stored before the floor existed.
+            // The floor is applied here, for every reader: never below the state's floor, even for a value stored before the floor existed.
             ResolveWith = (stored, s) =>
             {
                 var floor = s.MinimumCitationDaysToAppearance;
@@ -1379,7 +1379,7 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? null
                 : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Reset the setting to print the agency's name.",
-            // PrintSettings.ReadAsync: the trimmed value when it fits, otherwise the agency's name.
+            // The trimmed value when it fits, otherwise null, for which PrintSettings prints the agency's name.
             ResolveWith = (stored, _state) => stored?.Trim() is { Length: > 0 } header && header.Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? header : null,
         },
         new()
