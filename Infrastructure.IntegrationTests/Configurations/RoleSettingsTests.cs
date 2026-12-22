@@ -301,7 +301,7 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         // PostgreSQL's column holds 500 characters and SQLite's any number, so the length is refused before either.
         var tooMany = await Assert.ThrowsAsync<ValidationException>(
             () => OrderAsync([.. RoleNames.Agency, .. Enumerable.Range(0, 20).Select(i => $"custom-{i:d12}")]));
-        Assert.Contains("more roles than an order can name", Messages(tooMany), StringComparison.Ordinal);
+        Assert.Contains("more roles than an order can name", Assert.Single(Messages(tooMany)), StringComparison.Ordinal);
 
         ActInRoles(RolePermissions.For(RoleNames.Admin).Except([Permissions.AdminRoles]).ToHashSet(), RoleNames.Admin);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetRoleOrderCommand([RoleNames.Admin])));
@@ -464,10 +464,11 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await OrderAsync(order);
         await AdminAsync(new ResetRoleOrderCommand());
 
-        var said = await ChangesAsync<AgencyConfigurationSetDomainEvent>();
+        // The harness stores settings of its own.
+        var said = (await ChangesAsync<AgencyConfigurationSetDomainEvent>()).Where(a => a.Payload.Contains($"\"{ConfigurationKeys.RoleOrder}\"", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, said.Count);
         Assert.Equal($"The order of the roles was changed. Highest first: {string.Join(", ", order.Select(RoleNames.DisplayName))}.", said[1].Message);
-        Assert.Contains($"{RoleNames.Agency[^1]},{Cadet}", said[1].EventData, StringComparison.Ordinal);
+        Assert.Contains($"{RoleNames.Agency[^1]},{Cadet}", said[1].Payload, StringComparison.Ordinal);
         Assert.StartsWith($"The order of the roles went back to the standard one. It was, highest first: {RoleNames.DisplayName(RoleNames.Records)}, {Cadet}, ",
             Assert.Single(await ChangesAsync<AgencyConfigurationDeletedDomainEvent>()).Message, StringComparison.Ordinal);
     }

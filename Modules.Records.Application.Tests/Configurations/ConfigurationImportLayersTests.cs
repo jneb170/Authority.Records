@@ -359,16 +359,18 @@ public sealed class ConfigurationImportLayersTests
         Assert.Equal("Its lock is removed with it. Your agency goes back to its region's value, Alt+K.", Absent(true, new RegionSetting(key, "Alt+K")).Reason);
     }
 
+    private static AgencyConfigurationDocument FileOf(params ExportedSetting[] settings) => File() with { Settings = settings };
+
     /// <summary>A lock alone is taken where the region gave another action the same keys since; new keys that clash are left out, their lock with them.</summary>
     [Fact]
     public void A_files_lock_is_taken_where_the_keys_stay_and_left_out_with_keys_that_clash()
     {
         var target = AgencySettings.From([new StoredSetting(ConfigurationKeys.HotkeyModify, "Alt+J", null)], [new RegionSetting(ConfigurationKeys.HotkeySave, "Alt+J")]);
 
-        var modify = Row(Plan(File(new ExportedSetting(ConfigurationKeys.HotkeyModify, "Alt+J", Locked: true)), target), ConfigurationKeys.HotkeyModify);
+        var modify = Row(Plan(FileOf(new ExportedSetting(ConfigurationKeys.HotkeyModify, "Alt+J", Locked: true)), target), ConfigurationKeys.HotkeyModify);
         Assert.Equal((ImportRowKind.Change, true), (modify.Kind, modify.Locked));
 
-        var rows = Plan(File(new ExportedSetting(ConfigurationKeys.HotkeyModify, "Alt+J"), new ExportedSetting(ConfigurationKeys.HotkeyNew, "Alt+J", Locked: true)), target);
+        var rows = Plan(FileOf(new(ConfigurationKeys.HotkeyModify, "Alt+J"), new(ConfigurationKeys.HotkeyNew, "Alt+J", Locked: true)), target);
         Assert.Equal((ImportRowKind.Skipped, null), (Row(rows, ConfigurationKeys.HotkeyNew).Kind, Row(rows, ConfigurationKeys.HotkeyNew).Locked));
     }
 
@@ -383,7 +385,7 @@ public sealed class ConfigurationImportLayersTests
         const string key = ConfigurationKeys.HotkeySave;
         var target = AgencySettings.From([new StoredSetting(key, "Alt+J", null, Locked: was)], [new RegionSetting(key, "Alt+K", Locked: true)]);
 
-        var row = Row(Plan(File(new ExportedSetting(key, "Alt+J", inFile)), target), key);
+        var row = Row(Plan(FileOf(new ExportedSetting(key, "Alt+J", inFile)), target), key);
 
         Assert.Equal((ImportRowKind.Unchanged, null), (row.Kind, row.Locked));
         Assert.EndsWith(said ?? "it is kept and not used.", row.Reason, StringComparison.Ordinal);
