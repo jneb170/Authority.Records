@@ -88,8 +88,9 @@ start-up step `EditedRoleInterfaceGrant`), the field contacts' `fieldcontact.rea
 reviews and deletes as well; Records and the records supervisor hold contacts past their retention and dispose of them;
 Command and the analyst read; Admin holds all five; the dispatcher, the evidence technician, internal affairs and the auditor
 hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; since 1.17 PR 3
-a contact is a restrictable record like a report, and all but `.manage` take a scope; the first request that asks for one
-comes with 1.17 PR 4a, but for `.write`, asked with `records.route` to move a contact to another unit), `case.read`,
+a contact is a restrictable record like a report, and all but `.manage` take a scope; since PR 4a `.write` lets an officer
+write contacts and change their own until the review, `.review` changes any draft, reviews, returns, and changes a reviewed one
+with a reason, `.delete` deletes and restores, and nothing asks `.manage` before the retention queue), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
