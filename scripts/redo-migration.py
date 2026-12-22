@@ -187,12 +187,14 @@ class Repo:
                     added.setdefault(m.group(1) + "_" + m.group(2), commit)
         return added
 
-    def also_on(self, commit: str) -> list[str]:
-        """Remote branches other than this one's own that hold a commit."""
+    def also_on(self, commit: str, master: str) -> list[str]:
+        """Remote branches other than this one's own with a commit on their first-parent line: one this branch was cut
+        from, or one cut from this one. A branch stacked behind, which merged this one, does not count."""
         current = self.git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
         refs = self.lines("for-each-ref", "--contains", commit, "--format=%(refname:short) %(symref)", "refs/remotes")
         names = [r.split(" ")[0] for r in refs if not r.split(" ", 1)[1].strip()]
-        return [n for n in names if n.split("/", 1)[-1] != current]
+        return [n for n in names if n.split("/", 1)[-1] != current
+                and commit in self.lines("rev-list", "--first-parent", f"{master}..{n}")]
 
 
 @dataclasses.dataclass
@@ -210,7 +212,8 @@ def plan(repo: Repo, onto: str, master: str, mine: frozenset[str] = frozenset())
     if repo.git("status", "--porcelain", "--untracked-files=all").stdout.strip():
         raise Refusal("the tree is not clean: commit or stash first (finish a merge by committing it). If a run of this "
                       f"script was cut off, do not commit what it left: undo it with `git checkout HEAD -- {MIGRATIONS}` "
-                      f"and `git clean -fd {MIGRATIONS}`, and check `git status` for an id it renamed elsewhere")
+                      f"and `git clean -fd {MIGRATIONS}` (which also deletes a migration you wrote and have not "
+                      "committed), and check `git status` for an id it renamed elsewhere")
     for ref in (onto, master):
         if repo.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).returncode != 0:
             raise Refusal(f"there is no commit called {ref} here: fetch it, or check the spelling")
@@ -236,7 +239,7 @@ def plan(repo: Repo, onto: str, master: str, mine: frozenset[str] = frozenset())
             raise Refusal(f"this branch has {len(own)} {migrations.context} migrations ({', '.join(sorted(own))}); "
                           "this script redoes one per context (runbook, Migrations)")
         for old_id in own - mine:
-            if others := repo.also_on(added[old_id]):
+            if others := repo.also_on(added[old_id], master):
                 raise Refusal(f"{old_id} was added by {added[old_id][:8]}, which is also on {', '.join(others)}. If it "
                               "is that branch's, merge it and pass it as --onto. If it is this branch's (that one was "
                               f"built on top of yours), run again with --mine {old_id}")
@@ -415,7 +418,7 @@ def run(root: pathlib.Path, onto: str, master: str, *, dry_run: bool = False, op
     return 2 if check_these else 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], root: pathlib.Path = pathlib.Path(__file__).resolve().parents[1], ef=run_ef) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--onto", default="origin/master", help="the branch this one is stacked on (merged already)")
     parser.add_argument("--master", default="origin/master", help="what is already merged, never touched")
@@ -424,14 +427,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dry-run", action="store_true", help="say what would be redone, change nothing")
     parser.add_argument("--no-openapi", action="store_true", help=f"leave {OPENAPI} alone")
     args = parser.parse_args(argv)
-    root = pathlib.Path(__file__).resolve().parents[1]
     # A timeout sends SIGTERM, which raises nothing by itself: make it unwind, so that the tree is put back.
     signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(128 + number))
     try:
         if args.master == "origin/master" and Repo(root).git("fetch", "-q", "origin", "master", check=False).returncode:
             print("warning: could not fetch origin/master; using the copy here", file=sys.stderr)
         return run(root, args.onto, args.master, dry_run=args.dry_run, openapi=not args.no_openapi,
-                   mine=frozenset(args.mine))
+                   mine=frozenset(args.mine), ef=ef)
     except Refusal as refusal:
         print(f"redo-migration: {refusal}", file=sys.stderr)
         return 1

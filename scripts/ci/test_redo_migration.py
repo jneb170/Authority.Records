@@ -7,8 +7,11 @@ comment and a helper, stacked on a branch that added a migration of its own.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -263,6 +266,32 @@ class Redo(unittest.TestCase):
             self.run_it(FakeEf(fail=True), onto="master")
 
         self.assertEqual(self.run_it(FakeEf(up=[], down=[]), onto="master", mine=frozenset({THEIRS})), 0)
+
+    def test_a_branch_stacked_behind_is_not_another_owner(self):
+        self.stack(migration("AddMine", [ADD], [DROP]))
+        self.git("checkout", "-q", "-b", "behind", "master")
+        self.write("behind.txt", "x")
+        self.commit("behind")
+        self.git("merge", "-q", "--no-ff", "mine", "-m", "stack on mine")
+        self.git("update-ref", "refs/remotes/origin/behind", "HEAD")
+        self.git("checkout", "-q", "mine")
+
+        self.assertEqual(self.run_it(FakeEf()), 0, "\n".join(self.said))
+
+    def test_the_command_line_passes_mine_on_and_unwinds_on_a_timeout(self):
+        self.git("checkout", "-q", "-b", "theirs")
+        self.add_migration(THEIRS, "// theirs\n", "Theirs")
+        self.commit("theirs")
+        self.git("update-ref", "refs/remotes/origin/theirs", "HEAD")
+        self.git("checkout", "-q", "-b", "mine")
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        argv = ["--onto", "master", "--master", "master", "--no-openapi"]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(rm.main(argv, self.root, FakeEf(up=[], down=[])), 1)
+            self.assertEqual(rm.main([*argv, "--mine", THEIRS], self.root, FakeEf(up=[], down=[])), 0)
+
+        with self.assertRaises(SystemExit):
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
 
     def test_this_branchs_own_remote_copy_is_not_another_branch(self):
         self.stack(migration("AddMine", [ADD], [DROP]))
