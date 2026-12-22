@@ -209,14 +209,39 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     }
 
     /// <summary>
-    /// What an incident says in prose, taken off it: a report that stays and has text is refused until the review of PR 5
-    /// (D23), which is not what most tests are about.
+    /// What an incident says in prose, taken off it: an order waits until somebody has read the text of a report that stays (D23), which
+    /// is not what most tests are about.
     /// </summary>
     protected async Task WithoutTextAsync(Guid incidentId)
     {
         await using var db = CreateDb();
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, string.Empty));
+    }
+
+    protected Task<CourtOrderTextReviewDto> TextsAsync(Guid orderId) => Send(new GetCourtOrderTextReviewQuery(orderId));
+
+    /// <summary>
+    /// Reads every text the order waits for, as the clerk does: each of these words is taken out wherever a text says it, and a text
+    /// that says none of them is confirmed.
+    /// </summary>
+    protected async Task ReadTextsAsync(Guid orderId, params string[] marked)
+    {
+        var review = await TextsAsync(orderId);
+        foreach (var text in review.Texts.Where(t => t.Decision is null))
+        {
+            var spans = marked.SelectMany(m => PlacesOf(text.Text, m)).ToList();
+            if (spans.Count > 0)
+                await Send(new RedactCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, spans));
+            else
+                await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest));
+        }
+    }
+
+    protected static IEnumerable<CourtOrderTextSpan> PlacesOf(string text, string words)
+    {
+        for (var at = text.IndexOf(words, StringComparison.Ordinal); at >= 0; at = text.IndexOf(words, at + words.Length, StringComparison.Ordinal))
+            yield return new CourtOrderTextSpan(at, words.Length);
     }
 
     protected async Task<Guid> ChargeAsync()

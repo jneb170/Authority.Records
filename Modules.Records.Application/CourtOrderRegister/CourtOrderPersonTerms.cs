@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
@@ -10,7 +11,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// identifiers of their name records and of what the arrests and citations on the order copied of them, and the order's own words. It
 /// marks where to look first; it cannot find a nickname, a misspelling or a description, so a person reads every text all the same.
 /// </summary>
-internal sealed class CourtOrderPersonTerms
+internal sealed partial class CourtOrderPersonTerms
 {
     private readonly StateProfile _state;
     private readonly List<ProtectedTerm> _terms = [];
@@ -67,8 +68,19 @@ internal sealed class CourtOrderPersonTerms
             .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).ToList();
     }
 
-    /// <summary>Whether somebody's name, as it is written, is one of the person's: each word of a last name with a first name, or a whole name.</summary>
-    public bool Names(string name) => In(name) is { Count: > 0 } spans && spans.Sum(s => s.Length) * 2 > name.Trim().Length;
+    /// <summary>
+    /// Whether a name, as somebody typed it, is the person's: two words of it at least, and every word but an initial one of theirs. A
+    /// relative shares the last name, and a lawyer's name has more in it.
+    /// </summary>
+    public bool Names(string name)
+    {
+        var marked = In(name);
+        var words = Words().Matches(name).Where(w => w.Length > 1).ToList();
+        return words.Count >= 2 && words.All(w => marked.Any(s => s.Start <= w.Index && w.Index + w.Length <= s.Start + s.Length));
+    }
+
+    [GeneratedRegex(@"[\p{L}\p{M}\p{N}'’-]+")]
+    private static partial Regex Words();
 
     private static string Digits(string value) => string.Concat(value.Where(char.IsLetterOrDigit));
 

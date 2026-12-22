@@ -1,0 +1,134 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Domain.Common;
+using Shared.Infrastructure.CourtOrderRegister;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// The check after a restore and the texts an order had redacted (roadmap 1.20 PR 5a, D23 and D29): the same is taken out again where
+/// the journal can prove that it is the same text, and a text that somebody has gone on writing is left alone.
+/// </summary>
+public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
+{
+    private const string Was = "The heron man, Marlowe Quillfeather, hid in the shed.";
+    private const string Is = "[redacted] hid in the shed.";
+
+    /// <summary>An arrest removed by an order, with the narrative of its incident redacted, and a backup from just before.</summary>
+    private async Task<(Record Record, Guid OrderId)> RedactedAsync()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", Was));
+        await DeliverOutboxAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man, Marlowe Quillfeather,");
+        BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Equal(Is, await ContentOfAsync());
+        Assert.Empty(await TracesAsync(["heron man", r.ArrestId], MayNameIt));
+        return (r, orderId);
+    }
+
+    private async Task<string> ContentOfAsync()
+    {
+        await using var db = CreateDb();
+        var content = await db.Narratives.Select(n => n.Content).SingleAsync();
+        Assert.Equal(content, await db.NarrativeReadModels.Select(n => n.Content).SingleAsync());
+        return content;
+    }
+
+    private async Task WriteAsync(string content)
+    {
+        await using var db = CreateDb();
+        await db.Narratives.ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, content));
+        await db.NarrativeReadModels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, content));
+    }
+
+    [Fact]
+    public async Task What_was_taken_out_is_taken_out_again_with_the_record_that_came_back()
+    {
+        var (r, orderId) = await RedactedAsync();
+        await RestoreAsync();
+        Assert.Equal(Was, await ContentOfAsync());
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        Assert.Equal(Is, await ContentOfAsync());
+        // The backup had the decisions as well: they are done with.
+        Assert.Empty(await TracesAsync(["heron man", r.ArrestId], MayNameIt));
+        await using (var db = CreateDb())
+            Assert.Empty(await db.CourtOrderTextReviews.ToListAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        var row = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Contains("\"textsRedacted\":1", row.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"textsToRead\":0", row.Payload, StringComparison.Ordinal);
+
+        var content = await ContentAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        Assert.Equal(content, await ContentAsync());
+    }
+
+    /// <summary>The record is gone, and a text alone is as it was before the order.</summary>
+    [Fact]
+    public async Task A_text_that_came_back_by_itself_is_redacted_again()
+    {
+        var (_, orderId) = await RedactedAsync();
+        await WriteAsync(Was);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal(Is, await ContentOfAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Single(await AlertsAsync());
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>A report goes on being written after an order: that is no restored backup, and nobody is told of one.</summary>
+    [Fact]
+    public async Task A_text_somebody_wrote_on_since_is_left_alone()
+    {
+        await RedactedAsync();
+        await WriteAsync(Is + " The door was mended on Tuesday.");
+        var content = await ContentAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal(content, await ContentAsync());
+        Assert.Empty(await AlertsAsync());
+    }
+
+    /// <summary>A backup from before the text was last changed has another text than the one that was read: a person has to read that.</summary>
+    [Fact]
+    public async Task An_older_state_of_a_text_is_not_guessed_at_and_somebody_is_told()
+    {
+        await RedactedAsync();
+        await RestoreAsync();
+        await WriteAsync("Quillfeather hid in the shed.");
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal("Quillfeather hid in the shed.", await ContentOfAsync());
+        var row = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Contains("somebody has to read it", row.Message, StringComparison.Ordinal);
+        Assert.Contains("\"textsRedacted\":0", row.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"textsToRead\":1", row.Payload, StringComparison.Ordinal);
+        Assert.Single(await AlertsAsync());
+    }
+
+    /// <summary>What the texts were read against is in the backup too: with the order confirmed there, they are asked for again.</summary>
+    [Fact]
+    public async Task A_removal_repeated_leaves_no_decision_about_its_texts_behind()
+    {
+        var (r, orderId) = await RedactedAsync();
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.NotEmpty(await db.CourtOrderTextReviews.Where(t => t.OrderId == orderId).ToListAsync());
+
+        await CheckAsync();
+
+        Assert.Empty(await TracesAsync([r.ArrestId], MayNameIt));
+        await using var after = CreateDb();
+        Assert.Empty(await after.CourtOrderTextReviews.ToListAsync());
+    }
+}

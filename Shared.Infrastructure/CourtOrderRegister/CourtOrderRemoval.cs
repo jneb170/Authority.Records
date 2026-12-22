@@ -462,6 +462,7 @@ internal sealed partial class CourtOrderRemoval(
             foreach (var by in rows.GroupBy(r => r.Column))
                 RowsDeleted += await _tables.DeleteAsync(table, by.Key, by.Select(r => r.Of).Distinct().ToList(), cancellationToken);
         }
+        await ForgetReviewsAsync(cancellationToken);
 
         var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
             .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))

@@ -103,7 +103,8 @@ public sealed class DeleteCourtOrderTextRequestValidator : AbstractValidator<Del
     public DeleteCourtOrderTextRequestValidator() => CourtOrderTextReading.Decision(this);
 }
 
-public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading) : IRequestHandler<GetCourtOrderTextReviewQuery, CourtOrderTextReviewDto>
+public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading, ICurrentUserContext currentUser)
+    : IRequestHandler<GetCourtOrderTextReviewQuery, CourtOrderTextReviewDto>
 {
     public async Task<CourtOrderTextReviewDto> Handle(GetCourtOrderTextReviewQuery request, CancellationToken cancellationToken)
     {
@@ -111,17 +112,19 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
         return new CourtOrderTextReviewDto(
             read.Order.ScopeVersion,
             read.Texts.Count(t => !t.Text.Reviewed && !t.Readable),
-            read.Texts.Where(t => t.Readable).Select(t => Dto(read, t)).OrderBy(t => t.Line).ThenBy(t => t.Store, StringComparer.Ordinal)
+            read.Texts.Where(t => t.Readable).Select(t => Dto(read, t, currentUser.HasPermission(Permissions.NameRead))).OrderBy(t => t.Line).ThenBy(t => t.Store, StringComparer.Ordinal)
                 .ThenBy(t => t.Records.Select(r => r.Id).FirstOrDefault()).ThenBy(t => t.Field, StringComparer.Ordinal).ThenBy(t => t.ItemId).ToList());
     }
 
-    private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t)
+    /// <param name="showsPerson">Whether the caller reads name records: a mark on a number says that it is this person's.</param>
+    private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t, bool showsPerson)
     {
         var text = t.Text;
         var review = text.Reviewed ? read.Reviews.GetValueOrDefault(t.ItemId) : null;
         return new CourtOrderTextDto(
             t.ItemId, read.LineOf(text.LineId), text.Store, text.Field, text.Records.Select(r => new CourtOrderTextRecordDto(r.Table, r.Id)).ToList(),
-            text.Text, CourtOrderTexts.Digest(text.Text), text.MaxLength, text.CanRedact, text.CanDeleteRequest, read.Terms.In(text.Text),
+            text.Text, CourtOrderTexts.Digest(text.Text), text.MaxLength, text.CanRedact, text.CanDeleteRequest,
+            showsPerson ? read.Terms.In(text.Text) : [],
             review?.Decision, CourtOrderTexts.Read(review?.Spans) ?? [], review?.ReviewedByUserId, review?.ReviewedAtUtc);
     }
 }
@@ -219,10 +222,12 @@ public sealed class CourtOrderTextReading(
         }
 
         var reviews = await db.CourtOrderTextReviews.AsNoTracking().Where(r => r.OrderId == order.Id).ToDictionaryAsync(r => r.Id, cancellationToken);
-        // Outside system mode: what follows is what this caller may open.
+        // Outside system mode: what follows is what this caller may open. A text found through a line whose record they may not open is not
+        // shown either: it would tell them which report that record is on (D25).
         var readable = await ReadableAsync(access, texts, cancellationToken);
         return new CourtOrderTextsRead(
-            order, texts.Select((t, i) => new CourtOrderReadText(CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i])).ToList(), reviews, terms);
+            order, texts.Select((t, i) => new CourtOrderReadText(
+                CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms);
     }
 
     /// <param name="check">Refuses the decision, or gives the spans it takes out.</param>
@@ -245,32 +250,70 @@ public sealed class CourtOrderTextReading(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>What a kind of text asks of its reader besides the record it is on, as the screen that shows it does.</summary>
+    private static readonly IReadOnlyDictionary<string, string> AsksAlso = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["CallRemarks"] = Permissions.CallRemarks,
+        ["InterfaceSuggestions"] = Permissions.InterfaceReview,
+        ["NameInvolvements"] = Permissions.NameRead,
+        ["NameScarsMarksTattoos"] = Permissions.NameRead,
+        ["FieldContactPersons"] = Permissions.NameRead,
+        ["ProtectionOrderParties"] = Permissions.NameRead,
+        ["PropertyInvolvements"] = Permissions.PropertyRead,
+        ["VehicleInvolvements"] = Permissions.VehicleRead,
+        ["VehiclePersonLinks"] = Permissions.VehicleRead,
+        ["FieldContactVehicles"] = Permissions.VehicleRead,
+    };
+
     /// <summary>
     /// For each text, whether the caller could read it where it stands: every record it belongs to is theirs to open, with what that
-    /// kind of text asks besides, and it names no victim whose name is kept from them (1.27). One that belongs to no record with a
-    /// rule of its own is only for somebody no restriction keeps from anything.
+    /// kind of text asks besides, and none is an incident with a victim whose name is kept from them (1.27): prose can say who they are
+    /// without the name. One that belongs to no record with a rule of its own is only for somebody no restriction keeps from anything.
     /// </summary>
     private async Task<IReadOnlyList<bool>> ReadableAsync(RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
-        var open = new Dictionary<string, IReadOnlySet<Guid>>(StringComparer.Ordinal);
-        foreach (var group in texts.SelectMany(t => t.Records).Distinct().GroupBy(r => r.Table))
-            open[group.Key] = await OpenAsync(access, group.Key, group.Select(r => r.Id).ToList(), cancellationToken);
+        var records = texts.SelectMany(t => t.Records).Distinct().ToList();
+        var open = new HashSet<(string Table, Guid Id)>();
+        var incidents = new Dictionary<(string Table, Guid Id), IReadOnlyList<Guid?>>();
+        foreach (var group in records.GroupBy(r => r.Table))
+        {
+            var ids = group.Select(r => r.Id).ToList();
+            open.UnionWith((await OpenAsync(access, group.Key, ids, cancellationToken)).Select(id => (group.Key, id)));
+            foreach (var (id, of) in await IncidentsOfAsync(group.Key, ids, cancellationToken))
+                incidents[(group.Key, id)] = of;
+        }
 
-        var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, IncidentsOf(texts.SelectMany(t => t.Records)), cancellationToken);
+        var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         return texts.Select(t =>
-            (t.Records.Count > 0
-                ? t.Records.All(r => open[r.Table].Contains(r.Id))
-                : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
+            (t.Records.Count > 0 ? t.Records.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && (!t.Store.StartsWith("Evidence", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.EvidenceRead))
-            && (t.Store != "CallRemarks" || currentUser.HasPermission(Permissions.CallRemarks))
-            && ShowsNoVictim(pseudonyms.For(IncidentsOf(t.Records)), t.Text)).ToList();
+            && (!AsksAlso.TryGetValue(t.Store, out var also) || currentUser.HasPermission(also))
+            && pseudonyms.For(t.Records.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
+            .ToList();
     }
 
-    private static IEnumerable<Guid?> IncidentsOf(IEnumerable<(string Table, Guid Id)> records) =>
-        records.Where(r => r.Table == "Incidents").Select(r => (Guid?)r.Id).Distinct();
-
-    private static bool ShowsNoVictim(ScreenSubstitution shown, string text) =>
-        shown.SeesTrueName || shown.IsNothing || string.Equals(shown.Text(text), text, StringComparison.Ordinal);
+    /// <summary>The incidents whose victims a record's own screen protects, as that screen finds them.</summary>
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid?>>> IncidentsOfAsync(string table, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (table == "Cases")
+            return (await db.Cases.AsNoTracking().ReadToDecide(db.Access).Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.IncidentId })
+                .ToListAsync(cancellationToken)).ToDictionary(c => c.Id, c => (IReadOnlyList<Guid?>)[c.IncidentId]);
+        if (table == "CallsForService")
+            return (await db.CallIncidentLinks.AsNoTracking().Where(l => ids.Contains(l.CallId)).Select(l => new { l.CallId, l.IncidentId })
+                .ToListAsync(cancellationToken)).GroupBy(l => l.CallId).ToDictionary(g => g.Key, g => (IReadOnlyList<Guid?>)g.Select(l => (Guid?)l.IncidentId).ToList());
+        var ownerType = table switch
+        {
+            "Incidents" => InvolvementOwnerTypes.Incident,
+            "Arrests" => InvolvementOwnerTypes.Arrest,
+            "FieldContacts" => FieldContact.RecordType,
+            _ => null, // a citation's own screens keep the true name, and the others show no incident's people
+        };
+        var of = new Dictionary<Guid, IReadOnlyList<Guid?>>();
+        if (ownerType is not null)
+            foreach (var id in ids)
+                of[id] = await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, id, cancellationToken);
+        return of;
+    }
 
     private async Task<IReadOnlySet<Guid>> OpenAsync(RecordAccess access, string table, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
     {

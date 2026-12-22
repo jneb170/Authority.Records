@@ -233,6 +233,11 @@ public sealed class ReadToDecideCoverageTests
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
                 "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderPersonTerms.cs"] = (0,
+                "The person's names, dates and numbers (ReleaseDecideReads): which places are marked in a text the clerk can already open, "
+                + "for a reader of name records only, and whether they made a records request. No value of them goes out."),
+            ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
+                "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
             ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
                 + "is refused, with the count alone."),

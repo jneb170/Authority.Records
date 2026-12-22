@@ -1,0 +1,544 @@
+using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.CourtOrderRegister;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// The free-text review of a court order (roadmap 1.20 PR 5a, D23): which texts a person has to read, who may read them, and that
+/// the order waits for every one of them, takes out what was marked, and nothing else.
+/// </summary>
+public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
+{
+    private readonly TestFieldKeys _keys = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IFieldProtector>(_ => _keys.Protector);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _keys.Dispose();
+    }
+
+    private async Task DescribeAsync(Guid incidentId, string description)
+    {
+        await using var db = CreateDb();
+        await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, description));
+    }
+
+    private async Task<Record> WithoutTextArrestAsync()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        return r;
+    }
+
+    private async Task<CourtOrderTextDto> OnlyTextAsync(Guid orderId)
+    {
+        var review = await TextsAsync(orderId);
+        Assert.Equal(0, review.HiddenUnread);
+        return Assert.Single(review.Texts);
+    }
+
+    private static string[] Marked(CourtOrderTextDto text) => [.. text.Suggested.Select(s => text.Text.Substring(s.Start, s.Length))];
+
+    private async Task RedactAsync(Guid orderId, CourtOrderTextDto text, params string[] words) =>
+        await Send(new RedactCourtOrderTextCommand(
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, words.SelectMany(w => PlacesOf(text.Text, w)).ToList()));
+
+    private async Task ConfirmTextAsync(Guid orderId, CourtOrderTextDto text) =>
+        await Send(new ConfirmCourtOrderTextCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest));
+
+    private static async Task RefusedAsync(string code, Func<Task> act) => Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(act)).Code);
+
+    /// <summary>The refusal says how many texts wait at which line, and nothing any of them says.</summary>
+    private async Task WaitsForAsync(Guid orderId, string lines)
+    {
+        var refused = await RefusedAsync(orderId);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, refused.Code);
+        Assert.EndsWith($"Texts to read: {lines}", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Quillfeather", refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task An_order_waits_for_the_texts_that_stay_and_then_leaves_the_mark_where_the_person_was()
+    {
+        var r = await WithoutTextArrestAsync();
+        // Written as a person writes it, so that the outbox and the read models have it too.
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Arrest of the heron man",
+            "Marlowe Quillfeather, the heron man, hid in the shed. The door was open."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Scene", "The lock was cut."));
+        await DescribeAsync(r.IncidentId, "The heron man was seen at 2 a.m.");
+        await DeliverOutboxAsync();
+        Assert.True((await TracesAsync(["heron man"])).Count >= 4, "The incident, the narrative, its read model and its events say it.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await WaitsForAsync(orderId, "Line 1: 5.");
+
+        var review = await TextsAsync(orderId);
+        Assert.Equal((5, 0), (review.Texts.Count, review.HiddenUnread));
+        Assert.All(review.Texts, t => Assert.Equal((1, (string?)null, true, false), (t.Line, t.Decision, t.CanRedact, t.CanDeleteRequest)));
+        Assert.All(review.Texts, t => Assert.Equal([new CourtOrderTextRecordDto("Incidents", r.IncidentId)], t.Records));
+        Assert.Equal(["Marlowe Quillfeather"], review.Texts.SelectMany(Marked));
+        var before = await VersionsAsync(r.IncidentId);
+
+        await ReadTextsAsync(orderId, "The heron man", "Marlowe Quillfeather, the heron man,", "the heron man");
+        // Decided, and nothing is changed yet.
+        Assert.Equal(before, await VersionsAsync(r.IncidentId));
+        review = await TextsAsync(orderId);
+        Assert.Equal([CourtOrderTexts.NoReference, CourtOrderTexts.NoReference, CourtOrderTexts.Redact, CourtOrderTexts.Redact, CourtOrderTexts.Redact],
+            review.Texts.Select(t => t.Decision).Order(StringComparer.Ordinal));
+        Assert.All(review.Texts, t => Assert.Equal(UserA, t.ReviewedByUserId));
+        Assert.Contains(review.Texts, t => t.Text.StartsWith("Marlowe", StringComparison.Ordinal) && t.Marked.SequenceEqual([new CourtOrderTextSpan(0, 36)]));
+
+        await CarryOutAsync(orderId);
+
+        // But in the trail, which says what was typed when it was typed: PR 9 reaches that.
+        Assert.Equal(["AuditTrailEntries.Payload"], await TracesAsync(["heron man"]));
+        await using var db = CreateDb();
+        Assert.Equal("[redacted] was seen at 2 a.m.", await db.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.Description).SingleAsync());
+        foreach (var texts in new[]
+                 {
+                     await db.Narratives.Select(n => new { n.Title, n.Content }).ToListAsync(),
+                     await db.NarrativeReadModels.Select(n => new { n.Title, n.Content }).ToListAsync(),
+                 })
+            Assert.Equal(new[] { new { Title = "Arrest of [redacted]", Content = "[redacted] hid in the shed. The door was open." }, new { Title = "Scene", Content = "The lock was cut." } },
+                texts.OrderBy(t => t.Title));
+        // Nobody who has the report open can save it back as it was.
+        var after = await VersionsAsync(r.IncidentId);
+        Assert.NotEqual(before.Content, after.Content);
+        Assert.NotEqual(before.Row, after.Row);
+
+        // The decisions are gone with the order, which counts what was changed: the incident's text, and one of its narratives.
+        Assert.Empty(await db.CourtOrderTextReviews.ToListAsync());
+        Assert.Equal((1, 1), await CountAsync(orderId, "Narratives"));
+        await RefusedAsync("court-order.status", () => TextsAsync(orderId));
+
+        // The journal can take the same out again after a restore, and holds no word of it.
+        await using var accounts = CreateAccountsDb();
+        var entry = await accounts.CourtOrderJournalEntries.SingleAsync();
+        Assert.DoesNotContain("heron", entry.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CourtOrderJournalEntry.FormatWithTexts, entry.Format);
+        using var journal = JsonDocument.Parse(entry.Content);
+        Assert.Equal(5, journal.RootElement.GetProperty("texts").GetArrayLength());
+    }
+
+    private async Task<(Guid Content, string Row)> VersionsAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var i = await db.Incidents.AsNoTracking().SingleAsync(x => x.Id == incidentId);
+        return (i.ContentVersion, Convert.ToHexString(i.RowVersion));
+    }
+
+    private async Task<(int Found, int Cleared)> CountAsync(Guid orderId, string store)
+    {
+        await using var db = CreateDb();
+        var count = await db.CourtOrderStoreCounts.SingleAsync(c => c.OrderId == orderId && c.Store == store);
+        return (count.Found, count.Cleared);
+    }
+
+    /// <summary>Somebody read it and it says nothing of the person: the report is left exactly as it was.</summary>
+    [Fact]
+    public async Task A_text_that_was_confirmed_is_left_as_it_is_and_so_is_its_report()
+    {
+        var r = await ArrestAsync(); // the incident's own description
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.OutboxMessages.CountAsync(m => m.AggregateId == r.IncidentId && m.Type.Contains("IncidentCreated")));
+        var text = await OnlyTextAsync(orderId);
+        await ConfirmTextAsync(orderId, text);
+
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        Assert.Equal(text.Text, await after.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.Description).SingleAsync());
+        // Its earlier events stay: they say what the report still says.
+        Assert.Equal(1, await after.OutboxMessages.CountAsync(m => m.AggregateId == r.IncidentId && m.Type.Contains("IncidentCreated")));
+        Assert.False(await after.CourtOrderStoreCounts.AnyAsync(c => c.OrderId == orderId && c.Store == "Narratives"));
+    }
+
+    [Fact]
+    public async Task What_the_person_is_written_as_is_marked_and_anybody_elses_is_not()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new SaveNameAliasCommand(r.NameId, null, null, "Wexcombe", "Mo", null));
+        const string text = "Quillfeather, also Mo Wexcombe, born 04/12/1990, met Benedek Bystander at bystander@example.org. QUILLFEATHER left.";
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", text));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
+        Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER"], Marked(content));
+        Assert.Empty(Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Title")));
+
+        // A mark says that a word is this person's: a clerk who may not read name records is shown the text without one.
+        ActWith(Clerk.Where(p => p != Permissions.NameRead).ToHashSet());
+        Assert.All((await TextsAsync(orderId)).Texts, t => Assert.Empty(t.Suggested));
+    }
+
+    [Fact]
+    public async Task A_text_changed_since_it_was_read_is_asked_for_again()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather ran.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var read = await OnlyTextAsync(orderId);
+        await RedactAsync(orderId, read, "Quillfeather");
+        await DescribeAsync(r.IncidentId, "Yesterday Quillfeather ran.");
+
+        await WaitsForAsync(orderId, "Line 1: 1.");
+        var now = await OnlyTextAsync(orderId);
+        Assert.Equal((read.ItemId, (string?)null), (now.ItemId, now.Decision));
+        Assert.Empty(now.Marked);
+        // What was read first is no answer to what it says now.
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => ConfirmTextAsync(orderId, read));
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => RedactAsync(orderId, read, "Quillfeather"));
+
+        await RedactAsync(orderId, now, "Quillfeather");
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal("Yesterday [redacted] ran.", await db.Incidents.Select(i => i.Description).SingleAsync());
+    }
+
+    /// <summary>What is typed after the last look and before the commit was read by nobody: nothing at all is done.</summary>
+    [Theory]
+    [InlineData("a new text")]
+    [InlineData("the text that was read")]
+    public async Task A_text_that_changes_while_the_order_is_carried_out_undoes_it(string what)
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather ran.");
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Scene", "The lock was cut."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        Executor.BeforeCommit = async db =>
+        {
+            if (what == "a new text")
+                await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.VoidReason, "Quillfeather again."));
+            else
+                await db.Narratives.Where(n => n.Title == "Scene").ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, "Quillfeather cut the lock."));
+        };
+
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        await using var after = CreateDb();
+        Assert.True(await after.Arrests.AnyAsync(a => a.Id == r.ArrestId));
+
+        Executor.BeforeCommit = null;
+        await CarryOutAsync(orderId);
+    }
+
+    /// <summary>A decision is about the scope that was confirmed: with another, other records may go, and other things may name them.</summary>
+    [Fact]
+    public async Task A_scope_that_changed_asks_for_every_text_again()
+    {
+        var r = await ArrestAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await RefusedAsync("court-order.status", () => TextsAsync(orderId)); // nobody has confirmed which records go
+        await ConfirmAsync(orderId);
+        var shown = await TextsAsync(orderId);
+        await ConfirmTextAsync(orderId, Assert.Single(shown.Texts));
+
+        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
+        await RefusedAsync("court-order.status", () => TextsAsync(orderId));
+        var citation = await CitationAsync(r.NameId, "CT-26-CO1");
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.CitationRecord, citation, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await ConfirmAsync(orderId);
+
+        Assert.Null((await OnlyTextAsync(orderId)).Decision);
+        await WaitsForAsync(orderId, "Line 1: 1.");
+        await RefusedAsync("court-order.scope.stale", () =>
+            Send(new ConfirmCourtOrderTextCommand(orderId, shown.ScopeVersion, shown.Texts[0].ItemId, shown.Texts[0].Digest)));
+        await ConfirmTextAsync(orderId, await OnlyTextAsync(orderId));
+        await CarryOutAsync(orderId);
+    }
+
+    [Fact]
+    public async Task A_decision_names_a_text_of_this_order_and_nothing_else()
+    {
+        var r = await ArrestAsync();
+        var other = await ArrestAsync("AR-26-OTHER", "Fennimore", "Fenn");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var text = await OnlyTextAsync(orderId);
+
+        // Another incident's description, as this order would name it if it waited for it.
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => ConfirmTextAsync(
+            orderId, text with { ItemId = CourtOrderTextReview.IdOf(orderId, "Incidents", other.IncidentId, "Description") }));
+        await RefusedAsync(CourtOrderTexts.InvalidCode, async () => await Send(new RedactCourtOrderTextCommand(
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest, [new CourtOrderTextSpan(0, 5000)])));
+        await RefusedAsync(CourtOrderTexts.InvalidCode, async () => await Send(new DeleteCourtOrderTextRequestCommand(
+            orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest)));
+        await using var db = CreateDb();
+        Assert.Empty(await db.CourtOrderTextReviews.ToListAsync());
+
+        // Another agency's clerk finds no such order.
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TextsAsync(orderId));
+    }
+
+    /// <summary>The audit row of a review names the order alone (D21, and the owner's ruling on Q9), and holds no text and no place in one.</summary>
+    [Fact]
+    public async Task The_trail_says_that_the_order_was_worked_on_and_not_what_was_read()
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather ran.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+        var text = await OnlyTextAsync(orderId);
+        await RedactAsync(orderId, text, "Quillfeather");
+        await ConfirmTextAsync(orderId, text);
+
+        await using var after = CreateDb();
+        var rows = await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
+        Assert.Contains(rows, x => x.RequestName == nameof(GetCourtOrderTextReviewQuery));
+        Assert.Contains(rows, x => x.RequestName == nameof(RedactCourtOrderTextCommand));
+        Assert.Contains(rows, x => x.RequestName == nameof(ConfirmCourtOrderTextCommand));
+        Assert.All(rows, x => Assert.Equal([orderId], Named(x)));
+        var said = JsonSerializer.Serialize(rows);
+        Assert.All((string[])[r.IncidentId.ToString(), r.ArrestId.ToString(), text.ItemId.ToString(), text.Digest, "Quillfeather"],
+            s => Assert.DoesNotContain(s, said, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>What a clerk could not open where it stands is not shown to them here: it waits for one who can, and is only counted.</summary>
+    [Theory]
+    [InlineData("the incident is restricted")]
+    [InlineData("the arrest is restricted")]
+    [InlineData("a victim has a pseudonym")]
+    public async Task A_text_the_clerk_may_not_open_is_only_counted(string because)
+    {
+        var r = await WithoutTextArrestAsync();
+        await DescribeAsync(r.IncidentId, "Quillfeather ran.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var text = await OnlyTextAsync(orderId);
+        var without = Permissions.RestrictedSensitive;
+        switch (because)
+        {
+            case "the incident is restricted":
+                await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, r.IncidentId, RestrictionCategories.Sensitive, "Officer involved."));
+                break;
+            case "the arrest is restricted":
+                await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, r.ArrestId, RestrictionCategories.Sensitive, "Officer involved."));
+                break;
+            default:
+                var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1990, 4, 2));
+                var involvement = await Send(new LinkNameInvolvementCommand(
+                    InvolvementOwnerTypes.Incident, r.IncidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+                await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+                without = Permissions.RecordsPseudonym;
+                break;
+        }
+
+        ActAs(UserB, AgencyA);
+        ActWith(Clerk.Where(p => p != without).ToHashSet());
+        var review = await TextsAsync(orderId);
+        Assert.Empty(review.Texts);
+        Assert.True(review.HiddenUnread >= 1);
+        // It answers as one that is not there.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => ConfirmTextAsync(orderId, text));
+        Assert.Equal("That text is not one this order waits for.", refused.Message);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        // Somebody who could not read them can still carry out what was read.
+        ActAs(UserB, AgencyA);
+        ActWith(Clerk.Where(p => p != without).ToHashSet());
+        Assert.Equal(0, (await TextsAsync(orderId)).HiddenUnread);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal("[redacted] ran.", await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == r.IncidentId).Select(i => i.Description).SingleAsync());
+    }
+
+    private const string Coat = "In the lining of Quillfeather's coat.";
+
+    /// <summary>What happened to a piece of evidence is written once: PR 4d decides about those texts. One that says nothing of the person does not wait for it.</summary>
+    [Fact]
+    public async Task A_custody_entry_can_be_confirmed_and_not_changed()
+    {
+        var r = await WithoutTextArrestAsync();
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", 9001L), ("Status", RecordStatus.Open));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-26-1"), ("Notes", Coat));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", Coat));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        // Whoever has no evidence permission is not shown either.
+        ActWith(Clerk.Where(p => p != Permissions.EvidenceRead).ToHashSet());
+        var hidden = await TextsAsync(orderId);
+        Assert.Equal((0, 2), (hidden.Texts.Count, hidden.HiddenUnread));
+        ActWith(Clerk);
+
+        var texts = (await TextsAsync(orderId)).Texts;
+        Assert.Equal([("EvidenceCustodyEvents", "Reason", false), ("EvidenceItems", "Notes", true)], texts.Select(t => (t.Store, t.Field, t.CanRedact)));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => RedactAsync(orderId, texts[0], "Quillfeather"));
+        Assert.Contains("chain of custody", refused.Message, StringComparison.Ordinal);
+        await ConfirmTextAsync(orderId, texts[0]);
+        await RedactAsync(orderId, texts[1], "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal("In the lining of [redacted]'s coat.", await db.EvidenceItems.Select(i => i.Notes).SingleAsync());
+        Assert.Equal(Coat, await db.EvidenceCustodyEvents.Select(e => e.Reason).SingleAsync());
+    }
+
+    /// <summary>Dispatch's own words are kept under a key of their own: they are opened to be read, and what is left is kept as it was.</summary>
+    [Fact]
+    public async Task A_calls_remarks_are_opened_redacted_and_kept_under_the_key_again()
+    {
+        var r = await WithoutTextArrestAsync();
+        var call = await PlantAsync("CallsForService", ("CallNumber", "K-1"));
+        await PlantAsync("CallIncidentLinks", ("CallId", call), ("IncidentId", r.IncidentId));
+        var context = CallRemarks.ProtectionContext(call);
+        await PlantAsync("CallRemarks", ("CallId", call), ("Protected", await _keys.Protector.ProtectAsync(
+            new CallRemarksContent("Benedek Bystander", null, null, "Quillfeather is on the roof.").ToJson(), context, CancellationToken.None)));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+
+        ActWith(Clerk.Where(p => p != Permissions.CallRemarks).ToHashSet());
+        Assert.Equal((0, 1), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
+        ActWith(Clerk);
+        var text = await OnlyTextAsync(orderId);
+        Assert.Equal(("CallRemarks", ""), (text.Store, string.Join(",", Marked(text).Except(["Quillfeather"]))));
+        // Its own marks around it must stay: without them nothing could open it again.
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => RedactAsync(orderId, text, "\"Quillfeather"));
+        await RedactAsync(orderId, text, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var stored = await db.CallRemarks.Select(c => c.Protected).SingleAsync();
+        Assert.DoesNotContain("roof", System.Text.Encoding.UTF8.GetString(stored), StringComparison.Ordinal);
+        var kept = CallRemarksContent.FromJson(await _keys.Protector.RevealAsync(stored, context, CancellationToken.None));
+        Assert.Equal(new CallRemarksContent("Benedek Bystander", null, null, "[redacted] is on the roof."), kept);
+    }
+
+    private async Task<Guid> RequestAsync(string requester, params Guid[] incidents) =>
+        (await Send(new LogReleaseRequestCommand(requester, null, null, ReleaseRequests.Media, ReleaseRequests.Email, "My own report, please.",
+            DateTime.UtcNow.AddMinutes(-5), IncidentIds: incidents))).Id;
+
+    private async Task DeleteRequestAsync(Guid orderId, CourtOrderTextDto text) =>
+        await Send(new DeleteCourtOrderTextRequestCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, text.ItemId, text.Digest));
+
+    [Theory]
+    [InlineData("Marlowe Quillfeather")]
+    [InlineData("QUILLFEATHER, MARLOWE J.")]
+    public async Task A_request_the_person_made_about_a_removed_record_goes_whole(string requester)
+    {
+        var r = await WithoutTextArrestAsync();
+        var request = await RequestAsync(requester, r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        var text = await OnlyTextAsync(orderId);
+        Assert.Equal(("ReleaseRequests", "Description", true), (text.Store, text.Field, text.CanDeleteRequest));
+
+        await DeleteRequestAsync(orderId, text);
+        Assert.Empty((await TextsAsync(orderId)).Texts); // it is among what goes now
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync([request], MayNameIt));
+        Assert.Equal((1, 1), await CountAsync(orderId, "ReleaseRequests"));
+    }
+
+    [Theory]
+    [InlineData("Aaron Quillfeather")] // a relative
+    [InlineData("Quillfeather")]
+    [InlineData("Marlowe Fennimore")]
+    [InlineData("Ann Attorney for Marlowe Quillfeather")]
+    [InlineData("The Daily Example")]
+    public async Task A_request_somebody_else_made_is_read_and_not_deleted(string requester)
+    {
+        var r = await WithoutTextArrestAsync();
+        await RequestAsync(requester, r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        var text = await OnlyTextAsync(orderId);
+
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => DeleteRequestAsync(orderId, text));
+        await ConfirmTextAsync(orderId, text);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.ReleaseRequests.CountAsync());
+        Assert.False(await db.ReleaseRequests.SelectMany(x => x.RecordLinks).AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_request_that_is_also_about_a_report_that_stays_is_not_deleted()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateIncidentAsync();
+        var both = await RequestAsync("Marlowe Quillfeather", r.IncidentId, other);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        var text = await OnlyTextAsync(orderId);
+        Assert.False(text.CanDeleteRequest);
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => DeleteRequestAsync(orderId, text));
+
+        // One that came to be about another report after somebody decided it should go.
+        await using (var db = CreateDb())
+            await db.ReleaseRequests.Where(x => x.Id == both).SelectMany(x => x.RecordLinks).Where(l => l.RecordId == other).ExecuteDeleteAsync();
+        await DeleteRequestAsync(orderId, await OnlyTextAsync(orderId));
+        await PlantAsync("ReleaseRequestRecordLinks", ("RequestId", both), ("RecordId", other), ("RecordType", InvolvementOwnerTypes.Incident));
+        await WaitsForAsync(orderId, "Line 1: 1.");
+        text = await OnlyTextAsync(orderId);
+        Assert.Equal((false, (string?)null), (text.CanDeleteRequest, text.Decision));
+        await ConfirmTextAsync(orderId, text);
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.Equal([other], await after.ReleaseRequests.SelectMany(x => x.RecordLinks).Select(l => l.RecordId).ToListAsync());
+    }
+
+    /// <summary>What was decided on one order about a report that another takes away: it named the report.</summary>
+    [Fact]
+    public async Task A_decision_about_a_report_that_goes_with_another_order_goes_with_it()
+    {
+        var r = await ArrestAsync();
+        var waits = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ConfirmTextAsync(waits, await OnlyTextAsync(waits));
+        var takes = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+
+        await CarryOutAsync(takes);
+
+        Assert.Empty(await TracesAsync([r.IncidentId], [.. MayNameIt, "CourtOrderSetAsides"]));
+        await using var db = CreateDb();
+        Assert.Empty(await db.CourtOrderTextReviews.ToListAsync());
+    }
+
+    /// <summary>One narrative on two reports is one text: what is taken out of it for the report that stays is gone from both.</summary>
+    [Fact]
+    public async Task A_narrative_the_removed_arrest_shares_with_a_report_that_stays_is_read()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Shared", "Quillfeather ran."));
+        var other = await CreateIncidentAsync();
+        await WithoutTextAsync(other);
+        Guid narrative;
+        await using (var db = CreateDb())
+            narrative = await db.Narratives.Select(n => n.Id).SingleAsync();
+        await PlantAsync("NarrativeLinks", ("NarrativeId", narrative), ("OwnerType", NarrativeOwnerTypes.Incident), ("OwnerId", other));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var texts = (await TextsAsync(orderId)).Texts;
+        Assert.Equal(["Content", "Title"], texts.Select(t => t.Field));
+        Assert.All(texts, t => Assert.Equal([new CourtOrderTextRecordDto("Incidents", other)], t.Records));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        Assert.Equal(("Shared", "[redacted] ran."), await after.Narratives.Select(n => ValueTuple.Create(n.Title, n.Content)).SingleAsync());
+        Assert.Equal("[redacted] ran.", await after.NarrativeReadModels.Select(n => n.Content).SingleAsync());
+    }
+}

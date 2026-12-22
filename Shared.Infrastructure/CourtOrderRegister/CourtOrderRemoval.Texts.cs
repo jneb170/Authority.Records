@@ -247,12 +247,9 @@ internal sealed partial class CourtOrderRemoval
         {
             var description = await db.ReleaseRequests.IgnoreQueryFilters().AsNoTracking()
                 .Where(r => r.Id == review.RowId && r.AgencyId == order.AgencyId).Select(r => r.Description).FirstOrDefaultAsync(cancellationToken);
-            if (description is null || !review.Answers(order.ScopeVersion, description))
-                continue; // listed again as a text to read
-            if (await IsOnlyAboutRemovedAsync(review.RowId, cancellationToken))
+            // One that has changed, or has come to be about a record that stays, is listed again as a text to read.
+            if (description is not null && review.Answers(order.ScopeVersion, description) && await IsOnlyAboutRemovedAsync(review.RowId, cancellationToken))
                 requests.Add(("ReleaseRequests", review.RowId, review.LineId));
-            else
-                Refuse(review.LineId, "A records request that was to be deleted is also about a record that stays. Read its texts instead.");
         }
         await _walk.FollowAsync(_taken, requests, null, Follows, cancellationToken);
     }
@@ -264,6 +261,19 @@ internal sealed partial class CourtOrderRemoval
         var copied = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.RequestId == requestId).Select(c => c.RecordId)
             .ToListAsync(cancellationToken);
         return about.Count > 0 && about.Concat(copied).All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id));
+    }
+
+    /// <summary>
+    /// What was decided about the text of a row that is gone, on another order that waits: it names the row, and answers nothing any more.
+    /// It is no part of what this order removed, so neither the counts nor the journal says it.
+    /// </summary>
+    private async Task ForgetReviewsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var table in _taken.Tables.Where(t => CourtOrderStoreCatalog.Find(t) is { FreeText.Length: > 0 }).ToList())
+        {
+            var ids = _taken.Ids(table);
+            await db.CourtOrderTextReviews.Where(r => r.Store == table && ids.Contains(r.RowId)).ExecuteDeleteAsync(cancellationToken);
+        }
     }
 
     /// <summary>

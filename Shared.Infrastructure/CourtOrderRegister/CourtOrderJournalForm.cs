@@ -14,7 +14,8 @@ internal static class CourtOrderJournalForm
 {
     /// <summary>The tables with a rule of their own (A1, A2) of which a removal deletes whole rows; in the others of those rules it edits.</summary>
     private static readonly HashSet<string> OfOwnRules =
-        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults"];
+        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults",
+            "ReleaseRequests", "ReleaseRequestEntries"]; // a request the person made themselves (D23)
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(CourtOrderJournalContent content, CourtOrderTables tables) =>
