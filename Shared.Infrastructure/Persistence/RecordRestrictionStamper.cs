@@ -296,8 +296,10 @@ internal static class RecordRestrictionStamper
     /// What the saving user may see, for the contributor grants (<see cref="GrantWriter.SeenBeforeAsync"/>); null when
     /// the context has no access provider or no user is saving.
     /// </param>
+    /// <param name="countOnly">Whether the flags changed are counted in the trail and not named (<see cref="AuditCounts"/>).</param>
     public static async Task ApplyAsync(
-        AppDbContext db, Touched touched, Guid? userId, RecordAccess? actor, Func<CancellationToken, Task<int>> save, CancellationToken cancellationToken)
+        AppDbContext db, Touched touched, Guid? userId, RecordAccess? actor, Func<CancellationToken, Task<int>> save, CancellationToken cancellationToken,
+        bool countOnly = false)
     {
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
@@ -335,8 +337,11 @@ internal static class RecordRestrictionStamper
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).Select(e => e.Entity.RecordId);
         await SyncAccessListGrantsAsync(db, touched.EveryAccessList ? [.. touched.Records] : [.. touched.AccessLists.Union(reflagged)], now, cancellationToken);
 
-        foreach (var change in changes)
-            db.AuditLogReadModels.Add(AuditRow(change, userId, now));
+        if (countOnly)
+            AuditCounts(db, changes, userId, now);
+        else
+            foreach (var change in changes)
+                db.AuditLogReadModels.Add(AuditRow(change, userId, now));
         AuditGrants(db, userId, now);
 
         await save(cancellationToken);
@@ -1090,6 +1095,22 @@ internal static class RecordRestrictionStamper
             .Distinct()
             .ToListAsync(cancellationToken);
         return owners.Where(o => RestrictableRecordTypes.All.Contains(o.OwnerType)).Select(o => (o.OwnerType, o.OwnerId)).ToList();
+    }
+
+    /// <summary>
+    /// One change row per agency that counts the flags changed and names no record: for the stamps of the records that stay when
+    /// a court order removes another (roadmap 1.20 D21, D25). A row for each would tell whoever reads the trail, beside the
+    /// order's, which record the order reached.
+    /// </summary>
+    private static void AuditCounts(AppDbContext db, List<FlagChange> changes, Guid? userId, DateTime now)
+    {
+        foreach (var agency in changes.GroupBy(c => (c.JurisdictionId, c.AgencyId)))
+            db.AuditLogReadModels.Add(GrantRow(
+                agency.Key.JurisdictionId, agency.Key.AgencyId, userId, now,
+                "RecordRestrictionsRecomputed",
+                $"Computed restrictions were set again from the records: {agency.Count()} changed.",
+                new { changed = agency.Count() },
+                subjects: []));
     }
 
     private static AuditLogReadModel AuditRow(FlagChange change, Guid? userId, DateTime now)

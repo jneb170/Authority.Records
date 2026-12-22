@@ -162,6 +162,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("((\"Outcome\")::text = 'Waiting'::text)", predicates["IX_InterfaceMessages_Waiting"]);
         // The messages of one uploaded file; one handed in on its own is in none (roadmap 1G.0 PR 5a).
         Assert.Equal("(\"BatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Batch"]);
+        // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
+        // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
+        Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -188,6 +191,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"SourceMessageId\" IS NOT NULL)",
             "((\"Outcome\")::text = 'Waiting'::text)",
             "(\"BatchId\" IS NOT NULL)",
+            "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
