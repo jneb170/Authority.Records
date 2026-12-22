@@ -18,7 +18,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// refused with the evidence module switched off. Each test uses an agency of its own, because the tests of a class share one
 /// database.
 /// </summary>
-public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+public sealed partial class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     private static readonly DateOnly DueOn = new(2099, 1, 15);
 
@@ -499,6 +499,9 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      (HttpMethod.Post, $"/api/v1/evidence/{id}/custody-events/{eventId}/correction", new { reason = "x" }),
                      (HttpMethod.Post, $"/api/v1/evidence/{id}/reclassification", new { custodyReason = "Safekeeping", categoryCode = "GeneralEvidence", reason = "x" }),
                      (HttpMethod.Post, $"/api/v1/evidence/{id}/reclassification/confirm", new { requestEventId = eventId, confirm = true }),
+                     (HttpMethod.Post, "/api/v1/evidence/labels", new { itemIds = new[] { id } }),
+                     (HttpMethod.Post, "/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } }),
+                     (HttpMethod.Post, "/api/v1/evidence-locations/labels", new { locationIds = new[] { agency.DropLocker } }),
                  })
         {
             var response = await agency.Tech.SendAsync(method, path, body, withToken: false);
@@ -575,5 +578,8 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await client.PostAsync($"/api/v1/evidence/{id}/custody-events/{eventId}/correction", new { reason = "x" }),
         await client.PostAsync($"/api/v1/evidence/{id}/reclassification", new { custodyReason = "Safekeeping", categoryCode = "GeneralEvidence", reason = "x" }),
         await client.PostAsync($"/api/v1/evidence/{id}/reclassification/confirm", new { requestEventId = eventId, confirm = true }),
+        await client.PostAsync("/api/v1/evidence/labels", new { itemIds = new[] { id } }),
+        await client.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } }),
+        await client.PostAsync("/api/v1/evidence-locations/labels", new { locationIds = new[] { dropLocker } }),
     ];
 }

@@ -738,6 +738,38 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.EvidenceBarcodeSymbology,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence label barcode",
+            Description = "The barcode on evidence and storage location labels. Code 128 is read by every barcode scanner; a QR code is " +
+                          "smaller and needs a scanner that reads two-dimensional codes. Either way it says only the tag, or LOC: and the " +
+                          "location's code. Labels already printed keep the barcode they have.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceBarcodeSymbologies.Code128, "Code 128 bars"),
+                                    (EvidenceBarcodeSymbologies.QrCode, "QR code")),
+            DefaultFor = _ => EvidenceBarcodeSymbologies.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceBarcodeSymbology, EvidenceBarcodeSymbologies.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceLabelSize,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence label size",
+            Description = "The label stock evidence and storage location labels print on: one label a page for a label printer, or a letter " +
+                          "sheet of 30 for an office printer. On a small label or a sheet, Code 128 bars for more than 20 characters are too " +
+                          "fine for many label printers: use a larger label or a QR code for long tags.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceLabelSizes.Small, "Small, 2.25 by 1.25 inches"),
+                                    (EvidenceLabelSizes.Medium, "Medium, 4 by 2 inches"),
+                                    (EvidenceLabelSizes.Large, "Large, 4 by 6 inches"),
+                                    (EvidenceLabelSizes.Sheet, "Letter sheet of 30, 2.625 by 1 inches")),
+            DefaultFor = _ => EvidenceLabelSizes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceLabelSize, EvidenceLabelSizes.All),
+        },
+        new()
+        {
             Key = ConfigurationKeys.EvidenceIntakeWitness,
             Area = SettingAreas.Evidence,
             Title = "Witnessed intake",

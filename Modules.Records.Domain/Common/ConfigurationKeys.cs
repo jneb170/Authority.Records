@@ -384,6 +384,18 @@ public static class ConfigurationKeys
     public const string EvidenceTagSource = "EvidenceTagSource";
 
     /// <summary>
+    /// How an evidence label's barcode is printed (roadmap 1.11, D20): <c>Code128</c> (default), which every scanner reads, or
+    /// <c>QrCode</c> (<c>EvidenceBarcodeSymbologies</c>). Either says the tag, or <c>LOC:</c> and a location's code, and nothing else.
+    /// </summary>
+    public const string EvidenceBarcodeSymbology = "EvidenceBarcodeSymbology";
+
+    /// <summary>
+    /// The label stock evidence labels print on (roadmap 1.11, D20): <c>Small</c>, <c>Medium</c> (default), <c>Large</c> or
+    /// <c>Sheet</c> (<c>EvidenceLabelSizes</c>).
+    /// </summary>
+    public const string EvidenceLabelSize = "EvidenceLabelSize";
+
+    /// <summary>
     /// The retention classes whose submission names a second person present, who confirms in their own session before a
     /// custodian accepts the item (roadmap 1.11, D5): a comma-separated list of <c>EvidenceRetentionClasses</c>, or <c>None</c>.
     /// Default <c>Drugs,Currency</c>. Changed with <c>evidence.manage</c> as well as <c>admin.config</c>.

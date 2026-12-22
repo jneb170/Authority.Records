@@ -305,6 +305,21 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_print_names_what_its_response_says_it_printed_beside_what_was_asked_for()
+    {
+        // Labels asked for by tag (roadmap 1.11 PR 7a): only the response knows which items they were. Each is named once.
+        var first = new Item(Guid.NewGuid(), 812).GetAuditSubject();
+        var second = new Item(Guid.NewGuid(), 977).GetAuditSubject();
+
+        await Behavior<PrintShowing, Showing>().Handle(new PrintShowing([first]), _ => Task.FromResult(new Showing([first, second])), default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(("Print", AuditOutcomes.Succeeded), (entry.ActionType, entry.Outcome));
+        Assert.Equal([first, second], entry.Subjects);
+        Assert.Null(entry.ResultCount);
+    }
+
+    [Fact]
     public async Task A_command_that_showed_other_records_writes_its_row_beside_its_change_rows()
     {
         // A property save shows other agencies' items with the same serial number (its cross-references).
@@ -1377,6 +1392,12 @@ public sealed record ViewThing(long RecordNumber) : IRequest<string?>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record SaveShowing(Guid Id) : IRequest<Showing>;
+
+[Audited(AuditKind.Print)]
+public sealed record PrintShowing(IReadOnlyList<AuditSubject> Asked) : IRequest<Showing>, IAuditSubjectSource
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Asked;
+}
 
 public sealed record Showing(IReadOnlyList<AuditSubject> Shown) : IAuditSubjects
 {

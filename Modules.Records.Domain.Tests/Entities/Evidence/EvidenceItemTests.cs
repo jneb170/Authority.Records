@@ -1090,6 +1090,90 @@ public sealed class EvidenceItemTests
         var twice = EvidenceChainReplay.Replay([h.Chain[0], h.Chain[1], h.Chain[1]]);
         Assert.Equal("evidence.chain.duplicate", twice.Code);
     }
+
+    // ---- The hand-off a receipt prints (PR 7a, D7) ----
+
+    [Fact]
+    public void A_receipt_reads_who_gave_the_item_to_whom_why_until_when_and_what_was_handed_over()
+    {
+        var h = new Harness().AtLab();
+        var checkOut = h.Last;
+        // Counted again once it is back: the receipt keeps what changed hands.
+        h.Do(i => i.ReturnFromParty(h.By(Custodian)));
+        h.Do(i => i.CheckIn(ShelfA, true, h.By(Custodian)));
+        h.Do(i => i.Recount(i.Package with { Quantity = 4 }, Witness, h.By(Custodian, "Four, not one")));
+
+        var handOff = EvidenceHandOff.Read(h.Chain, checkOut.Id);
+
+        Assert.Equal((checkOut.Id, Custodian, "LAB", (DateOnly?)Due), (handOff.Event.Id, handOff.GivenBy, handOff.PurposeCode, handOff.DueOn));
+        Assert.Equal((Lab, "LAB-26-0042", 1, false), (handOff.To.Party, handOff.Event.ExternalReference, handOff.Package.Quantity, handOff.IsCorrected));
+    }
+
+    [Fact]
+    public void A_hand_over_on_keeps_the_purpose_and_due_date_of_the_checkout_the_item_is_out_on()
+    {
+        var h = new Harness().WithDetective();
+        var handOver = h.Do(i => i.HandOver(Officer, h.By(Detective)));
+
+        var handOff = EvidenceHandOff.Read(h.Chain, handOver.Id);
+
+        Assert.Equal((Detective, Officer, "COURT", (DateOnly?)Due), (handOff.GivenBy, handOff.To.User, handOff.PurposeCode, handOff.DueOn));
+    }
+
+    [Fact]
+    public void A_withdrawn_or_set_aside_hand_off_and_an_act_that_hands_it_to_nobody_else_have_no_receipt()
+    {
+        static string? Refusal(Harness h, Guid eventId) => Assert.Throws<DomainException>(() => EvidenceHandOff.Read(h.Chain, eventId)).Code;
+
+        var withdrawn = new Harness().InTransitToDetective();
+        var handOff = withdrawn.Last;
+        withdrawn.Do(i => i.Withdraw(handOff, withdrawn.By(Custodian, "Court cancelled")));
+        Assert.Equal("evidence.receipt.withdrawn", Refusal(withdrawn, handOff.Id));
+
+        var h = new Harness().Accepted();
+        Assert.Equal("evidence.receipt.not-a-hand-off", Refusal(h, h.Last.Id));
+        var toSelf = h.Do(i => i.CheckOut(Custodian, "COURT", Due, h.By(Custodian)));
+        Assert.Equal("evidence.receipt.not-a-hand-off", Refusal(h, toSelf.Id));
+        Assert.Equal("evidence.event.unknown", Refusal(h, Guid.NewGuid()));
+
+        var setAside = new Harness().AtLab();
+        var checkOut = setAside.Last;
+        setAside.Do(i => i.Correct(setAside.Chain, checkOut.Id, null, null, setAside.By(Custodian, "Never left the building")));
+        Assert.Equal("evidence.receipt.set-aside", Refusal(setAside, checkOut.Id));
+    }
+
+    [Fact]
+    public void A_corrected_hand_off_prints_as_the_correction_left_it()
+    {
+        var h = new Harness().AtLab();
+        var checkOut = h.Last;
+        var other = new EvidenceOutsideParty("COUNTY-LAB", "Analyst Ruiz", null);
+        h.Do(i => i.Correct(h.Chain, checkOut.Id, null, EvidenceEndpoint.With(other), h.By(Custodian, "The county lab took it")));
+
+        var handOff = EvidenceHandOff.Read(h.Chain, checkOut.Id);
+
+        Assert.Equal((other, true), (handOff.To.Party, handOff.IsCorrected));
+    }
+
+    [Fact]
+    public void Items_handed_over_in_one_act_share_a_receipt_and_any_difference_between_them_does_not()
+    {
+        static EvidenceHandOff CheckedOut(EvidencePerson to, string purpose, DateOnly due, TimeSpan wait = default)
+        {
+            var h = new Harness().Accepted();
+            h.Wait(wait);
+            return EvidenceHandOff.Read(h.Chain.Append(h.Do(i => i.CheckOut(to, purpose, due, h.By(Custodian)))).Distinct().ToList(), h.Last.Id);
+        }
+
+        var first = CheckedOut(Detective, "COURT", Due);
+        Assert.True(first.IsOneActWith(CheckedOut(Detective, "COURT", Due)));
+        Assert.False(first.IsOneActWith(CheckedOut(Officer, "COURT", Due)));
+        Assert.False(first.IsOneActWith(CheckedOut(Detective, "LAB", Due)));
+        Assert.False(first.IsOneActWith(CheckedOut(Detective, "COURT", Due.AddDays(1))));
+        Assert.False(first.IsOneActWith(CheckedOut(Detective, "COURT", Due, TimeSpan.FromMinutes(1))));
+        var lab = new Harness().AtLab();
+        Assert.False(first.IsOneActWith(EvidenceHandOff.Read(lab.Chain, lab.Last.Id)));
+    }
 }
 
 internal static class HarnessExtensions

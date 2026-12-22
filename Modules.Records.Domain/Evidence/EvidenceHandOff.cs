@@ -1,0 +1,103 @@
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Domain.Evidence;
+
+/// <summary>
+/// One hand-off of an item as its receipt prints it (roadmap 1.11, D7): a checkout or hand-over to another person, read from the
+/// item's chain. Who gave it and who it went to are as a later correction left them, as the replay reads them; what was handed over
+/// (<see cref="Package"/>, <see cref="Classification"/>) is as the chain had it at that moment, so a recount since does not change what
+/// was signed for.
+/// </summary>
+public sealed record EvidenceHandOff
+{
+    /// <summary>The checkout or hand-over, as recorded.</summary>
+    public required EvidenceCustodyEvent Event { get; init; }
+
+    /// <summary>Who gave it: the holder who handed it over, or the custodian who checked it out of storage.</summary>
+    public required EvidencePerson GivenBy { get; init; }
+
+    /// <summary>The agency user or outside party it went to.</summary>
+    public required EvidenceEndpoint To { get; init; }
+
+    public string? PurposeCode { get; init; }
+    public DateOnly? DueOn { get; init; }
+
+    public required EvidencePackage Package { get; init; }
+    public required EvidenceClassification Classification { get; init; }
+
+    /// <summary>A later correction changed who it came from or went to.</summary>
+    public bool IsCorrected { get; init; }
+
+    /// <summary>
+    /// The hand-off <paramref name="eventId"/> records in <paramref name="chain"/> (the item's whole chain, in any order), or a refusal:
+    /// an event that is not in it, that hands the item to nobody else, that was withdrawn or that a correction set aside.
+    /// </summary>
+    public static EvidenceHandOff Read(IReadOnlyCollection<EvidenceCustodyEvent> chain, Guid eventId)
+    {
+        ArgumentNullException.ThrowIfNull(chain);
+        var handOff = chain.FirstOrDefault(e => e.Id == eventId)
+            ?? throw new DomainException("evidence.event.unknown", "That event is not in this item's chain.");
+        if (handOff.Kind is not (EvidenceCustodyKind.CheckedOut or EvidenceCustodyKind.HandedOver))
+            throw NotAHandOff();
+        // A withdrawal is never corrected (D7), so one that answers the hand-off stands.
+        if (chain.Any(e => e.Kind == EvidenceCustodyKind.Withdrawn && e.RefersToEventId == eventId))
+            throw new DomainException("evidence.receipt.withdrawn", "That hand-off was withdrawn, so there is no receipt for it.");
+
+        var (from, to) = (handOff.From, handOff.To);
+        var correction = chain.FirstOrDefault(e => e.CorrectsEventId == eventId);
+        if (correction is not null)
+        {
+            if (correction.From is null && correction.To is null)
+                throw new DomainException("evidence.receipt.set-aside", "A correction set that hand-off aside, so there is no receipt for it.");
+            (from, to) = (correction.From ?? from, correction.To ?? to);
+        }
+        if (to is null || to.Location is not null || to.User?.UserId == handOff.RecordedByUserId)
+            throw NotAHandOff();
+
+        // The chain up to the hand-off, as it stood then: what a later event or correction changed is not what changed hands.
+        var before = chain.Where(e => e.Sequence <= handOff.Sequence).ToList();
+        var replay = EvidenceChainReplay.Replay(before);
+        if (replay.State is not { } then)
+            throw new DomainException(replay.Code!, $"The item's chain could not be read at event {replay.FailedSequence}: {replay.Message}");
+
+        return new EvidenceHandOff
+        {
+            Event = handOff,
+            GivenBy = from?.User ?? handOff.RecordedBy,
+            To = to,
+            PurposeCode = handOff.PurposeCode ?? CheckoutPurpose(before, handOff),
+            DueOn = handOff.DueOn ?? then.DueOn,
+            Package = then.Package,
+            Classification = then.Classification,
+            IsCorrected = correction is not null,
+        };
+    }
+
+    /// <summary>A hand-over to an agency user keeps the purpose of the checkout the item is out on: the last one before it.</summary>
+    private static string? CheckoutPurpose(IEnumerable<EvidenceCustodyEvent> before, EvidenceCustodyEvent handOff) =>
+        handOff.Kind == EvidenceCustodyKind.HandedOver
+            ? before.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut).MaxBy(e => e.Sequence)?.PurposeCode
+            : null;
+
+    private static DomainException NotAHandOff() =>
+        new("evidence.receipt.not-a-hand-off", "A receipt is printed for a checkout or hand-over to someone else.");
+
+    /// <summary>
+    /// True when both were one act on several items (a batch, D9), so one receipt covers them: recorded together by one person, from
+    /// the same giver to the same receiver, for the same purpose, due date and reference.
+    /// </summary>
+    public bool IsOneActWith(EvidenceHandOff other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Event.Kind == other.Event.Kind
+            && Event.RecordedByUserId == other.Event.RecordedByUserId
+            && Event.RecordedAtUtc == other.Event.RecordedAtUtc
+            && Event.OccurredAtUtc == other.Event.OccurredAtUtc
+            && Event.ExternalReference == other.Event.ExternalReference
+            && GivenBy.UserId == other.GivenBy.UserId
+            && To.SamePlaceAs(other.To)
+            && PurposeCode == other.PurposeCode
+            && DueOn == other.DueOn;
+    }
+}

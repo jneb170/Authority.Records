@@ -1,0 +1,432 @@
+using System.Globalization;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Modules.Records.Application.Evidence.Prints;
+
+/// <summary>
+/// Prints barcode labels for evidence items (roadmap 1.11, D20), one a label in the order named, each item once: the agency, the tag
+/// in text and as a barcode, the report's number and the item's number on it when the caller may see that report, the category and
+/// the intake date. Never a person, an owner, a value or an offense. The items are named by id (<paramref name="ItemIds"/>) or tag
+/// (<paramref name="Tags"/>, typed or scanned); one the caller may not see is not found. One output of the log, whatever the number
+/// of labels, naming every item.
+/// </summary>
+/// <remarks>Needs <c>evidence.custody</c> or <c>evidence.intake</c> besides <c>records.print</c>: whoever bags or stores the item.</remarks>
+[RequiresPermission(Permissions.RecordsPrint)]
+[ScopeCheckedInHandler("Prints only the items the user's records.print scope covers, as evidence.read's scope covers them.")]
+[Audited(AuditKind.Print)]
+public sealed record PrintEvidenceLabelsCommand(IReadOnlyList<Guid>? ItemIds = null, IReadOnlyList<string>? Tags = null)
+    : IRequest<EvidenceLabelPrint>, IAuditSubjectSource
+{
+    /// <summary>The items the request names by id; the labels printed name every item (<see cref="EvidenceLabelPrint"/>).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.EvidenceItem, ItemIds);
+}
+
+/// <summary>
+/// Prints barcode labels for storage locations (roadmap 1.11, D10 and D20), one a label in the order named, each once: the code, in
+/// text and as a barcode that says <c>LOC:</c> and the code, and the name. Another agency's location is not found; one no longer in
+/// use is refused. A location whose label was printed keeps its code for good (<see cref="EvidenceStorageLocation.Update"/>).
+/// </summary>
+/// <remarks>Needs <c>evidence.manage</c> besides <c>records.print</c>.</remarks>
+[RequiresPermission(Permissions.RecordsPrint)]
+[ScopeCheckedInHandler("A storage location is the agency's, of no unit and no author, and its label holds no record: any scope prints it.")]
+[Audited(AuditKind.Print)]
+public sealed record PrintEvidenceLocationLabelsCommand(IReadOnlyList<Guid> LocationIds) : IRequest<EvidenceLabelPrint>, IAuditSubjectSource
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.EvidenceLocation, LocationIds);
+}
+
+/// <summary>One item of a recorded hand-off: the item and its checkout or hand-over event.</summary>
+public sealed record EvidenceHandOffInput(Guid ItemId, Guid EventId);
+
+/// <summary>
+/// Prints the receipt of a recorded hand-off for signature (roadmap 1.11, D7): when and by whom the items were handed over, to whom,
+/// why, when they are due back and the receiver's reference, each item with its tag and what was handed over, and lines for both to
+/// sign. One receipt covers one hand-off, of one item or a batch: the items must have gone together from one person to one receiver.
+/// It prints the hand-off as a later correction left it; one withdrawn or set aside has no receipt. The output of the log names the
+/// events, which is how the receipt's number is found from the hand-off (owner, 9 December 2026: an event cannot carry it, D6).
+/// </summary>
+/// <remarks>
+/// Needs, besides <c>records.print</c>, <c>evidence.custody</c>, or to have the item, or to have recorded handing it over: an officer
+/// who gives an item to a court clerk no longer holds it, and their own <c>evidence.read</c> scope may no longer show it, when the
+/// receipt is printed. That widens the scope only; a restricted report still hides its item (D24).
+/// </remarks>
+[RequiresPermission(Permissions.RecordsPrint)]
+[ScopeCheckedInHandler("Prints only the items the user's records.print scope covers, as evidence.read's scope covers them, or handed over by the user.")]
+[Audited(AuditKind.Print)]
+public sealed record PrintEvidenceReceiptCommand(IReadOnlyList<EvidenceHandOffInput> HandOffs) : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The items handed over.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.EvidenceItem, HandOffs?.Select(h => h.ItemId));
+}
+
+/// <summary>
+/// The labels of one print, every word already formatted, for the label stock and the barcode the agency uses (its settings
+/// <c>EvidenceLabelSize</c> and <c>EvidenceBarcodeSymbology</c>). Drawn by <c>EvidenceLabelPdfDocument</c>. The labels carry no output
+/// number and no marking: what a label shows is fixed (D20), and the tag is what identifies the bag.
+/// </summary>
+/// <param name="Size">One of <see cref="EvidenceLabelSizes"/>.</param>
+/// <param name="Symbology">One of <see cref="EvidenceBarcodeSymbologies"/>.</param>
+/// <param name="FileName">What the PDF is called: the kind of label and the output number.</param>
+/// <param name="Subjects">The records labelled, for the audit row; not printed.</param>
+public sealed record EvidenceLabelPrint(
+    string OutputNumber, string Size, string Symbology, string FileName, IReadOnlyList<EvidenceLabel> Labels, IReadOnlyList<AuditSubject> Subjects)
+    : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Subjects;
+}
+
+/// <summary>One label (D20).</summary>
+/// <param name="Agency">The agency's name, on an item's label only.</param>
+/// <param name="Text">The tag, or the location's code, as printed for people to read.</param>
+/// <param name="Barcode">What the barcode says: the tag and nothing else, or <c>LOC:</c> and the location's code.</param>
+/// <param name="Lines">What else it says: the report and item number when the printer may see the report, the category and the intake date; or the location's name.</param>
+public sealed record EvidenceLabel(string? Agency, string Text, string Barcode, IReadOnlyList<string> Lines);
+
+public sealed class PrintEvidenceLabelsValidator : AbstractValidator<PrintEvidenceLabelsCommand>
+{
+    public PrintEvidenceLabelsValidator()
+    {
+        RuleFor(c => (c.ItemIds == null ? 0 : c.ItemIds.Count) + (c.Tags == null ? 0 : c.Tags.Count)).InclusiveBetween(1, RecordOutputs.MaxSubjects)
+            .OverridePropertyName(nameof(PrintEvidenceLabelsCommand.ItemIds))
+            .WithMessage($"Name 1 to {RecordOutputs.MaxSubjects} items, by id or tag.");
+        RuleForEach(c => c.ItemIds).NotEmpty();
+        RuleForEach(c => c.Tags).Must(t => EvidenceTags.NormalizePrePrinted(t) is not null)
+            .WithMessage($"A tag is {EvidenceTags.MinLength} to {EvidenceTags.MaxLength} letters, digits and dashes.");
+    }
+}
+
+public sealed class PrintEvidenceLocationLabelsValidator : AbstractValidator<PrintEvidenceLocationLabelsCommand>
+{
+    public PrintEvidenceLocationLabelsValidator()
+    {
+        RuleFor(c => c.LocationIds).Must(ids => ids is { Count: >= 1 and <= RecordOutputs.MaxSubjects })
+            .WithMessage($"Name 1 to {RecordOutputs.MaxSubjects} storage locations.");
+        RuleForEach(c => c.LocationIds).NotEmpty();
+    }
+}
+
+public sealed class PrintEvidenceReceiptValidator : AbstractValidator<PrintEvidenceReceiptCommand>
+{
+    public PrintEvidenceReceiptValidator()
+    {
+        RuleFor(c => c.HandOffs).Must(h => h is { Count: >= 1 and <= RecordOutputs.MaxSubjects })
+            .WithMessage($"Name the hand-off of 1 to {RecordOutputs.MaxSubjects} items.");
+        RuleForEach(c => c.HandOffs).Must(h => h is not null && h.ItemId != Guid.Empty && h.EventId != Guid.Empty)
+            .WithMessage("Name the item and its checkout or hand-over event.");
+        RuleFor(c => c.HandOffs).Must(h => h.Select(x => x.ItemId).Distinct().Count() == h.Count)
+            .When(c => c.HandOffs is not null && c.HandOffs.All(h => h is not null))
+            .WithMessage("Name each item once: one receipt covers one hand-off.");
+    }
+}
+
+/// <summary>What the evidence prints share: the permission besides <c>records.print</c>, its scope over items, the reports that may be named.</summary>
+internal static class EvidencePrintRules
+{
+    /// <summary>
+    /// Refuses unless the user holds one of <paramref name="permissions"/>: as the module's when the agency switched evidence off, since
+    /// <c>records.print</c>, which the pipeline checked, is not the module's.
+    /// </summary>
+    public static void RequireAny(ICurrentUserContext user, IAgencyModules modules, Guid agencyId, string what, params string[] permissions)
+    {
+        if (!permissions.Any(user.HasPermission))
+            throw PermissionRefusal.For(modules, agencyId, permissions[0], $"Printing {what} needs {string.Join(" or ", permissions)}.");
+    }
+
+    /// <summary>
+    /// How each item's report is named, for the items whose report the caller may see (<see cref="EvidenceItemViews.VisibleReportsAsync"/>):
+    /// "Incident 26-000123, item 2". An item whose report they may not see has no entry, and is printed without one.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, string>> ReportsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
+    {
+        var visible = await EvidenceItemViews.VisibleReportsAsync(db, items, cancellationToken);
+        var numbers = new Dictionary<Guid, string>();
+        foreach (var kind in items.Where(i => visible.Contains(i.OwnerId)).GroupBy(i => i.OwnerType))
+        {
+            var ids = kind.Select(i => i.OwnerId).Distinct().ToList();
+            var found = kind.Key switch
+            {
+                InvolvementOwnerTypes.Incident => await db.Incidents.AsNoTracking().Where(x => ids.Contains(x.Id))
+                    .Select(x => new { x.Id, Number = x.IncidentNum, x.RecordNumber }).ToListAsync(cancellationToken),
+                InvolvementOwnerTypes.Arrest => await db.Arrests.AsNoTracking().Where(x => ids.Contains(x.Id))
+                    .Select(x => new { x.Id, Number = x.ArrestNum, x.RecordNumber }).ToListAsync(cancellationToken),
+                InvolvementOwnerTypes.Citation => await db.Citations.AsNoTracking().Where(x => ids.Contains(x.Id))
+                    .Select(x => new { x.Id, Number = x.CitationNum, x.RecordNumber }).ToListAsync(cancellationToken),
+                _ => [],
+            };
+            foreach (var report in found)
+                numbers[report.Id] = $"{kind.Key} {(string.IsNullOrWhiteSpace(report.Number) ? $"#{report.RecordNumber}" : report.Number)}";
+        }
+        return items.Where(i => numbers.ContainsKey(i.OwnerId)).ToDictionary(i => i.Id, i => $"{numbers[i.OwnerId]}, item {i.ReportItemNumber}");
+    }
+
+    /// <summary>
+    /// The agency's words for its evidence codes, by picklist and code, as the paper says them ("Crime laboratory", not
+    /// "CrimeLaboratory"): those switched off since as well, and a code no longer on the list as itself.
+    /// </summary>
+    public static async Task<Func<string, string, string>> WordsAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        string[] types = [PicklistTypes.EvidenceCategory, PicklistTypes.EvidencePackaging, PicklistTypes.EvidenceExternalParty, PicklistTypes.EvidenceCheckoutPurpose];
+        var labels = (await db.PicklistItems.AsNoTracking().Where(p => p.AgencyId == agencyId && types.Contains(p.PicklistType))
+                .Select(p => new { p.PicklistType, p.Value, p.Label, p.IsActive }).ToListAsync(cancellationToken))
+            .ToLookup(p => (p.PicklistType, p.Value));
+        return (type, code) => labels[(type, code)].OrderByDescending(p => p.IsActive).FirstOrDefault()?.Label is { Length: > 0 } label ? label : code;
+    }
+
+    /// <summary>
+    /// Refuses the items beyond the scope at which the caller may print (<c>records.print</c> may be held for some records only,
+    /// roadmap 1.3 PR 5); <paramref name="exempt"/> are those they may print whatever the scope.
+    /// </summary>
+    public static async Task EnsurePrintScopeAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> itemIds, IReadOnlySet<Guid> exempt, CancellationToken cancellationToken)
+    {
+        if (SystemAccess.IsActive || db.Access.ScopeFor(Permissions.RecordsPrint) == PermissionScope.Agency)
+            return;
+        var ids = itemIds.Where(id => !exempt.Contains(id)).ToList();
+        if (ids.Count == 0)
+            return;
+        var covered = await EvidenceItemRules.Visible(db, agencyId).WhereScopeCovers(db.Access, Permissions.RecordsPrint)
+            .CountAsync(i => ids.Contains(i.Id), cancellationToken);
+        if (covered != ids.Count)
+            throw new UnauthorizedAccessException($"Your {Permissions.RecordsPrint} reaches only some records, and not every one of these items.");
+    }
+}
+
+public sealed class PrintEvidenceLabelsHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyModules modules,
+    IAgencyTimeZoneProvider timeZones,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users,
+    IMugshotStorageService storage) : IRequestHandler<PrintEvidenceLabelsCommand, EvidenceLabelPrint>
+{
+    public async Task<EvidenceLabelPrint> Handle(PrintEvidenceLabelsCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceItemRules.RequireAgency(tenant);
+        EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "evidence labels", Permissions.EvidenceIntake, Permissions.EvidenceCustody);
+
+        var ids = request.ItemIds ?? [];
+        var tags = (request.Tags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t)!).ToList();
+        var found = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+            .Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber))
+            .ToListAsync(cancellationToken);
+        // In the order named, an item named twice once: one label an item.
+        var items = ids.Select(id => found.FirstOrDefault(i => i.Id == id))
+            .Concat(tags.Select(tag => found.FirstOrDefault(i => i.TagNumber == tag)))
+            .Select(i => i ?? throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage))
+            .Distinct()
+            .ToList();
+        await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, items.Select(i => i.Id).ToList(), new HashSet<Guid>(), cancellationToken);
+
+        var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await printer.LoadAsync(cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var reports = await EvidencePrintRules.ReportsAsync(db, items, cancellationToken);
+        var words = await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken);
+        var labels = items.Select(i => new EvidenceLabel(printer.Settings.HeaderText, i.TagNumber, i.TagNumber,
+        [
+            .. reports.TryGetValue(i.Id, out var report) ? [report] : Array.Empty<string>(),
+            words(PicklistTypes.EvidenceCategory, i.CategoryCode),
+            $"Taken in {printer.AgencyDate(i.SubmittedAtUtc)}",
+        ])).ToList();
+
+        var log = new RecordOutputLog(db, tenant, timeZones);
+        var reservation = await log.ReserveAsync(cancellationToken);
+        var itemIds = items.Select(i => i.Id).ToList();
+        log.AddPrintOfSeveral(reservation, RecordOutputs.EvidenceLabels, RecordOutputs.Pdf, AuditSubjects.EvidenceItem, itemIds,
+            itemIds.Select(id => (RecordOutputSubject.EvidenceItem, id)).ToList());
+        await db.SaveChangesAsync(cancellationToken);
+        return EvidenceLabelPrints.Of(settings, reservation, "Evidence-labels", labels,
+            itemIds.Select(id => AuditSubject.ById(AuditSubjects.EvidenceItem, id)));
+    }
+}
+
+public sealed class PrintEvidenceLocationLabelsHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyModules modules,
+    IAgencyTimeZoneProvider timeZones) : IRequestHandler<PrintEvidenceLocationLabelsCommand, EvidenceLabelPrint>
+{
+    public async Task<EvidenceLabelPrint> Handle(PrintEvidenceLocationLabelsCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "storage location labels", Permissions.EvidenceManage);
+
+        // The number first: its save commits whatever the context tracks, and the locations are read to write their tokens.
+        var log = new RecordOutputLog(db, tenant, timeZones);
+        var ids = request.LocationIds.Distinct().ToList();
+        if (await db.EvidenceStorageLocations.CountAsync(l => l.AgencyId == agencyId && ids.Contains(l.Id), cancellationToken) != ids.Count)
+            throw new InvalidOperationException("Evidence location record not found.");
+        var reservation = await log.ReserveAsync(cancellationToken);
+
+        var found = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && ids.Contains(l.Id))
+            .ToDictionaryAsync(l => l.Id, cancellationToken);
+        var locations = ids.Select(id => found[id]).ToList();
+        if (locations.FirstOrDefault(l => !l.IsActive) is { } inactive)
+            throw new DomainException("evidence-location.inactive", $"The location {inactive.Code} is no longer in use. Reactivate it to print its label.");
+        // A printed code is never changed: a change of it saved at this moment makes this save conflict, or this makes that one.
+        foreach (var location in locations)
+            db.TouchConcurrencyToken(location);
+        log.AddPrintOfSeveral(reservation, RecordOutputs.EvidenceLocationLabels, RecordOutputs.Pdf, AuditSubjects.EvidenceLocation, ids,
+            ids.Select(id => (RecordOutputSubject.EvidenceLocation, id)).ToList());
+        await EvidenceLocationRules.SaveAsync(db, cancellationToken);
+
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return EvidenceLabelPrints.Of(settings, reservation, "Location-labels",
+            locations.Select(l => new EvidenceLabel(null, l.Code, l.LabelBarcode, [l.Name])).ToList(),
+            ids.Select(id => AuditSubject.ById(AuditSubjects.EvidenceLocation, id)));
+    }
+}
+
+internal static class EvidenceLabelPrints
+{
+    public static EvidenceLabelPrint Of(AgencySettings settings, RecordOutputLog.Reservation reservation, string name,
+        IReadOnlyList<EvidenceLabel> labels, IEnumerable<AuditSubject> subjects) => new(
+        reservation.DisplayNumber,
+        EvidenceLabelSizes.FromSetting(settings.Effective(ConfigurationKeys.EvidenceLabelSize)),
+        EvidenceBarcodeSymbologies.FromSetting(settings.Effective(ConfigurationKeys.EvidenceBarcodeSymbology)),
+        $"{name}-{reservation.DisplayNumber}.pdf", labels, subjects.ToList());
+}
+
+public sealed class PrintEvidenceReceiptHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyModules modules,
+    IAgencyTimeZoneProvider timeZones,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users,
+    IMugshotStorageService storage) : IRequestHandler<PrintEvidenceReceiptCommand, RecordReport>
+{
+    public async Task<RecordReport> Handle(PrintEvidenceReceiptCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceItemRules.RequireAgency(tenant);
+        EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "an evidence receipt", Permissions.EvidenceRead);
+        var me = tenant.GetUserId();
+
+        // The items the caller sees, and those whose hand-off, one of these events, they recorded themselves: an officer who gave an
+        // item to an outside party holds it no more, and their own scope would lose it just when its receipt is signed. The report's
+        // restrictions hold for both (D24).
+        var itemIds = request.HandOffs.Select(h => h.ItemId).ToList();
+        var eventIds = request.HandOffs.Select(h => h.EventId).ToList();
+        var given = await db.EvidenceItems.AsNoTracking()
+            .Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id) && db.EvidenceCustodyEvents.Any(e => e.AgencyId == agencyId
+                && e.EvidenceItemId == i.Id && eventIds.Contains(e.Id) && e.RecordedByUserId == me
+                && (e.Kind == EvidenceCustodyKind.CheckedOut || e.Kind == EvidenceCustodyKind.HandedOver)))
+            .WhereEvidenceReportAllows(db.Access, i => i.OwnerId)
+            .ToListAsync(cancellationToken);
+        var gave = given.Select(i => i.Id).ToHashSet();
+        var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToListAsync(cancellationToken);
+        var items = given.Concat(seen).DistinctBy(i => i.Id).ToDictionary(i => i.Id);
+        if (items.Count != itemIds.Count)
+            throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage);
+        await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, itemIds, gave, cancellationToken);
+        if (!currentUser.HasPermission(Permissions.EvidenceCustody) && items.Values.Any(i => i.HolderUserId != me && !gave.Contains(i.Id)))
+            throw new UnauthorizedAccessException(
+                $"A receipt is printed by a holder of {Permissions.EvidenceCustody}, or by the person who has the item or handed it over.");
+
+        var chains = (await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.AgencyId == agencyId && itemIds.Contains(e.EvidenceItemId))
+            .ToListAsync(cancellationToken)).ToLookup(e => e.EvidenceItemId);
+        var handOffs = request.HandOffs.Select(h => (Item: items[h.ItemId], HandOff: EvidenceHandOff.Read(chains[h.ItemId].ToList(), h.EventId))).ToList();
+        var handOff = handOffs[0].HandOff;
+        if (handOffs.Any(h => !h.HandOff.IsOneActWith(handOff)))
+            throw new DomainException("evidence.receipt.several", "These items were not handed over together: print a receipt for each hand-off.");
+
+        var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await printer.LoadAsync(cancellationToken);
+        var reports = await EvidencePrintRules.ReportsAsync(db, items.Values, cancellationToken);
+        var words = await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken);
+
+        var log = new RecordOutputLog(db, tenant, timeZones);
+        var reservation = await log.ReserveAsync(cancellationToken);
+        log.AddPrintOfSeveral(reservation, RecordOutputs.EvidenceReceipt, RecordOutputs.Pdf, AuditSubjects.EvidenceItem, itemIds,
+            eventIds.Select(id => (RecordOutputSubject.EvidenceCustodyEvent, id)).ToList());
+        await db.SaveChangesAsync(cancellationToken);
+
+        return new RecordReport(
+            await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken),
+            "Evidence hand-off receipt",
+            handOffs.Count == 1 ? $"Evidence {handOffs[0].Item.TagNumber}" : $"{handOffs.Count} evidence items",
+            Watermark: null,
+            Sections(printer, handOff, handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
+            NotIncluded: []);
+    }
+
+    private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff,
+        IReadOnlyList<(EvidenceItem Item, EvidenceHandOff HandOff)> items, IReadOnlyDictionary<Guid, string> reports, Func<string, string, string> words)
+    {
+        var giver = Person(handOff.GivenBy);
+        var (receiver, organisation) = handOff.To.Party is { } party
+            ? ($"{party.PersonName}{(party.PersonNumber is { } number ? $" ({number})" : "")}", words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
+            : (Person(handOff.To.User!), printer.Settings.HeaderText);
+        var late = handOff.Event.IsLateEntry ? $" (entered late, {printer.Time(handOff.Event.RecordedAtUtc)})" : "";
+
+        return
+        [
+            new("hand-off", "Hand-off",
+            [
+                new ReportFields(
+                [
+                    new("Handed over", printer.Time(handOff.Event.OccurredAtUtc) + late),
+                    new("Items", items.Count.ToString(CultureInfo.InvariantCulture)),
+                    // Who gave it, never the storage location it came from: the receipt leaves the building.
+                    new("From", $"{giver}, {printer.Settings.HeaderText}"),
+                    new("To", $"{receiver}, {organisation}"),
+                    new("Purpose", handOff.PurposeCode is { } purpose ? words(PicklistTypes.EvidenceCheckoutPurpose, purpose) : null),
+                    new("Due back", handOff.DueOn?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)),
+                    new("Receiver's reference", handOff.Event.ExternalReference),
+                ]),
+                .. handOff.IsCorrected ? [new ReportNote("Printed as a later correction recorded it.")] : Array.Empty<ReportBlock>(),
+            ]),
+            new("items", "Items",
+            [
+                new ReportTable(["Tag", "Report", "Category", "Quantity", "Packaging", "Seal", "Amount or weight"],
+                    items.Select(i => (IReadOnlyList<string?>)
+                    [
+                        i.Item.TagNumber,
+                        reports.GetValueOrDefault(i.Item.Id),
+                        words(PicklistTypes.EvidenceCategory, i.HandOff.Classification.CategoryCode),
+                        i.HandOff.Package.Quantity.ToString(CultureInfo.InvariantCulture),
+                        i.HandOff.Package.PackagingCode is { } packaging ? words(PicklistTypes.EvidencePackaging, packaging) : null,
+                        i.HandOff.Package.SealNumber,
+                        Measured(i.HandOff.Package),
+                    ]).ToList(),
+                    Widths: [3, 3, 2.5f, 1.2f, 2, 2, 2]),
+            ]),
+            new("signatures", "Signatures",
+            [
+                new ReportSignatures(
+                [
+                    new("Released by", giver, printer.Settings.HeaderText),
+                    new("Received by", receiver, organisation),
+                ]),
+            ]),
+        ];
+    }
+
+    private static string Person(EvidencePerson person) => person.Number is { } number ? $"{person.Name} ({number})" : person.Name;
+
+    private static string? Measured(EvidencePackage package) =>
+        package.CurrencyAmount is { } amount ? amount.ToString("$#,##0.00", CultureInfo.InvariantCulture)
+        : package.GrossWeight is { } weight ? $"{weight.ToString("0.###", CultureInfo.InvariantCulture)} {package.WeightUnit}"
+        : null;
+}

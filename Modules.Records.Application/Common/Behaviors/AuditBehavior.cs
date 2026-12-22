@@ -377,14 +377,14 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // implement IAuditSubject) names what it showed as a list does, as the administration proxy's row named each user the
         // Users page read. Other administrative reads (roles, settings) list no record and are recorded as before.
         var listsAsAList = rule.Kind == AuditKind.List || (rule.Kind == AuditKind.Admin && rule.IsQuery && ResponseListsRecords);
-        if (exception is null && (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View or AuditKind.AuditRead))
+        if (exception is null && (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View or AuditKind.Print or AuditKind.AuditRead))
         {
             // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
             // allow). A list names what it showed: a paged list its page, an unpaged one (a case queue, the analytics map)
             // up to MaxListSubjects, with ResultCount saying how many it showed. Unbounded pickers (the incident picker on
             // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
-            // under SQLite's single write lock. A view names extra records only when its response names them
-            // (IAuditSubjects); an audit read only how many.
+            // under SQLite's single write lock. A view, or a print (labels asked for by tag, 1.11 PR 7a), names extra records
+            // only when its response names them (IAuditSubjects); an audit read only how many.
             var cap = listsAsAList ? MaxListSubjects : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
                 response, cap, itemsToo: listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export);

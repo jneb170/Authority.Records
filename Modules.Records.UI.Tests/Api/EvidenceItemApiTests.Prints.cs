@@ -1,0 +1,115 @@
+using System.Net;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using UglyToad.PdfPig;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+// Labels and receipts over HTTP (roadmap 1.11 PR 7a, D20 and D7): each a logged PDF attachment, refused with nothing logged. The
+// 401s, the antiforgery token and the module's switch are with every other item route's.
+public sealed partial class EvidenceItemApiTests
+{
+    /// <summary>The words of a PDF the API answered as an attachment named *.pdf, never stored.</summary>
+    private static async Task<string> PdfAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.EndsWith(".pdf", response.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var pdf = PdfDocument.Open(await response.Content.ReadAsByteArrayAsync());
+        return string.Join(' ', pdf.GetPages().SelectMany(p => p.GetWords()).Select(w => w.Text));
+    }
+
+    [Fact]
+    public async Task Labels_and_a_receipt_are_logged_pdfs_whose_access_rows_name_what_was_printed()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AcceptedAsync(agency);
+        var tag = (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{id}"))).GetProperty("tagNumber").GetString()!;
+
+        var labels = await PdfAsync(await agency.Tech.PostAsync("/api/v1/evidence/labels", new { tags = new[] { tag } }));
+        Assert.Contains(tag, labels);
+        Assert.Contains("General evidence", labels);
+        // Named by tag alone: the row names the item it printed.
+        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(agency.TechAccount, "PrintEvidenceLabelsCommand"));
+
+        Assert.Contains("MAIN-GEN", await PdfAsync(await agency.Tech.PostAsync("/api/v1/evidence-locations/labels",
+            new { locationIds = new[] { agency.Shelving, agency.DropLocker } })));
+        Assert.Equal(new HashSet<Guid?> { agency.Shelving, agency.DropLocker }, await NamedAsync(agency.TechAccount, "PrintEvidenceLocationLabelsCommand"));
+        var shelving = (await JsonAsync(await agency.Tech.GetAsync("/api/v1/evidence-locations"))).EnumerateArray()
+            .Single(l => l.GetProperty("id").GetGuid() == agency.Shelving);
+        var recode = await Problem.ReadAsync(await agency.Tech.PutAsync($"/api/v1/evidence-locations/{agency.Shelving}", new
+        {
+            code = "SHELF-9", name = "Shelving", kind = shelving.GetProperty("kind"), isTemporary = false, sortOrder = 0,
+            expectedVersion = shelving.GetProperty("version").GetInt64(),
+        }), (HttpStatusCode)422);
+        Assert.Equal("evidence-location.code-used", Problem.Code(recode));
+
+        var out1 = await JsonAsync(await agency.Tech.PostAsync("/api/v1/evidence/custody-events", new
+        {
+            kind = "CheckedOut", itemIds = new[] { id }, party = new { partyCode = "CrimeLaboratory", personName = "Analyst Kim", personNumber = "L-55" },
+            purposeCode = "LaboratoryAnalysis", dueOn = DueOn, externalReference = "LAB-26-0042",
+        }));
+        var eventId = Assert.Single(out1.GetProperty("items").EnumerateArray()).GetProperty("eventId").GetGuid();
+        var receipt = await PdfAsync(await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } }));
+        foreach (var words in (string[])["Evidence hand-off receipt", tag, "Analyst Kim (L-55)", "Crime laboratory", "Laboratory analysis", "LAB-26-0042",
+                     "Released by", "Received by", "Page 1 of 1"])
+            Assert.Contains(words, receipt);
+        Assert.DoesNotContain("MAIN-GEN", receipt);
+        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(agency.TechAccount, "PrintEvidenceReceiptCommand"));
+
+        foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt])
+            Assert.Equal(1, await host.RecordOutputCountAsync(agency.Id, type));
+    }
+
+    [Fact]
+    public async Task A_print_without_its_permissions_is_403_and_of_what_the_caller_cannot_see_404_with_nothing_logged()
+    {
+        using var agency = await NewAgencyAsync();
+        var (id, _, eventId) = await TakeInAsync(agency);
+        using var theirs = await NewAgencyAsync();
+        var (theirId, _, theirEvent) = await TakeInAsync(theirs);
+
+        // An evidence technician whose role the agency stripped of printing, and a commander, who prints records and reads
+        // evidence but neither takes it in nor keeps it.
+        await host.SetAgencyRolePermissionsAsync(agency.Id, RoleNames.Records, [Permissions.EvidenceRead, Permissions.EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceManage]);
+        using var noPrint = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency.Id));
+        using var commander = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency.Id));
+        foreach (var client in new[] { noPrint, commander })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/evidence/labels", new { itemIds = new[] { id } })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/evidence-locations/labels", new { locationIds = new[] { agency.Shelving } })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } })).StatusCode);
+        }
+
+        foreach (var response in new[]
+                 {
+                     await agency.Tech.PostAsync("/api/v1/evidence/labels", new { itemIds = new[] { id, theirId } }),
+                     await agency.Tech.PostAsync("/api/v1/evidence/labels", new { tags = new[] { "EV-1999-999999" } }),
+                     await agency.Tech.PostAsync("/api/v1/evidence-locations/labels", new { locationIds = new[] { agency.Shelving, theirs.Shelving } }),
+                     await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = theirId, eventId = theirEvent } } }),
+                 })
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+
+        // Nothing named, too many, or an item named twice is a 400; an act that hands nothing over a 422.
+        foreach (var (path, body) in new (string, object)[]
+                 {
+                     ("/api/v1/evidence/labels", new { }),
+                     ("/api/v1/evidence/labels", new { itemIds = Enumerable.Range(0, 201).Select(_ => Guid.NewGuid()).ToArray() }),
+                     ("/api/v1/evidence/labels", new { tags = new[] { "not a tag" } }),
+                     ("/api/v1/evidence-locations/labels", new { }),
+                     ("/api/v1/evidence/receipts", new { }),
+                     ("/api/v1/evidence/receipts", new { handOffs = new object?[] { null } }),
+                     ("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId }, new { itemId = id, eventId = Guid.NewGuid() } } }),
+                 })
+            Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await agency.Tech.PostAsync(path, body), HttpStatusCode.BadRequest)));
+        Assert.Equal("evidence.receipt.not-a-hand-off", Problem.Code(await Problem.ReadAsync(
+            await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } }), (HttpStatusCode)422)));
+
+        foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt])
+            Assert.Equal(0, await host.RecordOutputCountAsync(agency.Id, type));
+    }
+}

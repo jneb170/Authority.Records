@@ -787,6 +787,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceTagSource, null }, { ConfigurationKeys.EvidenceTagSource, " PrePrinted " }, { ConfigurationKeys.EvidenceTagSource, "Scanned" },
         { ConfigurationKeys.EvidenceTagFormat, null }, { ConfigurationKeys.EvidenceTagFormat, " PE-yy-xxxx " },
         { ConfigurationKeys.EvidenceTagFormat, "EV:yyyy-xxxx" }, { ConfigurationKeys.EvidenceTagFormat, "ev-yyyy-xxxx" },
+        { ConfigurationKeys.EvidenceBarcodeSymbology, null }, { ConfigurationKeys.EvidenceBarcodeSymbology, " QrCode " },
+        { ConfigurationKeys.EvidenceBarcodeSymbology, "Code39" },
+        { ConfigurationKeys.EvidenceLabelSize, null }, { ConfigurationKeys.EvidenceLabelSize, " Sheet " }, { ConfigurationKeys.EvidenceLabelSize, "A4" },
         { ConfigurationKeys.EvidenceIntakeWitness, null }, { ConfigurationKeys.EvidenceIntakeWitness, "firearm, currency" },
         { ConfigurationKeys.EvidenceIntakeWitness, "None" }, { ConfigurationKeys.EvidenceIntakeWitness, "Guns" },
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
@@ -868,6 +871,8 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
             case ConfigurationKeys.EvidenceTagSource: Assert.Equal(EvidenceTagSources.FromSetting(stored), resolved); break;
             case ConfigurationKeys.EvidenceTagFormat: Assert.Equal(EvidenceTags.FormatFromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceBarcodeSymbology: Assert.Equal(EvidenceBarcodeSymbologies.FromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceLabelSize: Assert.Equal(EvidenceLabelSizes.FromSetting(stored), resolved); break;
             case ConfigurationKeys.EvidenceIntakeWitness:
             {
                 var classes = EvidenceIntakeWitness.FromSetting(stored);
