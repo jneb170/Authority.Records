@@ -92,7 +92,6 @@ internal static class RegionSettingChange
         var before = rows.Current(definition.Key);
         rows.Set(definition.Key, after?.Value, after?.Locked == true, tenant.GetUserId());
         var now = rows.Current(definition.Key);
-        await RegionSettingColumns.WriteAsync(db, jurisdictionId, definition.Key, now?.Value, cancellationToken);
 
         if (now != before)
         {

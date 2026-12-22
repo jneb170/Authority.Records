@@ -22,7 +22,7 @@ public sealed class UpdateJurisdictionGoogleMapsApiKeyHandler(
 
         if (config is null)
         {
-            config = new JurisdictionConfiguration(jurisdictionId, false, false);
+            config = new JurisdictionConfiguration(jurisdictionId);
             dbContext.JurisdictionConfigurations.Add(config);
         }
 

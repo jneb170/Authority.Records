@@ -57,6 +57,7 @@ describe('HotkeySettingsScreen', () => {
     expect(await screen.findByLabelText('Save')).toHaveValue('');
     expect(screen.getByText('Agency shortcut: Alt S')).toBeInTheDocument();
     expect(screen.getByText('Agency shortcut: Escape')).toBeInTheDocument();
+    expect(screen.getByText(/Type a shortcut such as/)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
 
