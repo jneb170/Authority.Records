@@ -38,7 +38,7 @@ const { setDefaults, setDensity } = await import('../theme/preferences');
 
 function mountAt(
   initialPath: string,
-  permissions: string[] = ['records.read', 'name.read'],
+  permissions: string[] = ['records.read', 'name.read', 'config.read'],
   hotkeys?: Record<string, string>,
   notice: MaintenanceNotice | null = null,
   // The session as /auth/me describes it, over a user of one agency; `agencyReads: false` leaves the agency's settings
@@ -367,20 +367,14 @@ describe('AppShell maintenance banner', () => {
     }
   });
 
-  it('does not ask again on another page for a role that may not read them: each refusal is logged', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => undefined));
-    try {
-      const { client, router } = mountAt('/app/', ['records.read', 'name.read']);
-      await screen.findByRole('heading', { level: 1, name: 'Home' });
-      act(() => {
-        client.setQueryData(maintenanceNoticeQuery.queryKey, null, { updatedAt: Date.now() - 61_000 });
-      });
-      await act(() => router.navigate({ to: '/names' as never }));
-      await screen.findByRole('heading', { level: 1, name: 'Names' });
-      expect(client.getQueryState(maintenanceNoticeQuery.queryKey)?.fetchStatus).toBe('idle');
-    } finally {
-      fetchSpy.mockRestore();
-    }
+  it('asks for the agency’s own notice only of those who may read it', async () => {
+    const own = { message: 'Our own maintenance.', atUtc: '2099-12-07T09:07:00Z' };
+    const { client } = mountAt('/app/', ['records.read', 'name.read'], undefined, own);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+    expect(client.getQueryCache().find({ queryKey: maintenanceNoticeQuery.queryKey, exact: true })?.isActive()).toBe(
+      false,
+    );
   });
 
   it('asks for the notice for every agency only where the server answers it', async () => {

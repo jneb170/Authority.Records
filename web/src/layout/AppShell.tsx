@@ -3,7 +3,8 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut } from 'lucide-react';
-import { signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
@@ -46,7 +47,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // page at the lock.
   useEffect(() => startSessionLock(), [user.userId]);
 
-  useNoticesOnNavigate(user);
+  useNoticesOnNavigate();
   // Here and not beside the controls: the navigation is not on the page while the drawer is closed.
   const display = useDisplayDefaults();
 
@@ -130,7 +131,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             )}
             <NoAgencyBanner user={user} />
             <InstallationNoticeBanner user={user} />
-            {inAgency && <MaintenanceBanner />}
+            {/* Not for a role whose agency took config.read from it: a refused read is logged, each time the tab is shown. */}
+            {inAgency && hasPermission(user, Permissions.configRead) && <MaintenanceBanner />}
             <SessionWarning inAgency={inAgency} />
           </>
         }

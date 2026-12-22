@@ -30,7 +30,7 @@ public sealed class SetInstallationNoticeValidator : AbstractValidator<SetInstal
             .Must(m => MaintenanceNotice.Message(m) is not null)
             .WithMessage($"Write the message, in at most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters.");
         RuleFor(c => c.AtUtc)
-            .Must(at => at > clock.GetUtcNow())
+            .Must(at => SetInstallationNoticeHandler.WholeMinute(at.UtcDateTime) > clock.GetUtcNow().UtcDateTime)
             .WithMessage("Choose a time still to come: the notice shows until then.");
     }
 }
@@ -40,9 +40,10 @@ public sealed class SetInstallationNoticeHandler(IInstallationNoticeStore notice
 {
     public Task<InstallationNoticeDto> Handle(SetInstallationNoticeCommand request, CancellationToken cancellationToken) =>
         notices.SetAsync(
-            MaintenanceNotice.Message(request.Message)!, WholeSeconds(request.AtUtc.UtcDateTime), tenant.GetUserId(),
+            MaintenanceNotice.Message(request.Message)!.ReplaceLineEndings("\n"), WholeMinute(request.AtUtc.UtcDateTime), tenant.GetUserId(),
             time.GetUtcNow().UtcDateTime, request.ExpectedVersion, cancellationToken);
 
-    // A dismissal knows a notice by its time in whole seconds (web/src/layout/maintenanceNotice.ts).
-    private static DateTime WholeSeconds(DateTime utc) => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+    // Kept as the form can send it again (minutes, and a text box's line ends): otherwise saving a notice unchanged would be a change, and
+    // users would count as told from then. A minute is also what users are shown and what a release is checked to.
+    internal static DateTime WholeMinute(DateTime utc) => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
 }

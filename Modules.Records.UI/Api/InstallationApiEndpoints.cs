@@ -38,7 +38,7 @@ public static class InstallationApiEndpoints
         installation.MapPut("/maintenance-notice/setting", (SetInstallationNoticeRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(body.ToCommand(), ct))
             .WithSummary("Super: set the notice for every agency, in place of the one there")
-            .WithDescription("Needs super.jurisdictions. message is 1 to 300 characters of plain text; atUtc is a time still to come, with Z or an offset. expectedVersion is "
+            .WithDescription("Needs super.jurisdictions. message is 1 to 300 characters of plain text; atUtc is a time still to come, with Z or an offset, and is kept to the minute. expectedVersion is "
                 + "the version of the notice being replaced, null when there was none: another one there now is a 409 (concurrency) and nothing changes. The same message and time "
                 + "again change nothing, when it was set included; any other change counts as told from now on. Audited.");
 

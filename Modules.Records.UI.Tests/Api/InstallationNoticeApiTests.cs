@@ -54,7 +54,7 @@ public sealed class InstallationNoticeApiTests(ApiTestHost host) : IClassFixture
         var at = InHours(30);
         var set = await ReadAsync(await super.PutAsync(Setting, new { message = $"  {Message} ", atUtc = at, expectedVersion = (Guid?)null }));
         Assert.Equal(Message, set.GetProperty("message").GetString());
-        Assert.InRange(at - set.GetProperty("atUtc").GetDateTimeOffset(), TimeSpan.Zero, TimeSpan.FromSeconds(1)); // whole seconds
+        Assert.InRange(at - set.GetProperty("atUtc").GetDateTimeOffset(), TimeSpan.Zero, TimeSpan.FromMinutes(1)); // kept to the minute
         Assert.False(string.IsNullOrEmpty(set.GetProperty("setBy").GetString()));
 
         foreach (var user in new[] { officer, elsewhere, administrator })
@@ -134,7 +134,14 @@ public sealed class InstallationNoticeApiTests(ApiTestHost host) : IClassFixture
         Assert.Equal(there.Version, same.GetProperty("version").GetGuid());
         Assert.Equal(setAt, same.GetProperty("setAtUtc").GetDateTime().ToUniversalTime());
 
-        var changed = await ReadAsync(await super.PutAsync(Setting, new { message = Message, atUtc = at.AddHours(1), expectedVersion = there.Version }));
+        // What a client may send that the form cannot give back, seconds and another line end, is not kept: it would make the form's
+        // unchanged notice a change.
+        var first = await ReadAsync(await super.PutAsync(Setting, new { message = "Two\r\nlines.", atUtc = at.AddSeconds(30), expectedVersion = there.Version }));
+        Assert.Equal((at, "Two\nlines."), (first.GetProperty("atUtc").GetDateTime().ToUniversalTime(), first.GetProperty("message").GetString()));
+        var again = await ReadAsync(await super.PutAsync(Setting, new { message = "Two\nlines.", atUtc = at, expectedVersion = first.GetProperty("version").GetGuid() }));
+        Assert.Equal(first.GetProperty("setAtUtc").GetString(), again.GetProperty("setAtUtc").GetString());
+
+        var changed = await ReadAsync(await super.PutAsync(Setting, new { message = Message, atUtc = at.AddHours(1), expectedVersion = first.GetProperty("version").GetGuid() }));
         Assert.True(changed.GetProperty("setAtUtc").GetDateTime().ToUniversalTime() > setAt.AddDays(1));
     }
 

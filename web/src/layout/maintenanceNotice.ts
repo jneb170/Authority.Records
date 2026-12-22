@@ -5,8 +5,6 @@ import { useEffect, useRef } from 'react';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { api, unwrap } from '../api/client';
-import { Permissions } from '../auth/permissions';
-import { hasPermission, type CurrentUser } from '../auth/session';
 import { utcInstant } from '../time/zonedTime';
 import type { components } from '../api/schema.gen';
 
@@ -41,21 +39,19 @@ export const installationNoticeSettingQuery = queryOptions({
  * Asks again for the notices when the user opens another page, if the answer is over a minute old, as the classic pages do.
  * The banners stay mounted across pages and a query otherwise asks again only when its tab is shown again, so somebody who
  * works all day in one tab would not be told. Never on a timer: an idle tab must not keep the session alive (CJIS AC-11).
- * Not for a session the server refuses both: each refusal is logged, and would be again on every page.
  */
-export function useNoticesOnNavigate(user: CurrentUser) {
-  const mayRead = hasPermission(user, Permissions.configRead) || hasPermission(user, Permissions.superJurisdictions);
+export function useNoticesOnNavigate() {
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const askedOn = useRef(pathname);
   useEffect(() => {
     if (askedOn.current === pathname) return;
     askedOn.current = pathname;
-    if (!mayRead) return;
-    // The key of Super's own read begins with the installation's, so this asks for whichever of the two is on screen.
+    // Only what a banner on screen reads, so never what the server refuses this user. The key of Super's own read begins with
+    // the installation's, so this asks for whichever of the two it is.
     for (const { queryKey } of [maintenanceNoticeQuery, installationNoticeQuery])
       void queryClient.refetchQueries({ queryKey, type: 'active', stale: true });
-  }, [pathname, mayRead, queryClient]);
+  }, [pathname, queryClient]);
 }
 
 /** Where a dismissal is kept: one place for each notice, so dismissing one leaves the other. The classic pages use the same. */

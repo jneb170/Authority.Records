@@ -60,6 +60,14 @@ public sealed class InstallationNoticeTests
         Assert.Equal([nameof(SetInstallationNoticeCommand.AtUtc)], Refused("Restart for an update.", new DateTimeOffset(2027, 1, 9, 22, 59, 0, TimeSpan.FromHours(-5))));
     }
 
+    [Fact]
+    public void A_time_is_judged_as_it_will_be_kept_to_the_minute()
+    {
+        // 04:00:30 is kept as 04:00:00, which has come.
+        Assert.Equal([nameof(SetInstallationNoticeCommand.AtUtc)], Refused("Restart for an update.", new DateTimeOffset(Window.AddSeconds(30))));
+        Assert.Empty(Refused("Restart for an update.", new DateTimeOffset(Window.AddSeconds(90))));
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
