@@ -38,6 +38,33 @@ public sealed record RecordReport(
     }
 }
 
+/// <summary>
+/// One record's report before it is logged: what a print command hands to <see cref="ReportPrinter.FinishAsync"/>, and what a
+/// court order's return package (roadmap 1.20 PR 4) puts together, one for each record, under one output number of its own.
+/// </summary>
+/// <param name="OutputType">The print's type in the output log; null for a record with no print of its own (a citation), which only a package holds.</param>
+/// <param name="Printed">The optional sections printed, as the output log records them.</param>
+/// <param name="AttachedFiles">How many files the attachments section lists: listed, never printed.</param>
+/// <param name="PhotosNotPrinted">Photos on the record that the report does not show.</param>
+/// <param name="IncidentFiles">How many of a case report's <paramref name="AttachedFiles"/> are its incident's, which that report lists too.</param>
+/// <param name="FilesWithheld">True when the index withholds a file from this printer by the pseudonym rule (1.8 D12).</param>
+internal sealed record RecordReportBody(
+    string? OutputType,
+    string RecordType,
+    Guid RecordId,
+    long RecordNumber,
+    string Title,
+    string RecordLabel,
+    string? Watermark,
+    IReadOnlyList<ReportSection> Sections,
+    IReadOnlyList<string> Printed,
+    IReadOnlyList<string> NotIncluded,
+    bool ContainsJuvenile,
+    int AttachedFiles = 0,
+    int PhotosNotPrinted = 0,
+    bool FilesWithheld = false,
+    int IncidentFiles = 0);
+
 /// <summary>What every page carries: the agency, the marking, and who printed it when, under which output number.</summary>
 /// <param name="Marking">The fixed internal-copy line and the agency's own handling marking.</param>
 /// <param name="Logo">The agency's print logo (PNG or JPEG), or null.</param>

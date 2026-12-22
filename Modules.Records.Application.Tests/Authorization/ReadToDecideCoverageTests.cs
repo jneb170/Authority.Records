@@ -199,6 +199,13 @@ public sealed class ReadToDecideCoverageTests
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
                 + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
+            ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,
+                "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
+                + "and their rows on them, ended ones too. "
+                + "A copy goes out as to whom, when and its own number, never what a record it reached through says (D30)."),
+            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
+                "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
+                + "is refused, with the count alone."),
 
             // Prints and exports.
             ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,

@@ -68,6 +68,38 @@ public class RecordReportPdfDocumentTests
     }
 
     [Fact]
+    public void A_return_packages_cover_and_its_records_are_one_document()
+    {
+        // Roadmap 1.20 PR 4a: a cover that lists the records, some cells empty, then several records' sections under their own labels.
+        var one = Report(null, null, null);
+        var package = one with
+        {
+            Header = one.Header with
+            {
+                Marking = "Records returned to the court under its order. Not for any other use. Contains juvenile information.",
+                Recipient = "County Court at Law No. 9 of Example County, " + new string('x', 150),
+            },
+            Title = "Return package",
+            RecordLabel = "Court order CO-2026-000012",
+            Sections =
+            [
+                new ReportSection("front", "Records returned to the court", [
+                    new ReportFields([new("Court", "County Court at Law No. 9"), new("Authority", null)]),
+                    new ReportTable(["", "Record", "Report", "Standing", "Files and photos handed over apart"],
+                        Enumerable.Range(1, 50).Select(i => (IReadOnlyList<string?>)[$"{i}", $"Arrest AR-26-{i:000}", "Arrest report", null, "None"]).ToList(),
+                        Widths: [0.4f, 2f, 1.4f, 1.6f, 2f]),
+                    new ReportNote("What is not in the package."),
+                ]),
+                .. one.Sections, .. one.Sections,
+            ],
+        };
+
+        var pdf = new RecordReportPdfDocument(package).GeneratePdf();
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.StartsWith("Court-order-CO-2026-000012", package.FileName);
+    }
+
+    [Fact]
     public void A_table_takes_its_columns_relative_widths_and_falls_back_to_equal_ones()
     {
         // The attachments index (roadmap 1.8, D25): a narrow reference beside a 64-character SHA-256, which must fit.
