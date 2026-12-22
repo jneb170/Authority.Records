@@ -56,6 +56,51 @@ public sealed class MySettingsTests
         Assert.Equal(new SettingInUse("Alt+Z", SettingSource.Agency), Read(key, region: null, agency: "Alt+Z").InUse(key));
     }
 
+    private static MySettings WithOwn(string key, string own, string? region = null, bool locked = false, string? agency = null) =>
+        MySettings.Over(
+            AgencySettings.From(
+                agency is null ? [] : [new StoredSetting(key, agency, null)],
+                region is null ? null : [new RegionSetting(key, region, locked)]),
+            new Dictionary<string, string> { [key] = own });
+
+    /// <summary>D26 on the server: a person's own theme, else the product's. Reading with no person has none of anybody's.</summary>
+    [Fact]
+    public void A_persons_own_value_is_in_use_and_the_products_without_one()
+    {
+        Assert.Equal(new SettingInUse("dark", SettingSource.User), WithOwn(ConfigurationKeys.Theme, "dark").InUse(ConfigurationKeys.Theme));
+        Assert.Equal(new SettingInUse("auto", SettingSource.Default), WithOwn(ConfigurationKeys.Theme, "dark").InUse(ConfigurationKeys.Density));
+        Assert.Equal(new SettingInUse("system", SettingSource.Default), Read(ConfigurationKeys.Theme, region: null).InUse(ConfigurationKeys.Theme));
+    }
+
+    /// <summary>D7 and D20: a person's own is nearest them, and a lock above stops it as it stops an agency's.</summary>
+    [Fact]
+    public void A_lock_above_stops_a_persons_own_value()
+    {
+        const string key = ConfigurationKeys.HotkeySave;
+
+        Assert.Equal(new SettingInUse("Alt+P", SettingSource.User), WithOwn(key, "Alt+P", region: "Alt+Q", agency: "Alt+Z").InUse(key));
+        var locked = WithOwn(key, "Alt+P", region: "Alt+Q", locked: true, agency: "Alt+Z");
+        Assert.Equal(new SettingInUse("Alt+Q", SettingSource.Region), locked.InUse(key));
+        Assert.Equal(SettingSource.Region, locked.LockedBy(SettingsCatalog.Get(key)));
+        Assert.Null(WithOwn(key, "Alt+P", region: "Alt+Q").LockedBy(SettingsCatalog.Get(key)));
+    }
+
+    /// <summary>A value the setting no longer has, left by an older or a newer version, is none of the person's own.</summary>
+    [Fact]
+    public void An_own_value_the_setting_does_not_have_is_passed_over()
+    {
+        Assert.Equal(new SettingInUse("system", SettingSource.Default), WithOwn(ConfigurationKeys.Theme, "sepia").InUse(ConfigurationKeys.Theme));
+    }
+
+    /// <summary>A stray row of a setting no person may hold changes nothing.</summary>
+    [Fact]
+    public void An_own_row_of_a_setting_no_person_holds_is_never_read()
+    {
+        Assert.All(SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Experience), d => Assert.True(d.Layers.HasFlag(SettingLayers.User)));
+        Assert.Throws<InvalidOperationException>(() =>
+            WithOwn(ConfigurationKeys.SessionIdleLockMinutes, "600").InUse(ConfigurationKeys.SessionIdleLockMinutes));
+    }
+
     [Fact]
     public void A_rule_setting_is_refused_so_no_rule_depends_on_who_asks()
     {

@@ -88,6 +88,21 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
+    /// The files that may name the table of what each person chose for themselves (D25): the one reader, the one writer, and what
+    /// declares it. A person's row read on its own would pass over a lock above it, and a rule must never read one at all (D3).
+    /// </summary>
+    private static readonly Dictionary<string, string> UserTableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
+        ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "The writer: a person's own command.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/Configurations/UserSettingConfiguration.cs"] = "Maps the table.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
+    };
+
+    /// <summary>
     /// The files that may read an experience setting (D19): only what shows a person their own screens. A validator, a
     /// permission check or a record's handler here would make a rule depend on who asks.
     /// </summary>
@@ -103,6 +118,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Which of a file's values the region's lock keeps out.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Layers.cs"] = "Where a file's agency and this one differ by their regions.",
         ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
+        ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "A person's own theme and density.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
         ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",
         ["Modules.Records.Application/Configurations/Region/RegionAgencies.cs"] = "Which agencies use the region's shortcuts, on the region's page.",
@@ -140,6 +156,10 @@ public sealed partial class SettingsTableAccessTests
     [Fact]
     public void Only_the_listed_files_touch_the_regions_old_table() =>
         AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: the old columns are only written, for the previous image");
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_table_of_peoples_own_settings() =>
+        AssertOnly(UserTableFiles, UserTable(), "read a person's setting through MySettings.ReadMineAsync, and change it through SetMySettingsCommand");
 
     [Fact]
     public void Only_the_listed_files_read_an_experience_setting() =>
@@ -244,6 +264,9 @@ public sealed partial class SettingsTableAccessTests
 
     [GeneratedRegex(@"\bJurisdictionConfigurations\b|\bIJurisdictionConfigurationRepository\b|<\s*(global::)?([\w.]+\.)?JurisdictionConfiguration\s*>")]
     private static partial Regex OldRegionTable();
+
+    [GeneratedRegex(@"\bUserSettings\b|<\s*(global::)?([\w.]+\.)?UserSetting\s*>")]
+    private static partial Regex UserTable();
 
     [GeneratedRegex(@"\bMySettings\b|\bAgencyLayers\b|\bLayersByState\b")]
     private static partial Regex ExperienceReader();

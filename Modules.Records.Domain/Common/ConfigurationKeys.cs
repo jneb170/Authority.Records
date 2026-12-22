@@ -1271,6 +1271,41 @@ public static class ConfigurationKeys
     /// <summary>The citation close rule, <c>On</c> or <c>Off</c> (default); see the setting's description for what it does.</summary>
     public const string MustCloseAllCitations = "MustCloseAllCitations";
     public const string DefaultMustCloseAllCitations = "Off";
+
+    // ---- A person's own (roadmap 3.11, D26): defaults for a device where they have chosen nothing, kept in UserSetting. ----
+
+    /// <summary>How the screens are colored for a person: one of <see cref="DisplayThemes"/>. A choice made on a device comes first there.</summary>
+    public const string Theme = "Theme";
+
+    /// <summary>How large the controls and rows are for a person: one of <see cref="DisplayDensities"/>. A choice made on a device comes first there.</summary>
+    public const string Density = "Density";
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.Theme"/>, as the browser keeps a device's own choice (<c>preferences.ts</c>, <c>theme.js</c>).</summary>
+public static class DisplayThemes
+{
+    /// <summary>Light or dark as the device itself is set.</summary>
+    public const string System = "system";
+    public const string Light = "light";
+    public const string Dark = "dark";
+    public const string Default = System;
+
+    public static readonly IReadOnlyList<string> All = [System, Light, Dark];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.Density"/>, as the browser keeps a device's own choice (<c>preferences.ts</c>).</summary>
+public static class DisplayDensities
+{
+    /// <summary>Sized for the device: larger where there is a touch screen (roadmap 1.23, D8).</summary>
+    public const string Automatic = "auto";
+    public const string Standard = "standard";
+
+    /// <summary>Large controls whatever the device; the screens call it Touch.</summary>
+    public const string Comfortable = "comfortable";
+    public const string Compact = "compact";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Standard, Comfortable, Compact];
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

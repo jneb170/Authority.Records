@@ -209,6 +209,8 @@ public static class CourtOrderStoreCatalog
         Row("PinnedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
         // The shortcuts each user set for themselves (roadmap 5.3): an action name and a key combination, no record data.
         new("UserHotkeyOverrides", CourtOrderStoreClass.NoPersonData),
+        // What each person chose for themselves (roadmap 3.11, D25): a setting's key and a value from a closed set, no record data.
+        new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
         Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.

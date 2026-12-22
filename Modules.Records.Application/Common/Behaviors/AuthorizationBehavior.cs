@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Common.Behaviors;
 
 /// <summary>
 /// Enforces <see cref="RequiresPermissionAttribute"/> on requests before any other behavior or the handler runs (issue
-/// #125, roadmap 1.3).
+/// #125, roadmap 1.3), and a signed-in user on one about the person themselves (<see cref="OwnAccountRequestAttribute"/>).
 /// </summary>
 public sealed class AuthorizationBehavior<TRequest, TResponse>(
     ICurrentUserContext currentUser,
@@ -18,6 +18,8 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
     where TRequest : notnull
 {
     private static readonly ConcurrentDictionary<Type, RequiresPermissionAttribute?> Rules = new();
+
+    private static readonly bool OwnAccountOnly = typeof(TRequest).IsDefined(typeof(OwnAccountRequestAttribute), inherit: false);
 
     public Task<TResponse> Handle(
         TRequest request,
@@ -30,7 +32,22 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         if (required is not null && !currentUser.HasPermission(required.Permission))
             throw PermissionRefusal.For(modules, ActiveAgency(), required.Permission);
 
+        if (OwnAccountOnly && !IsSignedIn())
+            throw new UnauthorizedAccessException("Sign in first.");
+
         return next();
+    }
+
+    private bool IsSignedIn()
+    {
+        try
+        {
+            return tenant.GetUserId() != Guid.Empty;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     // No agency (Super, a request before one is chosen, or a claim that cannot be read): no module is switched off for

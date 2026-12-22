@@ -296,7 +296,7 @@ internal static partial class ConfigurationImportPlan
         // An export never holds one either (roadmap 3.11, D4), and an import never writes a region's row (D17).
         if (!SettingLayerRules.HeldByAgency(definition))
             return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
-                $"{SettingWrites.RegionSettingRefusal(definition.Key)} It is never imported.");
+                $"{SettingWrites.NotTheAgencysRefusal(definition.Key)} It is never imported.");
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))

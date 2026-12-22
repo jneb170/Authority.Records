@@ -142,6 +142,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
     [Theory]
     [InlineData("AgencyState", "OK", "Key")] // an agency's own
     [InlineData("NoSuchSetting", "On", "Key")]
+    [InlineData(ConfigurationKeys.Theme, "dark", "Key")] // a person's own
     [InlineData(ConfigurationKeys.MustCloseAllCitations, "On", "Key")] // held back
     [InlineData(Closes, "Perhaps", "Value")]
     [InlineData(Idle, "31", "Value")] // looser than the product allows anyone

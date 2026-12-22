@@ -37,8 +37,8 @@ public sealed class ResetAgencySettingCommandValidator : AbstractValidator<Reset
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
         RuleFor(x => x.Key)
-            .Must(key => !SettingWrites.IsTheRegions(key))
-            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
+            .Must(key => !SettingWrites.IsNotTheAgencys(key))
+            .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
 
         RuleFor(x => x.Key)
             .Must(key => !SettingsCatalog.RequiredKeys.Contains(key))
