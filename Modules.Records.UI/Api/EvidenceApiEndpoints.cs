@@ -178,7 +178,8 @@ public static class EvidenceApiEndpoints
             .WithDescription("Needs evidence.read; it lists what GET /evidence lists you, the oldest intake first. retention says why: rules are the agency's "
                 + "(EvidenceRetentionRules: Intake:n counts from the intake, ReportClosed:n from the day the last of the item's reports, their cases and their "
                 + "prosecutions ended, OnSignOff never comes by time), law what the state asks for the item's class besides, and eligibleOn the first day, on the "
-                + "agency's calendar, null where a report you may not see decides it. Worked out on each read, so a report reopened or a hold placed takes an item off. Nothing is disposed of by being listed.");
+                + "agency's calendar, null where a report you may not see decides it. Worked out on each read, so a report reopened or a hold placed takes an item off. An item kept by a disposition is not listed before its reviewOn, whatever "
+                + "its eligibleOn, nor is one whose destruction waits for its witness. Nothing is disposed of by being listed.");
 
         items.MapGet("/{id:guid}/holds", async (Guid id, bool? includeLifted, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceHoldsQuery(id, includeLifted ?? false), ct) is { } holds ? Results.Ok(holds) : ApiProblems.NotFound("evidence item"))
@@ -244,8 +245,10 @@ public static class EvidenceApiEndpoints
             + "TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; "
             + "reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you "
             + "may read it and it covers every item), and orderDirectsDisposition says that it directs the destruction or return itself, which neither the agency's days nor the law's then delay. ";
-        const string refused = "All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, "
-            + "evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. ";
+        const string rules = "All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, "
+            + "evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day";
+        const string never = "), never a report or an order. ";
+        const string refused = rules + ", evidence.disposition.already-requested" + never;
         const string awaits = "422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. ";
         const string version = "termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.";
 
@@ -308,7 +311,7 @@ public static class EvidenceApiEndpoints
                 + "counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through "
                 + "/evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose "
                 + "terms give it). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). "
-                + "The request is Completed once nothing is left on it. " + refused + version);
+                + "The request is Completed once nothing is left on it. " + rules + ", evidence.person.cannot-act of a witness who may not see the item" + never + version);
         dispositions.MapPost("/{id:guid}/cancel", (Guid id, CancelEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new CancelEvidenceDispositionCommand(id, body.Reason ?? ""), ct))
             .WithSummary("Cancel a request, with the reason")
