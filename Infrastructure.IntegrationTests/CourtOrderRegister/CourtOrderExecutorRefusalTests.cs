@@ -284,11 +284,24 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         var r = await WithoutTextArrestAsync();
         await ProposeAsync(r.NameId);
         await ProposeAsync(r.NameId);
+        await using (var db = CreateDb())
+        {
+            (await db.NameProposedUpdates.OrderBy(p => p.Id).FirstAsync()).Dismiss(UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        await ProposeAsync(r.NameId);
         await ProposeAsync(r.NameId, AgencyB); // from a report of its own: the name record is the jurisdiction's
-        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await CarryOutAsync(orderId);
 
         await using (var db = CreateDb())
-            Assert.Equal([AgencyB], await db.NameProposedUpdates.Select(p => p.ProposedByAgencyId).ToListAsync());
+        {
+            Assert.Equal(new[] { (AgencyA, NameProposedUpdateStatuses.Dismissed), (AgencyB, NameProposedUpdateStatuses.Pending) }.Order(),
+                (await db.NameProposedUpdates.ToListAsync()).Select(p => (p.ProposedByAgencyId, p.Status)).Order());
+            // One somebody turned down before stays, and the order says that it does.
+            var count = await db.CourtOrderStoreCounts.SingleAsync(c => c.OrderId == orderId && c.Store == "NameProposedUpdates");
+            Assert.Equal((3, 2), (count.Found, count.Cleared));
+        }
 
         // And the name record is not removed over it.
         Assert.Contains("Line 1: Something that stays still refers to it.", await LineRefusedAsync(await ConfirmedAsync((CourtOrders.NameRecord, r.NameId))),

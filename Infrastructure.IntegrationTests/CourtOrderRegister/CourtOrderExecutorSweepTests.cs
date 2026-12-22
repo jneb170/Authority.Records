@@ -66,6 +66,8 @@ public sealed class CourtOrderExecutorSweepTests : CourtOrderExecutorHarness
         var photo = await PlantAsync("Mugshots", ("JurisdictionId", JurisdictionId), ("AgencyId", AgencyA), ("StoragePath", "late/straggler.jpg"));
         await PlantAsync("MugshotLinks", ("JurisdictionId", JurisdictionId), ("OwnerType", MugshotOwnerTypes.Arrest), ("OwnerId", r.ArrestId), ("MugshotId", photo));
         StoredFiles.Files["late/straggler.jpg"] = [4, 5, 6];
+        // A list row of the arrest, written again from what was read before it went: its id is the arrest's own.
+        await PlantAsync("ArrestReadModels", ("Id", r.ArrestId));
         await using (var db = CreateDb())
             await db.Vehicles.Where(v => v.Id == r.VehicleId).ExecuteUpdateAsync(s => s
                 .SetProperty(v => v.CreatedFromOwnerType, arrest).SetProperty(v => v.CreatedFromOwnerId, r.ArrestId));

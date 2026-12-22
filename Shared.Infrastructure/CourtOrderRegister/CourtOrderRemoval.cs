@@ -206,7 +206,8 @@ internal sealed partial class CourtOrderRemoval(
     /// <summary>
     /// Proposed updates of the person's name records hold what a report said of them and do not say which report, so every one
     /// still waiting goes (the spec, "Indices"), but another agency's, which is from a report of its own. Of anyone else on a
-    /// removed report, that would be a guess: somebody decides them.
+    /// removed report, that would be a guess: somebody decides them. One already applied or turned down stays as well, counted as
+    /// found and not cleared: whether it goes too is the owner's to say.
     /// </summary>
     private async Task TakeProposalsAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
     {
@@ -221,13 +222,18 @@ internal sealed partial class CourtOrderRemoval(
             people.TryAdd(x.NameId, _taken.LineOf("NameInvolvements", x.Id));
 
         var names = lineOf.Keys.Concat(people.Keys).Distinct().ToList();
-        var waiting = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
-            .Where(p => names.Contains(p.NameId) && p.ProposedByAgencyId == order.AgencyId && p.Status == NameProposedUpdateStatuses.Pending)
-            .Select(p => new { p.Id, p.NameId }).ToListAsync(cancellationToken);
-        foreach (var p in waiting.Where(p => !_taken.Has("NameProposedUpdates", p.Id)))
+        var entered = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => names.Contains(p.NameId) && p.ProposedByAgencyId == order.AgencyId)
+            .Select(p => new { p.Id, p.NameId, Pending = p.Status == NameProposedUpdateStatuses.Pending }).ToListAsync(cancellationToken);
+        foreach (var p in entered.Where(p => !_taken.Has("NameProposedUpdates", p.Id)))
             if (lineOf.TryGetValue(p.NameId, out var line))
-                _taken.Add("NameProposedUpdates", p.Id, line);
-            else
+            {
+                if (p.Pending)
+                    _taken.Add("NameProposedUpdates", p.Id, line);
+                else
+                    NotCleared("NameProposedUpdates", line, 1);
+            }
+            else if (p.Pending)
                 Refuse(people[p.NameId], "Somebody on the record has a proposed update waiting, which may be from it. Apply it or turn it down first.");
     }
 

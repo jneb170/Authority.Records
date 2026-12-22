@@ -236,7 +236,6 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
             db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
 
-        var journaled = gone.Select(g => (g.Table, g.Id)).ToHashSet();
         var (swept, unresolved) = (0, 0);
         foreach (var of in rows.Tables.ToList())
             foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Empties, CourtOrderKeyRule.RefersTo, CourtOrderKeyRule.Stops))
@@ -251,11 +250,13 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
                         unresolved++;
                 }
             }
+        // The journaled rows too: a read model has its record's own id, so one written again is under an id that already went.
         foreach (var table in tables.InDeleteOrder(rows.Tables))
-            foreach (var by in rows.In(table.Name).Values.Where(r => r.Id is not { } id || !journaled.Contains((table.Name, id)))
-                         .GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
+            foreach (var by in rows.In(table.Name).Values.GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
                 swept += await tables.DeleteAsync(table, by.Key, by.Select(r => r.Id ?? r.Of).Distinct().ToList(), cancellationToken);
         var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
+        // A month being prepared for the state may have read the record before it went, and says so only once it is written.
+        var preparing = await CourtOrderGather.PreparingAsync(db, entries[0].AgencyId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         if (swept > 0)
@@ -264,7 +265,7 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
             logger.LogError(
                 "Something written while court order {OrderId} was carried out still names a record it removed, and the system cannot put it right "
                 + "by itself ({Count} rows; in a stored report or copy: {InContent}). Somebody has to look.", orderId, unresolved, named);
-        if (entries.All(e => e.CompletedAtUtc <= DateTime.UtcNow - SweepAgainAfter))
+        if (!preparing && entries.All(e => e.CompletedAtUtc <= DateTime.UtcNow - SweepAgainAfter))
             _sweptAgain.TryAdd(orderId, true);
     }
 }
