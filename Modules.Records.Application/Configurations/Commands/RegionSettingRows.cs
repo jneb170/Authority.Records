@@ -53,6 +53,9 @@ public sealed class RegionSettingRows
     public RegionSetting? Current(string key) =>
         _rows.GetValueOrDefault(key) is { IsDeleted: false } row ? new RegionSetting(key, row.Value, row.Locked) : null;
 
+    /// <summary>Whether the region has, or once had, a value of the setting: one it took away counts.</summary>
+    public bool EverHeld(string key) => _rows.ContainsKey(key);
+
     /// <summary>The id of the setting's row, for its change row. A setting that changed has one, a reset one included.</summary>
     internal Guid IdOf(string key) => _rows[key].Id;
 
