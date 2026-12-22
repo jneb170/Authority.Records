@@ -475,6 +475,18 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+
+        // An event digested before the review day and the method of destruction were columns is checked under its own version, and one of
+        // the two set on it since, which that version does not cover, is no less a change.
+        newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, 1)), key.Id, 1)));
+        Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+        foreach (var (column, value) in new (string, object)[] { (nameof(EvidenceCustodyEvent.ReviewOn), new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), "Shredding") })
+        {
+            var set = typeof(EvidenceCustodyEvent).GetProperty(column)!;
+            set.SetValue(chain[2], value);
+            Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+            set.SetValue(chain[2], null);
+        }
     }
 
     public async Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them()
@@ -678,10 +690,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         [
             ("UPDATE \"EvidenceCustodyEvents\" SET \"Reason\" = 'Edited by hand'", "EvidenceCustodyEvents"),
             ("DELETE FROM \"EvidenceCustodyEvents\" WHERE \"Sequence\" = 2", "EvidenceCustodyEvents"),
-            ("TRUNCATE \"EvidenceCustodyEvents\"", "EvidenceCustodyEvents"),
+            // With the table that references it: PostgreSQL truncates it alone for nobody.
+            ("TRUNCATE \"EvidenceCustodyEvents\", \"EvidenceDispositionOutcomes\"", "Evidence"),
             ("DELETE FROM \"EvidenceItems\"", "EvidenceItems"),
             ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\", \"EvidenceInventoryLines\", \"EvidenceHolds\", \"EvidenceHoldReleases\", "
-             + "\"EvidenceDispositionItems\", \"EvidenceSignOffs\", \"EvidenceDispositionDecisions\"", "Evidence"),
+             + "\"EvidenceDispositionItems\", \"EvidenceSignOffs\", \"EvidenceDispositionDecisions\", \"EvidenceDispositionOutcomes\"", "Evidence"),
             ("TRUNCATE \"EvidenceItems\" CASCADE", "Evidence"),
             // A table the items reference, truncated with everything that references it.
             ("TRUNCATE \"EvidenceStorageLocations\" CASCADE", "Evidence"),

@@ -39,8 +39,13 @@ public sealed record EvidenceCustodyState
     /// <summary>When a checkout is due back.</summary>
     public DateOnly? DueOn { get; init; }
 
-    /// <summary>How its custody ended, and when a kept item is reviewed again: set only by the disposal events of PR 5a.</summary>
+    /// <summary>
+    /// How its custody ended: the name of the disposal's kind. Set too while a destruction waits for its witness
+    /// (<see cref="AwaitsDestructionWitness"/>), when it says how it will end.
+    /// </summary>
     public string? DisposedKind { get; init; }
+
+    /// <summary>When a kept item is looked at again (<see cref="EvidenceCustodyKind.Retained"/>).</summary>
     public DateOnly? ReviewOn { get; init; }
 
     public required EvidencePackage Package { get; init; }
@@ -55,9 +60,15 @@ public sealed record EvidenceCustodyState
     public Guid? IntakeWitnessUserId { get; init; }
     public DateTime? IntakeWitnessConfirmedAtUtc { get; init; }
 
-    /// <summary>The witness a submission, recount or reseal waits for, and that event.</summary>
+    /// <summary>The witness a submission, recount, reseal or destruction waits for, and that event.</summary>
     public Guid? PendingWitnessUserId { get; init; }
     public Guid? PendingWitnessEventId { get; init; }
+
+    /// <summary>
+    /// Its destruction is recorded and waits for its witness (D15). Until they confirm it the item is in the agency's custody, and takes no
+    /// other act: the destruction is confirmed, or set aside by a correction.
+    /// </summary>
+    public bool AwaitsDestructionWitness => PendingWitnessEventId is not null && DisposedKind is not null;
 
     /// <summary>A missing report waiting for its confirmation.</summary>
     public Guid? PendingMissingEventId { get; init; }
@@ -192,6 +203,7 @@ public static class EvidenceChainReplay
             throw NotFirst();
         if (e.Kind == EvidenceCustodyKind.Corrected)
             throw new DomainException("evidence.chain.correction", "A correction is applied by replaying the chain.");
+        RequireInCustody(state, e);
 
         var next = Advance(state, e);
         return e.Kind switch
@@ -214,6 +226,7 @@ public static class EvidenceChainReplay
             EvidenceCustodyKind.ReportedMissing => ReportMissing(next, e),
             EvidenceCustodyKind.MissingConfirmed => ConfirmMissing(next, e, find),
             EvidenceCustodyKind.Found => Find(next, e),
+            _ when EvidenceDisposals.CarriesOut(e.Kind) => CarryOut(next, e),
             _ => throw new DomainException("evidence.chain.kind", $"{e.Kind} is not a custody act this version records."),
         };
     }
@@ -328,6 +341,7 @@ public static class EvidenceChainReplay
         {
             EvidenceCustodyKind.Submitted or EvidenceCustodyKind.Resubmitted => next with { IntakeWitnessConfirmedAtUtc = e.OccurredAtUtc },
             EvidenceCustodyKind.Recounted or EvidenceCustodyKind.Resealed => ApplyRecount(next, act),
+            EvidenceCustodyKind.Destroyed => EndCustody(next, act.Kind),
             _ => throw new DomainException("evidence.witness.nothing", "That event takes no witness."),
         };
     }
@@ -668,19 +682,96 @@ public static class EvidenceChainReplay
 
     private static EvidenceCustodyState Find(EvidenceCustodyState state, EvidenceCustodyEvent e)
     {
-        if (state.Status != EvidenceStatus.Missing && state.PendingMissingEventId is null)
+        // Written off, or it would have been refused before (RequireInCustody): nobody knew where it was, as of a missing one.
+        var whereaboutsUnknown = state.Status is EvidenceStatus.Missing or EvidenceStatus.Disposed;
+        if (!whereaboutsUnknown && state.PendingMissingEventId is null)
             throw new DomainException("evidence.found.status", "Only a missing item, or one reported missing, is found.");
         // A hand-off waiting for its receiver ends only by its receipt or its giver's withdrawal (D7), or a confirmed missing report.
         if (state.Status == EvidenceStatus.InTransit)
             throw new DomainException("evidence.found.in-transit",
                 "It is on its way to someone: it is received or withdrawn, or the missing report is corrected.");
-        if (state.Status != EvidenceStatus.Missing)
+        if (!whereaboutsUnknown)
             RequireFrom(state, e);
         else if (e.From is not null)
             throw new DomainException("evidence.chain.from", "Nobody knew where the missing item was.");
         var location = e.To?.Location ?? throw new DomainException("evidence.found.to", "Put it in a storage location.");
-        return InStorage(state, location) with { PendingMissingEventId = null };
+        return InStorage(state, location) with { PendingMissingEventId = null, DisposedKind = null };
     }
+
+    // ------------------------------------------------------------------
+    // Dispositions carried out (D14 to D16)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Once an item's custody has ended nothing more happens to it here, but that one written off is found; and while its destruction waits
+    /// for the witness nothing else does, or it would be in two places. A correction is the replay's (<see cref="CheckCorrection"/>).
+    /// </summary>
+    private static void RequireInCustody(EvidenceCustodyState state, EvidenceCustodyEvent e)
+    {
+        if (state.Status == EvidenceStatus.Disposed
+            && !(e.Kind == EvidenceCustodyKind.Found && state.DisposedKind == nameof(EvidenceCustodyKind.WrittenOff)))
+            throw new DomainException("evidence.disposed", "The item's custody has ended.");
+        if (state.AwaitsDestructionWitness && e.Kind != EvidenceCustodyKind.WitnessConfirmed)
+            throw new DomainException("evidence.disposal.pending",
+                "Its destruction is recorded and waits for the witness: they confirm it, or a correction sets it aside.");
+    }
+
+    /// <summary>
+    /// An approved disposition carried out: the item leaves the agency's custody from where its kind lets it, or is kept until a later day.
+    /// That it was approved, by whom and what else stands in the way is the request's to check (<see cref="EvidenceDispositionRequest"/>).
+    /// A destruction with a witness takes effect when they confirm it, as a recount does.
+    /// </summary>
+    private static EvidenceCustodyState CarryOut(EvidenceCustodyState state, EvidenceCustodyEvent e)
+    {
+        if (e.DispositionRequestId is null)
+            throw new DomainException("evidence.disposition.request", "It is done only on a disposition request that was approved.");
+        var party = e.To?.Party;
+        var withTheParty = state.Status == EvidenceStatus.CheckedOut && party is not null && state.HolderParty?.PartyCode == party.PartyCode;
+        var fromHere = e.Kind switch
+        {
+            EvidenceCustodyKind.WrittenOff => state.Status == EvidenceStatus.Missing,
+            EvidenceCustodyKind.KeptByParty => withTheParty,
+            EvidenceCustodyKind.TransferredPermanently => withTheParty || state.Status == EvidenceStatus.InStorage,
+            _ => state.Status == EvidenceStatus.InStorage,
+        };
+        if (!fromHere)
+            throw new DomainException(EvidenceDispositionCodes.State, "The item is not where this disposition can be carried out from.");
+        RequireNoMissingReport(state);
+        if (state.PendingWitnessEventId is not null || state.PendingReclassificationEventId is not null)
+            throw new DomainException(EvidenceDispositionCodes.State, "An act on the item waits for a second person. Settle it first.");
+        if (EvidenceDisposals.GoesToAParty(e.Kind) ? party is null : e.To is not null)
+            throw new DomainException("evidence.disposition.to", "Only a delivery, a transfer or an item a party kept goes to an outside party.");
+
+        if (e.Kind == EvidenceCustodyKind.Retained)
+        {
+            if (e.From is not null)
+                throw new DomainException("evidence.chain.from", "A kept item stays where it is.");
+            return state with { ReviewOn = e.ReviewOn ?? throw new DomainException("evidence.disposition.review-day", "Give the day to look at the item again.") };
+        }
+
+        RequireFrom(state, e);
+        if ((e.Kind == EvidenceCustodyKind.Destroyed) != (e.DestructionMethodCode is not null))
+            throw new DomainException("evidence.disposition.method", "A destruction records how the item was destroyed.");
+        if (e.WitnessUserId is not { } witness)
+            return EndCustody(state, e.Kind);
+        if (e.Kind != EvidenceCustodyKind.Destroyed)
+            throw new DomainException("evidence.disposition.witness", "Only a destruction takes a witness.");
+        if (witness == e.RecordedByUserId)
+            throw new DomainException("evidence.witness.self", "The witness is a second person, not the custodian.");
+        return state with { PendingWitnessUserId = witness, PendingWitnessEventId = e.Id, DisposedKind = e.Kind.ToString() };
+    }
+
+    /// <summary>The agency has the item no more: nobody and no place of its holds it, and nothing about it waits.</summary>
+    private static EvidenceCustodyState EndCustody(EvidenceCustodyState state, EvidenceCustodyKind kind) => state with
+    {
+        Status = EvidenceStatus.Disposed,
+        DisposedKind = kind.ToString(),
+        Location = null,
+        Holder = null,
+        HolderParty = null,
+        DueOn = null,
+        ReviewOn = null,
+    };
 
     // ------------------------------------------------------------------
     // Corrections (D6, and the rules beside the table)
@@ -690,7 +781,8 @@ public static class EvidenceChainReplay
     /// A correction names an earlier event of the chain, not a correction, not one already corrected, and not what a second
     /// person confirmed (a confirmation or a refusal, an answered reclassification request, a confirmed recount, reseal or missing
     /// report): those are reversed by a new act of the same kind. The submission and the acceptance are corrected only in their
-    /// from and to (an acceptance's values change only by a recount), never set aside.
+    /// from and to (an acceptance's values change only by a recount), never set aside. A disposition carried out is neither: two people
+    /// decided it. A destruction whose witness has not confirmed it is set aside, as a recount is: it has taken no effect.
     /// </summary>
     private static void CheckCorrection(EvidenceCustodyEvent correction, IReadOnlyList<EvidenceCustodyEvent> events,
         IReadOnlyDictionary<Guid, EvidenceCustodyEvent> earlierCorrections)
@@ -711,6 +803,8 @@ public static class EvidenceChainReplay
         {
             case EvidenceCustodyKind.Corrected:
                 throw new DomainException("evidence.correct.correction", "A correction is not corrected; record another act.");
+            case var kind when EvidenceDisposals.CarriesOut(kind) && (answered || target.WitnessUserId is null):
+                throw new DomainException("evidence.correct.disposal", "A disposition that was carried out is never set aside.");
             case EvidenceCustodyKind.WitnessConfirmed or EvidenceCustodyKind.MissingConfirmed
                 or EvidenceCustodyKind.ReclassifyConfirmed or EvidenceCustodyKind.ReclassifyRefused:
                 throw new DomainException("evidence.correct.confirmed",
@@ -788,7 +882,7 @@ public static class EvidenceChainReplay
                 "It is reported missing, waiting for confirmation: record it found, or have the report corrected.");
     }
 
-    /// <summary>After acceptance a pending witness is a recount's or a reseal's: the class does not change under it.</summary>
+    /// <summary>A pending witness is a recount's or a reseal's here (intake's and a destruction's are refused before): the class does not change under it.</summary>
     private static void RequireNoPendingRecount(EvidenceCustodyState state)
     {
         if (state.PendingWitnessEventId is not null)

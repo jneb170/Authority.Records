@@ -1,5 +1,7 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
 
@@ -7,7 +9,7 @@ namespace Modules.Records.Domain.Tests.Entities.Evidence;
 
 /// <summary>
 /// A disposition request (roadmap 1.11, D14 and D15): what each kind asks for, the items, sign-offs and decisions and the version of the terms
-/// they stand for, every act refused once it is closed, and everyone who may not decide an item.
+/// they stand for, every act refused once it is closed, everyone who may not decide an item, carry it out or witness it, and what is carried out.
 /// </summary>
 public sealed class EvidenceDispositionRequestTests
 {
@@ -430,6 +432,182 @@ public sealed class EvidenceDispositionRequestTests
             Assert.Null(request.WhyNotDecider(_knife, person.UserId, Nobody));
         Assert.NotNull(request.WhyNotDecider(_knife, opener.UserId, Nobody));
         Assert.NotNull(request.WhyNotDecider(_knife, changer.UserId, Nobody));
+    }
+
+    // ---- Carrying it out ----
+
+    private static readonly EvidencePerson Officer = new(Guid.NewGuid(), "Officer Ortiz", "ORT-7");
+    private static readonly EvidencePerson Witness = new(Guid.NewGuid(), "Officer Wade", "2345");
+
+    /// <summary>An item in storage, taken in two days before.</summary>
+    private static EvidenceItem Stored(string tag)
+    {
+        var property = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails { PropertyDescriptionCode = "07", Description = "Black backpack" });
+        var package = new EvidencePackage(1, "BAG", "S-100", null, null, null);
+        var (item, _) = EvidenceItem.TakeIn(
+            new EvidenceIntake(Jurisdiction, Agency, tag, Guid.NewGuid(), InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+                ReportPropertySnapshot.Of(property, Officer.UserId),
+                new EvidenceClassification(EvidenceCustodyReason.Evidence, "GeneralEvidence", EvidenceRetentionClasses.General, null, null),
+                new EvidenceStateRules([], RecordsPawnshop: false, RecordedStolen: false), package, null),
+            EvidenceDropOff.IntoLocation(new EvidencePlace(Guid.NewGuid(), "DROP-1", IsTemporary: true, IsActive: true)), null, new EvidenceAct(Officer, Now.AddDays(-2)));
+        item.Accept(new EvidencePlace(Guid.NewGuid(), "SHELF-A", IsTemporary: false, IsActive: true), package, sealIntact: true, new EvidenceAct(Custodian, Now.AddDays(-2)));
+        return item;
+    }
+
+    private static EvidenceCarriedOut Act(EvidenceDispositionRequest request, EvidenceItem item, EvidencePerson by, DateTime at, EvidencePerson? witness = null) =>
+        new(item.CarryOut(request.Id, request.Kind, request.Terms, null, witness, new EvidenceAct(by, at)), null, NoSignOffs, Nobody);
+
+    private static List<string> CarryOutProblems(EvidenceDispositionRequest request, Guid item, EvidencePerson by, EvidencePerson? witness = null,
+        EvidenceDispositionVerdict? verdict = null, EvidenceItemPeople? people = null, DateTime? at = null) =>
+        request.CarryOutProblems(item, by.UserId, witness?.UserId, at ?? Now.AddHours(1), verdict ?? NoSignOffs, people ?? Nobody).Select(p => p.Code).ToList();
+
+    [Fact]
+    public void Items_carried_out_leave_an_outcome_each_and_the_last_completes_the_request()
+    {
+        var (knife, coat) = (Stored("EV-1"), Stored("EV-2"));
+        var request = Open(knife.Id, coat.Id);
+        Decide(request, approve: true, Approver, NoSignOffs, knife.Id, coat.Id);
+
+        var at = Now.AddHours(1);
+        var first = Act(request, knife, Custodian, at);
+        request.CarryOut(1, [first], at);
+        var outcome = Assert.Single(request.Outcomes);
+        Assert.Equal((knife.Id, 1, first.Act.Id, at, Custodian.UserId, "Tech Cole"),
+            (outcome.EvidenceItemId, outcome.TermsVersion, outcome.EvidenceCustodyEventId, outcome.CarriedOutAtUtc, outcome.CarriedOutByUserId, outcome.CarriedOutByName));
+        Assert.Equal((null, null, null), (outcome.WitnessUserId, outcome.WitnessName, outcome.WitnessConfirmedAtUtc));
+        Assert.Equal((EvidenceDispositionStatus.Approved, 1), (request.Status, request.OpenItemIds.Count));
+        Assert.Equal(EvidenceDispositionItemState.CarriedOut, request.Items.Single(i => i.EvidenceItemId == knife.Id).State);
+        Assert.Equal((EvidenceDispositionChanges.CarriedOut, knife.Id), (Last(request).Change, Last(request).EvidenceItemIds.Single()));
+
+        // Part of it is done on these terms, so they are fixed, and what was carried out is on it once.
+        Assert.Equal(EvidenceDispositionRequest.TermsFixedCode, Refused(() => request.ChangeTerms(1, Terms with { DestructionMethodCode = "Smelting" }, Custodian, Now, Today)));
+        Assert.Equal(EvidenceDispositionRequest.TermsFixedCode, Refused(() => request.AddItems(1, [Guid.NewGuid()], Custodian, Now)));
+        Assert.Equal(EvidenceDispositionRequest.ItemCode, Refused(() => request.CarryOut(1, [first], at)));
+        Assert.Equal(EvidenceDispositionRequest.ItemCode, Refused(() => request.CarryOut(1, [], at)));
+
+        request.CarryOut(1, [Act(request, coat, Custodian2, at)], at);
+        Assert.Equal((EvidenceDispositionStatus.Completed, 2), (request.Status, request.Outcomes.Count));
+        AssertTakesNothing(request);
+        Assert.Equal(EvidenceDispositionRequest.ClosedCode, Refused(() => request.CarryOut(1, [first], at)));
+    }
+
+    [Theory]
+    [InlineData("take off")]
+    [InlineData("deny")]
+    [InlineData("cancel")]
+    public void A_request_in_part_carried_out_is_completed_however_the_rest_ends(string how)
+    {
+        var knife = Stored("EV-1");
+        var request = Open(knife.Id, _coat);
+        Decide(request, approve: true, Approver, NoSignOffs, knife.Id);
+        request.CarryOut(1, [Act(request, knife, Custodian, Now.AddHours(1))], Now.AddHours(1));
+        Assert.Equal(EvidenceDispositionStatus.Requested, request.Status);
+        switch (how)
+        {
+            case "take off": request.RemoveItems([_coat], Custodian, Now.AddHours(2)); break;
+            case "deny": Decide(request, approve: false, Approver, NoSignOffs, _coat); break;
+            default: request.Cancel("The coat is wanted after all.", Custodian, Now.AddHours(2)); break;
+        }
+        Assert.Equal(EvidenceDispositionStatus.Completed, request.Status);
+        Assert.Equal(EvidenceDispositionItemState.CarriedOut, request.Items.Single(i => i.EvidenceItemId == knife.Id).State);
+        Assert.Equal(how switch { "take off" => EvidenceDispositionItemState.Removed, "deny" => EvidenceDispositionItemState.Denied, _ => EvidenceDispositionItemState.Cancelled },
+            request.Items.Single(i => i.EvidenceItemId == _coat).State);
+        Assert.Equal(how == "cancel", request.CancelReason is not null);
+        AssertTakesNothing(request);
+    }
+
+    /// <summary>Who carries an item out, and who witnesses it (D15): not its approver, nor whoever recorded the prosecutor's sign-off; the requester may.</summary>
+    [Fact]
+    public void Whoever_let_an_item_go_neither_carries_it_out_nor_witnesses_it()
+    {
+        var request = Open(_knife);
+        SignAs(request, Detective, _knife);
+        ProsecutorSigns(request, _knife);
+        Decide(request, approve: true, Approver, Both, _knife);
+        foreach (var barred in new[] { Approver, Custodian2 })
+        {
+            Assert.Equal([EvidenceDispositionCodes.SeparationOfDuties], CarryOutProblems(request, _knife, barred, verdict: Both));
+            Assert.Equal([EvidenceDispositionCodes.SeparationOfDuties], CarryOutProblems(request, _knife, Custodian, witness: barred, verdict: Both));
+        }
+        foreach (var free in new[] { Custodian, Detective, Officer })
+            Assert.Empty(CarryOutProblems(request, _knife, free, witness: Witness, verdict: Both));
+
+        // Set aside, an approval and a prosecutor's sign-off still bar whoever gave or recorded them, though others count now.
+        request.SetAside(Row(request, _knife), Now.AddHours(1));
+        var later = Now.AddHours(2);
+        request.SignOffAsCaseOfficer(1, new Dictionary<Guid, bool> { [_knife] = false }, Detective, later);
+        request.RecordProsecutorSignOff(1, [_knife], Prosecutor with { SignedOn = Today }, Officer, later, DateOf);
+        request.Decide(1, true, new Dictionary<Guid, (EvidenceDispositionVerdict, EvidenceItemPeople)> { [_knife] = (Both, Nobody) }, null, Witness, later);
+        foreach (var barred in new[] { Approver, Custodian2, Officer, Witness })
+            Assert.Equal([EvidenceDispositionCodes.SeparationOfDuties], CarryOutProblems(request, _knife, barred, verdict: Both, at: later.AddHours(1)));
+        Assert.Empty(CarryOutProblems(request, _knife, Custodian, verdict: Both, at: later.AddHours(1)));
+    }
+
+    [Fact]
+    public void An_item_is_carried_out_only_while_its_approval_and_every_sign_off_still_count_and_nothing_stands_in_its_way()
+    {
+        var request = Open();
+        Assert.Equal([EvidenceDispositionRequest.NotApprovedCode], CarryOutProblems(request, _knife, Custodian));
+        Assert.Equal([EvidenceDispositionCodes.SignOffRequired, EvidenceDispositionRequest.NotApprovedCode], CarryOutProblems(request, _knife, Custodian, verdict: Both));
+
+        Decide(request, approve: true, Approver, NoSignOffs, _knife, _coat);
+        Assert.Empty(CarryOutProblems(request, _knife, Custodian));
+        // The rules ask for more since, a hold was placed, or the approver has handled the item: each stops it on its own.
+        Assert.Equal([EvidenceDispositionCodes.SignOffRequired], CarryOutProblems(request, _knife, Custodian, verdict: Both));
+        var held = new EvidenceDispositionVerdict([new EvidenceDispositionProblem(EvidenceDispositionCodes.OnHold, "The item is on hold.")], new HashSet<EvidenceSignOffKind>());
+        Assert.Equal([EvidenceDispositionCodes.OnHold], CarryOutProblems(request, _knife, Custodian, verdict: held));
+        var handled = Nobody with { HandledBy = new HashSet<Guid> { Approver.UserId } };
+        Assert.Equal([EvidenceDispositionRequest.NotApprovedCode], CarryOutProblems(request, _knife, Custodian, people: handled));
+        request.SetAside(Row(request, _knife), Now.AddMinutes(5));
+        Assert.Equal([EvidenceDispositionRequest.NotApprovedCode], CarryOutProblems(request, _knife, Custodian));
+        Assert.Empty(CarryOutProblems(request, _coat, Custodian));
+
+        // An act is not dated before it was approved; within the approval's own millisecond it is not said to be.
+        Assert.Equal([EvidenceDispositionRequest.BeforeApprovalCode], CarryOutProblems(request, _coat, Custodian, at: Now.AddMinutes(-1)));
+        Assert.Empty(CarryOutProblems(request, _coat, Custodian, at: Now));
+    }
+
+    [Fact]
+    public void An_act_that_may_not_be_carried_out_changes_nothing()
+    {
+        var knife = Stored("EV-1");
+        var request = Open(knife.Id, _coat);
+        Assert.Equal(EvidenceDispositionRequest.NotApprovedCode, Refused(() => request.CarryOut(1, [Act(request, knife, Custodian, Now)], Now)));
+        Decide(request, approve: true, Approver, NoSignOffs, knife.Id);
+        Assert.Equal(EvidenceDispositionCodes.TermsChanged, Refused(() => request.CarryOut(2, [Act(request, Stored("EV-3"), Custodian, Now)], Now)));
+        Assert.Equal(EvidenceDispositionRequest.ItemCode, Refused(() => request.CarryOut(1, [Act(request, Stored("EV-3"), Custodian, Now)], Now)));
+        // An event that carries out another request, or another kind of act, is no outcome of this one.
+        var other = Open(_coat);
+        Assert.Throws<ArgumentException>(() => request.CarryOut(1, [Act(other, Stored("EV-4"), Custodian, Now)], Now));
+        Assert.Empty(request.Outcomes);
+        Assert.Equal(2, request.OpenItemIds.Count);
+    }
+
+    [Fact]
+    public void A_witnessed_destruction_leaves_the_item_on_the_request_until_the_witness_confirms_it()
+    {
+        var knife = Stored("EV-1");
+        var request = Open(knife.Id);
+        Decide(request, approve: true, Approver, NoSignOffs, knife.Id);
+        var at = Now.AddHours(1);
+        var destroyed = Act(request, knife, Custodian, at, Witness);
+        request.CarryOut(1, [destroyed], at);
+        Assert.Equal((EvidenceDispositionStatus.Approved, 0, EvidenceDispositionChanges.WitnessAwaited), (request.Status, request.Outcomes.Count, Last(request).Change));
+        Assert.Equal([knife.Id], request.OpenItemIds);
+
+        var confirmed = knife.ConfirmWitness(destroyed.Act, new EvidenceAct(Witness, at.AddDays(1)));
+        // The approver lifted a hold on it in the days between, so their approval no longer counts.
+        var lifted = Nobody with { ReleasedBy = new HashSet<Guid> { Approver.UserId } };
+        Assert.Equal(EvidenceDispositionRequest.NotApprovedCode,
+            Refused(() => request.CarryOut(null, [destroyed with { WitnessConfirmed = confirmed, People = lifted }], at.AddDays(1))));
+        // Another act is not the witness's confirmation of this one.
+        Assert.Throws<ArgumentException>(() => request.CarryOut(null, [destroyed with { WitnessConfirmed = destroyed.Act }], at.AddDays(1)));
+
+        request.CarryOut(null, [destroyed with { WitnessConfirmed = confirmed }], at.AddDays(1));
+        var outcome = Assert.Single(request.Outcomes);
+        Assert.Equal((destroyed.Act.Id, at, (Guid?)Witness.UserId, "Officer Wade", (DateTime?)at.AddDays(1), at.AddDays(1)),
+            (outcome.EvidenceCustodyEventId, outcome.CarriedOutAtUtc, outcome.WitnessUserId, outcome.WitnessName, outcome.WitnessConfirmedAtUtc, outcome.RecordedAtUtc));
+        Assert.Equal((EvidenceDispositionStatus.Completed, EvidenceDispositionChanges.CarriedOut), (request.Status, Last(request).Change));
     }
 
     // ---- Closed ----

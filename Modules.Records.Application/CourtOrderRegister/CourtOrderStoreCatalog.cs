@@ -429,6 +429,8 @@ public static class CourtOrderStoreCatalog
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceDispositionDecisions", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Note")
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
+        Row("EvidenceDispositionOutcomes", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
+            .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems").GoesWith("EvidenceCustodyEventId", "EvidenceCustodyEvents"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         Row("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason")

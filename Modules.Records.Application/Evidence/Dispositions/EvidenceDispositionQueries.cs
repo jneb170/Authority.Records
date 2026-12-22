@@ -118,7 +118,10 @@ public sealed record EvidenceDispositionTermsDto(
 /// <summary>An item on a disposition request.</summary>
 /// <param name="State">Where it stands on the request: open, or how it left it.</param>
 /// <param name="SignOffsNeeded">The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request.</param>
-/// <param name="Blockers">The codes of the rules an approval would be refused by now, the sign-offs aside. None once it has left the request.</param>
+/// <param name="Blockers">
+/// The codes of the rules an approval, or carrying it out, would be refused by now, the sign-offs aside; for a destruction that waits for its
+/// witness, their confirmation. None once it has left the request.
+/// </param>
 /// <param name="IsCaseOfficer">The caller is its case officer, who signs it off (not said of an item that has left the request).</param>
 /// <param name="CallerMaySignAsCaseOfficer">
 /// It still needs the case officer's sign-off, and the caller may give it: as its case officer, or as a supervisor in place of one who left.
@@ -127,6 +130,11 @@ public sealed record EvidenceDispositionTermsDto(
 /// The caller may approve or deny it: it has no approval that counts, and they see all of the request, hold the permission and had no part in
 /// the item.
 /// </param>
+/// <param name="CallerMayCarryOut">
+/// The caller may carry it out now: it is approved and nothing stands in its way, and they see all of the request, hold <c>evidence.custody</c>,
+/// and neither approved the item nor recorded the prosecutor's sign-off on it.
+/// </param>
+/// <param name="Outcome">What was carried out, or the destruction that waits for its witness.</param>
 /// <param name="EarlierDenials">The denials of the item on other requests, newest first.</param>
 public sealed record EvidenceDispositionItemDto(
     Guid ItemId,
@@ -143,9 +151,24 @@ public sealed record EvidenceDispositionItemDto(
     bool IsCaseOfficer,
     bool CallerMaySignAsCaseOfficer,
     bool CallerMayDecide,
+    bool CallerMayCarryOut,
+    EvidenceDispositionOutcomeDto? Outcome,
     IReadOnlyList<EvidenceDispositionSignOffDto> SignOffs,
     IReadOnlyList<EvidenceDispositionDecisionDto> Decisions,
     IReadOnlyList<EvidenceDispositionDecisionDto> EarlierDenials);
+
+/// <summary>How an item was carried out: who did it, when, on which version of the terms, and by which event of its chain.</summary>
+/// <param name="AwaitsWitness">It is a destruction whose witness has not confirmed it, so the item is not disposed of yet.</param>
+public sealed record EvidenceDispositionOutcomeDto(
+    Guid CustodyEventId,
+    int TermsVersion,
+    DateTime CarriedOutAtUtc,
+    Guid CarriedOutByUserId,
+    string CarriedOutByName,
+    Guid? WitnessUserId,
+    string? WitnessName,
+    DateTime? WitnessConfirmedAtUtc,
+    bool AwaitsWitness);
 
 /// <summary>A sign-off of an item.</summary>
 /// <param name="Stands">
@@ -208,7 +231,8 @@ public sealed class GetEvidenceDispositionHandler(
             return null;
         var disposition = access.Request;
         var approves = currentUser.HasPermission(Permissions.EvidenceApproveDisposition);
-        var worksOnThem = approves || currentUser.HasPermission(Permissions.EvidenceCustody);
+        var carriesOut = currentUser.HasPermission(Permissions.EvidenceCustody);
+        var worksOnThem = approves || carriesOut;
         var seesWords = worksOnThem || access.OwnCases.Count > 0;
         var seesOrders = db.Access.CanReadCourtOrders;
 
@@ -222,7 +246,12 @@ public sealed class GetEvidenceDispositionHandler(
         var denials = await EarlierDenialsAsync(agencyId, disposition.Id, shown.Select(i => i.Id).ToList(),
             itemId => worksOnThem || access.OwnCases.ContainsKey(itemId), cancellationToken);
 
-        var verdicts = shown.Where(i => open.Contains(i.Id)).ToDictionary(i => i.Id, i => checks.Verdict(i.Id, disposition.Kind, terms));
+        var verdicts = shown.Where(i => open.Contains(i.Id)).ToDictionary(i => i.Id, i => access.AwaitingWitness.Contains(i.Id)
+            ? checks.VerdictAtConfirmation(i.Id, disposition.Kind, terms)
+            : checks.Verdict(i.Id, disposition.Kind, terms));
+        var outcomes = await OutcomesAsync(disposition, shown.Where(i => access.AwaitingWitness.Contains(i.Id)).Select(i => i.PendingWitnessEventId!.Value).ToList(),
+            cancellationToken);
+        var now = DateTime.UtcNow;
         var missing = verdicts.ToDictionary(v => v.Key, v => disposition.MissingSignOffs(v.Key, v.Value));
         bool NeedsCaseOfficer(EvidenceItem item) => missing.TryGetValue(item.Id, out var kinds) && kinds.Contains(EvidenceSignOffKind.CaseOfficer);
         var standsInFor = await new EvidenceCaseOfficerStandIn(db, currentUser, directory, agencyId)
@@ -231,6 +260,7 @@ public sealed class GetEvidenceDispositionHandler(
         EvidenceDispositionItemDto Item(EvidenceDispositionItem row, EvidenceItem item)
         {
             var isOpen = row.State == EvidenceDispositionItemState.Open;
+            var awaitsWitness = access.AwaitingWitness.Contains(item.Id);
             var verdict = verdicts.GetValueOrDefault(item.Id);
             return new EvidenceDispositionItemDto(
                 item.Id, item.TagNumber, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
@@ -238,7 +268,11 @@ public sealed class GetEvidenceDispositionHandler(
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code]).Distinct().ToList(),
                 isOpen && access.OwnCases.ContainsKey(item.Id),
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
-                isOpen && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id]) && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
+                isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
+                    && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
+                isOpen && !awaitsWitness && carriesOut && !access.PartUnseen && unavailable is null
+                    && disposition.CarryOutProblems(item.Id, me, null, now, verdict!, checks.People[item.Id]).Count == 0,
+                outcomes.GetValueOrDefault(item.Id),
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(
                     s.Kind, s.TermsVersion, disposition.Stands(s), s.ForOfficerWhoLeft,
                     seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null,
@@ -263,6 +297,21 @@ public sealed class GetEvidenceDispositionHandler(
                 ? EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness))
                 : null,
             shown.OrderBy(i => i.TagNumber, StringComparer.Ordinal).Select(i => Item(last[i.Id], i)).ToList());
+    }
+
+    /// <summary>What was carried out of each item, by the item's id, with the destructions (<paramref name="awaiting"/>) that wait for their witness.</summary>
+    private async Task<Dictionary<Guid, EvidenceDispositionOutcomeDto>> OutcomesAsync(
+        EvidenceDispositionRequest disposition, List<Guid> awaiting, CancellationToken cancellationToken)
+    {
+        var recorded = awaiting.Count == 0
+            ? []
+            : await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.AgencyId == disposition.AgencyId && awaiting.Contains(e.Id)).ToListAsync(cancellationToken);
+        return disposition.Outcomes
+            .Select(o => (o.EvidenceItemId, new EvidenceDispositionOutcomeDto(o.EvidenceCustodyEventId, o.TermsVersion, o.CarriedOutAtUtc,
+                o.CarriedOutByUserId, o.CarriedOutByName, o.WitnessUserId, o.WitnessName, o.WitnessConfirmedAtUtc, AwaitsWitness: false)))
+            .Concat(recorded.Select(e => (e.EvidenceItemId, new EvidenceDispositionOutcomeDto(e.Id, disposition.TermsVersion, e.OccurredAtUtc,
+                e.RecordedByUserId, e.RecordedByName, e.WitnessUserId, e.WitnessName, null, AwaitsWitness: true))))
+            .ToDictionary(o => o.EvidenceItemId, o => o.Item2);
     }
 
     /// <summary>

@@ -32,7 +32,7 @@ namespace Modules.Records.UI.Api;
 /// and "my evidence" reads. An item the caller may not see is not found (404), and in a batch refused as one that does not exist;
 /// what the caller sees is <c>evidence.read</c>'s scope and, for an item from a restricted report, custody or the report (PR 3c,
 /// D24). Two acts on one item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
-/// they reach the API first here. Later parts of 1.11 add holds and dispositions.</para>
+/// they reach the API first here.</para>
 /// <para>The counts (PR 6, D19): open an inventory (<c>evidence.custody</c>) or an audit (<c>evidence.audit</c>) of a location and
 /// those beneath it, record scans, complete or cancel it, and read it with its discrepancies. A count the caller may not read is not
 /// found (404); one they may read and not run is a 403; a second open count of the same locations is a 409.</para>
@@ -246,6 +246,7 @@ public static class EvidenceApiEndpoints
             + "may read it and it covers every item), and orderDirectsDisposition says that it directs the destruction or return itself, which neither the agency's days nor the law's then delay. ";
         const string refused = "All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state, "
             + "evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. ";
+        const string awaits = "422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. ";
         const string version = "termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.";
 
         dispositions.MapGet("/", ([AsParameters] EvidenceDispositionListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
@@ -256,9 +257,10 @@ public static class EvidenceApiEndpoints
         dispositions.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceDispositionQuery(id), ct) is { } disposition ? Results.Ok(disposition) : ApiProblems.NotFound("evidence disposition"))
             .Produces<EvidenceDispositionDto>()
-            .WithSummary("One request to dispose of evidence: its terms, its items, what each still needs, and its sign-offs and decisions")
+            .WithSummary("One request to dispose of evidence: its terms, its items, what each still needs, its sign-offs and decisions, and what was carried out")
             .WithDescription("Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on "
-                + "the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), and callerMayDecide that you may approve or deny it. "
+                + "the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. "
+                + "outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. "
                 + "stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class or custody reason, or that it was found after it was missing. It is then given again. "
                 + "partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and "
                 + "prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.");
@@ -276,11 +278,11 @@ public static class EvidenceApiEndpoints
                 sender.Send(new ChangeDispositionRequestCommand(id, body.TermsVersion, Terms(body.Terms), body.AddItemIds, body.AddTags), ct))
             .WithSummary("Change what a request asks for, and add items to it")
             .WithDescription("Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off "
-                + "and approval aside. Items are added only while nobody has signed off or decided. " + terms + refused + version);
+                + "and approval aside. Items are added only while nobody has signed off or decided. Once part of the request was carried out nothing is changed or added (422 evidence.disposition.terms-fixed). " + awaits + terms + refused + version);
         dispositions.MapPost("/{id:guid}/items/remove", (Guid id, RemoveEvidenceDispositionItemsRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new RemoveDispositionItemsCommand(id, body.ItemIds ?? []), ct))
             .WithSummary("Take items off a request, at any step")
-            .WithDescription("Needs evidence.custody and sight of the items named, not of all of the request. The last item is not taken off: cancel the request instead. What was signed and decided about an item stays on file.");
+            .WithDescription("Needs evidence.custody and sight of the items named, not of all of the request. The last item is not taken off a request nothing of which was carried out: cancel it instead. What was signed and decided about an item stays on file. " + awaits);
         dispositions.MapPost("/{id:guid}/sign-offs", (Guid id, SignOffEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 Required(body.Kind, "kind") == EvidenceSignOffKind.CaseOfficer
                     ? sender.Send(new SignOffAsCaseOfficerCommand(id, body.TermsVersion, body.ItemIds ?? []), ct)
@@ -296,11 +298,21 @@ public static class EvidenceApiEndpoints
             .WithSummary("Approve or deny items of a request")
             .WithDescription("Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of "
                 + "(422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off; a denial needs a note and takes the item off the "
-                + "request. " + refused + version);
+                + "request. " + awaits + refused + version);
+        dispositions.MapPost("/{id:guid}/carry-out", (Guid id, CarryOutEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new CarryOutEvidenceDispositionCommand(id, body.TermsVersion, body.ItemIds ?? [], body.WitnessUserId, body.Receipt?.ToReceipt(),
+                    body.OccurredAt?.UtcDateTime, body.Reason), ct))
+            .WithSummary("Carry out approved items of a request: their custody ends, or a Retain keeps them until its day")
+            .WithDescription($"Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to {CarryOutEvidenceDispositionCommand.MaxItems} items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out "
+                + "nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer "
+                + "counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through "
+                + "/evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose "
+                + "terms give it). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). "
+                + "The request is Completed once nothing is left on it. " + refused + version);
         dispositions.MapPost("/{id:guid}/cancel", (Guid id, CancelEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new CancelEvidenceDispositionCommand(id, body.Reason ?? ""), ct))
             .WithSummary("Cancel a request, with the reason")
-            .WithDescription("Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again.");
+            .WithDescription("Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again. One in part carried out is then Completed: what was carried out stays so. " + awaits);
 
         static EvidenceDispositionTerms Terms(EvidenceDispositionTermsRequest? body) => (body ?? new EvidenceDispositionTermsRequest(null)).ToTerms();
     }
@@ -458,21 +470,22 @@ public static class EvidenceApiEndpoints
                 + "class needs one), Moved (locationId), CheckedOut (userId, or party with partyCode, personName and personNumber; purposeCode, "
                 + "dueOn, externalReference for a party), HandedOver (userId, or a party with dueOn), Withdrawn, ReturnedFromParty, CheckedIn "
                 + "(locationId, sealIntact), CheckoutExtended (dueOn), Recounted and Resealed (one item, values, witnessUserId), ReportedMissing "
-                + "(reason), MissingConfirmed, Found (locationId). A field the act does not take is a 400. Accepting, rejecting, moving, "
+                + "(reason), MissingConfirmed, Found (locationId; also an item written off, unless it was taken in again since or its report no longer lists it). A disposition is carried out on its request (/evidence-dispositions). A field the act does not take is a 400. Accepting, rejecting, moving, "
                 + "checking out and in, extending, recounting, resealing, reporting missing and found need evidence.custody; resubmitting, "
                 + "handing over, withdrawing and returning from a party evidence.intake; confirming an item missing "
                 + "evidence.approve-disposition. Any item refused refuses the batch: 422 evidence.batch.refused with refusals, each the item's "
                 + "tag (or the id sent, for an item not found), the rule's code and message. Two acts on one item at once: 409.");
         items.MapPost("/confirmations", (ConfirmEvidenceActRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new ConfirmEvidenceActCommand(body.ItemId, body.EventId, body.OccurredAt?.UtcDateTime, body.Reason), ct))
-            .WithSummary("Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount or reseal")
+            .WithSummary("Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount, reseal or destruction")
             .WithDescription("eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId. A submission "
-                + "handed to you as its custodian is not received here: accept or reject it through /evidence/custody-events.");
+                + "handed to you as its custodian is not received here: accept or reject it through /evidence/custody-events. A destruction is checked again as you confirm it "
+                + "(422 with the rule's code, as POST /evidence-dispositions/{id}/carry-out gives them), and ends the item's custody.");
         items.MapPost("/{id:guid}/custody-events/{eventId:guid}/correction", (Guid id, Guid eventId, CorrectCustodyEventRequest body,
                 ISender sender, CancellationToken ct) =>
                 sender.Send(new CorrectCustodyEventCommand(id, eventId, body.Reason ?? "", body.From, body.To, body.OccurredAt?.UtcDateTime), ct))
             .WithSummary("Set an earlier event of the item aside, with the reason, and where the item really came from and went to")
-            .WithDescription("from and to each name one of locationId, userId or party. Refused for a disposal, an acceptance's values, what a "
+            .WithDescription("from and to each name one of locationId, userId or party. Refused for a disposal that took effect, an acceptance's values, what a "
                 + "second person confirmed, a receipt or withdrawal, another person's hand-off, an event already corrected, and unless the "
                 + "chain still holds with the correction in place.");
         items.MapPost("/{id:guid}/reclassification", (Guid id, RequestReclassificationRequest body, ISender sender, CancellationToken ct) =>

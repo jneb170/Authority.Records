@@ -64,17 +64,20 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_keys.Ring);
-        services.AddSingleton<IUserDirectory>(new Directory(_directory)); // an act can name another person
-        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead));
+        services.AddSingleton<IUserDirectory>(new Directory(_directory, _roles)); // an act can name another person
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead, _atSave));
     }
 
     /// <summary>The agency's users as its directory lists them, and whether each is still active; none unless a test puts one here.</summary>
     private readonly Dictionary<Guid, bool> _directory = [];
 
-    private sealed class Directory(Dictionary<Guid, bool> users) : IUserDirectory
+    /// <summary>Their roles there, for whoever an act names; none for anyone else.</summary>
+    private readonly Dictionary<Guid, string> _roles = [];
+
+    private sealed class Directory(Dictionary<Guid, bool> users, Dictionary<Guid, string> roles) : IUserDirectory
     {
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AgencyUserDto>>(users.Select(u => new AgencyUserDto(u.Key, "Someone", null, u.Value, [])).ToList());
+            Task.FromResult<IReadOnlyList<AgencyUserDto>>(users.Select(u => new AgencyUserDto(u.Key, "Someone", null, u.Value, roles.TryGetValue(u.Key, out var role) ? [role] : [])).ToList());
 
         public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }

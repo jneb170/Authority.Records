@@ -158,7 +158,7 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
     };
 }
 
-/// <summary>Where an item stands on a request. Stored by name; PR 5a's second part adds the item carried out.</summary>
+/// <summary>Where an item stands on a request. Stored by name.</summary>
 public enum EvidenceDispositionItemState
 {
     /// <summary>Waiting for its sign-offs, its decision or its carrying out: an item is so on one request at most.</summary>
@@ -172,11 +172,14 @@ public enum EvidenceDispositionItemState
 
     /// <summary>The request was cancelled while it was open.</summary>
     Cancelled = 3,
+
+    /// <summary>What was asked for was done (<see cref="EvidenceDispositionOutcome"/>).</summary>
+    CarriedOut = 4,
 }
 
 /// <summary>
-/// An item on a request (roadmap 1.11, D14). Never deleted: it ends once, by being removed, denied or cancelled, and is kept with who ended
-/// it. An item open on one request is not taken by another (a filtered unique index).
+/// An item on a request (roadmap 1.11, D14). Never deleted: it ends once, by being carried out, removed, denied or cancelled, and is kept with
+/// who ended it. An item open on one request is not taken by another (a filtered unique index).
 /// </summary>
 public sealed class EvidenceDispositionItem : IMultiTenant, IAgencyOwned
 {
@@ -325,3 +328,62 @@ public sealed class EvidenceDispositionDecision : IMultiTenant, IAgencyOwned
         DecidedByName = by.Name,
     };
 }
+
+/// <summary>
+/// What became of one item of a request (roadmap 1.11, D14 and D15): who carried out what was approved, by which event of its chain, and for a
+/// destruction with a witness when they confirmed it. Made once the disposition has taken effect, inserted once and never changed (D6).
+/// </summary>
+public sealed class EvidenceDispositionOutcome : IMultiTenant, IAgencyOwned
+{
+    public Guid Id { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+    public Guid EvidenceDispositionRequestId { get; private set; }
+    public Guid EvidenceItemId { get; private set; }
+
+    /// <summary>The version of the terms that was approved and carried out.</summary>
+    public int TermsVersion { get; private set; }
+
+    /// <summary>The event of the item's chain that carries it out.</summary>
+    public Guid EvidenceCustodyEventId { get; private set; }
+
+    /// <summary>When it was done, as that event says.</summary>
+    public DateTime CarriedOutAtUtc { get; private set; }
+    public Guid CarriedOutByUserId { get; private set; }
+    public string CarriedOutByName { get; private set; } = string.Empty;
+
+    /// <summary>The second person at a destruction, and when they confirmed it in their own session.</summary>
+    public Guid? WitnessUserId { get; private set; }
+    public string? WitnessName { get; private set; }
+    public DateTime? WitnessConfirmedAtUtc { get; private set; }
+
+    public DateTime RecordedAtUtc { get; private set; }
+
+    private EvidenceDispositionOutcome() { } // EF Core materialization
+
+    internal static EvidenceDispositionOutcome Create(EvidenceDispositionRequest request, EvidenceCustodyEvent act,
+        EvidenceCustodyEvent? witnessConfirmed, DateTime nowUtc) => new()
+    {
+        Id = Guid.NewGuid(),
+        JurisdictionId = request.JurisdictionId,
+        AgencyId = request.AgencyId,
+        EvidenceDispositionRequestId = request.Id,
+        EvidenceItemId = act.EvidenceItemId,
+        TermsVersion = request.TermsVersion,
+        EvidenceCustodyEventId = act.Id,
+        CarriedOutAtUtc = act.OccurredAtUtc,
+        CarriedOutByUserId = act.RecordedByUserId,
+        CarriedOutByName = act.RecordedByName,
+        WitnessUserId = act.WitnessUserId,
+        WitnessName = act.WitnessName,
+        WitnessConfirmedAtUtc = witnessConfirmed?.OccurredAtUtc,
+        RecordedAtUtc = nowUtc,
+    };
+}
+
+/// <summary>One item's act on a request (<see cref="EvidenceDispositionRequest.CarryOut"/>), with what the rules say of the item now.</summary>
+/// <param name="Act">The event that carries it out (<see cref="EvidenceItem.CarryOut"/>).</param>
+/// <param name="WitnessConfirmed">For a destruction with a witness, their confirmation; none yet when it is only recorded.</param>
+/// <param name="People">Who handled, signed off and freed the item, on any request.</param>
+public sealed record EvidenceCarriedOut(
+    EvidenceCustodyEvent Act, EvidenceCustodyEvent? WitnessConfirmed, EvidenceDispositionVerdict Verdict, EvidenceItemPeople People);

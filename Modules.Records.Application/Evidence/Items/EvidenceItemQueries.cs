@@ -200,7 +200,8 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
             item.Quantity, item.PackagingCode, item.SealNumber, item.CurrencyAmount, item.GrossWeight, item.WeightUnit, item.Notes,
             item.SubmittedByUserId, item.SubmittedByName, item.SubmittedByNumber, item.SubmittedAtUtc,
             item.IntakeWitnessUserId, item.IntakeWitnessConfirmedAtUtc,
-            item.Status, item.LocationId, item.LocationPath, item.HolderUserId, item.HolderUserName, item.HolderUserNumber,
+            item.Status, item.DisposedKind, item.ReviewOn,
+            item.LocationId, item.LocationPath, item.HolderUserId, item.HolderUserName, item.HolderUserNumber,
             item.HolderPartyCode, item.HolderPartyPersonName, item.HolderPartyPersonNumber,
             item.PendingReceiverUserId, item.PendingHandOffEventId, item.DueOn,
             item.PendingWitnessUserId, item.PendingWitnessEventId, item.PendingMissingEventId, item.PendingReclassificationEventId,
@@ -232,7 +233,8 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             EvidenceValuesDto.Of(e.OldPackage), EvidenceValuesDto.Of(e.NewPackage),
             EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
             e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
-            correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason)).ToList());
+            correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason,
+            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode)).ToList());
     }
 }
 

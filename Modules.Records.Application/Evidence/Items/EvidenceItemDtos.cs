@@ -55,6 +55,11 @@ public sealed record EvidenceIntakeCopyDto(
 /// submitted it (D5) and where it is now (D25), with what waits on it. The report it came from is named only to a reader who may
 /// see that report (its kind, scope and restrictions); the item is named as the view's subject, and the report too when shown.
 /// </summary>
+/// <param name="DisposedKind">
+/// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness
+/// (<paramref name="PendingWitnessEventId"/>).
+/// </param>
+/// <param name="ReviewOn">Of an item kept by a disposition: the day to look at it again.</param>
 /// <param name="Version">The item's version: send it back to change the notes.</param>
 public sealed record EvidenceItemDto(
     Guid Id,
@@ -83,6 +88,8 @@ public sealed record EvidenceItemDto(
     Guid? IntakeWitnessUserId,
     DateTime? IntakeWitnessConfirmedAtUtc,
     EvidenceStatus Status,
+    string? DisposedKind,
+    DateOnly? ReviewOn,
     Guid? LocationId,
     string? LocationPath,
     Guid? HolderUserId,
@@ -115,6 +122,8 @@ public sealed record EvidenceItemDto(
 /// they were (owner, 9 December 2026), and what the act carried. An event set aside by a later correction names it
 /// (<paramref name="CorrectedByEventId"/>).
 /// </summary>
+/// <param name="DispositionRequestId">The disposition request the event carries out.</param>
+/// <param name="ReviewOn">The day a kept item is looked at again.</param>
 public sealed record EvidenceCustodyEventDto(
     Guid Id,
     int Sequence,
@@ -141,7 +150,10 @@ public sealed record EvidenceCustodyEventDto(
     Guid? RefersToEventId,
     Guid? CorrectsEventId,
     Guid? CorrectedByEventId,
-    string? Reason);
+    string? Reason,
+    Guid? DispositionRequestId,
+    DateOnly? ReviewOn,
+    string? DestructionMethodCode);
 
 /// <summary>Where an item came from or went to: a location with its path as it was, an agency user, or an outside party; one of them.</summary>
 public sealed record EvidenceEndpointDto(
