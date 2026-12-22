@@ -270,10 +270,12 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task ForgetReviewsAsync(CancellationToken cancellationToken)
     {
+        var reviews = _tables["CourtOrderTextReviews"];
         foreach (var table in _taken.Tables.Where(t => CourtOrderStoreCatalog.Find(t) is { FreeText.Length: > 0 }).ToList())
         {
             var ids = _taken.Ids(table);
-            await db.CourtOrderTextReviews.Where(r => r.Store == table && ids.Contains(r.RowId)).ExecuteDeleteAsync(cancellationToken);
+            var answered = await db.CourtOrderTextReviews.AsNoTracking().Where(r => r.Store == table && ids.Contains(r.RowId)).Select(r => r.Id).ToListAsync(cancellationToken);
+            await _tables.DeleteAsync(reviews, reviews.KeyColumns[0], answered, cancellationToken);
         }
     }
 
