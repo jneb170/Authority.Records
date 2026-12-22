@@ -4,6 +4,7 @@
 
 - [The stack in one screen](#the-stack-in-one-screen)
 - [Deploy](#deploy)
+  - [Tell users before a release](#tell-users-before-a-release)
 - [Verify a deploy](#verify-a-deploy)
 - [Roll back](#roll-back)
 - [Migrations](#migrations)
@@ -87,6 +88,37 @@ Things to know before merging:
 - **Every deploy restarts the app** and drops every Blazor Server circuit. Users see the
   reconnect overlay and lose unsaved form state. For an agency, deploy at the quietest
   hour and announce it.
+
+### Tell users before a release
+
+A deploy restarts the app: open pages reconnect and unsaved typing is lost. For an installation agencies rely on, say so
+first (roadmap 1.6, D32; CJIS CM-3). The demo's nightly deploy does not need it.
+
+1. Signed in as Super, open **Installation notice** (`/app/installation-notice`) and write what will happen and when it
+   begins, in UTC. Every signed-in user of every agency sees it above each page until then, beside their agency's own
+   maintenance notice, the next time their page asks for it.
+2. Set it at least 24 hours ahead for an ordinary release. **Changing the message or the time starts that again**: users
+   count as told from the last change.
+3. Check it from the image that is serving, before the new one is deployed:
+
+   ```bash
+   docker compose exec -T app dotnet Modules.Records.UI.dll check-notice --time 2027-01-10T04:00:00Z --lead-hours 24
+   ```
+
+   | Exit code | Meaning |
+   |---|---|
+   | 0 | Covered: the notice is for that time, to the minute, and was set at least that long before it |
+   | 1 | The notice could not be read, so nothing was checked |
+   | 2 | The arguments are wrong: a UTC time with `Z` or an offset, and whole hours, are both needed |
+   | 3 | No notice is set |
+   | 4 | The notice is for another time |
+   | 5 | The notice is for that time but was set too late |
+
+   It reads one row of the accounts database, writes nothing, starts nothing else and prints one line. It does not look
+   at the clock: a window that has already gone by is still "covered", so deploy at the time you asked about. The release
+   workflow (roadmap 1.6 PR 9) runs it as its gate.
+
+Nothing takes the notice away when the release is done. It stops showing at its time by itself.
 
 ## Verify a deploy
 
