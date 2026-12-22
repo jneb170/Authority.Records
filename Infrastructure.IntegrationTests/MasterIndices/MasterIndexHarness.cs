@@ -320,7 +320,7 @@ public abstract class MasterIndexHarness : IDisposable
 
     protected async Task<Guid> CreateLocationAsync(string street = "Main St", string city = "Austin")
     {
-        var location = new Location(JurisdictionId, street, city, streetNumber: "100");
+        var location = new LocationFactory().Create(JurisdictionId, street, city, streetNumber: "100");
         await using var db = CreateDb();
         db.Locations.Add(location);
         await db.SaveChangesAsync();

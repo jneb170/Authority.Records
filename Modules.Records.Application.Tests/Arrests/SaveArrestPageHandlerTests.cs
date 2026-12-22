@@ -21,7 +21,7 @@ public sealed class SaveArrestPageHandlerTests
         var agencyId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         // An arrest type and a location the page's pickers would offer: the agency's, and the jurisdiction's.
-        var location = new Location(jurisdictionId, "Main St", "Springfield", "100");
+        var location = new LocationFactory().Create(jurisdictionId, "Main St", "Springfield", "100");
         var arrestType = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ArrestType, "OV", "On view", sortOrder: 1);
         var locationId = location.Id;
 
@@ -302,7 +302,7 @@ public sealed class SaveArrestPageHandlerTests
         var onView = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ArrestType, "OV", "On view", sortOrder: 1);
         var anotherAgencys = new PicklistItem(jurisdictionId, Guid.NewGuid(), PicklistTypes.ArrestType, "WA", "Warrant", sortOrder: 1);
         var notAnArrestType = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.Sex, "F", "Female", sortOrder: 1);
-        var anotherJurisdictionsLocation = new Location(Guid.NewGuid(), "Elm St", "Shelbyville", "5");
+        var anotherJurisdictionsLocation = new LocationFactory().Create(Guid.NewGuid(), "Elm St", "Shelbyville", "5");
         db.AddRange(name, arrest, onView, anotherAgencys, notAnArrestType, anotherJurisdictionsLocation);
         await db.SaveChangesAsync(CancellationToken.None);
 
