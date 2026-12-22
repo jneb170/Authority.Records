@@ -323,6 +323,12 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public DateTime? CarriedOutAtUtc { get; private set; }
     public Guid? CarriedOutByUserId { get; private set; }
 
+    /// <summary>
+    /// Since when the system waits to remove the order's records again: a restored backup brought the order back as it was before it
+    /// was carried out, and something stands in the way of a record (<see cref="AwaitRemovalAgain"/>). Null once it is finished.
+    /// </summary>
+    public DateTime? RemovalAwaitedSinceUtc { get; private set; }
+
     public DateTime? ClosedAtUtc { get; private set; }
     public Guid? ClosedByUserId { get; private set; }
 
@@ -355,9 +361,12 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     public bool IsOpen => CourtOrders.IsOpen(Status);
 
-    /// <summary>True while the order's details and scope can still change: nothing has been carried out.</summary>
+    /// <summary>
+    /// True while the order's details and scope can still change: it was never carried out, not even before a restored backup
+    /// (<see cref="IsFinishedBySystem"/>).
+    /// </summary>
     public bool IsBeforeCarryOut =>
-        CarriedOutAtUtc is null
+        CarriedOutAtUtc is null && !IsFinishedBySystem
         && Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
 
     private CourtOrder() { } // EF Core materialization: must not raise events.
@@ -682,6 +691,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (CarriedOutAtUtc is not null)
             throw new DomainException("court-order.status", "The order has already been carried out.");
+        EnsureNotFinishedBySystem();
         if (Status != CourtOrders.Confirmed)
             throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
         if (IsOnHold)
@@ -724,10 +734,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <summary>
     /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
-    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it.
+    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it. A hold does not
+    /// count: the journal says that the order was carried out, so one in the backup had been released by then.
     /// </summary>
     public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
-        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && !IsOnHold && removedLines.Count > 0
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && removedLines.Count > 0
         && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (l.Disposition == CourtOrders.Remove && removedLines.Contains(l.Id)))
         && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
 
@@ -751,6 +762,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             line.FoundRestricted();
         foreach (var line in _scopeLines.Where(l => removals.ContainsKey(l.Id)))
             line.DoneAgain(removals[line.Id], carriedOutAtUtc);
+        ClearHold();
+        ClearProposedClose();
         MarkContentChanged();
         if (_scopeLines.Any(l => removedLines.Contains(l.Id) && l.JournalEntryId is null))
         {
@@ -759,17 +772,44 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         }
         foreach (var line in _scopeLines.Where(l => !removedLines.Contains(l.Id)))
             line.Done(null, carriedOutAtUtc);
-        ClearProposedClose();
         CarriedOutAtUtc = carriedOutAtUtc;
+        RemovalAwaitedSinceUtc = null;
         Status = CourtOrders.CarriedOut;
         AddDomainEvent(Changed("carried out again after a restored backup"));
     }
 
     /// <summary>
-    /// A part of the order was removed again after a restore and the rest is still in the way (<see cref="CarryOutAgain"/>): what the
-    /// removed records said is kept with the order already.
+    /// The order was carried out before a restored backup brought its records back, and something stands in the way of removing one of
+    /// them, or all, again: from now on the order is the system's to finish (<see cref="IsFinishedBySystem"/>).
     /// </summary>
-    public bool IsPartlyCarriedOutAgain => CarriedOutAtUtc is null && _scopeLines.Any(l => l.JournalEntryId is not null);
+    /// <param name="removedLines">Every line the journal says went with the order.</param>
+    public void AwaitRemovalAgain(IReadOnlyCollection<Guid> removedLines, DateTime nowUtc)
+    {
+        if (!WasCarriedOutAs(removedLines) || RemovalAwaitedSinceUtc is not null)
+            throw new InvalidOperationException("The order is not as it was when it was carried out, or is waited for already.");
+        RemovalAwaitedSinceUtc = nowUtc;
+        ClearHold();
+        ClearProposedClose();
+        MarkContentChanged();
+        AddDomainEvent(Changed("left to the system after a restored backup"));
+    }
+
+    /// <summary>
+    /// The order was carried out once, and the system is removing its records again after a restore (<see cref="AwaitRemovalAgain"/>,
+    /// <see cref="CarryOutAgain"/>): nobody else changes or ends it. A change to its scope would lose which copies left, a close would say
+    /// that nothing was done and leave the records, and there is nothing left to hold.
+    /// </summary>
+    public bool IsFinishedBySystem =>
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && (RemovalAwaitedSinceUtc is not null || _scopeLines.Any(l => l.JournalEntryId is not null));
+
+    /// <summary>Refuses a step of a person's on an order that is the system's to finish (<see cref="IsFinishedBySystem"/>).</summary>
+    private void EnsureNotFinishedBySystem()
+    {
+        if (IsFinishedBySystem)
+            throw new DomainException("court-order.status",
+                "This order was carried out, and a restored backup brought its records back. The system removes them again and finishes the order "
+                + "by itself once nothing stands in the way. Until then the order cannot be changed, held, closed or carried out.");
+    }
 
     /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>
     public void FilesDeleted()
@@ -793,6 +833,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.status", "The order is closed.");
         if (CarriedOutAtUtc is not null)
             throw new DomainException("court-order.status", "The order has been carried out, so there is nothing left to hold.");
+        EnsureNotFinishedBySystem();
         if (IsOnHold)
             throw new DomainException("court-order.hold", "The order is already on hold.");
         if (!CourtOrders.HoldReasons.Contains(reason))
@@ -813,10 +854,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!IsOnHold)
             throw new DomainException("court-order.hold", "The order is not on hold.");
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("hold released"));
@@ -837,6 +875,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!CourtOrders.ClosingOutcomes.Contains(outcome))
             throw new DomainException("court-order.status", $"Use one of: {string.Join(", ", CourtOrders.ClosingOutcomes)}.");
+        EnsureNotFinishedBySystem();
         var text = Clean(note, CourtOrders.NoteMaxLength, "court-order.note");
         if (outcome == CourtOrders.Withdrawn)
         {
@@ -935,6 +974,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private void EnsureBeforeCarryOut()
     {
+        EnsureNotFinishedBySystem();
         if (!IsBeforeCarryOut)
             throw new DomainException("court-order.status", "The order can no longer be changed.");
     }
@@ -962,15 +1002,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
     {
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         ClosedAtUtc = nowUtc;
         ClosedByUserId = byUserId;
         ClosedNote = note;
         SetStatus(outcome);
+    }
+
+    private void ClearHold()
+    {
+        HoldReason = null;
+        HoldNote = null;
+        HeldAtUtc = null;
+        HeldByUserId = null;
     }
 
     private void ClearProposedClose()

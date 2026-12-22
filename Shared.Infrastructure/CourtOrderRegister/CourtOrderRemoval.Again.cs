@@ -55,6 +55,19 @@ internal sealed partial class CourtOrderRemoval
                 Refuse(row.Line, "Another record would go with it that did not when the order was carried out.");
     }
 
+    /// <summary>Those of <paramref name="lines"/> whose whole record is not there.</summary>
+    public async Task<HashSet<Guid>> GoneAsync(IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
+    {
+        var gone = new HashSet<Guid>();
+        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)))
+        {
+            var there = (await _tables.SelectAsync(_tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), [], cancellationToken))
+                .Select(row => CourtOrderTables.ToGuid(row[0])).ToHashSet();
+            gone.UnionWith(group.Where(l => !there.Contains(l.RecordId)).Select(l => l.Id));
+        }
+        return gone;
+    }
+
     /// <summary>Finds which of the files are in their stores: those of the rows, and those the journal names.</summary>
     public async Task<int> FindFilesAsync(CancellationToken cancellationToken)
     {

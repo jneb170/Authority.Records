@@ -373,7 +373,7 @@ public abstract class MasterIndexHarness : IDisposable
             () => SendAny(command),
             (ids, reason) => SendAny(reviewed(command, ids, reason)));
 
-    private async Task SendAny(IBaseRequest request)
+    protected async Task SendAny(IBaseRequest request)
     {
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ISender>().Send((object)request);
