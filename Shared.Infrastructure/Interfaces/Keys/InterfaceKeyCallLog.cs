@@ -11,7 +11,8 @@ namespace Shared.Infrastructure.Interfaces.Keys;
 /// <summary>
 /// The audit trail of the systems routes' door (roadmap 1G.0 PR 3, D28, D29; CJIS AU-2 c, AU-3): the keys that let calls in and
 /// the calls that were refused. A system signs on with every call, so rows are coalesced: an accepted key is one row for each
-/// address and hour, and refused calls are counted by address and minute (<see cref="InterfaceRefusedCalls"/>). A row is the
+/// address and hour, and refused calls are counted by address and minute (<see cref="InterfaceRefusedCalls"/>, where an IPv6
+/// address counts as its /64, which one machine can hold whole). A row is the
 /// agency's of the key it names; a call that named none of ours is no agency's. What a caller presented is never written.
 /// </summary>
 /// <remarks>
@@ -47,7 +48,7 @@ public sealed class InterfaceKeyCallLog(
             {
                 foreach (var (old, _) in _accepted.Where(a => a.Value.AtUtc + AcceptedWindow <= now).ToList())
                     _accepted.Remove(old);
-                held = new Accepted(now, new Lazy<Task>(() => WriteAsync(AcceptedRow(call, AddressText(address), now))));
+                held = new Accepted(now, new Lazy<Task>(() => WriteAsync(AcceptedRow(call, AddressText(address), from, now))));
                 _accepted[(call.KeyId, from)] = held;
             }
             accepted = held;
@@ -78,20 +79,21 @@ public sealed class InterfaceKeyCallLog(
     public async Task<TimeSpan?> RefusedAsync(InterfaceKeyRefusal refusal, IPAddress? address)
     {
         var (rows, retryAfter) = _refused.Count(address, refusal);
-        await WriteRefusedAsync(rows);
+        await WriteRefusedAsync(rows, AddressText(address));
         return retryAfter;
     }
 
     /// <summary>Writes the counts of the minutes that are over, or of every one as the host stops.</summary>
     public Task WriteCountsAsync(bool all = false) => WriteRefusedAsync(_refused.Take(all));
 
-    private async Task WriteRefusedAsync(IReadOnlyList<InterfaceRefusedCallsRow> rows)
+    /// <param name="address">The address in full of the call being refused now, the one a first row is about.</param>
+    private async Task WriteRefusedAsync(IReadOnlyList<InterfaceRefusedCallsRow> rows, string? address = null)
     {
         foreach (var row in rows)
         {
             try
             {
-                await WriteAsync(RefusedRow(row, clock.GetUtcNow().UtcDateTime));
+                await WriteAsync(RefusedRow(row, row.First ? address : row.Address, clock.GetUtcNow().UtcDateTime));
             }
             catch (Exception exception)
             {
@@ -100,7 +102,7 @@ public sealed class InterfaceKeyCallLog(
         }
     }
 
-    private static AuditAccessEntry AcceptedRow(InterfaceCall call, string? address, DateTime now) => new()
+    private static AuditAccessEntry AcceptedRow(InterfaceCall call, string? address, string from, DateTime now) => new()
     {
         Category = AuditCategories.Authentication,
         ActionType = AuthenticationActions.KeyAccepted,
@@ -112,11 +114,12 @@ public sealed class InterfaceKeyCallLog(
         AgencyId = call.AgencyId,
         Source = AuditSources.Interface,
         ClientAddress = address,
-        Message = $"An outside system called with key {call.KeyIdentifier}. Its other calls from this address in the next hour are not listed.",
+        Message = $"An outside system called with key {call.KeyIdentifier}. Its other calls from "
+            + $"{(from.Contains('/', StringComparison.Ordinal) ? $"the network {from}" : "this address")} in the next hour are not listed.",
         Payload = JsonSerializer.Serialize(new { call.ConnectionId, call.KeyId, call.KeyIdentifier, Mode = call.Mode.ToString() }),
     };
 
-    private static AuditAccessEntry RefusedRow(InterfaceRefusedCallsRow row, DateTime now)
+    private static AuditAccessEntry RefusedRow(InterfaceRefusedCallsRow row, string? address, DateTime now)
     {
         var why = string.Join("; ", row.Reasons.Select(InterfaceKeyRefusal.Words));
         var with = row.Key is null ? "" : $" with key {row.Key.Identifier}";
@@ -131,7 +134,7 @@ public sealed class InterfaceKeyCallLog(
             JurisdictionId = row.Key?.JurisdictionId,
             AgencyId = row.Key?.AgencyId,
             Source = AuditSources.Interface,
-            ClientAddress = row.Address,
+            ClientAddress = address,
             Message = row.First
                 ? $"An outside system's call{with} was refused: {why}."
                 : $"{row.Calls} more {(row.Calls == 1 ? "call" : "calls")}{with} refused from {(row.Address is null ? "many addresses" : "this address")} within a minute: {why}.",

@@ -32,7 +32,7 @@ public static class SystemsApi
     public const string DocumentName = "systems";
 
     /// <summary>The document's own segment is the group's, so the pattern can hold no other document.</summary>
-    private const string DocumentPattern = ApiRoutes.V1 + "/{documentName:regex(^systems$)}/openapi.json";
+    private const string DocumentPattern = ApiRoutes.V1 + @"/{documentName:regex(^systems\z)}/openapi.json";
 
     private const string BearerScheme = "key";
 
@@ -80,7 +80,8 @@ public static class SystemsApi
                 document.Info.Version = "v1";
                 document.Info.Description =
                     "For a system connected to an agency's records. Send the connection's key with every call, over HTTPS, as " +
-                    "'Authorization: Bearer <key>'. The agency makes, replaces and revokes the key. A key that is not valid answers " +
+                    "'Authorization: Bearer <key>'. Never call an http:// address and follow its redirect: the key would have crossed the " +
+                    "network readable, and must then be replaced. The agency makes, replaces and revokes the key. A key that is not valid answers " +
                     "401 'key-invalid', whatever the reason; too many calls in a minute 429 'rate-limited', with Retry-After. " +
                     "Errors are problem details with a 'code'.";
                 document.Components ??= new OpenApiComponents();

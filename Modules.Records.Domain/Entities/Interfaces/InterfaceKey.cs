@@ -258,10 +258,14 @@ public static class InterfaceKeyNetworks
         return network;
     }
 
-    /// <summary>False for an IPv4 short form, which reads as an address its writer may not mean ("10.1" is 10.0.0.1), and for a zone.</summary>
+    /// <summary>
+    /// False for a range with bits set past its prefix (parsing drops them, and would keep a wider range than its writer may
+    /// mean), an IPv4 short form, which reads as another address than it looks ("10.1" is 10.0.0.1), and an address with a zone.
+    /// </summary>
     private static bool IsWrittenInFull(string range, IPAddress address) =>
         address.AddressFamily == AddressFamily.InterNetworkV6
-            ? address.ScopeId == 0
+            // An IPv6 address has several spellings, so it is the address that is compared, its zone with it.
+            ? address.ScopeId == 0 && IPAddress.TryParse(range[..range.LastIndexOf('/')], out var written) && written.Equals(address)
             : range.StartsWith(address + "/", StringComparison.Ordinal);
 
     private static DomainException Refused(string text, string why) =>

@@ -18,7 +18,8 @@ public sealed record InterfaceRefusedCallsRow(
 /// </summary>
 /// <remarks>
 /// A minute begins with an address's first refused call. In it, each key the calls name (and "none of ours") gets a row at
-/// once and a count of what followed, so a flood is two rows a key and minute, not one a call. One client can hold a whole
+/// once and a count of what followed, so a flood is two rows a key and minute, not one a call. A key is one that exists, so its
+/// agency learns of every minute in which it was tried. One client can hold a whole
 /// IPv6 /64, so those are one address here. The memory is bounded: past <see cref="MostAddresses"/> addresses in one minute the
 /// rest are counted together.
 /// </remarks>
@@ -63,12 +64,11 @@ public sealed class InterfaceRefusedCalls(int refusedPerMinute, TimeProvider clo
                 _minutes[from] = minute = new Minute(now);
 
             minute.Calls++;
-            var past = minute.Calls > _limit;
-            // Past the limit no new key opens a row of its own: the call counts among those that named none of ours.
-            var key = past && !minute.ByKey.ContainsKey(refusal.Key?.KeyId ?? Guid.Empty) ? null : refusal.Key;
-            if (minute.Add(key, refusal.Reason, now))
-                rows.Add(new InterfaceRefusedCallsRow(key, NameOf(from), First: true, 1, [refusal.Reason], now));
-            return (rows, past ? minute.EndsUtc - now : null);
+            // Past the limit too: a caller cannot hide its use of an agency's key behind calls that name none. Nor can it flood
+            // the trail with keys, since only one that exists is named, and nobody can guess those.
+            if (minute.Add(refusal.Key, refusal.Reason, now))
+                rows.Add(new InterfaceRefusedCallsRow(refusal.Key, NameOf(from), First: true, 1, [refusal.Reason], now));
+            return (rows, minute.Calls > _limit ? minute.EndsUtc - now : null);
         }
     }
 

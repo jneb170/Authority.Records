@@ -230,6 +230,9 @@ public sealed class InterfaceKeyTests
     [Theory]
     [InlineData("the county's office")]
     [InlineData("203.0.113.9/24")] // Bits past the prefix: it is not the range meant.
+    [InlineData("2001:db8::1/32")]
+    [InlineData("2001:db8::5/12")] // Meant as /128: what is left of it is a far wider range.
+    [InlineData("::ffff:203.0.113.9/32")]
     [InlineData("203.0.113.0/33")]
     [InlineData("10.1/16")] // A short form, read as another address than its writer means.
     [InlineData("10.1")]

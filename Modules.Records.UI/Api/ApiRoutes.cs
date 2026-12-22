@@ -15,7 +15,7 @@ public static class ApiRoutes
     public const string DocumentName = "v1";
 
     /// <summary>The OpenAPI document, e.g. <c>/api/v1/openapi.json</c>.</summary>
-    public const string OpenApiDocumentPattern = Root + "/{documentName:regex(^v1$)}/openapi.json";
+    public const string OpenApiDocumentPattern = Root + @"/{documentName:regex(^v1\z)}/openapi.json";
 
     public const string OpenApiDocument = V1 + "/openapi.json";
 

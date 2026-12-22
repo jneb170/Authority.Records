@@ -163,8 +163,8 @@ public static class AuthenticationActions
     public const string PasswordChangeRequired = "PasswordChangeRequired";
 
     /// <summary>
-    /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address and hour: a system signs on
-    /// with every call it makes.
+    /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address (an IPv6 one
+    /// counts as its /64) and hour: a system signs on with every call it makes.
     /// </summary>
     public const string KeyAccepted = "KeyAccepted";
 

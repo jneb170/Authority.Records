@@ -127,16 +127,36 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         Assert.Equal(1, Audit.Door.Count(r => r.Message.StartsWith($"{Limits.RefusedPerMinute} more calls", StringComparison.Ordinal)));
     }
 
+    /// <summary>Neither somebody trying a stolen key nor a broken program beside a dispatch system keeps a key's use from its agency.</summary>
     [Fact]
-    public async Task A_flood_that_names_many_keys_opens_no_row_past_the_limit()
+    public async Task A_key_tried_behind_a_flood_of_other_calls_is_still_in_its_agencys_trail()
     {
-        for (var i = 0; i < 50; i++)
-            await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.Revoked, Named()), Dispatch);
+        for (var i = 0; i < Limits.RefusedPerMinute + 5; i++)
+            await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.NoKey), Dispatch);
+        var key = Named();
+        for (var i = 0; i < 40; i++)
+            Assert.NotNull(await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.Revoked, key), Dispatch));
         await Calls.WriteCountsAsync(all: true);
 
-        // A row for each key within the limit, one for the rest, and the rest's count.
-        Assert.Equal(Limits.RefusedPerMinute + 2, Audit.Door.Count);
-        Assert.Equal(50, Audit.Door.Sum(r => JsonDocument.Parse(r.Payload).RootElement.GetProperty("Calls").GetInt32()));
+        Assert.Equal(["An outside system's call with key 00000000000000bb was refused: the key is revoked.",
+                "39 more calls with key 00000000000000bb refused from this address within a minute: the key is revoked."],
+            Audit.Door.Where(r => r.AgencyId == AgencyA).Select(r => r.Message));
+        // The flood itself is two rows.
+        Assert.Equal(4, Audit.Door.Count);
+    }
+
+    [Fact]
+    public async Task An_ipv6_system_is_named_by_its_address_and_its_network_is_one()
+    {
+        var call = Call();
+        await Calls.AcceptedAsync(call, IPAddress.Parse("2001:db8:1:2::1"));
+        await Calls.AcceptedAsync(call, IPAddress.Parse("2001:db8:1:2::2"));
+        await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.NoKey), IPAddress.Parse("2001:db8:1:2::3"));
+        await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.NoKey), IPAddress.Parse("2001:db8:1:2::4"));
+        await Calls.WriteCountsAsync(all: true);
+
+        Assert.Equal(["2001:db8:1:2::1", "2001:db8:1:2::3", "2001:db8:1:2::/64"], Audit.Door.Select(r => r.ClientAddress));
+        Assert.EndsWith("Its other calls from the network 2001:db8:1:2::/64 in the next hour are not listed.", Audit.Door[0].Message);
     }
 
     [Fact]
