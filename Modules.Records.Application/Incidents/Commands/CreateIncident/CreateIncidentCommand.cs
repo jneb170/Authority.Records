@@ -18,9 +18,16 @@ namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 /// call number fills a <c>CFSNum</c> left blank, and when dispatch received it is when the report was made, unless
 /// <paramref name="ReportedOn"/> says. Nothing else of the call goes into the report: never its remarks or its caller (D11).
 /// </param>
-public sealed record CreateIncidentCommand(IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null)
+/// <param name="LocationId">The report's place in the location index, chosen by the user; it takes their permission to read locations.</param>
+public sealed record CreateIncidentCommand(IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null, Guid? LocationId = null)
     : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource
 {
+    /// <summary>
+    /// The suggestion the user is accepting (roadmap 1G.0, D15), of a report of <see cref="FromCallId"/>: accepted, and the report's
+    /// source kept, in the save that makes the report. Set by <c>AcceptSuggestionHandler</c> alone.
+    /// </summary>
+    internal Guid? AcceptsSuggestionId { get; init; }
+
     /// <summary>The incident is new, so a refused one names the call it was to be started from, as sent, or nothing.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds((AuditSubjects.CallForService, FromCallId));
 }
