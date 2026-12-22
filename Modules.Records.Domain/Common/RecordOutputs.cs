@@ -68,9 +68,17 @@ public static class RecordOutputs
     public const string EvidenceLocationLabels = "EvidenceLocationLabels";
     /// <summary>The receipt signed when evidence is handed over (roadmap 1.11, D7).</summary>
     public const string EvidenceReceipt = "EvidenceReceipt";
+    /// <summary>
+    /// The records a court order removes, printed for the court before they are deleted (roadmap 1.20 PR 4, D14). Its subject
+    /// is the order, never a record: the output log outlives both (D21).
+    /// </summary>
+    public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
 
     public static readonly IReadOnlyList<string> PrintTypes =
-        [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt];
+    [
+        IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
+        CourtOrderReturnPackage,
+    ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
     public static readonly IReadOnlyList<string> SeveralPrintTypes = [EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt];
@@ -152,6 +160,7 @@ public static class RecordOutputs
         EvidenceLabels => "Evidence labels",
         EvidenceLocationLabels => "Storage location labels",
         EvidenceReceipt => "Evidence hand-off receipt",
+        CourtOrderReturnPackage => "Court order return package",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",
