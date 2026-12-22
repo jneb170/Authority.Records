@@ -302,6 +302,10 @@ public static class CourtOrderStoreCatalog
         new("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features"),
         new("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis"),
         new("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts"),
+        // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
+        // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
+        new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
+        new("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),

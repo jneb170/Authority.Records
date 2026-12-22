@@ -177,6 +177,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceItem>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -358,6 +362,23 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private const string CustodySequenceIndex = "IX_EvidenceCustodyEvents_EvidenceItemId_Sequence";
+
+    /// <summary>
+    /// True for two changes to one evidence count saved at once (roadmap 1.11, D19): the second's line takes a sequence number the
+    /// first's has just taken. A conflict to read again and retry, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsInventorySequenceRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == InventorySequenceIndex,
+            Microsoft.Data.Sqlite.SqliteException lite =>
+                lite.Message.Contains("EvidenceInventoryLines.EvidenceInventoryId, EvidenceInventoryLines.Sequence", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string InventorySequenceIndex = "IX_EvidenceInventoryLines_EvidenceInventoryId_Sequence";
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -775,6 +796,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             throw new DbUpdateConcurrencyException(
                 "Someone else recorded an act on this evidence item at the same moment. Read it again and retry.", ex);
         }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInventorySequenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else scanned or closed this count at the same moment. Read it again and retry.", ex);
+        }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {
             throw new DbUpdateConcurrencyException(
@@ -1178,7 +1204,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
     /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
     /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 70000 for
-    /// FieldContact) and increments by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
+    /// FieldContact, 80000 for EvidenceInventory) and increments by one, keeping the short, sequential, URL-friendly numbers
+    /// users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
     {
@@ -1196,6 +1223,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
         AssignSqliteRecordNumbers<Warrant>(seed: 60000);
         AssignSqliteRecordNumbers<FieldContact>(seed: 70000);
+        AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>(seed: 80000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -1362,6 +1390,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<FieldContact>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // The tests have always built this unique index without its filter, so at most one Incident per
         // (Jurisdiction, Agency) may have a blank IncidentNum there. PostgreSQL keeps the filter
@@ -1501,6 +1530,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+        // The lines of a count (D19): insert-only rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
+            .HasQueryFilter(QueryFilterNames.Agency, l => !IsAgencyScoped || l.AgencyId == CurrentAgencyId);
 
         // The agencies queued for the NIBRS re-check after a setting change (roadmap 1.15 PR 5a): the same filters by hand.
         modelBuilder.Entity<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>()

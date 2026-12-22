@@ -428,18 +428,17 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 ### 1.11 Property and evidence custody
 
-Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 and 9 are independent of each other.
+Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 7a and 8 are independent of each other (6 and 9 are built).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |
 | [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4 |
 | [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |
-| [1.11-pr6](1.11-pr6.md) | audits and inventories | M | Opus `xhigh` |  | 1.11 PR 3c |
 | [1.11-pr7a](1.11-pr7a.md) | labels and receipts | M | Opus `xhigh` |  | 1.11 PR 3c (5b for the conditional return lines) |
-| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b, 6 and 7a |
+| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b and 7a |
 | [1.11-pr8](1.11-pr8.md) | digital evidence references | M | Opus `xhigh` |  | 1.11 PR 3c |
-| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 6, 7a, 7b, 8 and 9 |
+| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 7a, 7b and 8 |
 
 Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 
