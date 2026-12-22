@@ -24,6 +24,10 @@ export const statusLabels: Record<ConnectionStatus, string> = {
 /** In set-up or test: nothing on the connection reaches live records (D4), and its pages say so. */
 export const inTestMode = (status: ConnectionStatus) => status === 'Setup' || status === 'Test';
 
+/** Its calls come as a file a person uploads (the import screen, or a test file while it is in test). */
+export const takesFiles = (connection: Pick<Connection, 'connector'>) =>
+  connection.connector?.transport === 'FileUpload';
+
 export const directionLabels: Record<Direction, string> = {
   Unspecified: 'Not stated',
   Inbound: 'In',

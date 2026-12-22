@@ -17,9 +17,11 @@ import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
 import { chargeRoutes } from './features/charges/routes';
 import { arrestRoutes } from './features/arrests/routes';
+import { callRoutes } from './features/calls/routes';
 import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
 import { evidenceRoutes } from './features/evidence/routes';
+import { incomingRoutes } from './features/incoming/routes';
 import { interfaceRoutes } from './features/interfaces/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
@@ -63,6 +65,8 @@ const routeTree = rootRoute.addChildren([
     ...propertyRoutes,
     ...evidenceRoutes,
     ...interfaceRoutes,
+    ...callRoutes,
+    ...incomingRoutes,
     ...relationshipRoutes,
     ...vehicleRoutes,
     ...agencyRoutes,

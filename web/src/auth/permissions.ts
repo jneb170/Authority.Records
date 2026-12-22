@@ -93,6 +93,11 @@ export const Permissions = {
   interfaceConfigure: 'interface.configure',
   interfaceActivate: 'interface.activate',
   interfaceContent: 'interface.content',
+  // Work the queue of what other systems suggest, and import a day's file; see dispatch's calls; see a call's caller and
+  // remarks (PR 8).
+  interfaceReview: 'interface.review',
+  callRead: 'call.read',
+  callRemarks: 'call.remarks',
   adminPicklists: 'admin.picklists',
   // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
   adminCodeTables: 'admin.code-tables',

@@ -2,8 +2,8 @@
 // status and which way data goes, the on and off switch (here and nowhere else), its traffic in counts, its set-up as
 // steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
-// Its fields, its codes and the sample test (PR 7) are pages of their own, opened from the steps; the queue (PR 8) and the
-// monitor (PR 9) hang from here when they are built.
+// Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
+// connection that takes files links to the import screen. The monitor (PR 9) hangs from here when it is built.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -41,7 +41,7 @@ import {
 } from './api';
 import { ConnectionNameDialog } from './ConnectionNameDialog';
 import { ConnectionStatusMark, DirectionLine, TestModeBanner } from './InterfaceParts';
-import { callForService, destinationLabels, inTestMode, otherSystem, reviewIsComing } from './labels';
+import { callForService, destinationLabels, inTestMode, otherSystem, reviewIsComing, takesFiles } from './labels';
 import { setUpSteps, type StepKey } from './steps';
 import styles from './interfaces.module.css';
 
@@ -198,6 +198,11 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
                 Turn on
               </Button>
             )}
+            {status === 'Live' && takesFiles(connection) && hasPermission(user, Permissions.interfaceReview) && (
+              <Link className={styles.secondaryLink} to="/calls/import" search={{}}>
+                Import a file
+              </Link>
+            )}
           </>
         }
       />
@@ -268,6 +273,17 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
               >
                 Start testing
               </Button>
+            ) : canConfigure && status === 'Test' && takesFiles(connection) ? (
+              <div className={styles.actions}>
+                <Link
+                  className={styles.secondaryLink}
+                  to="/admin/interfaces/connections/$connectionId/test-file"
+                  params={{ connectionId: connection.id }}
+                  search={{}}
+                >
+                  Test with a file
+                </Link>
+              </div>
             ) : undefined
           }
         />

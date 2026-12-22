@@ -241,6 +241,11 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', admin: true },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
+    // What dispatch sent and what of it waits (roadmap 1G.0 PR 8). The demo holds no calls yet (PR 10): the screens with
+    // calls in them are checked by web/e2e/incoming.spec.ts (the layout rules) and their Vitest tests (axe).
+    { route: '/app/incoming', admin: true },
+    { route: '/app/calls', admin: true },
+    { route: '/app/calls/import', admin: true },
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },
     { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },

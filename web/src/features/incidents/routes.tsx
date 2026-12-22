@@ -31,7 +31,13 @@ const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/new',
   beforeLoad: ({ context }) => requireRead(context.user, Permissions.incidentWrite, 'incidents'),
-  component: IncidentCreateScreen,
+  // The call it is started from (roadmap 1G.0, D12): its id, never its number.
+  validateSearch: z.object({ call: z.guid().optional().catch(undefined) }),
+  component: function IncidentCreateRoute() {
+    const { call } = create.useSearch();
+    // Another call, or none, is another report: what was typed for the first is not carried into it.
+    return <IncidentCreateScreen key={call ?? ''} callId={call} />;
+  },
 });
 
 // ?edit=1 (or true) opens the editor editing: it takes the lock on arrival, as the classic page's ?autoModify=true. The

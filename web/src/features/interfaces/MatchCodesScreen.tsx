@@ -44,6 +44,7 @@ import {
   type CrosswalkEntry,
   type Mapping,
 } from './mappingApi';
+import { ReadProblem } from './ReadProblem';
 import { useMapping, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
 
@@ -178,17 +179,12 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
       {canOpen && connection.status !== 'Retired' && !mapping && mappingError && (
         <ProblemMessage error={mappingError} action="Could not look for codes in the sample" />
       )}
-      {hasSample && preview.error && (
-        <ProblemMessage
-          error={preview.error}
+      {hasSample && (
+        <ReadProblem
+          key={`${mapping.version.id} ${mapping.version.revision} ${mapping.sample?.id}`}
+          query={preview}
           action="Could not read the codes in the sample"
-          actions={
-            isProblem(preview.error, ProblemCodes.forbidden) ? undefined : (
-              <Button isPending={preview.isFetching} onPress={() => void preview.refetch()}>
-                Try again
-              </Button>
-            )
-          }
+          focusAfter={() => document.getElementById(titleIdOf(crosswalks.data?.[0]?.listKey))}
         />
       )}
       {hasSample && preview.data && preview.data.unmatchedCodeCount > preview.data.unmatchedCodes.length && (
@@ -261,6 +257,8 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
 /** Stands in where no version is there to run; its query is never enabled. */
 const noMapping = { version: { id: '', revision: 0 }, sample: null } as unknown as Mapping;
 
+const titleIdOf = (listKey: string | undefined) => `codes-${listKey}`;
+
 interface ListProps {
   list: Crosswalk;
   unanswered: Unanswered[];
@@ -290,7 +288,7 @@ function CodeList({
   const [answeredShown, setAnsweredShown] = useState(pageOf);
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
   const [isAdding, setIsAdding] = useState(false);
-  const titleId = `codes-${list.listKey}`;
+  const titleId = titleIdOf(list.listKey);
   const hidden = list.entries.filter((e) => e.valueHidden).length;
   const answered = list.entries.filter((e) => e.disposition !== 'NoneYet' && e.theirValue !== null);
   // One added by hand and not saved yet has no row of its own in what the server gave.
@@ -304,7 +302,9 @@ function CodeList({
   return (
     <section aria-labelledby={titleId} className={styles.section}>
       <div className={styles.head}>
-        <h2 id={titleId}>{list.name}</h2>
+        <h2 id={titleId} tabIndex={-1}>
+          {list.name}
+        </h2>
         <p className={styles.note}>
           {unanswered.length + hidden === 0
             ? isSampleKnown
