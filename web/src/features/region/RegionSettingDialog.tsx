@@ -67,6 +67,8 @@ function refusalOf(error: unknown): string | undefined {
   return Object.values(error.problem.errors ?? {})[0]?.[0];
 }
 
+const isConflict = (error: unknown) => error instanceof ApiProblem && error.code === ProblemCodes.concurrency;
+
 export function RegionSettingDialog({
   setting,
   reset,
@@ -91,19 +93,25 @@ export function RegionSettingDialog({
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const said = useRef<HTMLParagraphElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
-  // Each step replaces the other's controls, the pressed button among them: the focus goes to what the step starts with.
   const reviewing = review !== undefined;
-  const focusValue = () => formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])')?.focus();
+  const valueField = () => formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])');
+  // A field's error is not announced by itself: the focus goes to the field, which is read with it. After Enter in the
+  // field the focus is there already, and moving it says nothing: the error is said instead.
+  useEffect(() => {
+    if (reviewing || !said.current) return;
+    const field = valueField();
+    const isThere = refusal !== undefined && document.activeElement === field;
+    said.current.textContent = isThere ? refusal : '';
+    if (refusal !== undefined && !isThere) field?.focus();
+  }, [refusal, reviewing]);
+  // Each step replaces the other's controls, the pressed button among them: the focus goes to what the step starts with.
   useEffect(() => {
     if (reviewing) reviewHeading.current?.focus();
-    else focusValue();
+    else valueField()?.focus();
   }, [reviewing]);
-  // A field's error is not announced by itself: the focus goes to the field, which is read with it.
-  useEffect(() => {
-    if (refusal !== undefined && !reviewing) focusValue();
-  }, [refusal, reviewing]);
 
   const toReview = async (e: FormEvent) => {
     e.preventDefault();
@@ -154,17 +162,23 @@ export function RegionSettingDialog({
         setRefusal(refused);
         setReview(undefined);
       } else {
-        // Somebody saved at the same moment: the review is made again from what the region holds now. When that cannot be
-        // read, the server's own words stand, which say to read it again.
-        const next =
-          err instanceof ApiProblem && err.code === ProblemCodes.concurrency
-            ? await loadReview(queryClient, base, review.to).catch(() => undefined)
-            : undefined;
-        if (next) {
+        // Somebody saved at the same moment: the review is made again from what the region holds now.
+        const next = isConflict(err)
+          ? await loadReview(queryClient, base, review.to).catch(() => undefined)
+          : undefined;
+        if (next && sameHeld(next.to, heldNow(next.latest))) {
+          await refreshRegionSettings(queryClient);
+          onSaved(`${setting.title}: someone else has just made the same change.`);
+        } else if (next) {
           setBase(next.latest);
           setReview(next);
           setConflict(true);
-        } else setProblem(err);
+        } else {
+          setProblem(err);
+          // Not read again, the review is out of date and is not saved from: the form's button makes a new one, and a reset
+          // is started again from its card.
+          if (isConflict(err) && !reset) setReview(undefined);
+        }
       }
     } finally {
       setBusy(false);
@@ -212,7 +226,7 @@ export function RegionSettingDialog({
             <Button onPress={reset ? cancel : back} isDisabled={saving}>
               {reset ? 'Cancel' : 'Back'}
             </Button>
-            <Button type="submit" variant="primary" isPending={busy}>
+            <Button type="submit" variant="primary" isPending={busy} isDisabled={isConflict(problem)}>
               Save for the region
             </Button>
           </div>
@@ -220,6 +234,7 @@ export function RegionSettingDialog({
       ) : (
         <form ref={formRef} onSubmit={(e) => void toReview(e)} noValidate className={styles.dialogForm}>
           <ValueField setting={setting} value={value} onChange={setValue} error={refusal} />
+          <p ref={said} role="alert" className="sr-only" />
           {setting.canLock && (
             <CheckboxField
               label={setting.lockMeans === 'Limit' ? 'Make it a limit' : 'Lock it for every agency'}

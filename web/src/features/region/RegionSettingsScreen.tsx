@@ -60,8 +60,8 @@ export function RegionSettingsScreen() {
       <p className={styles.note}>
         An agency uses the region&rsquo;s value until it sets its own. A lock keeps agencies&rsquo; own values out of
         use without deleting them. An agency&rsquo;s administrator sees the region&rsquo;s value and lock beside each
-        setting the agency can set, on their Agency Settings page. Any other setting on that page is the agency&rsquo;s
-        own to decide.
+        setting the agency can set, on Agency Settings, or on Hotkey Settings for the keyboard shortcuts. Any other
+        setting on Agency Settings is the agency&rsquo;s own to decide.
         {hasPermission(user, Permissions.adminConfig) && (
           <>
             {' '}
@@ -71,10 +71,13 @@ export function RegionSettingsScreen() {
         )}
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the region's settings" />
-      ) : !data ? (
-        <p role="status">Loading the region&rsquo;s settings…</p>
+      {/* A later read that fails is told where it was asked for, and leaves the list as it is. */}
+      {!data ? (
+        error ? (
+          <ProblemMessage error={error} action="Could not load the region's settings" />
+        ) : (
+          <p role="status">Loading the region&rsquo;s settings…</p>
+        )
       ) : (
         byArea(data).map(({ area, settings }) => (
           <section key={area} className={styles.area} aria-label={area}>
