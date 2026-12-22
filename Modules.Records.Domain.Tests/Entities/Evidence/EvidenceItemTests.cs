@@ -1106,7 +1106,7 @@ public sealed class EvidenceItemTests
         var handOff = EvidenceHandOff.Read(h.Chain, checkOut.Id);
 
         Assert.Equal((checkOut.Id, Custodian, "LAB", (DateOnly?)Due), (handOff.Event.Id, handOff.GivenBy, handOff.PurposeCode, handOff.DueOn));
-        Assert.Equal((Lab, "LAB-26-0042", 1, false), (handOff.To.Party, handOff.Event.ExternalReference, handOff.Package.Quantity, handOff.IsCorrected));
+        Assert.Equal((Lab, "LAB-26-0042", 1, false), (handOff.To.Party, handOff.ExternalReference, handOff.Package.Quantity, handOff.IsCorrected));
     }
 
     [Fact]
@@ -1152,7 +1152,59 @@ public sealed class EvidenceItemTests
 
         var handOff = EvidenceHandOff.Read(h.Chain, checkOut.Id);
 
-        Assert.Equal((other, true), (handOff.To.Party, handOff.IsCorrected));
+        // The checkout's purpose and due date stand; the reference is the first laboratory's, and nobody recorded one of the second's.
+        Assert.Equal((other, true, "LAB", (DateOnly?)Due, null),
+            (handOff.To.Party, handOff.IsCorrected, handOff.PurposeCode, handOff.DueOn, handOff.ExternalReference));
+    }
+
+    [Fact]
+    public void A_correction_of_the_person_at_the_same_party_keeps_the_partys_reference()
+    {
+        var h = new Harness().AtLab();
+        var checkOut = h.Last;
+        h.Do(i => i.Correct(h.Chain, checkOut.Id, null, EvidenceEndpoint.With(Lab with { PersonName = "Analyst Ruiz" }), h.By(Custodian, "Another analyst took it")));
+
+        Assert.Equal("LAB-26-0042", EvidenceHandOff.Read(h.Chain, checkOut.Id).ExternalReference);
+    }
+
+    [Fact]
+    public void A_hand_over_corrected_from_a_party_to_an_agency_user_has_the_checkouts_terms_as_the_item_has()
+    {
+        var h = new Harness().WithDetective();
+        var handOver = h.Do(i => i.HandOver(Lab, "TESTIMONY", Due.AddDays(-15), "CASE-9", h.By(Detective)));
+        var toLab = EvidenceHandOff.Read(h.Chain, handOver.Id);
+        Assert.Equal(("TESTIMONY", (DateOnly?)Due.AddDays(-15), "CASE-9"), (toLab.PurposeCode, toLab.DueOn, toLab.ExternalReference));
+
+        h.Do(i => i.Correct(h.Chain, handOver.Id, null, EvidenceEndpoint.With(Officer), h.By(Detective, "Given to the officer")));
+
+        var toOfficer = EvidenceHandOff.Read(h.Chain, handOver.Id);
+        Assert.Equal((Officer, "COURT", (DateOnly?)Due, null), (toOfficer.To.User, toOfficer.PurposeCode, toOfficer.DueOn, toOfficer.ExternalReference));
+        Assert.Equal(h.Item.DueOn, toOfficer.DueOn);
+    }
+
+    [Fact]
+    public void A_party_handed_the_item_without_a_purpose_is_given_none()
+    {
+        var h = new Harness().WithDetective();
+        var handOver = h.Do(i => i.HandOver(Lab, null, Due, null, h.By(Detective)));
+
+        Assert.Null(EvidenceHandOff.Read(h.Chain, handOver.Id).PurposeCode);
+    }
+
+    [Fact]
+    public void A_checkout_that_was_set_aside_gives_a_later_hand_over_neither_purpose_nor_due_date()
+    {
+        var h = new Harness().Accepted();
+        h.Do(i => i.CheckOut(Custodian, "COURT", Due, h.By(Custodian)));
+        // Two acts recorded on the wrong item, the later one taken back first.
+        var checkIn = h.Do(i => i.CheckIn(ShelfB, true, h.By(Custodian)));
+        var checkOut = h.Do(i => i.CheckOut(Custodian, "LAB", Due.AddDays(5), h.By(Custodian)));
+        foreach (var wrong in new[] { checkOut, checkIn })
+            h.Do(i => i.Correct(h.Chain, wrong.Id, null, null, h.By(Custodian, "Another item")));
+        var handOver = h.Do(i => i.HandOver(Detective, h.By(Custodian)));
+
+        var handOff = EvidenceHandOff.Read(h.Chain, handOver.Id);
+        Assert.Equal(("COURT", (DateOnly?)Due), (handOff.PurposeCode, handOff.DueOn));
     }
 
     [Fact]

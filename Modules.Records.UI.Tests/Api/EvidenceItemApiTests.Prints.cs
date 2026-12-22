@@ -28,13 +28,14 @@ public sealed partial class EvidenceItemApiTests
     {
         using var agency = await NewAgencyAsync();
         var id = await AcceptedAsync(agency);
-        var tag = (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{id}"))).GetProperty("tagNumber").GetString()!;
+        var item = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{id}"));
+        var (tag, report) = (item.GetProperty("tagNumber").GetString()!, item.GetProperty("ownerId").GetGuid());
 
         var labels = await PdfAsync(await agency.Tech.PostAsync("/api/v1/evidence/labels", new { tags = new[] { tag } }));
         Assert.Contains(tag, labels);
         Assert.Contains("General evidence", labels);
-        // Named by tag alone: the row names the item it printed.
-        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(agency.TechAccount, "PrintEvidenceLabelsCommand"));
+        // Named by tag alone: the row names the item it printed, and the report its label names.
+        Assert.Equal(new HashSet<Guid?> { id, report }, await NamedAsync(agency.TechAccount, "PrintEvidenceLabelsCommand"));
 
         Assert.Contains("MAIN-GEN", await PdfAsync(await agency.Tech.PostAsync("/api/v1/evidence-locations/labels",
             new { locationIds = new[] { agency.Shelving, agency.DropLocker } })));
@@ -59,7 +60,7 @@ public sealed partial class EvidenceItemApiTests
                      "Released by", "Received by", "Page 1 of 1"])
             Assert.Contains(words, receipt);
         Assert.DoesNotContain("MAIN-GEN", receipt);
-        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(agency.TechAccount, "PrintEvidenceReceiptCommand"));
+        Assert.Equal(new HashSet<Guid?> { id, report }, await NamedAsync(agency.TechAccount, "PrintEvidenceReceiptCommand"));
 
         foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt])
             Assert.Equal(1, await host.RecordOutputCountAsync(agency.Id, type));

@@ -75,7 +75,8 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal([$"Incident {await IncidentNumberAsync(second)}, item 1", "General evidence"], print.Labels[0].Lines.Take(2));
         Assert.Matches(@"^Taken in \d{2}/\d{2}/\d{4}$", Assert.Single(print.Labels[0].Lines.Skip(2)));
         Assert.False(string.IsNullOrWhiteSpace(print.Labels[0].Agency));
-        Assert.Equal([second, first], print.GetAuditSubjects().Select(s => s.RecordId!.Value));
+        // The access row names the items and the reports the labels name.
+        Assert.Equal([second, first, (await ItemOfAsync(second)).OwnerId, (await ItemOfAsync(first)).OwnerId], print.GetAuditSubjects().Select(s => s.RecordId!.Value));
 
         var output = Assert.Single(await OutputsAsync());
         Assert.Equal((RecordOutputs.EvidenceLabels, 2, (Guid?)null, Investigator, print.OutputNumber),
@@ -102,6 +103,7 @@ public sealed partial class EvidenceCustodyFlowTests
         // The property room holds the item, not the report (D24): the label identifies the bag without it.
         var label = Assert.Single((await PrintLabelsAsync(Tech, new PrintEvidenceLabelsCommand([item]))).Labels);
         Assert.Equal(2, label.Lines.Count);
+        Assert.Equal(item, Assert.Single((await PrintLabelsAsync(Tech, new PrintEvidenceLabelsCommand([item]))).GetAuditSubjects()).RecordId);
         Assert.DoesNotContain(number, string.Join(' ', label.Lines));
 
         // A detective neither on the report nor in the property room, an unknown tag and another agency's item read alike; nothing prints.
@@ -109,7 +111,21 @@ public sealed partial class EvidenceCustodyFlowTests
         foreach (var command in (PrintEvidenceLabelsCommand[])[new([item]), new([Guid.NewGuid()]), new(Tags: ["EV-2026-999999"]), new(Tags: [otherTag])])
             Assert.Equal(EvidenceItemRules.NotFoundMessage,
                 (await Assert.ThrowsAsync<InvalidOperationException>(() => PrintLabelsAsync(Detective, command))).Message);
-        Assert.Single(await OutputsAsync());
+        Assert.Equal(2, (await OutputsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task A_label_says_the_day_the_item_was_taken_in_not_the_day_it_was_entered()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        var item = (await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]) with
+        {
+            OccurredAtUtc = new DateTime(2026, 11, 2, 3, 30, 0, DateTimeKind.Utc), Reason = "Entered from the paper form",
+        }, Investigator)).Id;
+
+        var label = Assert.Single((await PrintLabelsAsync(Tech, new PrintEvidenceLabelsCommand([item]))).Labels);
+        Assert.Equal("Taken in 11/01/2026", label.Lines[^1]); // the evening before, in the agency's zone
     }
 
     [Fact]
@@ -286,6 +302,8 @@ public sealed partial class EvidenceCustodyFlowTests
         var receipt = await ReceiptAsync(Officer, (item, toClerk));
         Assert.StartsWith("Officer Ortiz", Field(receipt, "From"));
         Assert.Equal("Clerk Boyd, Court", Field(receipt, "To"));
+        // The officer gave no purpose: the paper says none, not the checkout's.
+        Assert.Null(Field(receipt, "Purpose"));
         // Only for the hand-off they recorded: not the one before it, now that they do not have the item.
         await Assert.ThrowsAsync<InvalidOperationException>(() => ReceiptAsync(Officer, (item, toOfficer)));
 

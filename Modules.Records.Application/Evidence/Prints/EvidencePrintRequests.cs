@@ -84,7 +84,7 @@ public sealed record PrintEvidenceReceiptCommand(IReadOnlyList<EvidenceHandOffIn
 /// <param name="Size">One of <see cref="EvidenceLabelSizes"/>.</param>
 /// <param name="Symbology">One of <see cref="EvidenceBarcodeSymbologies"/>.</param>
 /// <param name="FileName">What the PDF is called: the kind of label and the output number.</param>
-/// <param name="Subjects">The records labelled, for the audit row; not printed.</param>
+/// <param name="Subjects">The records labelled, and the reports the labels name, for the audit row; not printed.</param>
 public sealed record EvidenceLabelPrint(
     string OutputNumber, string Size, string Symbology, string FileName, IReadOnlyList<EvidenceLabel> Labels, IReadOnlyList<AuditSubject> Subjects)
     : IAuditSubjects
@@ -176,6 +176,10 @@ internal static class EvidencePrintRules
         }
         return items.Where(i => numbers.ContainsKey(i.OwnerId)).ToDictionary(i => i.Id, i => $"{numbers[i.OwnerId]}, item {i.ReportItemNumber}");
     }
+
+    /// <summary>The reports a print names (<paramref name="reports"/>, by item), for its audit row, as an item's view names the report it shows.</summary>
+    public static IEnumerable<AuditSubject> ReportsNamed(IEnumerable<EvidenceItem> items, IReadOnlyDictionary<Guid, string> reports) =>
+        items.Where(i => reports.ContainsKey(i.Id)).Select(i => AuditSubject.ById(AuditSubjects.FromOwnerType(i.OwnerType), i.OwnerId)).Distinct();
 
     /// <summary>
     /// The agency's words for its evidence codes, by picklist and code, as the paper says them ("Crime laboratory", not
@@ -276,21 +280,26 @@ public sealed class PrintEvidenceLabelsHandler(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var reports = await EvidencePrintRules.ReportsAsync(db, items, cancellationToken);
         var words = await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken);
+        var itemIds = items.Select(i => i.Id).ToList();
+        // When the item was taken in, as its first event says: the item keeps the server's time of recording it, which is later when
+        // the intake was entered late (D8).
+        var takenIn = await db.EvidenceCustodyEvents.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId && itemIds.Contains(e.EvidenceItemId) && e.Kind == EvidenceCustodyKind.Submitted)
+            .ToDictionaryAsync(e => e.EvidenceItemId, e => e.OccurredAtUtc, cancellationToken);
         var labels = items.Select(i => new EvidenceLabel(printer.Settings.HeaderText, i.TagNumber, i.TagNumber,
         [
             .. reports.TryGetValue(i.Id, out var report) ? [report] : Array.Empty<string>(),
             words(PicklistTypes.EvidenceCategory, i.CategoryCode),
-            $"Taken in {printer.AgencyDate(i.SubmittedAtUtc)}",
+            $"Taken in {printer.AgencyDate(takenIn[i.Id])}",
         ])).ToList();
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
-        var itemIds = items.Select(i => i.Id).ToList();
         log.AddPrintOfSeveral(reservation, RecordOutputs.EvidenceLabels, RecordOutputs.Pdf, AuditSubjects.EvidenceItem, itemIds,
             itemIds.Select(id => (RecordOutputSubject.EvidenceItem, id)).ToList());
         await db.SaveChangesAsync(cancellationToken);
         return EvidenceLabelPrints.Of(settings, reservation, "Evidence-labels", labels,
-            itemIds.Select(id => AuditSubject.ById(AuditSubjects.EvidenceItem, id)));
+            itemIds.Select(id => AuditSubject.ById(AuditSubjects.EvidenceItem, id)).Concat(EvidencePrintRules.ReportsNamed(items, reports)));
     }
 }
 
@@ -404,7 +413,10 @@ public sealed class PrintEvidenceReceiptHandler(
             handOffs.Count == 1 ? $"Evidence {handOffs[0].Item.TagNumber}" : $"{handOffs.Count} evidence items",
             Watermark: null,
             Sections(printer, handOff, handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
-            NotIncluded: []);
+            NotIncluded: [])
+        {
+            AlsoNames = EvidencePrintRules.ReportsNamed(items.Values, reports).ToList(),
+        };
     }
 
     private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff,
@@ -429,7 +441,7 @@ public sealed class PrintEvidenceReceiptHandler(
                     new("To", $"{receiver}, {organisation}"),
                     new("Purpose", handOff.PurposeCode is { } purpose ? words(PicklistTypes.EvidenceCheckoutPurpose, purpose) : null),
                     new("Due back", handOff.DueOn?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)),
-                    new("Receiver's reference", handOff.Event.ExternalReference is { } reference ? EvidencePrintRules.OneLine(reference) : null),
+                    new("Receiver's reference", handOff.ExternalReference is { } reference ? EvidencePrintRules.OneLine(reference) : null),
                 ]),
                 .. handOff.IsCorrected ? [new ReportNote("Printed as a later correction recorded it.")] : Array.Empty<ReportBlock>(),
             ]),

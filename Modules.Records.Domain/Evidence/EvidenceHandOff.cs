@@ -20,8 +20,13 @@ public sealed record EvidenceHandOff
     /// <summary>The agency user or outside party it went to.</summary>
     public required EvidenceEndpoint To { get; init; }
 
+    /// <summary>Why, or null: a holder may hand an item to an outside party without saying.</summary>
     public string? PurposeCode { get; init; }
+
     public DateOnly? DueOn { get; init; }
+
+    /// <summary>The outside party's own reference (a lab's case number), or null.</summary>
+    public string? ExternalReference { get; init; }
 
     public required EvidencePackage Package { get; init; }
     public required EvidenceClassification Classification { get; init; }
@@ -56,29 +61,36 @@ public sealed record EvidenceHandOff
             throw NotAHandOff();
 
         // The chain up to the hand-off, as it stood then: what a later event or correction changed is not what changed hands.
-        var before = chain.Where(e => e.Sequence <= handOff.Sequence).ToList();
+        var before = chain.Where(e => e.Sequence < handOff.Sequence).ToList();
         var replay = EvidenceChainReplay.Replay(before);
         if (replay.State is not { } then)
             throw new DomainException(replay.Code!, $"The item's chain could not be read at event {replay.FailedSequence}: {replay.Message}");
 
+        // The terms are those of whoever it went to, as the replay reads them: an agency user it is handed on to has it for what is
+        // left of the checkout it is out on, and only an outside party has terms and a reference of their own.
+        var keepsTheCheckouts = handOff.Kind == EvidenceCustodyKind.HandedOver && to.User is not null;
         return new EvidenceHandOff
         {
             Event = handOff,
             GivenBy = from?.User ?? handOff.RecordedBy,
             To = to,
-            PurposeCode = handOff.PurposeCode ?? CheckoutPurpose(before, handOff),
-            DueOn = handOff.DueOn ?? then.DueOn,
+            PurposeCode = keepsTheCheckouts ? CheckoutPurpose(before) : handOff.PurposeCode,
+            DueOn = keepsTheCheckouts ? then.DueOn : handOff.DueOn,
+            // The reference is the party's it was recorded for: a correction to another party does not make it theirs.
+            ExternalReference = to.Party is { } party && party.PartyCode == handOff.To?.Party?.PartyCode ? handOff.ExternalReference : null,
             Package = then.Package,
             Classification = then.Classification,
             IsCorrected = correction is not null,
         };
     }
 
-    /// <summary>A hand-over to an agency user keeps the purpose of the checkout the item is out on: the last one before it.</summary>
-    private static string? CheckoutPurpose(IEnumerable<EvidenceCustodyEvent> before, EvidenceCustodyEvent handOff) =>
-        handOff.Kind == EvidenceCustodyKind.HandedOver
-            ? before.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut).MaxBy(e => e.Sequence)?.PurposeCode
-            : null;
+    /// <summary>The purpose of the checkout the item is out on: the last one, those a correction set aside left out.</summary>
+    private static string? CheckoutPurpose(IReadOnlyCollection<EvidenceCustodyEvent> before)
+    {
+        var setAside = before.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.From is null && e.To is null)
+            .Select(e => e.CorrectsEventId).ToHashSet();
+        return before.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut && !setAside.Contains(e.Id)).MaxBy(e => e.Sequence)?.PurposeCode;
+    }
 
     private static DomainException NotAHandOff() =>
         new("evidence.receipt.not-a-hand-off", "A receipt is printed for a checkout or hand-over to someone else.");
@@ -95,7 +107,7 @@ public sealed record EvidenceHandOff
             && Event.RecordedByUserId == other.Event.RecordedByUserId
             && Event.RecordedAtUtc == other.Event.RecordedAtUtc
             && Event.OccurredAtUtc == other.Event.OccurredAtUtc
-            && Event.ExternalReference == other.Event.ExternalReference
+            && ExternalReference == other.ExternalReference
             && GivenBy.UserId == other.GivenBy.UserId
             && To.SamePlaceAs(other.To)
             && PurposeCode == other.PurposeCode

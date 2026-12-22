@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
@@ -15,8 +17,15 @@ public sealed record RecordReport(
     string RecordLabel,
     string? Watermark,
     IReadOnlyList<ReportSection> Sections,
-    IReadOnlyList<string> NotIncluded)
+    IReadOnlyList<string> NotIncluded) : IAuditSubjects
 {
+    /// <summary>
+    /// Records the paper names beside those the print was asked for (an evidence receipt's reports), for the audit row; not printed.
+    /// </summary>
+    public IReadOnlyList<AuditSubject> AlsoNames { get; init; } = [];
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() => AlsoNames;
+
     /// <summary>A file name for the PDF, from the record label and the output number.</summary>
     public string FileName
     {
