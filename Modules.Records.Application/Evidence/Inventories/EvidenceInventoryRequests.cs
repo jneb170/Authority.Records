@@ -256,7 +256,7 @@ public sealed class RecordInventoryScansHandler(
             catch (DbUpdateConcurrencyException) when (attempt < Attempts)
             {
                 // Two people scanning one inventory: this batch lost to the other's, and is compared again after it. A count
-                // completed or cancelled meanwhile refuses it.
+                // completed or cancelled meanwhile refuses it. Or something else wrote the location at this moment.
                 db.DetachAllTracked();
             }
         }
@@ -283,6 +283,10 @@ public sealed class RecordInventoryScansHandler(
                 before.TryGetValue(t, out var said) ? new EvidenceTagOutcome(said.Result, said.ScannedLocationId) : null)).ToList(),
             actor, DateTime.UtcNow);
         db.EvidenceInventoryLines.AddRange(lines);
+        // A line keeps the location's path, so its code and those above it are used from here on (EvidenceLocationRules.CodeUsedAsync):
+        // a change of one saved at this moment makes this save conflict, or this makes that one.
+        if (lines.Count > 0)
+            db.TouchConcurrencyToken(location);
         await db.SaveChangesAsync(cancellationToken);
 
         var added = lines.ToDictionary(l => l.TagNumber, l => l.Result, StringComparer.Ordinal);

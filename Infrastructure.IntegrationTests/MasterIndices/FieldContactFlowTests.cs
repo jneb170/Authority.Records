@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Audit;
@@ -657,5 +658,47 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         });
         // The reason someone gave is kept, on its own row.
         Assert.Contains("Reasonword", Assert.Single(rows, r => r.Message == "Field contact returned to its officer.").Payload);
+    }
+
+    /// <summary>
+    /// A link's row names both the contact and the report, and is about the contact: whoever reads the audit trail and may see
+    /// the arrest, but not a contact with a child on it, reads neither what was done to the contact nor why, by searching for the
+    /// words of the reason either.
+    /// </summary>
+    [Fact]
+    public async Task An_audit_reader_who_sees_the_arrest_but_not_the_contact_reads_nothing_of_the_contact()
+    {
+        var child = await CreateNameAsync("Zyzzyva", "Quillon", dob: DateTime.UtcNow.Date.AddYears(-14));
+        var arrest = await ArrestAsync(await CreateNameAsync("Sample", "Jordan"));
+        var contact = await ReviewedAsync(await EntryAsync(FieldContactKind.Detention, Basis, Named(child)));
+        As(Supervisor);
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Arrest, arrest, "Linkingword");
+        await WithLockAsync(contact.Id, () => Send(new ReturnFieldContactCommand(contact.Id, "Returningword")));
+        await UnlinkAsync(contact.Id, InvolvementOwnerTypes.Arrest, arrest, "Unlinkingword");
+
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(string? text = null) =>
+            (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)))).Items;
+        async Task<List<AuditLogEntryDto>> LinkRowsAsync() =>
+            (await RowsAsync()).Where(r => r.AggregateId == contact.Id && r.Category == AuditCategories.Change).ToList();
+
+        // Someone with no part in the contact, who may read the trail, arrests, contacts and restricted juvenile records.
+        As(Analyst);
+        var reads = new HashSet<string> { Permissions.AuditRead, Permissions.ArrestRead, Permissions.FieldContactRead, Permissions.NameRead };
+        ActWith(new HashSet<string>(reads) { Permissions.RestrictedJuvenile });
+        Assert.Contains(await LinkRowsAsync(), r => !r.RecordRestricted && r.Payload.Contains("Linkingword"));
+        Assert.NotEmpty(await RowsAsync("Returningword"));
+
+        ActWith(reads);
+        Assert.Contains(await RowsAsync(), r => r.AggregateId == arrest && !r.RecordRestricted);
+        var rows = await LinkRowsAsync();
+        Assert.True(rows.Count >= 5);
+        Assert.All(rows, r => Assert.True(r.RecordRestricted));
+        Assert.All(await RowsAsync(), r =>
+        {
+            foreach (var told in new[] { "Linkingword", "Returningword", "Unlinkingword", "Zyzzyva" })
+                Assert.DoesNotContain(told, r.Payload + r.Message, StringComparison.OrdinalIgnoreCase);
+        });
+        foreach (var word in new[] { "Linkingword", "Returningword", "Unlinkingword" })
+            Assert.Empty(await RowsAsync(word));
     }
 }

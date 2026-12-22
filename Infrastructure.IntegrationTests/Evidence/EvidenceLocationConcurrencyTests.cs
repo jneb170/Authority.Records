@@ -15,8 +15,9 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// PostgreSQL. Each scenario reads locations in one context (as a handler does before its save), changes the tree through a
 /// handler with another, then saves the first: the save must conflict rather than leave a cycle, a stale path or an active
 /// location under an inactive one. Each handler that reads a parent writes the parent's concurrency token, which is what makes
-/// the other side conflict; and a code taken between the check and the save is the code-taken refusal. The scenarios run as the
-/// tests of <see cref="SqliteEvidenceLocationConcurrencyTests"/> and <see cref="PostgresEvidenceLocationConcurrencyTests"/>.
+/// the other side conflict; and a code taken between the check and the save is the code-taken refusal. A code changed while an
+/// item is first put in a location beneath it conflicts too (PR 7a; a label printed or a scan at that moment is <see cref="EvidenceInventoryScenarios"/>'s).
+/// The scenarios run as the tests of <see cref="SqliteEvidenceLocationConcurrencyTests"/> and <see cref="PostgresEvidenceLocationConcurrencyTests"/>.
 /// </summary>
 public abstract class EvidenceLocationConcurrencyScenarios
 {
@@ -147,7 +148,7 @@ public abstract class EvidenceLocationConcurrencyScenarios
         var staleRoom = await stale.EvidenceStorageLocations.SingleAsync(l => l.Id == room);
         await CreateAsync("SHELF", room);
 
-        staleRoom.Update("ROOM", "Room one", EvidenceLocationKind.Room, false, null, 0);
+        staleRoom.Update("ROOM", "Room one", EvidenceLocationKind.Room, false, null, 0, codeUsed: false);
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => EvidenceLocationRules.SaveAsync(stale, CancellationToken.None));
         Assert.Equal(EvidenceLocationRules.ChangedMeanwhile, refused.Message);
     }
@@ -163,6 +164,23 @@ public abstract class EvidenceLocationConcurrencyScenarios
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => EvidenceLocationRules.SaveWithCodeAsync(late, Agency, mine, CancellationToken.None));
         Assert.Equal(EvidenceLocationRules.CodeTakenCode, refused.Code);
+    }
+
+    public async Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it()
+    {
+        // An act in the shelf keeps the room's code in its path, and writes the shelf's token only.
+        var room = await CreateAsync("ROOM", kind: EvidenceLocationKind.Room);
+        var shelf = await CreateAsync("SHELF", room);
+        await using var act = CreateContext();
+        var actShelf = await act.EvidenceStorageLocations.SingleAsync(l => l.Id == shelf);
+
+        await using (var db = CreateContext())
+            await new UpdateEvidenceLocationHandler(db, Tenant).Handle(
+                new UpdateEvidenceLocationCommand(room, "ROOM-1", "ROOM", EvidenceLocationKind.Room, false, null, 0, await VersionAsync(room)), CancellationToken.None);
+
+        act.TouchConcurrencyToken(actShelf);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => act.SaveChangesAsync());
+        Assert.Equal(1, await VersionAsync(shelf));
     }
 
     public async Task The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it()
@@ -201,6 +219,7 @@ public sealed class SqliteEvidenceLocationConcurrencyTests : IDisposable
     [Fact] public Task A_lost_save_is_answered_as_a_stale_version() => _scenarios.A_lost_save_is_answered_as_a_stale_version();
     [Fact] public Task A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal() => _scenarios.A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal();
     [Fact] public Task The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it() => _scenarios.The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it();
+    [Fact] public Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it() => _scenarios.A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it();
 
     public void Dispose() => _connection.Dispose();
 
@@ -236,6 +255,7 @@ public sealed class PostgresEvidenceLocationConcurrencyTests : IDisposable
     [PostgresFact] public Task A_lost_save_is_answered_as_a_stale_version() => _scenarios!.A_lost_save_is_answered_as_a_stale_version();
     [PostgresFact] public Task A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal() => _scenarios!.A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal();
     [PostgresFact] public Task The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it() => _scenarios!.The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it();
+    [PostgresFact] public Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it() => _scenarios!.A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it();
 
     public void Dispose() => _database?.Dispose();
 
