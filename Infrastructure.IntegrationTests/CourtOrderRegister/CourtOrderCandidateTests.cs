@@ -440,6 +440,28 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_adults_arrest_for_what_they_did_as_a_child_needs_the_advisers_instruction()
+    {
+        // Post-MVP item 5: nineteen at the arrest, fifteen on a charge's offense date, which nothing else says.
+        var birth = DateTime.UtcNow.Date.AddYears(-19);
+        var arrest = await ArrestOfAsync(await CreateNameAsync("Quillfeather", "Marlowe", birth), DaysAgo(30));
+        var logged = await LogAsync(birth: DateOnly.FromDateTime(birth), matterDay: DateOnly.FromDateTime(DaysAgo(30)));
+        Assert.False(Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest).Juvenile);
+
+        await using (var db = CreateDb())
+        {
+            var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99990001", "THEFT", "PC", "31.03", OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2010, 1, 1));
+            db.AddRange(charge, new ArrestChargeLink(JurisdictionId, arrest, charge.Id, UserA, 1, 1, DateOnly.FromDateTime(birth.AddYears(15))));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest).Juvenile);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove)));
+        Assert.Equal("court-order.instruction", refused.Code);
+    }
+
+    [Fact]
     public async Task Removing_a_report_that_concerns_someone_else_whole_needs_the_advisers_instruction()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);

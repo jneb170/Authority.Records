@@ -26,7 +26,7 @@ public sealed class CreateArrestHandlerTests
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
         var handler = new CreateArrestHandler(db, tenantProvider, new ArrestFactory(), new UserModificationContext(userId));
 
-        var homeLocation = new Location(
+        var homeLocation = new LocationFactory().Create(
             jurisdictionId,
             streetAddress: "Main",
             city: "Metro",
@@ -128,7 +128,7 @@ public sealed class CreateArrestHandlerTests
         var handler = new CreateArrestHandler(db, tenantProvider, new ArrestFactory(), new UserModificationContext(userId));
 
         var name = new Name(jurisdictionId, agencyId, NameTypes.Person, "Doe", "Jordan", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
-        var location = new Location(jurisdictionId, "Main St", "Springfield", "100");
+        var location = new LocationFactory().Create(jurisdictionId, "Main St", "Springfield", "100");
 
         db.Names.Add(name);
         db.Locations.Add(location);

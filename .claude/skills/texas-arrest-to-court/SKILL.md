@@ -26,14 +26,15 @@ Each fact in the reference files carries one of three tags:
   Criminal Procedure 18.17, 18.18, 18.19, 18.191, 38.43, 47.01, 47.01a and 47.03 and Health and Safety Code 481.159 and 481.160; and,
   on 2026-12-20 for the Class C charge seed (through a fetch tool quoting short passages), Penal Code 12.23, 12.41, 22.01,
   28.03, 31.03, 42.01, 49.02 and 49.031, Alcoholic Beverage Code 106.04, 106.05 and 106.071, and Transportation Code
-  521.021, 521.025, 542.401, 542.404, 544.007, 544.010, 545.060, 545.062, 545.104, 545.152, 545.351, 545.352 and 601.191. Only the
+  521.021, 521.025, 542.401, 542.404, 544.007, 544.010, 545.060, 545.062, 545.104, 545.152, 545.351, 545.352 and 601.191; and, on
+  2026-12-22 for the tracking numbers, the DPS CCH Data Dictionary 1.8 and the DPS adult and juvenile reporting manuals. Only the
   sections cited in a V row were read, not every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or
   summarising a named source in late 2026. The exact wording was not read.
 - **R, recalled**: from general knowledge, not confirmed. Treat as a lead.
 
 Still unverified: which trial court hears which level, the 2025 constitutional bail
-amendment, DPS forms and tracking number formats, the DWI, DNA, sexual assault kit and
+amendment, the DPS forms themselves, the DWI, DNA, sexual assault kit and
 victim notification duties, and the conditions under which juvenile records are sealed (what an
 agency does on receiving a sealing order was read on 2026-11-29: Family Code 58.259).
 

@@ -26,7 +26,9 @@ public sealed record CreateArrestCommand(
     Guid? ArrestTypeId = null,
     IReadOnlyList<Guid>? ChargeIds = null,
     // Whether the record came from a motor vehicle stop (roadmap 1.17, A4), where the agency's state asks.
-    bool? FromMotorVehicleStop = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
+    bool? FromMotorVehicleStop = null,
+    // Post-MVP item 5: the charges as lines, in order, with counts, offense date and family violence. Not with ChargeIds.
+    IReadOnlyList<ArrestChargeInput>? Charges = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
     /// <summary>
     /// The incidents it is linked to, each of which the user must be able to read; arrest.write's scope need not reach them

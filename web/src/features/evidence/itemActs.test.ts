@@ -96,6 +96,16 @@ describe('itemOffers', () => {
     expect(itemOffers(coming, chain(report), approver).kinds).not.toContain('MissingConfirmed');
   });
 
+  it('leaves a destruction to its witness, and offers finding only of an item written off', () => {
+    const destroyed = anItem({ disposedKind: 'Destroyed', pendingWitnessUserId: 'inv', pendingWitnessEventId: 'ev-9' });
+    expect(itemOffers(destroyed, undefined, custodian).kinds).toEqual([]);
+    expect(itemOffers(destroyed, undefined, user('inv', 'evidence.read', 'evidence.intake')).witness).toBe('ev-9');
+    const writtenOff = anItem({ status: 'Disposed', locationId: null, disposedKind: 'WrittenOff' });
+    expect(itemOffers(writtenOff, undefined, custodian).kinds).toEqual(['Found']);
+    const sold = anItem({ status: 'Disposed', locationId: null, disposedKind: 'Sold' });
+    expect(itemOffers(sold, undefined, custodian).kinds).toEqual([]);
+  });
+
   it('asks the named witness to confirm, and lets the submitter edit the notes only while it waits', () => {
     const item = anItem({
       status: 'Submitted',

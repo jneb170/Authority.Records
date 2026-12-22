@@ -14,8 +14,8 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// Requests to dispose of evidence through the HTTP API (roadmap 1.11 PR 5a, D14 and D15) over the real host: a destruction asked for,
-/// signed off by the case officer and for the prosecutor, and approved by someone else; what is refused, with each item's rule; the version
-/// of the terms a client read; items taken off and a request cancelled; who may do and read what, by role; every route's 401, 403 and 400
+/// signed off by the case officer and for the prosecutor, approved by someone else, and carried out before a witness who confirms it; what is
+/// refused, with each item's rule; the version of the terms a client read; items taken off and a request cancelled; who may do and read what, by role; every route's 401, 403 and 400
 /// without the antiforgery token; a field missing or wrong as a 400 on it; another agency's request not found; and every route refused
 /// with the module switched off. Who may decide what is <c>EvidenceHoldFlowTests</c>' in the integration tests. Each test uses an agency of its own.
 /// </summary>
@@ -143,6 +143,52 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             Assert.All(rows, r => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static object CarriesOut(Agency agency, Guid? witness, int version = 1, object? receipt = null, string? reason = null) =>
+        new { termsVersion = version, itemIds = new[] { agency.Item }, witnessUserId = witness, receipt, reason };
+
+    [Fact]
+    public async Task A_destruction_is_carried_out_before_a_witness_and_ends_the_items_custody_once_they_confirm_it()
+    {
+        using var agency = await NewAgencyAsync();
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency.Id);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var asked = await AskedAsync(agency);
+        var carryOut = $"{Dispositions}/{asked}/carry-out";
+        // Not approved yet, and what is in its way is said by the item's tag.
+        Assert.Equal((agency.Tag, "evidence.sign-off-required"), await RefusalAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId))));
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{asked}/sign-offs", OfficerSigns(agency)));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{asked}/sign-offs", ProsecutorSigns(agency)));
+        Assert.Equal((agency.Tag, "evidence.disposition.not-approved"), await RefusalAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId))));
+        await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{asked}/decisions", Decides(agency, approve: true)));
+
+        Assert.False(ItemOf(await JsonAsync(await agency.OtherTech.GetAsync($"{Dispositions}/{asked}"))).GetProperty("callerMayCarryOut").GetBoolean());
+        Assert.Equal((agency.Tag, "evidence.separation-of-duties"), await RefusalAsync(await agency.OtherTech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId))));
+        Assert.Equal((agency.Tag, "evidence.separation-of-duties"), await RefusalAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, agency.ApproverAccount.UserId))));
+        Assert.True(ItemOf(await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{asked}"))).GetProperty("callerMayCarryOut").GetBoolean());
+        Assert.Equal("evidence.disposition.terms-changed", await CodeAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId, version: 2)), HttpStatusCode.Conflict));
+        Assert.Equal("Approved", (await JsonAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId, reason: "Marigold, burned at noon.")))).GetProperty("status").GetString());
+
+        var waiting = ItemOf(await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{asked}"))).GetProperty("outcome");
+        Assert.Equal((true, agency.TechAccount.UserId, officerAccount.UserId),
+            (waiting.GetProperty("awaitsWitness").GetBoolean(), waiting.GetProperty("carriedOutByUserId").GetGuid(), waiting.GetProperty("witnessUserId").GetGuid()));
+        Assert.Equal("evidence.disposition.awaits-witness", await CodeAsync(await agency.Tech.PostAsync($"{Dispositions}/{asked}/cancel", new { reason = "Asked too early." }), HttpStatusCode.UnprocessableEntity));
+        var item = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{agency.Item}"));
+        Assert.Equal(("InStorage", "Destroyed"), (item.GetProperty("status").GetString(), item.GetProperty("disposedKind").GetString()));
+
+        var confirms = new { itemId = agency.Item, eventId = waiting.GetProperty("custodyEventId").GetGuid() };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await agency.OtherTech.PostAsync("/api/v1/evidence/confirmations", confirms)).StatusCode);
+        await JsonAsync(await officer.PostAsync("/api/v1/evidence/confirmations", confirms));
+        var done = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{asked}"));
+        Assert.Equal(("Completed", "CarriedOut", false), (done.GetProperty("status").GetString(), ItemOf(done).GetProperty("state").GetString(), ItemOf(done).GetProperty("outcome").GetProperty("awaitsWitness").GetBoolean()));
+        item = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{agency.Item}"));
+        Assert.Equal(("Disposed", "Destroyed", JsonValueKind.Null), (item.GetProperty("status").GetString(), item.GetProperty("disposedKind").GetString(), item.GetProperty("reviewOn").ValueKind));
+        Assert.Equal("evidence.disposition.closed", await CodeAsync(await agency.Tech.PostAsync(carryOut, CarriesOut(agency, officerAccount.UserId)), HttpStatusCode.UnprocessableEntity));
+
+        var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).Concat(await host.AuditRowsForAsync(officerAccount.UserId)).ToList();
+        Assert.Equal(new[] { agency.Item, asked }.Order(), (await host.AuditSubjectsAsync(rows.Last(r => r.RequestName == "CarryOutEvidenceDispositionCommand").Id)).Select(s => s.RecordId!.Value).Distinct().Order());
+        Assert.All(rows, r => Assert.DoesNotContain("Marigold", r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public async Task Terms_changed_since_they_were_read_are_a_409_and_the_new_ones_are_signed_and_decided()
     {
@@ -235,6 +281,9 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
         Assert.Equal(asks ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency))).StatusCode);
         Assert.Equal(decides ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden,
             (await client.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true))).StatusCode);
+        // A custodian's act, whoever decided: nobody has approved it here.
+        Assert.Equal(asks ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden,
+            (await client.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, agency.ApproverAccount.UserId))).StatusCode);
         Assert.Equal(asks || decides ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/cancel", new { reason = "Asked too early." })).StatusCode);
     }
 
@@ -281,6 +330,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
                      (HttpMethod.Post, $"{Dispositions}/{id}/items/remove", new { itemIds = new[] { agency.Item } }),
                      (HttpMethod.Post, $"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)),
                      (HttpMethod.Post, $"{Dispositions}/{id}/decisions", Decides(agency, approve: false, note: "Not this year.")),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/carry-out", CarriesOut(agency, agency.ApproverAccount.UserId)),
                      (HttpMethod.Post, $"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
                  })
             Assert.Equal("antiforgery", await CodeAsync(await agency.Tech.SendAsync(method, path, body, withToken: false), HttpStatusCode.BadRequest));
@@ -308,6 +358,13 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             new { kind = "Prosecutor", termsVersion = 1, itemIds = items, prosecutorName = "Quincy Reyes", prosecutorOffice = "County Attorney", documentReference = "Letter 26-114" }));
         await RefusedOnAsync("approve", await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", new { termsVersion = 1, itemIds = items }));
         await RefusedOnAsync("Note", await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: false)));
+        Task<HttpResponseMessage> CarryOutAsync(object body) => agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", body);
+        await RefusedOnAsync("ItemIds", await CarryOutAsync(new { termsVersion = 1 }));
+        await RefusedOnAsync("TermsVersion", await CarryOutAsync(new { termsVersion = 0, itemIds = items, witnessUserId = agency.ApproverAccount.UserId }));
+        await RefusedOnAsync("WitnessUserId", await CarryOutAsync(CarriesOut(agency, null)));
+        await RefusedOnAsync("Receipt", await CarryOutAsync(CarriesOut(agency, agency.ApproverAccount.UserId, receipt: new { personName = "Dana Fox" })));
+        await RefusedOnAsync("Receipt.PersonName", await CarryOutAsync(CarriesOut(agency, agency.ApproverAccount.UserId, receipt: new { personNumber = "P-12" })));
+        await RefusedOnAsync("Reason", await CarryOutAsync(new { termsVersion = 1, itemIds = items, witnessUserId = agency.ApproverAccount.UserId, occurredAt = "2026-12-02T15:00:00Z" }));
         await RefusedOnAsync("Reason", await agency.Tech.PostAsync($"{Dispositions}/{id}/cancel", new { }));
         await RefusedOnAsync("PageSize", await agency.Tech.GetAsync($"{Dispositions}?pageSize=100000"));
         await RefusedOnAsync("SortField", await agency.Tech.GetAsync($"{Dispositions}?sort=reason"));
@@ -349,6 +406,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
                 kind = "Prosecutor", termsVersion = 1, itemIds = items, prosecutorName = "Quincy Reyes", prosecutorOffice = "County Attorney", signedOn = "2026-12-01", documentReference = "Letter 26-114",
             }),
             await client.PostAsync($"{Dispositions}/{id}/decisions", new { termsVersion = 1, approve = false, itemIds = items, note = "Not this year." }),
+            await client.PostAsync($"{Dispositions}/{id}/carry-out", new { termsVersion = 1, itemIds = items, witnessUserId = Guid.NewGuid() }),
             await client.PostAsync($"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
         ];
     }

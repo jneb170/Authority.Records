@@ -5,6 +5,7 @@ using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Cases;
 
@@ -26,7 +27,7 @@ public sealed partial class CaseManagementFlowTests
             var north = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Direction, "N", "North", 1);
             var avenue = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.StreetType, "Ave", "Avenue", 1);
             db.PicklistItems.AddRange(north, avenue);
-            var home = new Location(JurisdictionId, "Maple", "Plano", streetNumber: "4521",
+            var home = new LocationFactory().Create(JurisdictionId, "Maple", "Plano", streetNumber: "4521",
                 preDirectionId: north.Id, streetTypeId: avenue.Id, zip: "75074");
             db.Locations.Add(home);
             var defendant = await db.Names.SingleAsync(n => n.Id == s.DefendantId);

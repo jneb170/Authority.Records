@@ -185,7 +185,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         Guid incidentId;
         await using (var app = Database.CreateAppContext())
         {
-            var location = new Location(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
+            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
             app.Locations.Add(location);
 
             var incident = new IncidentFactory().Create(new CreateIncidentRequest

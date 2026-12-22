@@ -50,6 +50,7 @@ public interface IApplicationDbContext
     DbSet<IncidentArrestLink> IncidentArrestLinks { get; }
     DbSet<IncidentCitationLink> IncidentCitationLinks { get; }
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
+    DbSet<ArrestTracking> ArrestTrackings { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
@@ -223,6 +224,8 @@ public interface IApplicationDbContext
         => throw new NotSupportedException("This context has no evidence disposition sign-offs.");
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
         => throw new NotSupportedException("This context has no evidence disposition decisions.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => throw new NotSupportedException("This context has no evidence disposition outcomes.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

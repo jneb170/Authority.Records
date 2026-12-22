@@ -763,6 +763,68 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     /// <summary>
+    /// Post-MVP item 5: the arrest's charges as an ordered list of lines, and the numbers that follow the arrest to court,
+    /// recorded after it is closed with no lock. The SID is a token in the audit trail, never the number.
+    /// </summary>
+    [Fact]
+    public async Task AnArrestsChargeLines_AndItsTrackingNumbers_AreSavedAndReadBack()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        var nameId = await CreatePersonAsync(supervisor);
+        var id = await CreateArrestAsync(supervisor, nameId);
+        Guid theft = await host.AddChargeAsync(agency, "Theft"), assault = await host.AddChargeAsync(agency, "Assault");
+        var path = $"/api/v1/arrests/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock")).StatusCode);
+
+        await JsonAsync(await supervisor.SaveAsync(path, new
+        {
+            nameId,
+            arrestedAt = "2026-11-20T14:30:00",
+            charges = new object[] { new { chargeId = theft, counts = 2, offenseDate = "2026-11-02" }, new { chargeId = assault, familyViolence = true } },
+        }));
+        var lines = (await JsonAsync(await supervisor.GetAsync($"{path}/charges"))).EnumerateArray().Select(c => c.GetProperty("arrestLine")).ToList();
+        Assert.Equal([(1, 2), (2, 1)], lines.Select(l => (l.GetProperty("sequence").GetInt32(), l.GetProperty("counts").GetInt32())));
+        Assert.Equal("2026-11-02", lines[0].GetProperty("offenseDate").GetString());
+        Assert.True(lines[1].GetProperty("familyViolence").GetBoolean());
+
+        // A line's own problem is named on the line.
+        var bad = await Problem.ReadAsync(await supervisor.SaveAsync(path, new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", charges = new object[] { new { chargeId = theft, offenseDate = "2026-11-21" } },
+        }), HttpStatusCode.BadRequest);
+        Assert.Contains("Charges[0].OffenseDate", bad.GetRawText());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"{path}/lock")).StatusCode);
+        var empty = await JsonAsync(await supervisor.GetAsync($"{path}/tracking"));
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("version").ValueKind);
+        Assert.Equal("TRN", empty.GetProperty("labels").GetProperty("shortStateTrackingNumber").GetString());
+
+        var numbers = new
+        {
+            bookingNumber = "26-118", stateTrackingNumber = "123-456-789-X", stateIdNumber = "5123456",
+            chargeNumbers = new[] { new { lineId = lines[0].GetProperty("lineId").GetGuid(), numbers = new[] { "A001", "A002" } } },
+        };
+        var saved = await JsonAsync(await supervisor.PutAsync($"{path}/tracking", numbers));
+        Assert.Equal(("123456789X", "05123456"), (saved.GetProperty("stateTrackingNumber").GetString(), saved.GetProperty("stateIdNumber").GetString()));
+
+        // Sent again as if the arrest still had none: someone else's numbers are not written over.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync($"{path}/tracking", numbers), HttpStatusCode.Conflict)));
+        Assert.Equal("arrest.tracking.number", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync($"{path}/tracking",
+            new { expectedVersion = saved.GetProperty("version").GetGuid(), stateTrackingNumber = "1234567890" }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/tracking")).StatusCode);
+
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        var change = Assert.Single(rows, r => r.ActionType == "TrackingUpdated");
+        Assert.Equal(("Arrest", "Arrest numbers changed: Booking number, State tracking number, State ID number, Charge tracking numbers.", (Guid?)id),
+            (change.RecordType, change.Message, change.RestrictedRecordId));
+        Assert.Contains(rows, r => r.RequestName == "SaveArrestTrackingCommand" && r.AggregateId == id);
+        foreach (var row in rows)
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(row), "5123456");
+    }
+
+    /// <summary>
     /// The owner's rule of 26 Nov 2026 (the conductor, from the Arrests (web) review): only a draft arrest is deleted, as
     /// an incident is (<c>incident.delete.not-draft</c>), by any holder of <c>arrest.delete</c>. A
     /// refused delete leaves the arrest as it was; a restore is not restricted.
@@ -972,7 +1034,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(supervisor);
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
-        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
+        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/tracking", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
             Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync(route)).StatusCode);
 
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/restore"));
@@ -1196,6 +1258,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}"),
             await otherAgency.GetAsync($"/api/v1/arrests/by-number/{recordNumber}"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/tracking"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
             await otherAgency.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),
@@ -1307,7 +1370,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             "/api/v1/arrests", "/api/v1/arrests/{id}", "/api/v1/arrests/by-number/{recordNumber}", "/api/v1/arrests/{id}/restore",
             "/api/v1/arrests/{id}/open", "/api/v1/arrests/{id}/finalize", "/api/v1/arrests/{id}/close", "/api/v1/arrests/{id}/archive",
             "/api/v1/arrests/{id}/readiness", "/api/v1/arrests/{id}/lock", "/api/v1/arrests/{id}/lock/renew", "/api/v1/arrests/{id}/lock/take-over",
-            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
+            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/tracking", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);
 

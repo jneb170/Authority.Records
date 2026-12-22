@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
@@ -98,6 +100,12 @@ internal sealed class RecordRemainderBuilder(
             new("Entered", p.Time(arrest.CreatedAtUtc)),
             new("From a motor vehicle stop", YesNo(arrest.FromMotorVehicleStop)),
         ]);
+        // The report prints a charge's family violence only where it is said to involve it (post-MVP item 5).
+        var charges = await sender.Send(new GetChargesByArrestQuery(arrestId), cancellationToken);
+        Add([.. charges.Where(c => c.ArrestLine?.FamilyViolence is not null)
+            .Select(c => new ReportField($"Charge {c.ArrestLine!.Sequence}, {c.OffenseName}: family violence", YesNo(c.ArrestLine.FamilyViolence)))]);
+        if (await sender.Send(new GetArrestTrackingQuery(arrestId), cancellationToken) is { StateIdNumber: { } stateId } tracking)
+            Add([new(tracking.Labels.StateIdNumber, pseudonym is null ? stateId : PseudonymSubstitution.WithheldCell)]);
         Add([new("Person arrested", pseudonym ?? name), .. ReportParts.PersonCopy(person, label, pseudonyms, withheld: pseudonym is not null)]);
     }
 

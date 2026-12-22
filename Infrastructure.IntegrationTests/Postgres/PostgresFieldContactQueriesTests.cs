@@ -64,7 +64,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString)
                 .AddInterceptors(new AuditInterceptor(new UserModificationContext(by))).Options,
             Tenant(), new TestDomainEventDispatcher());
-        var place = new Location(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+        var place = new LocationFactory().Create(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
         app.Locations.Add(place);
         await app.SaveChangesAsync();
         var contact = TestFieldContacts.New(Database.TenantId, Database.AgencyId, place.Id, by, DateTime.UtcNow.Date.AddDays(-daysAgo).AddHours(10),
@@ -171,7 +171,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Guid citation, stop;
         await using (var db = Database.CreateAppContext())
         {
-            var place = new Location(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+            var place = new LocationFactory().Create(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
             var cited = new Citation(Database.TenantId, Database.AgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-1", TimeZoneInfo.Utc);
             db.AddRange(place, cited);
             await db.SaveChangesAsync();

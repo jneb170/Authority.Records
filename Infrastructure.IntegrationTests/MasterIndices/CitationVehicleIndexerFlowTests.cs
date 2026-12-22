@@ -1,6 +1,7 @@
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.FieldContacts;
 using System.Text.Json;
 using Authority.Records.Testing;
@@ -428,7 +429,7 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         var vehicleId = (await LinkAsync(citationId))!.VehicleId!.Value;
         await using (var db = CreateDb())
         {
-            var place = new Location(JurisdictionId, "100 Main St", "Austin");
+            var place = new LocationFactory().Create(JurisdictionId, "100 Main St", "Austin");
             db.Locations.Add(place);
             await db.SaveChangesAsync();
             var reason = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id;

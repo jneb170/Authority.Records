@@ -21,7 +21,7 @@ public enum EvidenceStatus
     CheckedOut = 3,
     Missing = 4,
 
-    /// <summary>Custody ended by a disposition (PR 5a).</summary>
+    /// <summary>Custody ended by a disposition: only one written off comes back, when it is found.</summary>
     Disposed = 5,
 }
 
@@ -143,10 +143,10 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     public Guid? PendingHandOffEventId { get; private set; }
     public DateOnly? DueOn { get; private set; }
 
-    /// <summary>How the item's custody ended (PR 5a).</summary>
+    /// <summary>How the item's custody ended, or ends once the witness of its destruction confirms it (<see cref="AwaitsDestructionWitness"/>).</summary>
     public string? DisposedKind { get; private set; }
 
-    /// <summary>When a kept item is reviewed again (PR 5a, <c>Retain</c>).</summary>
+    /// <summary>When a kept item is looked at again (<see cref="EvidenceCustodyKind.Retained"/>).</summary>
     public DateOnly? ReviewOn { get; private set; }
 
     public Guid? PendingWitnessUserId { get; private set; }
@@ -187,6 +187,9 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
         LastSequence = LastSequence,
         LastOccurredAtUtc = LastOccurredAtUtc,
     };
+
+    /// <summary>Its destruction is recorded and waits for its witness (<see cref="EvidenceCustodyState.AwaitsDestructionWitness"/>).</summary>
+    public bool AwaitsDestructionWitness => State.AwaitsDestructionWitness;
 
     public EvidencePackage Package => new(Quantity, PackagingCode, SealNumber, CurrencyAmount, GrossWeight, WeightUnit);
 
@@ -254,7 +257,7 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
         return (item, submitted);
     }
 
-    /// <summary>The witness named on a submission, recount or reseal confirms it, in their own session (D4, D5).</summary>
+    /// <summary>The witness named on a submission, recount, reseal or destruction confirms it, in their own session (D4, D5, D15).</summary>
     public EvidenceCustodyEvent ConfirmWitness(EvidenceCustodyEvent pending, EvidenceAct act) =>
         Record(EvidenceCustodyKind.WitnessConfirmed, act, new EvidenceEventDetails { RefersToEventId = Answering(pending, PendingWitnessEventId) },
             find: Only(pending));
@@ -470,14 +473,55 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
             RefersToEventId = Answering(report, PendingMissingEventId),
         }, find: Only(report));
 
-    /// <summary>A custodian puts a missing item, or one reported missing, into a storage location.</summary>
+    /// <summary>
+    /// A custodian puts a missing item, one reported missing, or one written off, into a storage location. Of one written off the handler has
+    /// checked that the agency did not take the property in again meanwhile (D1).
+    /// </summary>
     public EvidenceCustodyEvent Found(EvidencePlace into, EvidenceAct act)
     {
         RequireStorage(into);
         return Record(EvidenceCustodyKind.Found, act, new EvidenceEventDetails
         {
-            From = Status == EvidenceStatus.Missing ? null : Here(),
+            From = Here(),
             To = EvidenceEndpoint.At(into),
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Dispositions carried out (D14 to D16)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// A custodian carries out what was approved on a disposition request: the item's custody ends in the way asked for, or it is kept until
+    /// a later day. The request says whether it may (<see cref="EvidenceDispositionRequest.CarryOutProblems"/>) and takes the event
+    /// (<see cref="EvidenceDispositionRequest.CarryOut"/>) in the same save.
+    /// </summary>
+    /// <param name="terms">The terms approved: the party, the method, the day.</param>
+    /// <param name="receipt">Who took it for the party, and their reference. Left out for an item already with the party, it is whoever has it there.</param>
+    /// <param name="witness">For a destruction: the second person, on whose confirmation it takes effect.</param>
+    public EvidenceCustodyEvent CarryOut(Guid requestId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms,
+        EvidencePartyReceipt? receipt, EvidencePerson? witness, EvidenceAct act)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        if (requestId == Guid.Empty)
+            throw new ArgumentException("A disposition is carried out on its request.", nameof(requestId));
+        var custodyKind = EvidenceDisposals.KindOf(kind);
+        EvidenceOutsideParty? party = null;
+        if (EvidenceDisposals.GoesToAParty(custodyKind))
+        {
+            var there = HolderPartyCode == terms.PartyCode && string.IsNullOrWhiteSpace(receipt?.PersonName);
+            party = EvidenceOutsideParty.Checked(new EvidenceOutsideParty(terms.PartyCode!,
+                (there ? HolderPartyPersonName : receipt?.PersonName)!, there ? HolderPartyPersonNumber : receipt?.PersonNumber));
+        }
+        return Record(custodyKind, act, new EvidenceEventDetails
+        {
+            From = custodyKind == EvidenceCustodyKind.Retained ? null : Here(),
+            To = party is null ? null : EvidenceEndpoint.With(party),
+            ExternalReference = party is null ? null : CheckedReference(terms.PartyReference ?? receipt?.Reference),
+            Witness = witness is null ? null : EvidencePerson.Checked(witness, "witness"),
+            DispositionRequestId = requestId,
+            ReviewOn = terms.ReviewOn,
+            DestructionMethodCode = terms.DestructionMethodCode,
         });
     }
 

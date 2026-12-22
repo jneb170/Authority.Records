@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -19,7 +20,7 @@ namespace Modules.Records.Application.Evidence.Items;
 /// A check and the intake it races are made to conflict, so they cannot both pass: each first writes, in its own save, the
 /// concurrency token of the shared property item it concerns (<see cref="HoldPropertyItemsAsync"/>), then checks. An unlink holds
 /// its entry's item, a delete the items of the report's property entries, an intake its item before it checks again that the
-/// entry and the report are still there. Whichever of two at once saves second meets a changed row and is a concurrency conflict
+/// entry and the report are still there, and so does a custodian who finds an item written off. Whichever of two at once saves second meets a changed row and is a concurrency conflict
 /// ("read it again and retry"); one that read the token after the other saved finds the item held, or the entry gone. The token
 /// is the property item's, not the report's or the entry's, so the write changes nothing a report says or who took part in it.
 /// </para>
@@ -87,6 +88,32 @@ internal static class EvidenceReportGuard
             $"Evidence is kept because this {ownerType.ToLowerInvariant()} and {linked} are linked, so only someone who may release held "
             + $"evidence, such as a supervisor, can end the link or delete the {ownerType.ToLowerInvariant()}.");
     }
+
+    /// <summary>
+    /// Refuses an item written off and found since, when the agency took its property into evidence again meanwhile (D1: one active item for
+    /// each), or its report is deleted or no longer lists it, which nothing stopped once its custody had ended.
+    /// </summary>
+    public static async Task EnsureMayBeHeldAgainAsync(IApplicationDbContext db, EvidenceItem item, CancellationToken cancellationToken)
+    {
+        await HoldPropertyItemsAsync(db, [item.PropertyItemId], cancellationToken);
+        if (await HeldAsync(db, item.AgencyId, [item.PropertyItemId], cancellationToken))
+            throw new DomainException("evidence.already-held", "The agency has taken this item into evidence again since it was written off.");
+        var listed = await db.PropertyInvolvements.AsNoTracking().AnyAsync(p => p.AgencyId == item.AgencyId && p.PropertyItemId == item.PropertyItemId
+            && p.OwnerType == item.OwnerType && p.OwnerId == item.OwnerId, cancellationToken);
+        if (!listed || !await ReportStandsAsync(db, item.OwnerType, item.OwnerId, cancellationToken))
+            throw new DomainException(Code,
+                "The report the item was taken in from is gone, or no longer lists it. Take it into evidence again from the report that lists it now.");
+    }
+
+    /// <summary>The report is there and not deleted, whether or not the caller may see it.</summary>
+    private static Task<bool> ReportStandsAsync(IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken) =>
+        ownerType switch
+        {
+            InvolvementOwnerTypes.Incident => db.Incidents.ReadToDecide(db.Access).AnyAsync(r => !r.IsDeleted && r.Id == ownerId, cancellationToken),
+            InvolvementOwnerTypes.Arrest => db.Arrests.ReadToDecide(db.Access).AnyAsync(r => !r.IsDeleted && r.Id == ownerId, cancellationToken),
+            InvolvementOwnerTypes.Citation => db.Citations.ReadToDecide(db.Access).AnyAsync(r => !r.IsDeleted && r.Id == ownerId, cancellationToken),
+            _ => Task.FromResult(false),
+        };
 
     /// <summary>
     /// Writes, in the caller's save, the concurrency token of each property item of <paramref name="propertyItemIds"/>, so two of
