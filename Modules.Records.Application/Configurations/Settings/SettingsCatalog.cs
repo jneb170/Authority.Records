@@ -1946,8 +1946,8 @@ public static class SettingsCatalog
             "take, and one received that could not be processed because of an error on our side.",
             ConfigurationKeys.MinInterfaceSendTries, ConfigurationKeys.MaxInterfaceSendTries, ConfigurationKeys.DefaultInterfaceSendTries),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "Minutes without an answer before the alert",
-            "How many minutes a connection goes without an answer before the banner and the count in the menu show it. The alert is in the " +
-            "application only: it wakes nobody.",
+            "How many minutes a connection goes without an answer, or a problem with its messages lasts, before the banner and the count " +
+            "in the menu show it. The alert is in the application only: it wakes nobody.",
             ConfigurationKeys.MinInterfaceNoAnswerAlertMinutes, ConfigurationKeys.MaxInterfaceNoAnswerAlertMinutes, ConfigurationKeys.DefaultInterfaceNoAnswerAlertMinutes),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
             "How many minutes an item may wait in the inbound review queue before the queue flags it.",

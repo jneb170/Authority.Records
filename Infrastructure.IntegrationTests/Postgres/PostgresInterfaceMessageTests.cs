@@ -221,6 +221,46 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         Assert.False(await read.InterfaceMessageContents.AnyAsync(c => c.MessageId == id));
     }
 
+    /// <summary>The message monitor's grouping, dates and "process again" (PR 9), as PostgreSQL runs them.</summary>
+    [PostgresFact]
+    public async Task The_monitor_groups_counts_and_sends_back_on_postgres()
+    {
+        var connection = await ConnectionAsync(live: true);
+        foreach (var content in new[] { "One", "Two", "Three" })
+            await ReceiveAsync(connection, content, null);
+        await Worker().RunOnceAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromHours(7));
+        await ReceiveAsync(connection, "Four", null);
+        _time.Advance(TimeSpan.FromHours(3));
+
+        var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+        await using var db = Database.CreateAppContext();
+        async Task<IReadOnlyList<InterfaceMessageGroupDto>> GroupsAsync() =>
+            await new GetInterfaceMessageGroupsHandler(db, tenant, _time).Handle(new GetInterfaceMessageGroupsQuery(), CancellationToken.None);
+        var groups = await GroupsAsync();
+        Assert.Equal([(InterfaceMessageOutcome.Held, 3, 3, 0), (InterfaceMessageOutcome.Waiting, 1, 0, 1)],
+            groups.Select(g => (g.Outcome, g.Messages, g.CanProcessAgain, g.Late)));
+
+        var problem = Assert.Single((await new GetInterfaceAlertHandler(db, tenant, _time).Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
+        Assert.Equal((3, 0, 1, Now.AddHours(-10), Now.AddHours(-3)), (problem.Held, problem.Failed, problem.NotProcessed, problem.SinceUtc, problem.LatestUtc));
+
+        // Noon on the 21st in Chicago, and 7 PM: 01:00 UTC on the 22nd.
+        var day = new DateOnly(2026, 12, 21);
+        var traffic = await new GetInterfaceTrafficHandler(db, tenant).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
+        Assert.Equal([(18, 3, 3, 0), (1, 1, 0, 1)], traffic.Rows.Select(r => (r.HourStartUtc!.Value.Hour, r.Received, r.Held, r.Waiting)));
+
+        var page = await new GetInterfaceMessagesPageHandler(db, tenant, _time)
+            .Handle(new GetInterfaceMessagesPageQuery(ReasonKey: groups[0].ReasonKey, Day: day), CancellationToken.None);
+        Assert.Equal((3, 3), (page.TotalCount, page.Items.Count));
+
+        await using var write = Database.CreateAppContext();
+        var again = await new ProcessInterfaceMessageGroupAgainHandler(write, new ActingAdmin(tenant), _time).Handle(
+            new ProcessInterfaceMessageGroupAgainCommand(connection.Id, InterfaceMessageOutcome.Held, groups[0].HeldCause, groups[0].ReasonKey!), CancellationToken.None);
+        Assert.Equal(new InterfaceProcessAgainDto(3, 0), again);
+        Assert.Equal(4, Assert.Single(await GroupsAsync()).Messages);
+        Assert.Equal(4, await Worker().RunOnceAsync(CancellationToken.None));
+    }
+
     private InboundMessageWorker Worker(int batchSize = 50) => new(
         _services!, new StartedLifetime(), Options.Create(new InboundMessageWorkerOptions { BatchSize = batchSize }), _time,
         NullLogger<InboundMessageWorker>.Instance);
@@ -254,6 +294,15 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
     {
         await using var db = Database.CreateAppContext();
         return await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(m => m.Id == id);
+    }
+
+    /// <summary>The database's agency, with a person signed in.</summary>
+    private sealed class ActingAdmin(TestTenantProvider tenant) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => tenant.GetJurisdictionId();
+        public Guid GetAgencyId() => tenant.GetAgencyId();
+        public Guid GetUserId() => Admin;
+        public void SetJurisdictionId(Guid jurisdictionId) => tenant.SetJurisdictionId(jurisdictionId);
     }
 
     private sealed class StartedLifetime : IHostApplicationLifetime

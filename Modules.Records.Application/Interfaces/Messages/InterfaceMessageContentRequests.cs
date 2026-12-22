@@ -1,0 +1,173 @@
+using System.Security.Cryptography;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Calls;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Mapping;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Messages;
+
+/// <summary>A field of what another system sent, by its name there. <paramref name="Shortened"/>: the value was longer than is shown.</summary>
+public sealed record InterfaceContentFieldDto(string Name, string? Value, bool Shortened);
+
+/// <summary>What a message carried: the fields of each item it held, as the other system named them.</summary>
+/// <param name="ItemCount">How many items it held; at most <see cref="InterfaceMessageContents.MostItems"/> are shown.</param>
+/// <param name="CallId">The call the message names, for the audit row: the reader may see it.</param>
+public sealed record InterfaceMessageContentDto(
+    Guid MessageId, int ItemCount, IReadOnlyList<IReadOnlyList<InterfaceContentFieldDto>> Items, Guid? CallId) : IAuditSubjects
+{
+    /// <summary>Opening it is a reading of the message and of the call it names (D32).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects()
+    {
+        yield return AuditSubject.ById(AuditSubjects.InterfaceMessage, MessageId);
+        if (CallId is { } callId)
+            yield return AuditSubject.ById(AuditSubjects.CallForService, callId);
+    }
+}
+
+/// <summary>
+/// Opens what a message carried (D32). interface.content adds to the reader's own access and never replaces it: a message type
+/// whose content takes a permission of its own takes it here (a call's caller and remarks, <c>call.remarks</c>), one that can tell
+/// of a child takes seeing juvenile records, and every record the message names, or can be seen to be about, must be one the
+/// reader may see. Always recorded, as an administrator's read. Null when the agency has no such message.
+/// </summary>
+[RequiresPermission(Permissions.InterfaceContent)]
+[Audited(AuditKind.Admin)]
+public sealed record GetInterfaceMessageContentQuery(Guid MessageId) : IRequest<InterfaceMessageContentDto?>;
+
+/// <summary>Who may open what a message carried, and the reading of it.</summary>
+internal static class InterfaceMessageContents
+{
+    /// <summary>How many items, and how much of one value, are shown.</summary>
+    public const int MostItems = 25, MostOfAValue = 4_000;
+
+    private const string RecordWithheld = "This message is about a record you may not see, so you cannot open what it carried.";
+
+    /// <summary>
+    /// Why the reader cannot open what <paramref name="message"/> carried, in plain words, as far as its row tells; null when they
+    /// can. Opening it also looks for a call its fields name (<see cref="GetInterfaceMessageContentHandler"/>).
+    /// </summary>
+    public static string? Refusal(ICurrentUserContext currentUser, RecordAccess access, InterfaceMessage message, bool recordWithheld)
+    {
+        if (!currentUser.HasPermission(Permissions.InterfaceContent))
+            return "Opening what a message carried takes the permission interface.content.";
+        if (InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion) is not { } type)
+            return "This release does not know the message's type, so it cannot say who may open it.";
+        if (type.ContentPermission is { } permission && !currentUser.HasPermission(permission))
+            return $"{type.Name} messages also take the permission {permission} to open.";
+        // Asked whatever the call's type is today: an earlier message of it can carry another one.
+        if (type.ContentMayTellOfAChild && !access.QualifiesForUnownedJuvenile)
+            return $"{type.Name} messages can be about a child, so they also take the permission {Permissions.RestrictedJuvenile} to open.";
+        if (recordWithheld)
+            return RecordWithheld;
+        return message.ContentDigest is null || message.ContentClearedUtc is not null ? "What it carried is no longer kept." : null;
+    }
+
+    /// <summary>
+    /// Refuses content that is about a call its reader may not see, though the message's row names none (it was held, or repeats
+    /// another): any value it carries, or that the live mapping makes a call's number or identifier of, that is the number or
+    /// identifier of such a call of the connection. It errs toward refusing.
+    /// </summary>
+    public static async Task RequireCallsSeenAsync(
+        IApplicationDbContext db, InterfaceMessage message, InterfaceMessageType type, IReadOnlyList<InterfaceReadItem> items, CancellationToken cancellationToken)
+    {
+        if (type.Key != CallForServiceMessage.Key)
+            return;
+        var values = items.SelectMany(i => i.Fields).Select(f => f.Value).ToList();
+        var mapping = await db.InterfaceMappings.AsNoTracking().FirstOrDefaultAsync(m =>
+            m.ConnectionId == message.ConnectionId && m.AgencyId == message.AgencyId && m.MessageTypeKey == type.Key
+            && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
+        if (mapping is not null)
+        {
+            // Only the two that name the call; neither is a time or a code, so no zone and no crosswalk is asked.
+            var lines = mapping.Lines.Where(l => l.To is CallForServiceMessage.CallNumber or CallForServiceMessage.CallId).ToList();
+            values.AddRange(items.Select(i => InterfaceMappingRunner.Run(type, lines, i, InterfaceCrosswalkBook.None, TimeZoneInfo.Utc))
+                .SelectMany(i => new[] { i.Values[CallForServiceMessage.CallNumber].Value, i.Values[CallForServiceMessage.CallId].Value }));
+        }
+        var known = values.Where(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= InterfaceMessage.SourceMessageIdMaxLength)
+            .Select(v => v!.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToList();
+        if (known.Count == 0)
+            return;
+        var keys = known.SelectMany(v => new[] { CallForService.KeyOf(v, v), CallForService.KeyOf(null, v) }).ToList();
+        // Read to decide, whoever may see each call: only that there is one leaves this method, as a refusal.
+        var about = db.CallsForService.AsNoTracking().Where(c =>
+            c.AgencyId == message.AgencyId && c.ConnectionId == message.ConnectionId && (keys.Contains(c.SourceKey) || known.Contains(c.CallNumber.ToUpper())));
+        var seen = db.CallsForService.WhereVisibleTo(db.Access, db);
+        if (await about.AnyAsync(c => !seen.Any(s => s.Id == c.Id), cancellationToken))
+            throw new UnauthorizedAccessException(RecordWithheld);
+    }
+}
+
+public sealed class GetInterfaceMessageContentHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry, IFieldProtector protector)
+    : IRequestHandler<GetInterfaceMessageContentQuery, InterfaceMessageContentDto?>
+{
+    public async Task<InterfaceMessageContentDto?> Handle(GetInterfaceMessageContentQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var message = await db.InterfaceMessages.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.Id == request.MessageId && m.AgencyId == agencyId, cancellationToken);
+        if (message is null)
+            return null;
+        var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
+        var item = (await InterfaceMessageReading.ToItemsAsync(db, connections, [message], cancellationToken))[0];
+        if (InterfaceMessageContents.Refusal(currentUser, db.Access, message, item.RecordWithheld) is { } refusal)
+            throw message.ContentClearedUtc is null && message.ContentDigest is not null
+                ? new UnauthorizedAccessException(refusal)
+                : new DomainException("interface.message.content-gone", refusal);
+
+        var type = InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion)!;
+        var connectorKey = await db.InterfaceConnections.AsNoTracking()
+            .Where(c => c.Id == message.ConnectionId && c.AgencyId == agencyId).Select(c => c.ConnectorKey).FirstAsync(cancellationToken);
+        if (registry.Find(connectorKey) is not IInterfaceReceiver receiver || !receiver.Descriptor.MessageTypes.Contains(type))
+            throw new DomainException("interface.message.unreadable", "The connection's connector does not read this message in this release.");
+        var stored = await db.InterfaceMessageContents.AsNoTracking()
+                         .Where(c => c.MessageId == message.Id && c.AgencyId == agencyId).Select(c => c.Protected).FirstOrDefaultAsync(cancellationToken)
+                     ?? throw new DomainException("interface.message.content-gone", "What it carried is no longer kept.");
+
+        var reading = await ReadAsync(receiver, message, type, stored, cancellationToken);
+        if (!reading.Readable)
+            // Not shown as it came: with no fields, nobody can tell whom it is about.
+            throw new DomainException("interface.message.unreadable",
+                "It cannot be read, so there are no fields to show: " + reading.UnreadableReason);
+        await InterfaceMessageContents.RequireCallsSeenAsync(db, message, type, reading.Items, cancellationToken);
+        return new InterfaceMessageContentDto(
+            message.Id, reading.Items.Count,
+            reading.Items.Take(InterfaceMessageContents.MostItems).Select(i => (IReadOnlyList<InterfaceContentFieldDto>)i.Fields.Select(f =>
+                new InterfaceContentFieldDto(f.Key,
+                    f.Value is null ? null : InterfaceMappingRunner.Shortened(f.Value, InterfaceMessageContents.MostOfAValue),
+                    f.Value?.Length > InterfaceMessageContents.MostOfAValue)).ToList()).ToList(),
+            item.CallId);
+    }
+
+    private async Task<InterfaceReading> ReadAsync(
+        IInterfaceReceiver receiver, InterfaceMessage message, InterfaceMessageType type, byte[] stored, CancellationToken cancellationToken)
+    {
+        byte[] content;
+        try
+        {
+            content = await protector.RevealAsync(stored, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken);
+        }
+        catch (FieldProtectionException)
+        {
+            throw new DomainException("interface.message.unopened",
+                "What it carried cannot be opened on this server. The reason of each try says why.");
+        }
+        try
+        {
+            return await receiver.ReadAsync(new InterfaceReceived(message.Id, type, content),
+                new InterfaceReadContext(message.ConnectionId, message.AgencyId, message.TestMode), cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(content);
+        }
+    }
+}

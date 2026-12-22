@@ -110,9 +110,15 @@ it('imports a file to the only connection there is, and says what became of it',
   });
   const [held, stored] = screen.getAllByRole('listitem');
   expect(held).toHaveTextContent('2 held: a code nobody has matched.');
-  expect(held).toHaveTextContent('Match the codes, then upload the same file again.');
+  expect(held).toHaveTextContent(
+    'Match the codes, then have them processed again under Interfaces, or upload the same file again.',
+  );
   expect(stored).toHaveTextContent('1 added to the calls');
   expect(screen.getByRole('link', { name: 'Match codes' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'See what needs attention' })).toHaveAttribute(
+    'href',
+    '/app/admin/interfaces/messages',
+  );
   expect((await axe(container)).violations).toEqual([]);
 });
 

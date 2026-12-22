@@ -1,6 +1,6 @@
 // Admin, Interfaces (roadmap 1G.0 PR 6; GET /api/v1/interfaces/connections): the agency's connections to other systems,
 // each with its status, which way data goes and with whom, its last message, today's count and what on it needs a person.
-// The way in to the catalog and to each connection's page. For holders of interface.read; adding one takes
+// The way in to the catalog, to the messages (PR 9) and to each connection's page. For holders of interface.read; adding one takes
 // interface.configure. Retired connections are listed only when asked, a choice kept in the URL.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -104,10 +104,15 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
         title="Interfaces"
         meta="Your agency’s connections to other systems, and how each one is doing"
         actions={
-          <Link className={canConfigure ? styles.primaryLink : styles.secondaryLink} to="/admin/interfaces/catalog">
-            {canConfigure && <Plus aria-hidden="true" />}
-            {canConfigure ? 'Add a connection' : 'See the connectors'}
-          </Link>
+          <>
+            <Link className={styles.secondaryLink} to="/admin/interfaces/messages" search={{}}>
+              Messages
+            </Link>
+            <Link className={canConfigure ? styles.primaryLink : styles.secondaryLink} to="/admin/interfaces/catalog">
+              {canConfigure && <Plus aria-hidden="true" />}
+              {canConfigure ? 'Add a connection' : 'See the connectors'}
+            </Link>
+          </>
         }
       />
       {settingsError && <ProblemMessage error={settingsError} action="Could not load your agency's settings" />}

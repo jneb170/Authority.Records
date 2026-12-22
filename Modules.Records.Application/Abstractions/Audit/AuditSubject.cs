@@ -135,6 +135,9 @@ public static class AuditSubjects
     /// <summary>A suggestion an outside system's message made (roadmap 1G.0, D14), by its id.</summary>
     public const string InterfaceSuggestion = "InterfaceSuggestion";
 
+    /// <summary>A message received from an outside system (roadmap 1G.0, D8), by its id.</summary>
+    public const string InterfaceMessage = "InterfaceMessage";
+
     /// <summary>An item of an agency's picklist, by its id: the record type its change rows carry, "Picklist" (1.25 PR 14).</summary>
     public const string PicklistItem = "Picklist";
 
@@ -147,7 +150,7 @@ public static class AuditSubjects
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, PicklistItem, NameNickname, Attachment,
-        CallForService, InterfaceSuggestion,
+        CallForService, InterfaceSuggestion, InterfaceMessage,
     };
 
     /// <summary>

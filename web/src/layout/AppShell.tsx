@@ -13,6 +13,7 @@ import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
 import { LockScreen } from './LockScreen';
+import { InterfaceAlertBanner } from './InterfaceAlert';
 import { MaintenanceBanner } from './MaintenanceBanner';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
@@ -125,6 +126,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             )}
             <NoAgencyBanner user={user} />
             {inAgency && <MaintenanceBanner />}
+            {inAgency && <InterfaceAlertBanner user={user} />}
             <SessionWarning inAgency={inAgency} />
           </>
         }

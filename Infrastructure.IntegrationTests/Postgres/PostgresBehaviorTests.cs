@@ -160,6 +160,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"SourceMessageId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Connection_Mode_SourceMessageId"]);
         // The inbound worker reads only the messages waiting, oldest first; processed ones are kept beside them (roadmap 1G.0, D8).
         Assert.Equal("((\"Outcome\")::text = 'Waiting'::text)", predicates["IX_InterfaceMessages_Waiting"]);
+        // The message monitor and its alert read the messages that need a person, of every connection; the rest are kept beside
+        // them (roadmap 1G.0 PR 9).
+        Assert.Equal("((\"Outcome\")::text = ANY ((ARRAY['Held'::character varying, 'Failed'::character varying])::text[]))", predicates["IX_InterfaceMessages_NeedsPerson"]);
         // The messages of one uploaded file; one handed in on its own is in none (roadmap 1G.0 PR 5a).
         Assert.Equal("(\"BatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Batch"]);
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
@@ -188,6 +191,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "((\"Role\")::text = 'Reporting'::text)",
             "((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
             "(\"BadgeNumber\" IS NOT NULL)",
+            "((\"Outcome\")::text = ANY ((ARRAY['Held'::character varying, 'Failed'::character varying])::text[]))",
             "(\"SourceMessageId\" IS NOT NULL)",
             "((\"Outcome\")::text = 'Waiting'::text)",
             "(\"BatchId\" IS NOT NULL)",
