@@ -122,7 +122,7 @@ function Traffic({
           </Link>
         }
       />
-      <Days key={`${from} ${to}`} from={from} to={to} onShow={(a, b) => go({ from: a, to: b })} />
+      <Days key={`days ${from} ${to}`} from={from} to={to} onShow={(a, b) => go({ from: a, to: b })} />
 
       <section ref={results} tabIndex={-1} aria-labelledby="traffic-days" className={styles.listSection}>
         <h2 id="traffic-days">{from === to ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`}</h2>
@@ -163,7 +163,7 @@ function Traffic({
       </section>
 
       {bringsCalls && hasPermission(user, Permissions.interfaceReview) && (
-        <CallNumbers key={`${from} ${to}`} connectionId={connection.id} from={from} to={to} />
+        <CallNumbers key={`numbers ${from} ${to}`} connectionId={connection.id} from={from} to={to} />
       )}
     </>
   );

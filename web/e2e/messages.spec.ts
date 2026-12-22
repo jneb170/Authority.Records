@@ -19,6 +19,7 @@ test('finds held calls by their cause, matches the code and processes them again
   await setUp(page, 'Dispatch file import', name);
   await matchDispatchFile(page, name);
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+  await page.getByRole('button', { name: 'Start testing' }).click();
   await answer(page, 'Turn on', `Turn on ${name}?`);
   await expect(page.getByText(`${name} is on.`)).toBeVisible();
 

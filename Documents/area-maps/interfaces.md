@@ -1,6 +1,6 @@
 # Area map: the interface engine
 
-**Checked at 1G.0 PR 8 (22 December 2026), on master `3eabfac4`.** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+**Checked at 1G.0 PR 9 (22 December 2026), on master `3b567f63`.** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
 
 ## What it covers
 
@@ -23,6 +23,10 @@ Screens (PR 6): `/app/admin/interfaces`, its `/catalog` and `/connections/{id}`,
 Screens (PR 7): a connection's `/fields`, `/codes` and `/sample`, over the PR 4 routes. `ConnectionPage` reads the connection, `useMapping` picks the message type and the version (the address's, else the draft, else the live one), and each page saves through `mappingApi.ts`. The mapping answers our fields with the changes that make each, so the browser holds no list of its own.
 
 Screens (PR 8): `/app/incoming` (the queue), `/app/calls` and `/calls/{id}`, `/app/calls/import`, a connection's `/test-file`, `/app/incidents/new?call=`, and the Dispatch part of the incident's Record card, over the PR 5a and 5b routes. The queue is one route: the open suggestion is in the search, `SuggestionPanel` reads it, and `accept.ts` turns the choices into the request. An answer goes back to `QueueScreen`, which reads the list and the count again and opens the next.
+
+Flow (PR 9, the monitor): `/interfaces/messages/groups` and `/interfaces/messages` → `InterfaceMessageReading.Current` (each connection's messages of its present mode, as long as content is kept) → counts and rows, a call's id only when `CallScopeExtensions.WhereVisibleTo` shows it. "Process again" → `InterfaceMessagesAgain` (the connection receives in that mode, the content is still kept) → `InterfaceMessage.ProcessAgain` → the worker's next pass, as any waiting message. Content → `InterfaceMessageContents.Refusal`, then the reading, then `RequireCallsSeenAsync` (a held message names no record: its number is looked up among the calls).
+
+Screens (PR 9): `/app/admin/interfaces/messages` (causes, list, `?item=` opens the drawer) and a connection's `/traffic`; in the shell the count beside Interfaces and the banner (`layout/InterfaceAlert.tsx`).
 
 ## Key types
 
@@ -101,6 +105,12 @@ Screens (PR 8): `/app/incoming` (the queue), `/app/calls` and `/calls/{id}`, `/a
 | `Shared.Infrastructure/Persistence/Configurations/InterfaceSuggestionConfigurations.cs` | all | | Tables `InterfaceSuggestions` (deleted with the call) and `InterfaceRecordSources` (`RecordId`, no foreign key to the report). |
 | `Modules.Records.UI/Api/SuggestionApiEndpoints.cs` | all | `MapSuggestionApi` | The routes; a lock refusal names the holder. |
 | `Modules.Records.Application/Interfaces/Connections/InterfaceActivityRequests.cs` | all | `InterfaceConnectionActivityDto`, `GetInterfaceActivityQuery`, `GetInterfaceActivityHandler` | Each connection's messages in counts, for the screens: test ones in set-up or test, live ones after, back to `InterfaceContentDays`. No content, id or name. |
+| `Modules.Records.Application/Interfaces/Messages/InterfaceMessageMonitor.cs` | 1-181 | the DTOs, `GetInterfaceMessageGroupsQuery` (138), `GetInterfaceMessagesPageQuery` (145), `GetInterfaceMessageQuery` (158), `GetInterfaceAlertQuery` (166) | The monitor's reads (PR 9). No content in any of them. |
+| same | 182-481 | `InterfaceMessageReading` (182: `Current` 227, `LateSince` 244, `ToItemsAsync` 252), the handlers | Which messages are counted, what is late, and what a row may say of a call. The alert is for live connections (`AlertsFor`: seven days). |
+| `Modules.Records.Application/Interfaces/Messages/ProcessInterfaceMessagesAgain.cs` | all | the two commands, `InterfaceMessagesAgain` (`Refusal`, `ReceivingAsync`) | "Process again" for one message or a cause (5,000 at a time, oldest first). |
+| `Modules.Records.Application/Interfaces/Messages/InterfaceMessageContentRequests.cs` | all | `GetInterfaceMessageContentQuery`, `InterfaceMessageContents` (`Refusal`, `RequireCallsSeenAsync`) | **Who may open what a message carried.** A new message type that may tell of a child, or names another kind of record, is taught here. |
+| `Modules.Records.Application/Interfaces/Messages/InterfaceTraffic.cs` | all | `GetInterfaceTrafficQuery` | Counts by the agency's day, or one day by the hour. |
+| `Modules.Records.UI/Api/InterfaceMessageApiEndpoints.cs` | all | `MapInterfaceMessageApi` | The routes. |
 | `web/src/features/interfaces/api.ts`, `labels.ts`, `steps.ts`, `agreementForm.ts`, `listSearch.ts`, `routes.tsx` | all | `interfaceKeys`, `connectionChanged`; `systemKinds`, `directionText`, `otherSystem`; `setUpSteps` | The screens' reads and changes, their words, the set-up steps, the agreement's form, the URLs. |
 | `web/src/features/interfaces/InterfaceParts.tsx` | all | `ConnectionStatusMark`, `DirectionLine`, `TestModeBanner` | How every interface screen shows a status, a direction and test mode. |
 | `web/src/features/interfaces/InterfacesScreen.tsx`, `CatalogScreen.tsx`, `ConnectionScreen.tsx`, `ConnectionNameDialog.tsx`, `AgreementDialog.tsx` | all | | The three screens and their two dialogs. The switch is on the connection's page only. |
@@ -117,6 +127,9 @@ Screens (PR 8): `/app/incoming` (the queue), `/app/calls` and `/calls/{id}`, `/a
 | `web/src/features/calls/api.ts`, `display.ts`, `listSearch.ts`, `routes.tsx` | all | `callsOfIncidentQuery`, `callRemarksQuery`, `createIncidentFromCall`, `callGotReport` | The calls' reads (always the search POST) and what a new or linked report refreshes. |
 | `web/src/features/calls/CallListScreen.tsx`, `CallScreen.tsx`, `CallParts.tsx`, `CallBeside.tsx`, `DispatchCard.tsx`, `LinkReport.tsx` | all | `Remarks` (mounted only while open: each look is a reading); `linkable` | The list, a call, the call beside a new report (`IncidentCreateScreen`), dispatch on a report (`IncidentScreen`), and linking a report with the call's number. |
 | `web/src/features/interfaces/fileImport.ts`, `FileImport.tsx`, `ImportCallsScreen.tsx`, `TestFileScreen.tsx` | all | `fileBatchQuery` (read again only until finished), `outcomeLines`; `FileUpload`, `BatchResult` | Uploading a file to a live connection or one in test, and what became of its items. A new outcome or held cause needs its words in `outcomeLines`. |
+| `web/src/features/interfaces/messages.ts`, `MessagesScreen.tsx`, `MessageDrawer.tsx`, `MessageParts.tsx` | all | `messageKeys`, `messagesChanged`, `groupKey`, `messageContentQuery` (dropped when hidden); `follow` | The monitor. A new held cause needs its words in `fileImport.ts` (`heldBecause`) and `messages.ts` (`nextSteps`) and, if a screen puts it right, its link in `MessageParts.tsx`. |
+| `web/src/features/interfaces/traffic.ts`, `TrafficScreen.tsx` | all | `everyDay`, `addDays` | Messages by day: a day without one is a row of zeros. |
+| `web/src/api/interfaceAlert.ts`, `web/src/layout/InterfaceAlert.tsx`, `web/src/layout/useReadOnPage.ts` | all | `interfaceAlertQuery`; `InterfaceAlertCount`, `InterfaceAlertBanner` | The alert, and when a menu count is read again. |
 
 ## Where it plugs in elsewhere
 
@@ -147,3 +160,5 @@ Screens (PR 8): `/app/incoming` (the queue), `/app/calls` and `/calls/{id}`, `/a
 - The worker and the crosswalk handlers need an `IUserDirectory`: a test harness without accounts registers one (`InterfaceMessageHarness`).
 - A read of `InterfaceSuggestions` that skips `SuggestionScope.WhereVisibleTo` shows a proposal about a call its reader may not see. "Still waits" is asked at read time (`WhereOpen`), never stored.
 - A new table that names an incident or a record by id fails `DraftAdditionsCoverageTests` until undoing an accept asks about it (`DraftAdditions`), the review freeze covers it, or the test says why it is nobody's work on the draft.
+- A read of `InterfaceMessages` for a person goes through `InterfaceMessageReading.Current` and says a call's id only from `ToItemsAsync`: a message can name a call its reader may not see. Its reason and summary name our fields and counts, never a value.
+- `InterfaceMessage.CountedAttempts`, not `AttemptCount`, is what is compared with the agency's number of tries: `ProcessAgain` starts the count over and keeps the history.

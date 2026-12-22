@@ -59,6 +59,8 @@ export const messageGroupsQuery = (connection: string | undefined) =>
         }),
       ),
     placeholderData: keepPreviousData,
+    // The worker changes these by the second, so a page opened again reads them again.
+    refetchOnMount: 'always',
   });
 
 export const messageListQuery = (p: MessageListParams) =>
@@ -83,6 +85,8 @@ export const messageListQuery = (p: MessageListParams) =>
         }),
       ),
     placeholderData: keepPreviousData,
+    // The worker changes these by the second, so a page opened again reads them again.
+    refetchOnMount: 'always',
   });
 
 export const messageQuery = (id: string) =>
