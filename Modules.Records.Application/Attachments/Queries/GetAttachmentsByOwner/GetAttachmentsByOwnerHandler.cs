@@ -23,7 +23,8 @@ public sealed class GetAttachmentsByOwnerHandler(IApplicationDbContext db, ICurr
         // A protected victim's name's files are left out instead (D12 b): a withheld row there would mark the person.
         var withholding = await AttachmentWithholding.ForOwnersAsync(db, currentUser, [(request.OwnerType, request.OwnerId)], cancellationToken);
         return new AttachmentListDto(
-            await AttachmentReads.ToDtosAsync(attachments.Where(a => !withholding.LeavesOut(a)).ToList(), withholding, users, cancellationToken),
+            await AttachmentReads.ToDtosAsync(
+                db, currentUser, attachments.Where(a => !withholding.LeavesOut(a)).ToList(), withholding, users, cancellationToken),
             withholding.WithholdsNewFile(request.OwnerType, request.OwnerId));
     }
 }
