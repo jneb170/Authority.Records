@@ -320,7 +320,7 @@ jobs:
       - name: Check the area maps and the core files digest
         run: python3 scripts/check-area-maps.py
 
-      # The matrix cites tests, code, documents and what closes each row: fail when one no longer exists or is done.
+      # The matrix cites tests, code, documents and what closes each row: fail when one is gone or its pull request is built.
       - name: Check the CJIS control matrix
         run: python3 scripts/check-cjis-evidence.py
 

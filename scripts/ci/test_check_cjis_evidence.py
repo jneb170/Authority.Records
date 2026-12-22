@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
 import sys
 import tempfile
@@ -62,6 +64,9 @@ public sealed class GateTests
 
     public void Helper() { }
 
+    // [Fact]
+    public void Switched_off() { }
+
     private sealed class Nested
     {
         public void Inside() { }
@@ -77,7 +82,21 @@ public sealed class OtherTests
     public void Elsewhere() { }
 }
 """
-WEB_TEST = "it('covers the page, then \"asks\"', async () => {})\nit.skip('is not run', () => {})\n"
+WEB_TEST = """it('covers the page, then "asks"', async () => {})
+it.skip('is not run', () => {})
+// it('is switched off', () => {})
+describe('a group', () => {
+  it('runs in a group', () => {})
+})
+describe.skip('a skipped group', () => {
+  describe('inside it', () => {
+    it('is not run either', () => {})
+  })
+})
+describe('the next group', () => {
+  it('runs after a skipped group', () => {})
+})
+"""
 DOC = "# Runbook\n\n```bash\n## not a heading\n```\n\n## Back up\n"
 
 AC3 = """  - id: "AC-3"
@@ -105,7 +124,7 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name)
         self.write(cce.DIGEST, DIGEST)
         self.write(cce.SPEC, SPEC_16)
-        self.write(cce.ROADMAP, "| 1G.1 | Queries | 1G |\n| 4.5 | Sign-on | 4 |\n")
+        self.write(cce.ROADMAP, "| Item | Title | Tier |\n| 1G.1 | Queries | 1G |\n| 4.5 | Sign-on | 4 |\n")
         self.write("Documents/specs/3.3-sealing.md", SPEC_33)
         self.write("X.Tests/GateTests.cs", TESTS_CS)
         self.write("X/Gate.cs", "public class Gate { void Check() { } }\n")
@@ -171,12 +190,35 @@ class CheckCjisEvidenceTests(unittest.TestCase):
 
     def test_a_skipped_test_and_a_method_that_is_no_test_are_reported(self):
         self.assertIn("GateTests.Not_now is skipped", self.one(self.ac3(evidence="test: GateTests.Not_now"), MOBILE))
-        self.assertIn("GateTests.Helper is not a test", self.one(self.ac3(evidence="test: GateTests.Helper"), MOBILE))
+        for name in ("Helper", "Switched_off"):
+            self.assertIn(f"GateTests.{name} is not a test", self.one(self.ac3(evidence=f"test: GateTests.{name}"), MOBILE))
+
+    def test_a_test_is_named_by_its_class_and_method(self):
+        for name in ("Refuses", "X.Tests.GateTests.Refuses", "GateTests.Refuses()"):
+            self.assertIn("a test is `Class.Method`", self.one(self.ac3(evidence=f"test: {name}"), MOBILE))
+
+    def test_a_worktree_or_a_checkout_inside_the_repository_is_not_read(self):
+        given = self.ac3(evidence="test: StaleTests.Old")
+        stale = "public class StaleTests\n{\n    [Fact]\n    public void Old() { }\n}\n"
+        self.write(".claude/worktrees/review/X.Tests/StaleTests.cs", stale)
+        copy = ".claude/worktrees/review/X.Tests/StaleTests.cs"
+        self.assertIn(f"file not found: {copy}", self.one(self.ac3(evidence=f"code: {copy}"), MOBILE))
+        self.write("Nested.Tests/.git", "gitdir: elsewhere\n")
+        self.write("Nested.Tests/StaleTests.cs", stale)
+        self.assertIn("is in no test file", self.one(given, MOBILE))
+        self.write("Real.Tests/StaleTests.cs", stale)
+        self.assertEqual(self.check(given, MOBILE), [])
 
     def test_a_web_test_is_found_by_its_title_and_a_skipped_one_is_not(self):
         given = 'test: "web/src/Lock.test.tsx#covers the page, then \\"asks\\""'
         self.assertEqual(self.check(self.ac3(evidence=given), MOBILE), [])
-        self.assertIn("test not found in web/src/Lock.test.tsx", self.one(self.ac3(evidence="test: web/src/Lock.test.tsx#is not run"), MOBILE))
+        for title in ("runs in a group", "runs after a skipped group"):
+            self.assertEqual(self.check(self.ac3(evidence=f"test: web/src/Lock.test.tsx#{title}"), MOBILE), [], title)
+        for title, problem in (("is not run", "test not found in"), ("is switched off", "test not found in"),
+                               ("is not run either", "test is in a skipped group of")):
+            error = self.one(self.ac3(evidence=f"test: web/src/Lock.test.tsx#{title}"), MOBILE)
+            self.assertIn(f"{problem} web/src/Lock.test.tsx: {title}", error)
+        self.assertIn("file not found: web/src/Gone.test.tsx", self.one(self.ac3(evidence="test: web/src/Gone.test.tsx#x"), MOBILE))
 
     def test_a_dead_path_and_a_member_that_is_gone_are_reported(self):
         self.assertIn("AC-3: file not found: X/Gone.cs", self.one(self.ac3(evidence="code: X/Gone.cs"), MOBILE))
@@ -189,6 +231,8 @@ class CheckCjisEvidenceTests(unittest.TestCase):
     def test_a_heading_that_does_not_exist_is_reported(self):
         self.assertEqual(self.check(self.partly(evidence="doc: Documents/runbook.md#Back up"), MOBILE), [])
         self.assertIn("no heading “Restore”", self.one(self.partly(evidence="doc: Documents/runbook.md#Restore"), MOBILE))
+        self.assertIn("a doc is `path.md#Heading`", self.one(self.partly(evidence="doc: X/Gate.cs#Gate"), MOBILE))
+        self.assertIn("a doc is `path.md#Heading`", self.one(self.partly(evidence="doc: Documents/runbook.md"), MOBILE))
         self.assertIn("no heading “not a heading”", self.one(self.partly(evidence="doc: Documents/runbook.md#not a heading"), MOBILE))
 
     def test_an_owner_line_and_a_record_have_their_form(self):
@@ -205,6 +249,8 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertEqual(self.check(self.ac3(**row), MOBILE), [])
         self.write("infra/main.tf", "\n")
         self.assertIn("“aws_kms_key” is not in infra/main.tf", self.one(self.partly(**row), MOBILE))
+        for value in ("infra/main.tf", "Documents/runbook.md#Back"):
+            self.assertIn("infra evidence is a file under infra/", self.one(self.partly(hands="[hosting]", evidence=f"infra: {value}"), MOBILE))
 
     # ----------------------------------------------------------------------------------- what a status may claim
 
@@ -213,6 +259,9 @@ class CheckCjisEvidenceTests(unittest.TestCase):
 
     def test_met_by_the_application_on_a_document_alone_is_reported(self):
         self.assertIn("is met by the application without a test or code", self.one(self.ac3(evidence="doc: Documents/runbook.md#Back up"), MOBILE))
+
+    def test_a_document_is_not_given_as_code(self):
+        self.assertIn("a document is not code", self.one(self.ac3(evidence="code: Documents/runbook.md"), MOBILE))
 
     def test_met_by_the_hosting_needs_a_resource_or_a_record(self):
         self.assertIn("is met by the hosting without", self.one(self.ac3(hands="[hosting]", evidence="code: X/Gate.cs"), MOBILE))
@@ -236,6 +285,11 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertIn("names no line of the owner's checklist", self.one(AC3, MOBILE.replace("owner: O15", "test: GateTests.Refuses")))
         self.assertIn("is a duty, so neither", self.one(AC3, MOBILE.replace("[agency]", "[agency, application]")))
 
+    def test_nothing_stops_or_closes_a_met_row_or_a_duty(self):
+        for field in ("    stops_at: Something.\n", "    closed_by: [O12]\n"):
+            self.assertIn("is met, so nothing stops it", self.one(AC3 + field, MOBILE))
+            self.assertIn("is a duty, which nothing closes", self.one(AC3, MOBILE + field))
+
     def test_a_row_no_software_answers_for_is_a_duty(self):
         self.assertIn("say `duty`", self.one(self.partly(hands="[vendor]"), MOBILE))
 
@@ -254,7 +308,9 @@ class CheckCjisEvidenceTests(unittest.TestCase):
             self.assertEqual(self.check(self.partly(closed_by=f"[{token}]"), MOBILE), [], token)
         self.assertIn("1.6 PR 9 is not in the Progress list", self.one(self.partly(closed_by="[1.6 PR 9]"), MOBILE))
         self.assertIn("no single specification of 9.9", self.one(self.partly(closed_by="[9.9 PR 1]"), MOBILE))
-        self.assertIn("soon is not", self.one(self.partly(closed_by="[soon]"), MOBILE))
+        self.assertIn("1.6 PR 8z is not in the Progress list", self.one(self.partly(closed_by="[1.6 PR 8z]"), MOBILE))
+        for token in ("soon", "Item"):
+            self.assertIn(f"{token} is not `<item> PR <n>`", self.one(self.partly(closed_by=f"[{token}]"), MOBILE))
         self.assertIn("O99 is not a line", self.one(self.partly(closed_by="[O99]"), MOBILE))
 
     def test_a_pull_request_that_is_ticked_no_longer_closes_a_row(self):
@@ -268,18 +324,41 @@ class CheckCjisEvidenceTests(unittest.TestCase):
         self.assertIn("5.20, 5.20.1: the digest's VERIFY note", self.one(AC3, MOBILE))
         self.assertEqual(self.check(AC3, MOBILE + "    verify: The text is garbled.\n"), [])
 
+    def test_a_note_names_a_control_and_not_a_bare_letter(self):
+        self.write(cce.DIGEST, DIGEST.replace("| AC-3 |", "| AC-3 a, b |") + "\n<!-- VERIFY: a and b, e.g. the dates. -->\n")
+        row = AC3.replace("AC-3", "AC-3 a, b")
+        self.assertEqual(self.check(row, MOBILE), [])
+        self.write(cce.DIGEST, DIGEST.replace("| AC-3 |", "| AC-3 a, b |") + "\n<!-- VERIFY: AC-3 b is garbled. -->\n")
+        self.assertIn("AC-3 a, b: the digest's VERIFY note", self.one(row, MOBILE))
+
+    def test_every_control_of_a_shared_id_is_named_in_full(self):
+        for row_id, names in (
+            ("AU-2 a, b", ["AU-2 a", "AU-2 b"]),
+            ("IA-5 j (12) to (14), k", ["IA-5 j (12) to (14)", "IA-5 k"]),
+            ("IA-5(1)(a)(8), (9)", ["IA-5(1)(a)(8)", "IA-5(1)(a)(9)"]),
+            ("PE-13, PE-13(1)", ["PE-13", "PE-13(1)"]),
+            ("5.20.7.2, 5.20.7.2.1", ["5.20.7.2", "5.20.7.2.1"]),
+        ):
+            self.assertEqual(cce.names_of(row_id), names)
+
     # -------------------------------------------------------------------------------------------- reading the file
 
     def test_values_outside_the_lists_are_reported(self):
         self.assertIn("status `done` is not one of", self.one(self.ac3(status="done"), MOBILE))
+        self.assertIn("cloud `mixed` is not one of", self.one(self.ac3(cloud="mixed"), MOBILE))
         self.assertIn("hand `software` is not one of", self.one(self.ac3(hands="[software]"), MOBILE))
+        self.assertIn("`evidence` has no pointer", self.one(self.ac3(evidence="") + "    evidence:\n", MOBILE))
+        self.assertIn("a hand is named twice", self.one(self.ac3(hands="[application, application]"), MOBILE))
         self.assertIn("unknown field `note`", self.one(self.ac3(note="text"), MOBILE))
         self.assertIn("unknown evidence kind `link`", self.one(self.ac3(evidence="test: GateTests.Refuses\nlink: x"), MOBILE))
         self.assertIn("`title` is missing", self.one(AC3.replace("    title: Enforced\n", ""), MOBILE))
 
     def test_what_another_yaml_reader_would_read_differently_is_reported(self):
-        for value in ("a: b", "a #b", "5.20", "yes", "'a'", "[a", "2026-12-22", '"a', "- a", "a "):
+        for value in ("a: b", "a #b", "5.20", "yes", "'a'", "[a", "2026-12-22", '"a', "- a", "a ",
+                      ".inf", "-.INF", ".nan", "<<", "=", "a\t#b", "a:\tb"):
             self.assertIn("title: ", self.one(self.ac3(title=value), MOBILE).split("AC-3: ")[1], value)
+        for value in ("[application]]", "[[application]", "[{application}]", "[application,]", "application"):
+            self.assertIn("hands: ", self.one(self.ac3(hands=value), MOBILE).split("AC-3: ")[1], value)
 
     def test_a_line_outside_the_form_is_reported(self):
         self.assertIn(":6: AC-3: cannot read this line: more", self.one(AC3.replace("    cloud", "      more\n    cloud"), MOBILE))
@@ -288,6 +367,18 @@ class CheckCjisEvidenceTests(unittest.TestCase):
     def test_a_folded_block_is_one_line_of_text(self):
         rows, errors = cce.parse_matrix("controls:\n  - id: a\n    stops_at: >-\n      one: two\n      # three\n    title: b\n")
         self.assertEqual((errors, dict(rows[0])), ([], {"id": "a", "stops_at": "one: two # three", "title": "b"}))
+
+    def test_a_digest_with_no_control_table_is_reported(self):
+        self.write(cce.DIGEST, "# Digest\n")
+        self.assertIn(f"{cce.DIGEST}: no table headed", self.check(AC3)[0])
+
+    def test_a_missing_file_is_a_message(self):
+        self.check(AC3, MOBILE)
+        (self.root / cce.DIGEST).unlink()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cce.main(["--root", str(self.root)]), 1)
+        self.assertEqual(out.getvalue(), f"{cce.DIGEST}: file not found\n")
 
     # ------------------------------------------------------------------------------------------------ the real files
 

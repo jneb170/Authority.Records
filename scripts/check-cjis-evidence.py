@@ -11,7 +11,7 @@ The control ids are the first cells of the tables headed "| Control | Requiremen
   * an evidence pointer does not resolve: the test exists and is not skipped, the file holds the member, the
     document has the heading, the owner's checklist has the line;
   * a `closed_by` item does not exist, or is a pull request its specification has already ticked: the pull request
-    that closes a row updates the row;
+    that closes a row updates the row. (A ticked line of the owner's checklist stays: it says whose part the rest is.)
   * a VERIFY note of the digest that names a control is on none of the rows it names.
 
 What the fields mean is in Documents/cjis-evidence/README.md. The file is YAML, read here without a dependency, so
@@ -54,7 +54,7 @@ LISTS = {"hands", "closed_by"}
 
 KEY = re.compile(r"^([a-z_]+):(?: (.*))?$")
 # Plain text another YAML reader would take for a number, a date, a boolean or nothing: it must be quoted.
-NOT_TEXT = re.compile(r"^(?:[-+.\d][\d_.,:eExXa-fA-F+-]*|true|false|yes|no|on|off|null|~|y|n)$", re.IGNORECASE)
+NOT_TEXT = re.compile(r"^(?:[-+.\d][\d_.,:eExXa-fA-F+-]*|[-+]?\.(?:inf|nan)|true|false|yes|no|on|off|null|~|y|n|=|<<)$", re.IGNORECASE)
 CONTROL_TABLE = "| Control | Requirement in brief |"
 VERIFY_NOTE = re.compile(r"<!-- VERIFY: (.*?)-->", re.DOTALL)
 OWNER_LINE = re.compile(r"^- \[[ xX]\] \*\*(O\d+)\.")
@@ -62,6 +62,8 @@ PR_LINE = re.compile(r"^- \[([ xX])\] \*\*PR (\d+[a-z]?)\b")
 PR_TOKEN = re.compile(r"^(\S+) PR (\d+)([a-z]?)$")
 TEST_NAME = re.compile(r"^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$")
 WEB_TEST = re.compile(r"^(web/\S+\.test\.tsx?)#(.+)$")
+WEB_SKIPPED_GROUP = re.compile(r"^\s*describe\.(?:skip|todo)\b")
+CONTROL_ID = re.compile(r"^(?:[A-Z]{2}-\d|\d+\.\d)")
 CLASS_LINE = re.compile(r"^(\s*)(?:[a-z]+\s+)*(?:class|record)\s+(\w+)")
 TEST_ATTRIBUTE = re.compile(r"\[(?:\w+, )*\w*(?:Fact|Theory)\b")
 RECORD = re.compile(r"^\d{4}-\d{2}-\d{2}, \S")
@@ -126,9 +128,20 @@ class Tree:
         return found[0] if len(found) == 1 else None
 
     @functools.lru_cache(maxsize=None)
-    def pull_requests(self, spec: str) -> dict[str, bool]:
-        """The pull requests of a specification's Progress list, each with whether it is ticked."""
-        return {m.group(2): m.group(1) != " " for m in map(PR_LINE.match, self.lines(spec)) if m}
+    def pull_requests(self, spec: str) -> dict[str, tuple[bool, str]]:
+        """The pull requests of a specification's Progress list, each with whether it is ticked and what it says."""
+        out: dict[str, tuple[bool, str]] = {}
+        current = None
+        for line in self.lines(spec):
+            m = PR_LINE.match(line)
+            if m:
+                current = m.group(2)
+                out[current] = (m.group(1) != " ", line)
+            elif current and line.startswith(" "):
+                out[current] = (out[current][0], f"{out[current][1]}\n{line}")
+            elif line.strip():
+                current = None
+        return out
 
 
 class Row(dict):
@@ -157,7 +170,7 @@ def scalar(raw: str) -> str:
         return value
     if raw == "" or raw != raw.strip():
         raise ValueError("an empty value or stray spaces")
-    if raw[0] in "'[]{}>|*&!%#@`,?-" or ": " in raw or " #" in raw or raw.endswith(":") or NOT_TEXT.match(raw):
+    if raw[0] in "'[]{}>|*&!%#@`,?-" or re.search(r":\s|\s#|:$|\t", raw) or NOT_TEXT.match(raw):
         raise ValueError(f'put this value in double quotes: {raw}')
     return raw
 
@@ -165,7 +178,10 @@ def scalar(raw: str) -> str:
 def inline_list(raw: str) -> list[str]:
     if not (raw.startswith("[") and raw.endswith("]")):
         raise ValueError(f"expected a list such as [a, b]: {raw}")
-    return [scalar(part.strip()) for part in raw[1:-1].split(",")]
+    parts = [part.strip() for part in raw[1:-1].split(",")]
+    if any(re.search(r"[\[\]{}]", part) for part in parts):
+        raise ValueError(f"a list holds plain names, without brackets of its own: {raw}")
+    return [scalar(part) for part in parts]
 
 
 def parse_matrix(text: str) -> tuple[list[Row], list[str]]:
@@ -209,7 +225,7 @@ def parse_matrix(text: str) -> tuple[list[Row], list[str]]:
         if line.startswith("  - "):
             row = Row(n)
             rows.append(row)
-        elif not line.startswith("    ") or line[4] == " " or row is None:
+        elif not line.startswith("    ") or line[4:5].isspace() or row is None:
             err(n, f"cannot read this line: {line.strip()}")
             continue
         field = KEY.match(line[4:])
@@ -259,6 +275,37 @@ def has_word(text: str, word: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
 
 
+def names_of(row_id: str) -> list[str]:
+    """Each control a row's id names, in full: `AU-2 a, b` names AU-2 a and AU-2 b, `IA-5 j (10), (11)` the same way."""
+    names: list[str] = []
+    for part in row_id.split(", "):
+        if CONTROL_ID.match(part) or not names:
+            names.append(part)
+        elif part.startswith("("):
+            names.append(names[-1].rpartition("(")[0] + part)
+        else:
+            names.append(f"{names[0].partition(' ')[0]} {part}")
+    return names
+
+
+def check_web_test(tree: Tree, rel: str, title: str) -> str | None:
+    """Why the pointer is wrong, or None: the file calls `it` or `test` with the title, outside a skipped group."""
+    if rel not in tree.files:
+        return f"file not found: {rel}"
+    called = re.compile(rf"^(\s*)(?:it|test)\(\s*(['\"`]){re.escape(title)}\2", re.MULTILINE)
+    call = called.search(tree.text(rel))
+    if not call:
+        return f"test not found in {rel}: {title}"
+    indent = len(call.group(1).rsplit("\n", 1)[-1])
+    for line in reversed(tree.text(rel)[: call.start()].splitlines()):  # out through the groups that hold it
+        own = len(line) - len(line.lstrip())
+        if line.strip() and own < indent:
+            if WEB_SKIPPED_GROUP.match(line):
+                return f"test is in a skipped group of {rel}: {title}"
+            indent = own
+    return None
+
+
 def check_dotnet_test(tree: Tree, class_name: str, method: str) -> str | None:
     """Why the pointer is wrong, or None: the class declares the method, under a Fact or Theory that is not skipped."""
     declared = re.compile(rf"^(\s*)public\b.*\b{re.escape(method)}\s*\(")
@@ -295,11 +342,7 @@ def check_pointer(tree: Tree, kind: str, value: str, status: str) -> str | None:
     if kind == "test":
         web = WEB_TEST.match(value)
         if web:
-            rel, title = web.groups()
-            if rel not in tree.files:
-                return f"file not found: {rel}"
-            called = rf"\b(?:it|test)\(\s*(['\"`]){re.escape(title)}\1"
-            return None if re.search(called, tree.text(rel)) else f"test not found in {rel}: {title}"
+            return check_web_test(tree, *web.groups())
         name = TEST_NAME.match(value)
         if not name:
             return f"a test is `Class.Method` or `web/….test.tsx#title`: {value}"
@@ -311,16 +354,18 @@ def check_pointer(tree: Tree, kind: str, value: str, status: str) -> str | None:
         return None if value in tree.owner_lines else f"{value} is not a line of the owner's checklist in {SPEC}"
     # code, infra and doc are a path from the repository root, with what to look for in the file after a `#`.
     rel, _, member = value.partition("#")
+    if kind == "infra" and not (member and rel.startswith("infra/")):
+        return f"infra evidence is a file under infra/ and its resource, `infra/…#resource`: {value}"
     if kind == "infra" and not any(f.startswith("infra/") for f in tree.files):
         return "`infra` evidence cannot make a row met before infra/ exists" if status == "met" else None
+    if kind == "code" and rel.endswith(".md"):
+        return f"a document is not code, point at it as `doc`: {value}"
     if rel not in tree.files:
         return f"file not found: {rel}"
     if kind == "doc":
         if not rel.endswith(".md") or not member:
             return f"a doc is `path.md#Heading`: {value}"
         return None if member in tree.headings(rel) else f"no heading “{member}” in {rel}"
-    if kind == "infra" and not member:
-        return f"infra evidence names its resource, `path#resource`: {value}"
     return None if not member or has_word(tree.text(rel), member) else f"“{member}” is not in {rel}"
 
 
@@ -332,16 +377,16 @@ def check_closer(tree: Tree, token: str) -> str | None:
         return None if token in tree.owner_lines else f"{token} is not a line of the owner's checklist in {SPEC}"
     pr = PR_TOKEN.match(token)
     if not pr:
-        listed = any(line.startswith(f"| {token} |") for line in tree.lines(ROADMAP))
+        listed = token[0].isdigit() and any(line.startswith(f"| {token} |") for line in tree.lines(ROADMAP))
         return None if listed else f"{token} is not `<item> PR <n>`, a roadmap item, an owner's checklist line or `unplanned`"
     item, number, part = pr.groups()
     spec = tree.spec_of(item)
     if spec is None:
         return f"{token}: no single specification of {item} in Documents/specs"
     listed = tree.pull_requests(spec)
-    # A part (8a) counts with its pull request until the specification lists it on a line of its own.
-    ticked = listed.get(number + part, listed.get(number))
-    if ticked is None:
+    # A part (8a) counts with its pull request, whose lines name it, until it is listed on a line of its own.
+    ticked, says = listed.get(number + part) or listed.get(number) or (False, "")
+    if not has_word(says, number + part):
         return f"{token} is not in the Progress list of {spec}"
     return f"{token} is ticked in {spec}: update the row for what it built" if ticked else None
 
@@ -395,6 +440,8 @@ def check_row(tree: Tree, row: Row) -> list[str]:
     out += [f"hand `{hand}` is not one of {', '.join(sorted(HANDS))}" for hand in unknown]
     if len(set(row["hands"])) != len(row["hands"]):
         out.append("a hand is named twice")
+    if row.get("evidence") == []:
+        out.append("`evidence` has no pointer: leave the field out")
     if out:
         return out
     for cloud, hand in (("agency", "agency"), ("cso", "csa")):
@@ -419,7 +466,7 @@ def check_verify_notes(tree: Tree, rows: list[Row]) -> list[str]:
     """Each VERIFY note of the digest that names a control shows as `verify` on one of the rows it names."""
     out = []
     for note in VERIFY_NOTE.finditer(tree.text(DIGEST)):
-        named = [r for r in rows if any(has_word(note.group(1), part) for part in r.name.split(", "))]
+        named = [r for r in rows if any(has_word(note.group(1), name) for name in names_of(r.name))]
         if named and not any(r.get("verify") for r in named):
             line = tree.text(DIGEST).count("\n", 0, note.start()) + 1
             out.append(f"{MATRIX}: {named[0].name}: the digest's VERIFY note ({DIGEST}:{line}) is not in its `verify`")

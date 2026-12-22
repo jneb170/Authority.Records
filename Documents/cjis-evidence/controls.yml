@@ -282,7 +282,7 @@ controls:
     stops_at: >-
       The installation's Super role is kept out of record work. An agency administrator's permissions are always on
       during their own record work, and whether they hold a second account is the agency's rule.
-    closed_by: [1.5 PR 7b, O12, O15]
+    closed_by: [O12, O15]
     evidence:
       - test: CommandAuthorizationCoverageTests.No_command_admits_Super
 
@@ -596,10 +596,16 @@ controls:
     title: Personal information in audit records is kept to the minimum
     cloud: both
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      What a user searched for is stored without identifiers, and a Social Security number is in no audit row. The row
+      of a change to a name holds its new details in clear, among them the driver's license and FBI numbers, the date
+      of birth and the phone numbers.
+    closed_by: [unplanned]
     evidence:
       - test: RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail
       - test: SsnPayloadTests.Ssn_is_not_stored_in_outbox_or_audit_payloads
+      - code: Modules.Records.Domain/DomainEvents/NameDetailsUpdatedDomainEvent.cs#DriversLicenseNumber
 
   - id: "AU-4"
     title: Storage for the audit log meets the retention requirement
@@ -707,10 +713,13 @@ controls:
     cloud: provider
     hands: [application, hosting]
     status: partly
-    stops_at: The application does. The host, its database and the cloud account generate no audit trail that is kept.
+    stops_at: >-
+      The application does, and an agency can choose to log lookups of reference data too. The host, its database and
+      the cloud account generate no audit trail that is kept.
     closed_by: [1.6I PR 5, 1.6 PR 7]
     evidence:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
+      - test: AuditSettingsTests.Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off
 
   # Assessment, authorization, and monitoring (CA)
 
@@ -1286,7 +1295,9 @@ controls:
     cloud: both
     hands: [application]
     status: partly
-    stops_at: Passwords are masked. The authenticator code and the recovery code are shown as they are typed.
+    stops_at: >-
+      Passwords are masked. The authenticator code and the recovery code are shown as they are typed, which gives
+      nothing away once a code works a single time. An authenticator code still works again for about two minutes.
     closed_by: [1.5 PR 5]
     evidence:
       - code: Modules.Records.UI/Pages/Account/Login.cshtml#type="password"
@@ -1406,8 +1417,8 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      Guessing is limited, and an administrator's reset revokes an authenticator at once. Nobody instructs users on
-      protecting it, and reporting a lost phone is the agency's procedure.
+      Guessing a password or a code is limited, and an administrator's reset revokes an authenticator at once. Wrong
+      recovery codes are not counted. Instructing users and reporting a lost phone are the agency's procedure.
     closed_by: [1.5 PR 5, O15]
     evidence:
       - test: SignInHardeningTests.FiveWrongAuthenticatorCodes_LockTheAccount
@@ -1429,9 +1440,10 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      One authenticator app is bound to an account, and binding and removing it are audited. A user whose app was
-      reset binds a new one after the password alone, and proving identity again is the agency's procedure.
-    closed_by: [1.5 PR 5, O15]
+      One authenticator app is bound to an account, and binding and removing it are audited. A signed-in user can
+      replace the app without giving the password again. After an administrator's reset the password alone is enough
+      to bind a new one, and proving identity before that reset is the agency's procedure.
+    closed_by: [1.5 PR 7b, O15]
     evidence:
       - test: UserSessionTests.Enrolling_an_authenticator_keeps_the_session_and_records_the_factor
       - test: SignInHardeningTests.ResettingTheAuthenticator_EndsExistingSessions_AndTurnsOffTheSecondFactor
@@ -1515,7 +1527,11 @@ controls:
     title: A password is never truncated
     cloud: both
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      The server keeps a password whole or refuses it. The fields of the change password page hold 256 characters, so
+      the browser cuts a longer pasted one without a word.
+    closed_by: [1.5 PR 6b]
     evidence:
       - test: RecordsPasswordValidatorTests.A_hundred_character_passphrase_with_spaces_is_accepted_and_kept_whole
       - test: RecordsPasswordValidatorTests.Up_to_256_characters_are_accepted_and_257_refused
@@ -1680,6 +1696,8 @@ controls:
     evidence:
       - test: ServerSessionTests.The_session_cookies_ticket_does_not_slide_and_lasts_twelve_hours
       - test: SessionIdleLockTests.Before_30_minutes_the_password_unlocks_keeping_the_session_and_its_sign_in
+      - code: "Modules.Records.UI/Pages/Account/LoginMfa.cshtml.cs#isPersistent: false"
+      - code: "Modules.Records.UI/Api/AuthApiEndpoints.cs#isPersistent: false"
 
   - id: "IA-5 o (2) f to i"
     title: Sessions under federation
@@ -2504,7 +2522,7 @@ controls:
     stops_at: >-
       Every read is limited to the agency of the session, and the responses are tested for it. All agencies share one
       database and one file volume, with no check by the database itself.
-    closed_by: [1.6I PR 6, unplanned]
+    closed_by: [unplanned]
     evidence:
       - test: AgencyIsolationTests.Other_agency_cannot_see_or_change_incidents_arrests_or_citations
       - test: ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing
@@ -2514,8 +2532,10 @@ controls:
     cloud: both
     hands: [hosting, application]
     status: not-met
-    stops_at: Sign-in and search are limited per address or user. Nothing stands in front of the host.
-    closed_by: [1.6 PR 8a]
+    stops_at: >-
+      Sign-in through the API is limited per address, and searches and uploads per user. The sign-in pages have no
+      limit, and nothing stands in front of the host.
+    closed_by: [1.5 PR 7a, 1.6 PR 8a]
     evidence:
       - code: Modules.Records.UI/Api/RecordsApi.cs#SignInRateLimitPolicy
 
@@ -2891,7 +2911,11 @@ controls:
     title: Errors help without revealing what could be exploited
     cloud: provider
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      The API and the health checks say what went wrong without internal detail. The older administration pages show
+      the message of any exception as it is, so a database failure can name a host or a table to an administrator.
+    closed_by: [unplanned]
     evidence:
       - test: ApiProblemsTests.ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage
       - test: HealthEndpointTests.EmptyDatabase_Returns503WithoutDetails

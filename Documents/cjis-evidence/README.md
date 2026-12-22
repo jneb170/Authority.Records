@@ -32,8 +32,8 @@ specification fails the check until every row it was to close has been looked at
 | Pointer | Form |
 |---|---|
 | `test` | `Class.Method`, or `web/….test.tsx#title`. A skipped test does not count |
-| `code` | A path, with `#text` that the file must hold |
-| `infra` | A Terraform or template resource, `path#resource`. None resolves before `infra/` exists |
+| `code` | A path, with `#text` that the file must hold. A document is a `doc`, not code |
+| `infra` | A Terraform or template resource, `infra/…#resource`. None makes a row met before `infra/` exists |
 | `doc` | `path.md#Heading` |
 | `record` | `YYYY-MM-DD, what it is and where it is kept` |
 | `owner` | A line of the owner's checklist, `O1` to `O16` |
