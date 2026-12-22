@@ -229,7 +229,7 @@ public sealed class CallImportTests : CallHarness
     {
         var connection = await DispatchAsync();
         var empty = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportInterfaceFileCommand(connection.Id, Encoding.UTF8.GetBytes(Header + "\n"))));
-        Assert.Equal("interface.file.empty", empty.Code);
+        Assert.Equal("interface.file.unreadable", empty.Code);
 
         var loopback = await ConnectionAsync(InterfaceConnectionStatus.Live);
         var refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportInterfaceFileCommand(loopback.Id, File(new Row("1")))));

@@ -31,6 +31,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(ProtectionOrder)] = "a court's order the agency received, its own record: naming the incident it arose from never changes the report (roadmap 1.18)",
         [typeof(Warrant)] = "a court's warrant the agency holds for service, its own record: naming the incident it came from never changes the report (roadmap 1.16)",
         [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceItem)] = "the agency's custody of an item on the report, its own record (roadmap 1.11, D1): taking it in and every custody act never change what the report says, and the property room's work goes on while a report waits for review",
+        [typeof(Modules.Records.Domain.Entities.Interfaces.CallIncidentLink)] = "which call for service the report was started from (roadmap 1G.0, D12), made with the report and never changed: the call is dispatch's record, not what the report says",
         // The report facts (roadmap 1.21, D33) are copies, written from the records by the fact builder as read models are.
         [typeof(Modules.Records.Application.Reports.Facts.IncidentFact)] = "a report fact: a copy of the incident, written by the fact builder, never by a user",
         [typeof(Modules.Records.Application.Reports.Facts.OffenseFact)] = "a report fact: a copy of the incident's offenses, written by the fact builder",

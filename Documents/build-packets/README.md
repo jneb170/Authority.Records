@@ -104,7 +104,7 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
-PRs 2 (#814) and 4 are built, and PR 4 deleted both packets.
+PRs 2 (#814), 4 (#818) and 5a are built and their packets deleted.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -466,14 +466,13 @@ code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in
 ### 1G.0 Interface engine
 
 Spec `Documents/specs/1G.0-interface-engine.md`; area map [interfaces](../area-maps/interfaces.md). PR 1 (the module, the
-connection, the registry and the loopback connector) is built; it wrote four packets. PRs 2 and 4 are built and their
-packets deleted (PR 4 put an amendments block in PR 5a's). The PRs after 5b have no packet: each one's scope is its
+connection, the registry and the loopback connector) is built; it wrote four packets. PRs 2, 4 and 5a are built and their
+packets deleted (PR 5a put an amendments block in PR 5b's). The PRs after 5b have no packet: each one's scope is its
 Progress line.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1G.0-pr5a](1G.0-pr5a.md) | calls for service (item 4.6): the call, the file import connector, start a report | L | Opus `xhigh` |  | 1G.0 PR 4 |
-| [1G.0-pr5b](1G.0-pr5b.md) | suggestions: the queue, accept, edit, reject, undo | M | Opus `xhigh` |  | 1G.0 PR 5a |
+| [1G.0-pr5b](1G.0-pr5b.md) | suggestions: the queue, accept, edit, reject, undo | M | Opus `xhigh` |  | nothing unmerged |
 
 ### 3.11 Customization layers
 
@@ -606,7 +605,7 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 - **1G.0 Interface engine** (and 1G.7, with the no-vendor parts of 4.6, 1G.2, 1G.3, 1G.6, 1G.1, 1G.4 and 1G.5):
   specified and attacked on 21 December ([1G.0-attack-notes](1G.0-attack-notes.md), eight questions, all answered as
   recommended on 21 December, `Documents/rulings/1G.0.md`; no PR waits for an answer). PR 1 is built and wrote the
-  packets for PRs 2 to 5b ([its section](#1g0-interface-engine)); PRs 2 and 4 are built; the PRs after 5b have none: each one's scope is its
+  packets for PRs 2 to 5b ([its section](#1g0-interface-engine)); PRs 2, 4 and 5a are built; the PRs after 5b have none: each one's scope is its
   Progress line in `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly
   before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December

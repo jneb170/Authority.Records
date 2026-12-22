@@ -21,8 +21,6 @@ public sealed partial class RequestAuditCoverageTests
     /// </summary>
     internal static readonly IReadOnlyDictionary<Type, string> ChangesNamingNoRecord = new Dictionary<Type, string>
     {
-        [typeof(Modules.Records.Application.Incidents.Commands.CreateIncident.CreateIncidentCommand)] =
-            "a new incident: nothing exists yet to name",
         [typeof(Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand)] =
             "a new name in the index; a refusal that showed possible duplicates names them (PossibleDuplicateNameException)",
         [typeof(Modules.Records.Application.Locations.Commands.CreateLocation.CreateLocationCommand)] =

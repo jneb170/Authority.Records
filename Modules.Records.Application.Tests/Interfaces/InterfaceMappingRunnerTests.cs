@@ -285,9 +285,9 @@ public sealed class InterfaceMappingRunnerTests
             Answer("TEST", InterfaceCrosswalkDisposition.SkipMessage),
         ]);
 
-        Assert.Equal(new InterfaceMappedValue("urgent", InterfaceValueState.Given), Run(Item(("ref", "1"), ("type", " p1 ")), book, lines).Values["kind"]);
-        Assert.Equal(new InterfaceMappedValue(null, InterfaceValueState.Unknown), Run(Item(("ref", "1"), ("type", "UNK")), book, lines).Values["kind"]);
-        Assert.Equal(new InterfaceMappedValue(null, InterfaceValueState.NotRecorded), Run(Item(("ref", "1"), ("type", "NR")), book, lines).Values["kind"]);
+        Assert.Equal(new InterfaceMappedValue("urgent", InterfaceValueState.Given) { TheirKey = "P1" }, Run(Item(("ref", "1"), ("type", " p1 ")), book, lines).Values["kind"]);
+        Assert.Equal(new InterfaceMappedValue(null, InterfaceValueState.Unknown) { TheirKey = "UNK" }, Run(Item(("ref", "1"), ("type", "UNK")), book, lines).Values["kind"]);
+        Assert.Equal(new InterfaceMappedValue(null, InterfaceValueState.NotRecorded) { TheirKey = "NR" }, Run(Item(("ref", "1"), ("type", "NR")), book, lines).Values["kind"]);
         var skipped = Run(Item(("ref", "1"), ("type", "test")), book, lines);
         Assert.True(skipped.Skipped);
         Assert.Empty(skipped.Problems);

@@ -10,6 +10,8 @@ using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Interfaces.Connectors;
 
 namespace Infrastructure.IntegrationTests.Calls;
@@ -74,6 +76,7 @@ public abstract class CallHarness : InterfaceMessageHarness
     {
         base.ConfigureServices(services);
         services.AddSingleton<IUserDirectory>(new Directory(_people));
+        services.AddScoped<IncidentFactory>();
     }
 
     private void Person(Guid id, string name, string role, bool active = true, Guid? agencyId = null)
@@ -206,9 +209,12 @@ public abstract class CallHarness : InterfaceMessageHarness
 
     protected async Task RestrictAsync(Guid incidentId, string category = RestrictionCategories.Sensitive)
     {
-        AsAdmin();
+        As(Supervisor);
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, category, "Named in a pending inquiry."));
     }
+
+    /// <summary>What the report form sends for a report with every field left blank: the server numbers it.</summary>
+    protected static IncidentDetails Details() => new() { IncidentNum = string.Empty, LocalNum = string.Empty };
 
     private sealed class Directory(Dictionary<Guid, (AgencyUserDto User, Guid AgencyId)> people) : IUserDirectory
     {

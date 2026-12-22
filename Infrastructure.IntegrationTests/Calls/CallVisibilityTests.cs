@@ -1,0 +1,249 @@
+using System.Text.Json;
+using Authority.Records.Testing;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Interfaces.Mapping;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Infrastructure.IntegrationTests.Calls;
+
+/// <summary>
+/// Who sees a call for service (roadmap 1G.0, D11), each way: the call follows the reports started from it, a call of a type
+/// about a child (or not yet answered) is kept from who may not see juvenile records, and what the caller said is read one call
+/// at a time by who holds <c>call.remarks</c>, and is in no list, search or report.
+/// </summary>
+public sealed class CallVisibilityTests : CallHarness
+{
+    private Task<PagedResult<CallListItemDto>> ListAsync(string? search = null) => Send(new GetCallsPageQuery(search));
+
+    private async Task<string[]> SeenAsync(Guid user)
+    {
+        As(user);
+        var page = await ListAsync();
+        Assert.Equal(page.Items.Count, page.TotalCount);
+        return page.Items.Select(c => c.CallNumber).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private async Task<bool> OpensAsync(Guid user, Guid callId)
+    {
+        As(user);
+        return await Send(new GetCallQuery(callId)) is not null;
+    }
+
+    private async Task<Guid> StartAsync(Guid user, Guid callId)
+    {
+        As(user);
+        var number = await Send(new CreateIncidentCommand(Details(), FromCallId: callId));
+        await using var db = CreateDb();
+        return (await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.RecordNumber == number && i.AgencyId == AgencyA)).Id;
+    }
+
+    [Fact]
+    public async Task A_call_linked_to_a_report_is_seen_by_who_may_read_every_report_started_from_it()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("A-1"), new Row("A-2"), new Row("A-3"));
+        var linked = await StoredCallAsync("A-1");
+        var report = await StartAsync(Officer, linked.Id);
+        await StartAsync(Officer, linked.Id);
+        await StartAsync(Officer, (await StoredCallAsync("A-2")).Id);
+        Assert.Equal(["A-1", "A-2", "A-3"], await SeenAsync(Investigator));
+
+        // One of its two reports restricted: the other one alone does not show the call.
+        await RestrictAsync(report);
+        Assert.Equal(["A-2", "A-3"], await SeenAsync(Investigator));
+        Assert.False(await OpensAsync(Investigator, linked.Id));
+        As(Investigator, Permissions.CallRemarks);
+        Assert.Null(await Send(new GetCallRemarksQuery(linked.Id)));
+        // Nor may they start another from it, and nothing says there is such a call.
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details(), FromCallId: linked.Id)));
+        Assert.Equal("Call not found.", refusal.Message);
+
+        // Who wrote the report took part in it, so they keep the call.
+        Assert.Equal(["A-1", "A-2", "A-3"], await SeenAsync(Officer));
+        Assert.True(await OpensAsync(Officer, linked.Id));
+    }
+
+    [Fact]
+    public async Task Without_incident_read_a_linked_call_is_hidden_and_without_call_read_every_call_is()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("B-1"), new Row("B-2"));
+        await StartAsync(Officer, (await StoredCallAsync("B-1")).Id);
+
+        ActAs(Officer, AgencyA);
+        ActWith(new HashSet<string> { Permissions.CallRead });
+        Assert.Equal(["B-2"], (await ListAsync()).Items.Select(c => c.CallNumber));
+
+        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ListAsync());
+        // Creating a report needs no call.read; starting one from a call needs to see the call.
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.IncidentWrite });
+        var id = (await StoredCallAsync("B-2")).Id;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details(), FromCallId: id)));
+    }
+
+    [Fact]
+    public async Task A_report_outside_the_readers_scope_hides_its_call_from_them()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("C-1"), new Row("C-2"));
+        await StartAsync(Officer, (await StoredCallAsync("C-1")).Id);
+
+        ActAs(Investigator, AgencyA);
+        ActWith(new HashSet<string> { Permissions.CallRead, Permissions.IncidentRead },
+            new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.Equal(["C-2"], (await ListAsync()).Items.Select(c => c.CallNumber));
+        ActAs(Officer, AgencyA);
+        Assert.Equal(["C-1", "C-2"], (await ListAsync()).Items.Select(c => c.CallNumber).Order());
+    }
+
+    [Fact]
+    public async Task A_deleted_report_hides_the_call_from_nobody_it_did_not_hide_it_from_before()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("D-1"), new Row("D-2"));
+        var open = await StartAsync(Officer, (await StoredCallAsync("D-1")).Id);
+        var restricted = await StartAsync(Officer, (await StoredCallAsync("D-2")).Id);
+        await RestrictAsync(restricted);
+        As(Supervisor, Permissions.IncidentDelete);
+        await Send(new SoftDeleteIncidentCommand(open));
+        await Send(new SoftDeleteIncidentCommand(restricted));
+
+        Assert.Equal(["D-1"], await SeenAsync(Investigator));
+        As(Investigator);
+        var call = (await Send(new GetCallQuery((await StoredCallAsync("D-1")).Id)))!;
+        Assert.Empty(call.Reports);
+        Assert.Equal(0, (await ListAsync()).Items.Single().Reports);
+    }
+
+    [Fact]
+    public async Task A_call_of_a_type_about_a_child_or_with_no_answer_is_kept_from_who_may_not_see_juvenile_records()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("E-1"), new Row("E-2") { Nature = "RUNAWAY" }, new Row("E-3") { Final = "RUNAWAY" });
+        Assert.Equal(3, (await StoredCallsAsync()).Count);
+
+        Assert.Equal(["E-1"], await SeenAsync(Officer));
+        Assert.False(await OpensAsync(Officer, (await StoredCallAsync("E-2")).Id));
+        Assert.False(await OpensAsync(Officer, (await StoredCallAsync("E-3")).Id));
+        // Found by nothing, its own number included.
+        Assert.Empty((await ListAsync("E-2")).Items);
+        var number = (await StoredCallAsync("E-2")).Id;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details(), FromCallId: number)));
+
+        ActAs(Officer, AgencyA);
+        ActWith(new HashSet<string> { Permissions.CallRead, Permissions.IncidentRead, Permissions.RestrictedJuvenile });
+        Assert.Equal(["E-1", "E-2", "E-3"], (await ListAsync()).Items.Select(c => c.CallNumber).Order());
+
+        // The answer decides as it stands today: marked about a child later, an earlier call is kept back at once.
+        AsAdmin();
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "THEFT", CallForServiceMessage.AboutChildType);
+        Assert.Empty(await SeenAsync(Officer));
+    }
+
+    [Fact]
+    public async Task Saying_a_type_with_calls_held_is_not_about_a_child_takes_the_juvenile_permission()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("F-1") { Nature = "RUNAWAY" });
+
+        ActAs(UserA, AgencyA);
+        ActWith(new HashSet<string> { Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "RUNAWAY", CallForServiceMessage.GeneralType));
+        // Nothing is shown by an answer about a type no held call carries, or by making one stricter.
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "NOISE", CallForServiceMessage.GeneralType);
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "THEFT", CallForServiceMessage.AboutChildType);
+        Assert.Empty(await SeenAsync(Officer));
+
+        ActAs(UserA, AgencyA);
+        ActWith(new HashSet<string>
+        {
+            Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceContent, Permissions.RestrictedJuvenile,
+        });
+        await AnswerAsync(connection.Id, CallForServiceMessage.TypeListKey, "RUNAWAY", CallForServiceMessage.GeneralType);
+        Assert.Equal(["F-1"], await SeenAsync(Officer));
+    }
+
+    [Fact]
+    public async Task What_the_caller_said_is_in_no_list_search_or_page_and_is_read_only_with_its_permission()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("G-1") { Caller = CallerName, Phone = "972-555-0142", Remarks = RemarkText }, new Row("G-2"));
+        var call = await StoredCallAsync("G-1");
+
+        As(Officer, Permissions.CallRemarks);
+        foreach (var term in new[] { "Quillfeather", "555-0142", "Zanzibarred" })
+            Assert.Empty((await ListAsync(term)).Items);
+        foreach (var json in new[] { JsonSerializer.Serialize(await ListAsync()), JsonSerializer.Serialize(await Send(new GetCallQuery(call.Id))) })
+        {
+            Assert.DoesNotContain("Quillfeather", json);
+            Assert.DoesNotContain("Zanzibarred", json);
+            IdentifierLeakAssert.NotInJson(json, "0142");
+            Assert.Contains("\"HasRemarks\":true", json);
+        }
+
+        var remarks = (await Send(new GetCallRemarksQuery(call.Id)))!;
+        Assert.Equal((CallerName, "972-555-0142", null, RemarkText), (remarks.CallerName, remarks.CallerPhone, remarks.CallerAddress, remarks.Remarks));
+        Assert.DoesNotContain("Quillfeather", remarks.ToString());
+        // A call dispatch sent none of: found, and empty.
+        Assert.Equal(new CallRemarksDto((await StoredCallAsync("G-2")).Id, null, null, null, null),
+            await Send(new GetCallRemarksQuery((await StoredCallAsync("G-2")).Id)));
+
+        ActWith(new HashSet<string> { Permissions.CallRead, Permissions.IncidentRead });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetCallRemarksQuery(call.Id)));
+        // The permission alone reads no call its holder may not see.
+        ActWith(new HashSet<string> { Permissions.CallRemarks });
+        Assert.Null(await Send(new GetCallRemarksQuery(call.Id)));
+    }
+
+    [Fact]
+    public async Task Another_agencys_calls_are_not_listed_and_not_found()
+    {
+        var theirs = await DispatchAsync(agencyId: AgencyB);
+        await ImportAsync(theirs, new Row("H-1") { Remarks = RemarkText });
+        var id = (await StoredCallAsync("H-1")).Id;
+
+        As(UserA, Permissions.CallRemarks, Permissions.IncidentWrite, Permissions.RestrictedJuvenile);
+        Assert.Empty((await ListAsync()).Items);
+        Assert.Null(await Send(new GetCallQuery(id)));
+        Assert.Null(await Send(new GetCallRemarksQuery(id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details(), FromCallId: id)));
+    }
+
+    [Fact]
+    public async Task The_list_filters_by_day_officer_need_and_report_and_sorts_by_number()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection,
+            // 23:30 on the 19th in the agency's zone, the 20th in UTC.
+            new Row("I-1") { Received = "12/19/2026 23:30", Badge = "412", Dispo = "NR" },
+            new Row("I-2") { Received = "12/20/2026 00:00", Dispo = "RPT", Case = "26-55" },
+            new Row("I-3") { Received = "12/20/2026 23:59", Dispo = "RPT", Address = "77 ELM Ct", Place = "Library" });
+        var reported = await StoredCallAsync("I-2");
+        var report = await StartAsync(Officer, reported.Id);
+
+        async Task<string> Listed(GetCallsPageQuery query) => string.Join(' ', (await Send(query)).Items.Select(c => c.CallNumber));
+        As(Officer);
+        Assert.Equal("I-3 I-2 I-1", await Listed(new()));
+        Assert.Equal("I-1 I-2 I-3", await Listed(new(SortField: CallSortFields.CallNumber, SortDescending: false)));
+        Assert.Equal("I-1", await Listed(new(ReceivedTo: new DateOnly(2026, 12, 19))));
+        Assert.Equal("I-3 I-2", await Listed(new(ReceivedFrom: new DateOnly(2026, 12, 20), ReceivedTo: new DateOnly(2026, 12, 20))));
+        Assert.Equal("I-1", await Listed(new(MineOnly: true)));
+        Assert.Equal("I-3 I-2", await Listed(new(ReportNeed: CallReportNeed.Needed)));
+        Assert.Equal("I-2", await Listed(new(HasReport: true)));
+        Assert.Equal("I-3", await Listed(new(ReportNeed: CallReportNeed.Needed, HasReport: false)));
+        Assert.Equal("I-2", await Listed(new(IncidentId: report)));
+        Assert.Equal("I-3", await Listed(new("elm")));
+        Assert.Equal("I-3", await Listed(new("LIBR")));
+        Assert.Equal("I-2", await Listed(new("26-55")));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new GetCallsPageQuery(SortField: "caller")));
+    }
+}
