@@ -394,14 +394,13 @@ public sealed class SaveArrestCustodyHandler(
             // A screen that does not know a juvenile's parts sends none: what is recorded of them stays, unless the whole record is taken back.
             request.Juvenile is { } typedOfJuvenile ? OfJuvenile(typedOfJuvenile, before.Juvenile ?? JuvenileCustodyEntry.Empty, Read)
                 : answer is null ? null : before.Juvenile?.Under(answer));
-        if (JuvenileCustody.WithholdsNames(isJuvenile, db.Access))
-            entry = entry with { Juvenile = JuvenileCustody.WithNamesKept(request.Juvenile, entry, before) };
-        else
-            entry = entry with
-            {
-                Juvenile = JuvenileCustody.WithVictimsKept(
-                    await JuvenileCustody.ScreenAsync(db, user, arrest.Id, before.Juvenile, cancellationToken), request.Juvenile, entry, before),
-            };
+        var screen = await JuvenileCustody.ScreenAsync(db, user, arrest.Id, before.Juvenile, cancellationToken);
+        entry = entry with
+        {
+            Juvenile = JuvenileCustody.WithholdsNames(isJuvenile, db.Access)
+                ? JuvenileCustody.WithNamesKept(screen, request.Juvenile, entry, before)
+                : JuvenileCustody.WithVictimsKept(screen, request.Juvenile, entry, before),
+        };
 
         var custody = stored ?? new ArrestCustody(arrest.JurisdictionId, arrest.AgencyId, arrest.Id);
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;

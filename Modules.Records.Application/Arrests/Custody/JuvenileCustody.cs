@@ -234,9 +234,11 @@ internal static class JuvenileCustody
     /// <summary>
     /// The juvenile's parts of a save by one from whom the names are withheld: they were not shown, so the save keeps them. One that names
     /// somebody is refused whether or not it names who is recorded, which would tell a guess from a hit; so is one that takes the whole
-    /// record back, and them with it.
+    /// record back, and them with it. An answer that drops a protected victim's name is refused as in <see cref="WithVictimsKept"/>, without
+    /// saying that it is a victim's: this reader is not shown so much as the pseudonym.
     /// </summary>
-    public static JuvenileCustodyEntry? WithNamesKept(JuvenileCustodyInput? typed, ArrestCustodyEntry entry, ArrestCustodyEntry before)
+    public static JuvenileCustodyEntry? WithNamesKept(
+        ScreenSubstitution screen, JuvenileCustodyInput? typed, ArrestCustodyEntry entry, ArrestCustodyEntry before)
     {
         foreach (var (field, given) in ((string, string?)[])
             [
@@ -252,6 +254,9 @@ internal static class JuvenileCustody
                 ? throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
                     "The names of a juvenile's relatives are recorded here and kept from you, so you cannot take the record back. Ask somebody who may see juveniles' records.")
                 : entry.Juvenile;
+        if (VictimLost(screen, entry, before) is not null)
+            throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
+                "A name kept from you goes with this answer, so you cannot change it. Ask somebody who may see juveniles' and victims' names.");
         // Whom they were released to goes with the answer that asks it, as everything asked under one answer does.
         return before.Juvenile?.Under(entry.Answer) is { } kept && HasNames(kept)
             ? (entry.Juvenile ?? JuvenileCustodyEntry.Empty) with { ParentName = kept.ParentName, ParentNote = kept.ParentNote, ReleasedToName = kept.ReleasedToName }
@@ -281,15 +286,14 @@ internal static class JuvenileCustody
     {
         if (screen.IsNothing || screen.SeesTrueName || before.Juvenile is not { } recorded)
             return entry.Juvenile;
-        var stands = entry.Answer is null ? JuvenileCustodyEntry.Empty : recorded.Under(entry.Answer);
-        var kept = VictimIn(screen, stands);
-        if (VictimIn(screen, recorded).FirstOrDefault(field => !kept.Contains(field)) is { } lost)
+        if (VictimLost(screen, entry, before) is { } lost)
             throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer, entry.Answer is null
                 ? "This record names a victim who has a pseudonym, so only a user who may see the victim's name can take it back."
                 : $"\"{ArrestCustodyFields.Label(lost)}\" names a victim who has a pseudonym and goes with this answer, so only a user who may see the victim's name can change it.");
         // Left out, the parts recorded stay as they are.
         if (typed is null || entry.Answer is null)
             return entry.Juvenile;
+        var stands = recorded.Under(entry.Answer);
         string? Kept(string? stored, string? sent, string property) =>
             ScreenPseudonyms.TextToSave(screen, stored, sent, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{property}");
         var juvenile = entry.Juvenile ?? JuvenileCustodyEntry.Empty;
@@ -299,6 +303,18 @@ internal static class JuvenileCustody
             ParentNote = Kept(stands.ParentNote, juvenile.ParentNote, nameof(juvenile.ParentNote)),
             ReleasedToName = Kept(stands.ReleasedToName, juvenile.ReleasedToName, nameof(juvenile.ReleasedToName)),
         };
+    }
+
+    /// <summary>
+    /// The field whose text names a victim this reader may not see and goes with the answer of the save: the whole record taken back, or another
+    /// answer than the one that asks whom the juvenile was released to. Null where none does.
+    /// </summary>
+    private static string? VictimLost(ScreenSubstitution screen, ArrestCustodyEntry entry, ArrestCustodyEntry before)
+    {
+        if (screen.IsNothing || screen.SeesTrueName || before.Juvenile is not { } recorded)
+            return null;
+        var kept = VictimIn(screen, entry.Answer is null ? JuvenileCustodyEntry.Empty : recorded.Under(entry.Answer));
+        return VictimIn(screen, recorded).FirstOrDefault(field => !kept.Contains(field));
     }
 
     /// <summary>
@@ -317,7 +333,10 @@ internal static class JuvenileCustody
         var incidents = incidentIds.Select(id => (Guid?)id).ToList();
         var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
         var screen = (await ScreenPseudonyms.LoadAsync(db, caller, incidents, cancellationToken)).For(incidents);
-        if (!screen.IsNothing && !screen.SeesTrueName && VictimIn(screen, recorded).Count > 0)
+        // With no pseudonym on them, nothing was replaced and no form is stale.
+        if (screen.IsNothing)
+            return;
+        if (!screen.SeesTrueName && VictimIn(screen, recorded).Count > 0)
             throw new DomainException(LinkHeldCode, LinkHeldMessage);
         await ScreenPseudonyms.MoveCustodyVersionsAsync(db, [arrestId], cancellationToken);
     }

@@ -210,9 +210,9 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
             incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
         Guid? other = forAnother ? await CreateIncidentAsync(number: NextIncidentNumber("26-JCP")) : null;
         await SavePageAsync(arrestId, incidentId);
-        await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
 
         ActWith(NonHolder);
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
         var loaded = await ReadAsync(arrestId);
         Assert.Equal("[A.B.]", loaded.Juvenile!.ParentName);
         Assert.Equal(JuvenileCustody.LinkHeldCode, (await Assert.ThrowsAsync<DomainException>(() => SavePageAsync(arrestId, other))).Code);
@@ -225,6 +225,50 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
             Send(Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]") with { ArrestId = arrestId, ExpectedVersion = loaded.Version }));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>
+    /// Once the arrest is no juvenile's, one who may see neither juveniles' records nor victims' names is shown no name at all (D4), and their
+    /// answer still takes no victim's name with it.
+    /// </summary>
+    [Fact]
+    public async Task One_from_whom_all_the_names_are_withheld_does_not_drop_the_victims_either()
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+        var jail = new SaveArrestCustodyCommand(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new());
+        ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        var shown = (await ReadAsync(arrestId)).Juvenile!;
+        Assert.Equal((true, null, 0), (shown.NamesWithheld, shown.ReleasedToName, shown.VictimWithheldIn.Count));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, jail));
+        Assert.Equal("arrest.custody.answer", refused.Code);
+        Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+
+        // Nobody's pseudonym: whom they were released to goes with the answer, as for everybody.
+        ActWith(Holder);
+        await SaveAsync(arrestId, Home(Mother, Note, "Cole Grandfather"));
+        ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        await SaveAsync(arrestId, jail);
+        Assert.Equal((Mother, Note, null), await StoredAsync(arrestId));
+    }
+
+    /// <summary>Only what a form was shown replaced makes it stale: not a save that keeps the incident, nor one that leaves an ordinary one.</summary>
+    [Fact]
+    public async Task Leaving_an_incident_with_no_pseudonym_leaves_an_open_custody_form_good()
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        var ordinary = await CreateIncidentAsync(number: NextIncidentNumber("26-JCP"));
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, ordinary, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+        ActWith(NonHolder);
+        var loaded = (await ReadAsync(arrestId)).Version;
+        await SavePageAsync(arrestId, null);
+        await SavePageAsync(arrestId, null, ordinary);
+        Assert.Equal(loaded, (await ReadAsync(arrestId)).Version);
     }
 
     private async Task SavePageAsync(Guid arrestId, Guid? primaryIncidentId, params Guid[] remove)

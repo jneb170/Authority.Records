@@ -98,7 +98,13 @@ vi.mock('./api', async (original) => ({
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
     queryFn: () =>
-      Promise.resolve(type === 'BookingFacility' ? jails : [{ id: 't1', value: 'OnView', label: 'On view' }]),
+      Promise.resolve(
+        type === 'BookingFacility'
+          ? jails
+          : type === 'JuvenileProcessingOffice'
+            ? [{ id: 'office-1', value: 'Station', label: 'Juvenile Office, Room 114' }]
+            : [{ id: 't1', value: 'OnView', label: 'On view' }],
+      ),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
@@ -350,15 +356,29 @@ describe('a new arrest', () => {
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'At the juvenile processing office' }));
     await userEvent.click(await screen.findByRole('button', { name: /Juvenile processing office$/ }));
-    await userEvent.click(await screen.findByRole('option', { name: 'On view' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Juvenile Office, Room 114' }));
     expect((await axe(container)).violations).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
     await waitFor(() => expect(custodySaved).toHaveLength(1));
     expect(custodySaved[0]).toMatchObject({
       answer: 'ProcessingOffice',
       facilityId: null,
-      juvenile: { processingOfficeId: 't1', facilityId: null },
+      juvenile: { processingOfficeId: 'office-1', facilityId: null },
     });
+  });
+
+  it('offers a juvenile’s answers by a charge’s offense date alone', async () => {
+    // 17 at the arrest, an adult by it; 16 at the offense.
+    bornOn = '2009-03-01';
+    mount();
+    await chooseArrestee();
+    setDateTime('Arrested at', '2026-11-20T10:00');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
+    await screen.findByRole('option', { name: /Theft/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByText(/this is a juvenile’s arrest/)).toBeNull();
+    fireEvent.change(await screen.findByLabelText('Offense date'), { target: { value: '2026-02-01' } });
+    expect(await screen.findByText(/this is a juvenile’s arrest/)).toBeInTheDocument();
   });
 
   it('keeps an answer both have when the arrestee proves to be a juvenile', async () => {

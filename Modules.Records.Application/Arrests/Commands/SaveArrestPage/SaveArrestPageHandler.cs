@@ -226,7 +226,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         // The incidents the arrest is no longer on after this save. The primary one counts without a link too, which unlinking it leaves behind.
         var incidentsLeft = new List<Guid>();
-        if (storedPrimaryIncidentId is { } was && was != primaryIncidentId
+        if (storedPrimaryIncidentId is { } was && was != primaryIncidentId && !incidentIdsToAdd.Contains(was)
             && !await _dbContext.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrest.Id && l.IncidentId == was, cancellationToken))
             incidentsLeft.Add(was);
 

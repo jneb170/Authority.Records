@@ -34,7 +34,7 @@ export interface ArrestListParams {
   magistrateDue?: boolean | undefined;
   /** Held past the magistrate's limit or a release limit. */
   pastCustodyLimit?: boolean | undefined;
-  /** A juvenile's arrest with a time that is close or gone (post-MVP item 6): only for one who may see juveniles' records. */
+  /** A juvenile's arrest with a time that is close or gone (post-MVP item 6). */
   juvenileDue?: boolean | undefined;
   sort: string;
   desc: boolean;

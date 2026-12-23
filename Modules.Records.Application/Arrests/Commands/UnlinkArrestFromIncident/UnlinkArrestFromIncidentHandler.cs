@@ -55,7 +55,9 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
         // A link to a voided or archived incident stays as it is (1.25 PR 8), as the incident's own records do.
         await IncidentLinkRules.EndLinksAsync(
             _dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id, [request.IncidentId], cancellationToken);
-        await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [request.IncidentId], cancellationToken);
+        // The primary incident stays the arrest's without its link, and its pseudonyms with it.
+        if (arrest.PrimaryIncidentId != request.IncidentId)
+            await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);
