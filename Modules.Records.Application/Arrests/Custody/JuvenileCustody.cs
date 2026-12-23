@@ -256,7 +256,7 @@ internal static class JuvenileCustody
                 : entry.Juvenile;
         if (VictimLost(screen, entry, before) is not null)
             throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
-                "A name kept from you goes with this answer, so you cannot change it. Ask somebody who may see juveniles' and victims' names.");
+                "A name kept from you goes with this answer, so you cannot change it. Ask somebody who may see every name on this record.");
         // Whom they were released to goes with the answer that asks it, as everything asked under one answer does.
         return before.Juvenile?.Under(entry.Answer) is { } kept && HasNames(kept)
             ? (entry.Juvenile ?? JuvenileCustodyEntry.Empty) with { ParentName = kept.ParentName, ParentNote = kept.ParentNote, ReleasedToName = kept.ReleasedToName }
@@ -325,21 +325,39 @@ internal static class JuvenileCustody
     /// <summary>
     /// What taking the arrest off the incidents of <paramref name="screen"/> asks of its custody record, before the caller saves
     /// (<see cref="ArrestPseudonyms.LeaveIncidentsAsync"/>). The pseudonyms of those incidents would no longer replace a name in it, so one who is
-    /// shown the replacement may not take them away. For anybody else a form that shows a replacement is stale from here on.
+    /// shown the replacement may not take them away. Nor may one from whom all the names are withheld, whoever they name: a refusal for a victim's
+    /// alone would tell them that a relative is the victim. For anybody else a form that shows a replacement is stale from here on.
     /// </summary>
     public static async Task LeaveAsync(
         IApplicationDbContext db, ScreenSubstitution screen, Guid arrestId, JuvenileCustodyEntry recorded, CancellationToken cancellationToken)
     {
-        if (!screen.SeesTrueName && VictimIn(screen, recorded).Count > 0)
-            throw new DomainException(LinkHeldCode, LinkHeldMessage);
+        if (!screen.SeesTrueName)
+        {
+            if (await AreNamesWithheldAsync(db, arrestId, cancellationToken))
+                throw new DomainException(LinkHeldCode, NamesKeptLinkHeldMessage);
+            if (VictimIn(screen, recorded).Count > 0)
+                throw new DomainException(LinkHeldCode, LinkHeldMessage);
+        }
         await ScreenPseudonyms.MoveCustodyVersionsAsync(db, [arrestId], cancellationToken);
     }
 
-    /// <summary>The code of <see cref="LinkHeldMessage"/>.</summary>
+    /// <summary><see cref="WithholdsNames"/> of the arrest as it is recorded, so as this reader was shown it.</summary>
+    private static async Task<bool> AreNamesWithheldAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken)
+    {
+        if (db.Access.QualifiesForJuvenile)
+            return false;
+        var arrest = await db.Arrests.AsNoTracking().FirstAsync(a => a.Id == arrestId, cancellationToken);
+        return WithholdsNames(await IsAsync(db, await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken), arrest, cancellationToken), db.Access);
+    }
+
+    /// <summary>The code of <see cref="LinkHeldMessage"/> and <see cref="NamesKeptLinkHeldMessage"/>.</summary>
     public const string LinkHeldCode = "arrest.custody.pseudonym";
 
     public const string LinkHeldMessage =
         "This arrest's custody record names a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    public const string NamesKeptLinkHeldMessage =
+        "This arrest's custody record holds names kept from you, which could be of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     /// <summary>The fields whose text holds a victim's details that <paramref name="screen"/> replaces.</summary>
     private static IReadOnlyList<string> VictimIn(ScreenSubstitution screen, JuvenileCustodyEntry entry)

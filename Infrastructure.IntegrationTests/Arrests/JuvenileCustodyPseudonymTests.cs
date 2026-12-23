@@ -242,11 +242,35 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         var refused = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, jail));
         Assert.Equal("arrest.custody.answer", refused.Code);
         Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
         // Under the answer that keeps it, the rest is saved; a name that is no victim's goes with another answer (JuvenileCustodyFlowTests).
         await SaveAsync(arrestId, Home(null, null, null));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>Refused for a victim's name alone, the unlink would tell them that a relative they are shown the relation of is the victim.</summary>
+    [Theory]
+    [InlineData(Mother)]
+    [InlineData("Cole Grandfather")]
+    public async Task One_from_whom_all_the_names_are_withheld_is_not_told_whether_one_is_a_victims(string named)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await SaveAsync(arrestId, Home(named, null, named));
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+        ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        Assert.True((await ReadAsync(arrestId)).Juvenile!.NamesWithheld);
+        foreach (var byThePage in (bool[])[false, true])
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => UnlinkAsync(arrestId, byThePage));
+            Assert.Equal((JuvenileCustody.LinkHeldCode, JuvenileCustody.NamesKeptLinkHeldMessage), (refused.Code, refused.Message));
+        }
+
+        ActWith(Holder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        await UnlinkAsync(arrestId, byThePage: true);
+        await using var db = CreateDb();
+        Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
     }
 
     /// <summary>Only what a form was shown replaced makes it stale: not a save that keeps the incident, nor one that leaves an ordinary one.</summary>

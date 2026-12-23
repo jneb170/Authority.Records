@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Infrastructure.IntegrationTests.Attachments;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
@@ -38,6 +40,7 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
     private static readonly IReadOnlySet<string> NonHolder = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
 
     private readonly TestUploads _uploads = new();
+    private readonly OtherSave _otherSave = new();
 
     public ArrestPseudonymTests() => ActWith(Holder);
 
@@ -46,6 +49,24 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
         base.ConfigureServices(services);
         services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSave));
+    }
+
+    /// <summary>Another request's save, committed while the next one that reads an arrest's links has read the arrest and not yet its links.</summary>
+    private sealed class OtherSave : DbCommandInterceptor
+    {
+        public Func<Task>? Next { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Next is { } save && command.CommandText.Contains("FROM \"IncidentArrestLinks\"", StringComparison.Ordinal))
+            {
+                Next = null;
+                await save();
+            }
+            return result;
+        }
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -201,6 +222,29 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
         Assert.Equal(Written, (await NarrativeAsync(id)).Content);
     }
 
+    /// <summary>One who may see the names on their own reports alone takes the arrest off one of those, and off nobody else's.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_holder_whose_grant_does_not_cover_the_incident_is_refused_as_one_without_it(bool aFile)
+    {
+        var (arrestId, _) = await OnTheReportAsync();
+        if (aFile)
+            await FileAsync(arrestId);
+        else
+            await NarrativeAsync(arrestId, "Arrest", Written);
+
+        var ownOnly = new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own };
+        ActAs(UserB, AgencyA);
+        ActWith(Holder, ownOnly);
+        await AssertHeldAsync(aFile ? ArrestPseudonyms.FileHeldMessage : ArrestPseudonyms.NarrativeHeldMessage, () => UnlinkAsync(arrestId, byThePage: true));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder, ownOnly);
+        await UnlinkAsync(arrestId, byThePage: true);
+        Assert.False(await IsLinkedAsync(arrestId));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -252,6 +296,26 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
         ActWith(Holder);
         await SavePageAsync(arrestId, other);
         Assert.Equal(Written, (await NarrativeAsync(id)).Content);
+    }
+
+    /// <summary>
+    /// The unlink leaves the primary incident the arrest's, and the save that empties it leaves the link, so neither alone takes the arrest off
+    /// and neither is refused. Sent at once, they would between them.
+    /// </summary>
+    [Fact]
+    public async Task An_unlink_and_a_new_primary_incident_at_the_same_moment_do_not_take_it_off_between_them()
+    {
+        var (arrestId, incidentId) = await OnTheReportAsync();
+        var id = await NarrativeAsync(arrestId, "Arrest", Written);
+        await SavePageAsync(arrestId, incidentId);
+
+        ActWith(NonHolder);
+        _otherSave.Next = () => SavePageAsync(arrestId, null);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
+        Assert.Null(_otherSave.Next);
+        Assert.True(await IsLinkedAsync(arrestId));
+        Assert.Equal(Shown, (await NarrativeAsync(id)).Content);
+        await AssertHeldAsync(ArrestPseudonyms.NarrativeHeldMessage, () => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
     }
 
     /// <summary>
