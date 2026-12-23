@@ -490,7 +490,7 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         // Said not to be record content, each with its reason on the list: which record a message was about (D36, PR 5a), what a
         // message proposes for one (D14, PR 5b), and that one left or was held back, with the people it named (D33, PR 12a).
         Assert.Equal(
-            new HashSet<Type> { typeof(InterfaceMessageRecord), typeof(InterfaceSuggestion), typeof(InterfaceLedgerEntry), typeof(InterfaceLedgerPerson) },
+            new HashSet<Type> { typeof(InterfaceMessageRecord), typeof(InterfaceSuggestion), typeof(InterfaceLedgerEntry), typeof(InterfaceLedgerPerson), typeof(InterfaceSendState) },
             InterfaceEngineSaveGuard.NotRecordContent);
         covered.RemoveWhere(t => InterfaceEngineSaveGuard.NotRecordContent.Contains(t.ClrType));
         Assert.All(covered, t => Assert.True(InterfaceEngineSaveGuard.IsRecordContent(t), $"{t.ClrType.Name} is part of a record and not refused."));

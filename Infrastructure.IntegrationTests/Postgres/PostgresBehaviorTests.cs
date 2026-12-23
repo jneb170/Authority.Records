@@ -107,6 +107,9 @@ public sealed class PostgresBehaviorTests : IDisposable
     private const string UnsentNibrsSubmission =
         "((\"Status\")::text = ANY ((ARRAY['Preparing'::character varying, 'Prepared'::character varying])::text[]))";
 
+    private const string OpenInterfaceRule =
+        "((\"Status\")::text = ANY ((ARRAY['Draft'::character varying, 'Live'::character varying])::text[]))";
+
     [PostgresFact]
     public void EachPartialIndex_CoversTheRowsItIsMeantTo()
     {
@@ -167,6 +170,12 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("((\"Outcome\")::text = ANY ((ARRAY['Held'::character varying, 'Failed'::character varying])::text[]))", predicates["IX_InterfaceMessages_NeedsPerson"]);
         // The messages of one uploaded file; one handed in on its own is in none (roadmap 1G.0 PR 5a).
         Assert.Equal("(\"BatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Batch"]);
+        // One draft and one live version of a rule per connection and message type; earlier and discarded ones are kept
+        // beside them (roadmap 1G.0 PR 12b-1).
+        Assert.Equal(OpenInterfaceRule, predicates["IX_InterfaceRules_Connection_Type_Open"]);
+        // The delivery worker reads only the records that are due, oldest first; those with nothing to send are kept beside
+        // them (roadmap 1G.0 PR 12b-1).
+        Assert.Equal("(\"DueSinceUtc\" IS NOT NULL)", predicates["IX_InterfaceSendStates_Due"]);
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
         // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
         Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
@@ -198,6 +207,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"SourceMessageId\" IS NOT NULL)",
             "((\"Outcome\")::text = 'Waiting'::text)",
             "(\"BatchId\" IS NOT NULL)",
+            OpenInterfaceRule,
+            "(\"DueSinceUtc\" IS NOT NULL)",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();

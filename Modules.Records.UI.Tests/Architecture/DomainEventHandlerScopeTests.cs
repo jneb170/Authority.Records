@@ -6,6 +6,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.FieldContacts.DomainEventHandlers;
 using Modules.Records.Application.Incidents.DomainEventHandlers;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.Mugshots.DomainEventHandlers;
@@ -76,6 +77,8 @@ public sealed class DomainEventHandlerScopeTests
             "InvolvementReadModelSync: the involvement past the soft-delete and agency filters.",
         [typeof(FieldContactProjectionHandler)] =
             "FieldContactReadModelSync: the contact past the soft-delete and agency filters; its row by id.",
+        [typeof(InterfaceRecordDueHandler)] =
+            "The arrest's agency's live connections and rules, and the send states, all read past the agency filter, by the arrest's own agency; the jurisdiction's stays on.",
         [typeof(PropertyItemProjectionHandler)] =
             "PropertyItemReadModelSync: the item and its row with every filter off, by id.",
         [typeof(VehicleProjectionHandler)] =

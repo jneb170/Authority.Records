@@ -1378,13 +1378,16 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <para>Returns a notice for each record of a type whose read model carries the version its content was copied
     /// with (<see cref="ContentChangedNotice"/>) that this save gives a new version, whoever moved it: this method, or
     /// a handler's own <c>MarkContentChanged</c>. The record's projection writes its row again on it, so the row never
-    /// keeps an older version than its record (which would refuse every save made from it).</para>
+    /// keeps an older version than its record (which would refuse every save made from it). And one for a mark a person put on an
+    /// arrest or lifted (roadmap 1G.0 PR 12b), which moves no version.</para>
     /// </summary>
     private List<(IDomainEvent Event, Guid JurisdictionId)> UpdateContentVersions()
     {
         var notices = new List<(IDomainEvent Event, Guid JurisdictionId)>();
         foreach (var entry in ChangeTracker.Entries())
         {
+            if (entry.Entity is RecordRestriction { RecordType: RestrictableRecordTypes.Arrest } mark && entry.State is EntityState.Added or EntityState.Modified)
+                notices.Add((new RecordRestrictionChangedDomainEvent(mark.RecordId, mark.RecordType), mark.JurisdictionId));
             if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
                 continue;
 

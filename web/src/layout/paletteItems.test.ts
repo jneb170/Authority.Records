@@ -11,7 +11,7 @@ describe('paletteItems', () => {
 
   it('offers only screens of the navigation, filtered by the typed text', () => {
     const labels = paletteItems(some, '').map((i) => i.label);
-    expect(labels).toEqual(['Home', 'Search', 'Incidents', 'My settings']);
+    expect(labels).toEqual(['Home', 'Search', 'Incidents', 'My settings', 'Help']);
     expect(to(all, 'arrest')).toEqual(['/arrests', '/search']);
     expect(to(some, 'arrest')).toEqual(['/search']);
   });
