@@ -8,6 +8,7 @@ using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Export;
@@ -156,6 +157,46 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
         Assert.True(Holds(own.Incidents, records.IncidentId));
         Assert.True(Holds(own.Arrests, records.ArrestId));
         Assert.True(Holds(own.Citations, records.CitationId));
+    }
+
+    /// <summary>
+    /// 3.3 D15: an export is for use inside the agency, so a record under an order of nondisclosure stays in it, and the file says that
+    /// what it holds is not for the public. A reader the agency keeps such records from gets a file that neither holds nor mentions it.
+    /// </summary>
+    [Fact]
+    public async Task An_export_that_holds_a_record_under_an_order_of_nondisclosure_says_it_is_not_for_the_public()
+    {
+        const string marking = "Under a court order restricting disclosure";
+        static bool Says(CsvExport export) => System.Text.Encoding.UTF8.GetString(export.Content).Contains(marking, StringComparison.Ordinal);
+        var records = await RecordsAsync(suspectAge: 34);
+        ActAs(Outsider, AgencyA);
+        ActWith(Exporting(RoleNames.Officer));
+        var before = await ExportAllAsync();
+        Assert.DoesNotContain(true, new[] { Says(before.Incidents), Says(before.Arrests), Says(before.Citations), Says(before.Cases) });
+
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, records.IncidentId);
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, records.ArrestId);
+        var after = await ExportAllAsync();
+
+        Assert.True(Holds(after.Incidents, records.IncidentId) && Says(after.Incidents));
+        Assert.Contains($"({CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!.Authority})", System.Text.Encoding.UTF8.GetString(after.Incidents.Content), StringComparison.Ordinal);
+        Assert.True(Holds(after.Arrests, records.ArrestId) && Says(after.Arrests));
+        // A case is under its report's order; the citation is under none.
+        Assert.True(Holds(after.Cases, records.CaseId) && Says(after.Cases));
+        Assert.True(Holds(after.Citations, records.CitationId) && !Says(after.Citations));
+
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        foreach (var user in new[] { Outsider, UserA }) // UserA wrote them
+        {
+            ActAs(user, AgencyA);
+            ActWith(Exporting(RoleNames.Officer));
+            var kept = await ExportAllAsync();
+            Assert.Equal(0, kept.Incidents.RowCount + kept.Arrests.RowCount + kept.Cases.RowCount);
+            Assert.Equal(0, kept.Incidents.WithheldCount + kept.Arrests.WithheldCount + kept.Cases.WithheldCount);
+            Assert.DoesNotContain(true, new[] { Says(kept.Incidents), Says(kept.Arrests), Says(kept.Citations), Says(kept.Cases) });
+        }
     }
 
     [Fact]

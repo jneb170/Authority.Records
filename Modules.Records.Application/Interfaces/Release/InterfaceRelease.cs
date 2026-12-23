@@ -45,8 +45,17 @@ public sealed record InterfaceReleaseFacts
     /// </summary>
     public required bool OrderedAway { get; init; }
 
-    /// <summary>It is under an order of nondisclosure. As <see cref="OrderedAway"/>, only the register says so.</summary>
+    /// <summary>
+    /// It is under an order of nondisclosure: it carries the mark, or an order that is not carried out yet names it, which, as
+    /// <see cref="OrderedAway"/>, only the register says.
+    /// </summary>
     public required bool UnderNondisclosure { get; init; }
+
+    /// <summary>
+    /// It carries the mark of an order of nondisclosure (3.3, D15), which hides it from readers without the permission where the agency
+    /// has it so.
+    /// </summary>
+    public required bool MarkedNondisclosed { get; init; }
 
     /// <summary>It names a victim who has a pseudonym in force.</summary>
     public required bool NamesVictimWithPseudonym { get; init; }

@@ -178,7 +178,8 @@ export function composePreview(copy: ReleaseCopy): Preview {
   const protectedCode = copy.protectedReasonCode;
   const sections: PreviewSection[] = [];
   const withheld: Preview['withheld'] = [];
-  let protectedWithheld = false;
+  // What the law withholds and the reader cannot open has no element: the copy prints the one line for it all the same.
+  let protectedWithheld = copy.withholdsUnseen;
   let undecided = 0;
 
   for (const section of copy.sections) {
@@ -201,7 +202,9 @@ export function composePreview(copy: ReleaseCopy): Preview {
         continue;
       }
       if (element.decision !== 'Included') {
-        if (element.reasonCode === protectedCode || element.protection === 'Withheld') {
+        // One the law withholds that is not recorded yet is shown there too; it is on the list once recorded, where the
+        // agency cites its own law for it.
+        if (element.reasonCode === protectedCode || element.protectionPending) {
           protectedWithheld = true; // not printed in place: the one line covers it
           continue;
         }

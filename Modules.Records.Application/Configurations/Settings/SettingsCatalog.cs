@@ -2012,6 +2012,43 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
         },
+        new()
+        {
+            Key = ConfigurationKeys.NondisclosureAccess,
+            Area = SettingAreas.CourtOrders,
+            Title = "Who may see a record restricted from the public",
+            Description = "AllReaders: a record under an order of nondisclosure stays open to everyone in the agency who could read it, " +
+                          "because the agency is a criminal justice agency. PermissionOnly: only holders of restricted.nondisclosure see " +
+                          "it, not even its writer. Either way it is kept out of release copies, the media blotter and every other " +
+                          "output for the public. Going back to AllReaders also needs restricted.nondisclosure.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NondisclosureAccesses.AllReaders, "Everyone who could read it"),
+                                    (NondisclosureAccesses.PermissionOnly, "Only holders of the nondisclosure permission")),
+            DefaultFor = _ => NondisclosureAccesses.AllReaders,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.All),
+            ResolveWith = (stored, _state) => NondisclosureAccesses.FromConfigValue(stored),
+            // Back to AllReaders opens every such record at once, to the person changing it too: nobody opens a record they may
+            // not see themselves (1.3, D37), so admin.config alone does not.
+            AlsoNeedsToChange = (from, to) => from != NondisclosureAccesses.AllReaders && to == NondisclosureAccesses.AllReaders
+                ? Abstractions.Permissions.RestrictedNondisclosure : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NondisclosureReleaseCitation,
+            Area = SettingAreas.CourtOrders,
+            Title = "How a release copy cites an order of nondisclosure",
+            Description = "Shared: what a release copy withholds about a person under an order of nondisclosure is listed in the one " +
+                          "line that covers everything confidential by law, so the copy does not show that there is an order. Specific: " +
+                          "it is listed under the nondisclosure law, as your legal adviser may ask; a requester can then tell.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NondisclosureReleaseCitations.Shared, "With everything confidential by law"),
+                                    (NondisclosureReleaseCitations.Specific, "Under the nondisclosure law")),
+            DefaultFor = _ => NondisclosureReleaseCitations.Shared,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NondisclosureReleaseCitation, NondisclosureReleaseCitations.All),
+            ResolveWith = (stored, _state) => NondisclosureReleaseCitations.FromConfigValue(stored),
+        },
 
         // ---- NIBRS submission (roadmap 1.15, Documents/specs/1.15-nibrs-submission.md, "Settings") ----
         new()
@@ -2058,7 +2095,7 @@ public static class SettingsCatalog
             Area = SettingAreas.NibrsSubmission,
             Title = "NIBRS submission due by day",
             Description = "The day of the following month by which the agency aims to have sent a month's NIBRS submission: after it, " +
-                          "the month shows as due. The agency's own target, not a deadline the state program sets; confirm the " +
+                          "the month shows as due. A target only: nothing is blocked after it. Confirm the " +
                           "state program's schedule.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinNibrsSubmissionDueDay,

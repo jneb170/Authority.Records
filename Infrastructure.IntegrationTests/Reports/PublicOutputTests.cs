@@ -131,12 +131,51 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await OpenAsync(held);
         await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, held); // roadmap 1.20, D29
         await RestrictAsync(later, RestrictableRecordTypes.Incident, (RecordRestrictions)(1 << 20)); // a mark 3.3 has not classified
+        var nondisclosed = await IncidentAsync("26-300006", null, ("220", Plain()));
+        await OpenAsync(nondisclosed);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, nondisclosed); // 3.3 D15: everybody inside reads it, and it is not public
 
         // The preparer authored them, so their grants let the preparer open them: the public rules drop them anyway.
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(plain));
 
         Assert.Equal([plain], blotter.Rows.Select(r => r.RecordId));
         Assert.Equal(0, blotter.LeftOut);
+    }
+
+    /// <summary>
+    /// 3.3 D15: an arrest under an order of nondisclosure leaves the blotter without a word, and its report stays; an arrest on a
+    /// report under one goes with the report. A blotter prepared before the order is not issued with what the order restricts.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_under_an_order_of_nondisclosure_is_dropped_and_a_blotter_prepared_before_the_order_is_not_issued()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        async Task<Guid> Arrested(string number, Guid? incident) =>
+            await ArrestAsync(await CreateNameAsync("ARRESTED", number, new DateTime(1980, 1, 1)), number, null, [theft], incident);
+        var incident = await IncidentAsync("26-320001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var restricted = await Arrested("AR-N1", incident);
+        var other = await Arrested("AR-N2", incident);
+        var restrictedReport = await IncidentAsync("26-320002", null, ("220", Plain()));
+        await OpenAsync(restrictedReport);
+        var onRestrictedReport = await Arrested("AR-N3", restrictedReport);
+        var prepared = await PrepareBlotterAsync(await ApprovedDateAsync(incident));
+        Guid[] all = [incident, restricted, other, restrictedReport, onRestrictedReport];
+        Assert.Equal(all.Order(), prepared.Rows.Select(r => r.RecordId).Order());
+
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, restricted);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, restrictedReport);
+
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var changed = await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))));
+        Assert.Equal(PublicOutputCodes.Changed, changed.Code);
+        Assert.DoesNotContain("order", changed.Message, StringComparison.OrdinalIgnoreCase);
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        var again = await PrepareBlotterAsync(await ApprovedDateAsync(incident));
+        Assert.Equal(new[] { incident, other }.Order(), again.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal(0, again.LeftOut);
     }
 
     [Fact]
@@ -674,6 +713,57 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var leftOut = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start);
         Assert.Equal([0, 1, 1], leftOut.Table.Rows.Select(r => r.Cells.Single().Value));
         Assert.Contains(leftOut.Table.Notes, n => n.Contains("differ from the agency's NIBRS submission", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 3.3 D25: the report's row waits for the age of a person on an arrest the preparer may not know of. It is one whose protections
+    /// they cannot read: held, until it is left out or somebody who may see the arrest answers.
+    /// </summary>
+    [Fact]
+    public async Task A_row_that_waits_for_an_age_on_an_arrest_the_preparer_may_not_see_does_not_tell_of_it()
+    {
+        await SetAsync(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly);
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-330001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "AR-N4", null), "AR-N4", null, [theft], incident);
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrest);
+        var date = await ApprovedDateAsync(incident);
+        var prepared = Row(await PrepareBlotterAsync(date, permissions: new HashSet<string>(Permissions.Agency)), incident);
+        Assert.False(prepared.Unreadable);
+        var asked = Assert.Single(prepared.HeldPeople).Key;
+        Assert.Contains(arrest.ToString(), asked);
+
+        // Command prepares it, and does not hold the permission unless the agency gives it to them.
+        var row = Row(await PrepareBlotterAsync(date), incident);
+
+        Assert.Equal((BlotterTreatment.Held, true), (row.Treatment, row.Unreadable));
+        Assert.Empty(row.HeldPeople);
+        Assert.Equal("public-output.decision", (await Assert.ThrowsAsync<DomainException>(() => PrepareBlotterAsync(date, confirmed: [asked]))).Code);
+    }
+
+    /// <summary>
+    /// 3.3 D24: an order of nondisclosure changes nothing that is reported to the state, so the public count agrees with it, whoever
+    /// inside the agency may open the report; the agency's setting leaves it out as it does every restricted record.
+    /// </summary>
+    [Theory]
+    [InlineData(NondisclosureAccesses.AllReaders)]
+    [InlineData(NondisclosureAccesses.PermissionOnly)]
+    public async Task Public_statistics_count_a_record_under_an_order_of_nondisclosure_unless_the_agency_leaves_them_out(string access)
+    {
+        await SetAsync(ConfigurationKeys.NondisclosureAccess, access);
+        var (start, occurred) = LastMonth();
+        await OpenAsync(await IncidentAsync("26-910001", null, occurred, ("220", Plain())));
+        var restricted = await IncidentAsync("26-910002", null, occurred, ("220", Plain()));
+        await OpenAsync(restricted);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, restricted);
+
+        var counted = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start);
+        Assert.Equal(2, counted.Table.Total!.Cells.Single().Value);
+
+        await SetAsync(ConfigurationKeys.PublicStatisticsRestrictedRecords, ReportSettingValues.LeaveRestrictedOut);
+        var leftOut = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start);
+        Assert.Equal(1, leftOut.Table.Total!.Cells.Single().Value);
     }
 
     [Fact]
@@ -1754,11 +1844,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>The blotter prepared by a Command user (UserA, who authored the records).</summary>
-    private async Task<PreparedBlotterDto> PrepareBlotterAsync(DateOnly date, IReadOnlyList<string>? confirmed = null, IReadOnlyList<string>? leftOut = null)
+    private async Task<PreparedBlotterDto> PrepareBlotterAsync(
+        DateOnly date, IReadOnlyList<string>? confirmed = null, IReadOnlyList<string>? leftOut = null, IReadOnlySet<string>? permissions = null)
     {
         await FactsReadyAsync();
         ActAs(UserA, AgencyA);
-        ActInRole(RoleNames.Command);
+        ActInRole(RoleNames.Command, permissions);
         try
         {
             return await Send(new PrepareMediaBlotterCommand(date, confirmed, leftOut));

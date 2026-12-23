@@ -33,8 +33,8 @@ export interface ElementActions {
 }
 
 /** A protected element whose stored decision is not the protection's own: the issue refuses it until it is recorded. */
-export const protectionNotRecorded = (e: ReleaseCopyElement, protectedReasonCode: string) =>
-  e.protection === 'Withheld' && (!isDecided(e) || e.reasonCode !== protectedReasonCode);
+export const protectionNotRecorded = (e: ReleaseCopyElement) =>
+  e.protection === 'Withheld' && (!isDecided(e) || e.protectionPending);
 
 /** "person.{involvementId}.name" → the involvement, for "Record a pseudonym". */
 export const involvementOf = (key: string) => /^person\.([0-9a-f-]{36})\.name$/i.exec(key)?.[1];
@@ -45,7 +45,6 @@ export function CopyElementRow({
   canDecide,
   isSaving,
   actions,
-  protectedReasonCode,
   hasRulingStep,
   canRecordPseudonym = false,
   isSuspect = false,
@@ -56,8 +55,6 @@ export function CopyElementRow({
   canDecide: boolean;
   isSaving: boolean;
   actions: ElementActions;
-  /** The code the protection withholds under in the agency's state (the read's `protectedReasonCode`). */
-  protectedReasonCode: string;
   /** The agency's state has a ruling step (Texas: an Attorney General decision); only then is one mentioned. */
   hasRulingStep: boolean;
   /** records.pseudonym with records.read, on a draft copy: the server needs no release permission for it. */
@@ -72,7 +69,7 @@ export function CopyElementRow({
   const locked = p === 'Withheld' || p === 'Unreadable';
   const needsConfirmation = (p === 'NeedsAgeConfirmation' || p === 'NeedsLocationConfirmation') && !element.confirmed;
   const decide = canDecide && !locked;
-  const protectedPending = canDecide && protectionNotRecorded(element, protectedReasonCode);
+  const protectedPending = canDecide && protectionNotRecorded(element);
   const involvement = isSuspect ? undefined : involvementOf(element.key);
   const offerPseudonym =
     canRecordPseudonym && Boolean(involvement) && p !== 'Pseudonym' && Boolean(actions.recordPseudonym);
@@ -97,7 +94,7 @@ export function CopyElementRow({
         )}
       </div>
       <div className={styles.elementState}>
-        <ElementStateBadges element={element} protectedReasonCode={protectedReasonCode} />
+        <ElementStateBadges element={element} />
       </div>
       {(decide || protectedPending || offerPseudonym) && (
         <div className={styles.elementDetail}>

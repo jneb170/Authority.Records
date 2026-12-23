@@ -60,6 +60,8 @@ internal sealed class UserOrganizationResolver(
 
     public bool ScopesByUnit(Guid agencyId) => agencyId != Guid.Empty && cache.Get(agencyId, Load).ScopesByUnit;
 
+    public bool NondisclosureByPermissionOnly(Guid agencyId) => agencyId == Guid.Empty || cache.Get(agencyId, Load).NondisclosureByPermissionOnly;
+
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
     private AgencyStructure Load(Guid agencyId)
@@ -89,7 +91,10 @@ internal sealed class UserOrganizationResolver(
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var scopesByUnit = settings.Effective(ConfigurationKeys.OrganizationScope) == OrganizationScopes.Units;
 
-        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, zone, scopesByUnit);
+        // Who sees a record under an order of nondisclosure (roadmap 1.20; 3.3 D15): everyone who could read it, by default.
+        var byPermissionOnly = settings.Effective(ConfigurationKeys.NondisclosureAccess) != NondisclosureAccesses.AllReaders;
+
+        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, zone, scopesByUnit, byPermissionOnly);
     }
 }
 
@@ -100,8 +105,12 @@ internal sealed class AgencyStructure(
     IReadOnlyDictionary<Guid, UnitNode> units,
     IReadOnlyDictionary<Guid, IReadOnlyList<UnitAssignment>> assignmentsByUser,
     TimeZoneInfo timeZone,
-    bool scopesByUnit = false)
+    bool scopesByUnit = false,
+    bool nondisclosureByPermissionOnly = false)
 {
+    /// <summary>The agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c> (roadmap 1.20; 3.3 D15).</summary>
+    public bool NondisclosureByPermissionOnly { get; } = nondisclosureByPermissionOnly;
+
     /// <summary>The agency's <c>OrganizationScope</c> is <c>Units</c> (roadmap 1.3, D8).</summary>
     public bool ScopesByUnit { get; } = scopesByUnit;
 

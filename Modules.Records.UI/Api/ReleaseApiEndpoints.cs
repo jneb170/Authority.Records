@@ -31,7 +31,9 @@ namespace Modules.Records.UI.Api;
 /// 404. A record the body names that is not there (an incident a request names, the copy to start from, the user to
 /// assign) is a 422, so a client does not take the route's record for gone. A change sent with an older
 /// <c>expectedVersion</c> is a 409 <c>concurrency</c>. A refusal is a 422 with the domain's code: for a copy
-/// <c>release.juvenile</c> (a report concerning a juvenile offender is never released), <c>release.protected</c>,
+/// <c>release.juvenile</c> (a report concerning a juvenile offender is never released), <c>release.restricted</c> (a restriction on the
+/// report or on a linked record allows no copy), <c>release.nondisclosed</c> (a court order restricts the report, and names nobody to
+/// withhold), <c>release.protected</c>,
 /// <c>release.review</c>, <c>release.confirmation-needed</c>, <c>release.unreadable</c>, <c>release.reason</c>,
 /// <c>release.note</c>, <c>release.spans</c>; at issue <c>release.undecided</c>, <c>release.changed</c>,
 /// <c>release.separation</c> (the preparer may not issue under the agency's default), <c>release.not-requested</c>,
@@ -123,7 +125,8 @@ public static class ReleaseApiEndpoints
                 + "undecided). fromCopyId starts from "
                 + "an issued copy of the same incident: what changed since starts undecided. An incident the request does not "
                 + "name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, "
-                + "is a 422 release.juvenile and never released, and one held for a court order a 422 release.held. Read the copy from "
+                + "is a 422 release.juvenile and never released, one held for a court order a 422 release.held, and one a restriction "
+                + "keeps from the public altogether a 422 release.restricted or release.nondisclosed. Read the copy from "
                 + "GET /release-copies/{id}.");
 
         var copies = api.MapGroup("/release-copies").WithTags("Records release");
@@ -134,7 +137,9 @@ public static class ReleaseApiEndpoints
                 + "permissions: an element the law withholds, or one you cannot read, has none (protection Withheld or "
                 + "Unreadable), and is decided by someone who can. Free text is the record's own, for review, with the spans the "
                 + "copy will withhold whatever you decide (mandatorySpans, and the pseudonym that replaces a victim's name): show "
-                + "it as the record, never as the copy. refusal is release.juvenile when no copy of the incident can be released. "
+                + "it as the record, never as the copy. refusal is release.juvenile, release.restricted or "
+                + "release.nondisclosed when no copy of the incident can be released, and refusalText says why. protectionPending marks "
+                + "an item the law withholds that the copy's decisions do not withhold for that yet: save it again. "
                 + "undecided counts what still blocks issue. Audited as a view of the copy naming the incident.");
 
         copies.MapPut("/{id:guid}/decisions", DecideAsync).Produces<ReleaseCopyDto>().Produces(StatusCodes.Status204NoContent)
@@ -152,7 +157,7 @@ public static class ReleaseApiEndpoints
             .WithDescription("Needs release.issue, incident.read and the read permission of every part the copy includes. "
                 + "expectedVersion is required: the version you read. The elements are built again with your permissions and "
                 + "the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, "
-                + "release.confirmation-needed, release.juvenile or release.held; under the agency's default separation the copy's preparers "
+                + "release.confirmation-needed, release.juvenile, release.restricted, release.nondisclosed or release.held; under the agency's default separation the copy's preparers "
                 + "may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored "
                 + "file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited "
                 + "as a Print of the copy, with an output log row naming the incident.");

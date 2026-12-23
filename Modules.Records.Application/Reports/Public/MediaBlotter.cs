@@ -282,7 +282,7 @@ internal static class MediaBlotter
                 ps.Add(await decide.ProtectionsAsync(incidentId));
             var segment = arrestDetails.GetValueOrDefault(a.ArrestId);
             // A juvenile arrestee (D39(a)), by the people on the record or by the age its NIBRS arrestee segment gives.
-            if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
+            if (ps.Any(p => p?.Refusal == ReleaseRefusals.Juvenile) || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
                 || linked.Any(juvenileBySegment.Contains))
             {
                 leftOut++;
@@ -335,7 +335,7 @@ internal static class MediaBlotter
                     linked.Select(id => fullIncidentNumbers.GetValueOrDefault(id)).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault());
             var (treatment, held) = Treat(key, ps, reduced, confirmedAges, leftOutRows);
             rows.Add((new BlotterRowContent(key, ArrestType, a.ArrestId, arrestNumbers.GetValueOrDefault(a.ArrestId) ?? "", treatment, held,
-                    ps.Any(p => p is null), printed),
+                    ps.Any(CannotBeRead), printed),
                 (1, a.ArrestDate, reduced ? 99 : a.ArrestHour ?? 24, reduced ? a.ArrestId.ToString("N") : arrestNumbers.GetValueOrDefault(a.ArrestId) ?? "")));
         }
 
@@ -448,7 +448,7 @@ internal static class MediaBlotter
         var p = await rules.ProtectionsAsync(i.IncidentId);
         // A juvenile offender, arrestee or cited person (D39(a)): by the people on the record, or by the age the NIBRS
         // segment of an arrest or citation linked to it gives.
-        if (p?.Refusal == "release.juvenile" || rules.JuvenileBySegment.Contains(i.IncidentId))
+        if (p?.Refusal == ReleaseRefusals.Juvenile || rules.JuvenileBySegment.Contains(i.IncidentId))
             return (null, default);
 
         var counted = offenses.Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
@@ -463,7 +463,7 @@ internal static class MediaBlotter
                 IncidentPlace(i, offenses, settings),
                 StatusText(i.Status), null);
         var (treatment, held) = Treat(key, [p], reduced, confirmedAges, leftOutRows);
-        return (new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, p is null, printed),
+        return (new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, CannotBeRead(p), printed),
             (0, i.OccurredDate, reduced ? 99 : i.OccurredHour ?? 24, reduced ? i.IncidentId.ToString("N") : facts!.Number));
     }
 
@@ -580,7 +580,7 @@ internal static class MediaBlotter
     {
         var shown = reduced ? BlotterTreatment.Reduced : BlotterTreatment.Full;
         // Fails closed: a row whose protections could not be read is held until it is left out.
-        if (protections.Any(p => p is null))
+        if (protections.Any(CannotBeRead))
             return (leftOutRows.Contains(key) ? BlotterTreatment.LeftOut : BlotterTreatment.Held, []);
         var held = protections.SelectMany(p => p!.UnknownAges).DistinctBy(u => u.Key)
             .Select(u => new BlotterHeldPerson(u.Key, u.Label, confirmedAges.Contains(u.Key))).ToList();
@@ -590,6 +590,12 @@ internal static class MediaBlotter
             return (BlotterTreatment.LeftOut, held);
         return (held.All(h => h.Confirmed) ? shown : BlotterTreatment.Held, held);
     }
+
+    /// <summary>
+    /// True when the caller could not settle what protects the people: the protections could not be read, or an age waits on a record
+    /// under an order of nondisclosure that the caller may not see, and so is not told of (roadmap 1.20; 3.3 D25).
+    /// </summary>
+    private static bool CannotBeRead(ReleaseProtections? protections) => protections is null || protections.UnknownAges.Any(u => u.IsHidden);
 
     private static async Task<ReleaseProtections?> TryAsync(Func<Task<ReleaseProtections>> load)
     {

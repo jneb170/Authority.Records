@@ -21,6 +21,7 @@ export function element(
     mandatorySpans: [],
     changedSinceDecided: false,
     printedCitation: null,
+    protectionPending: false,
     ...over,
   };
 }
@@ -40,6 +41,8 @@ export function testCopy(over: Partial<ReleaseCopy> = {}): ReleaseCopy {
     recordNumber: 10014,
     incidentNumber: '26-004600',
     refusal: null,
+    refusalText: null,
+    withholdsUnseen: false,
     sections: [
       {
         title: 'Offense report',

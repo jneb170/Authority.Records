@@ -20,17 +20,19 @@ internal static class CourtOrderEvidence
 {
     private const string Held = "It holds evidence that is still in custody. The evidence has to be dealt with first.";
 
+    /// <param name="personNames">For each line, the name records of its person (<see cref="CourtOrderRepeat.PersonNamesAsync"/>), as the removal has them.</param>
     public static async Task<IReadOnlyList<CourtOrderObstacle>> HeldAsync(
-        IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
     {
         var obstacles = new List<CourtOrderObstacle>();
         foreach (var line in lines.Where(l => CourtOrders.TakesAway(l.Disposition)))
-            if (await HoldsAsync(db, line, cancellationToken))
+            if (await HoldsAsync(db, line, personNames[line.Id].ToList(), cancellationToken))
                 obstacles.Add(new CourtOrderObstacle(line.Id, Held));
         return obstacles;
     }
 
-    private static async Task<bool> HoldsAsync(IApplicationDbContext db, CourtOrderScopeLine line, CancellationToken cancellationToken)
+    private static async Task<bool> HoldsAsync(
+        IApplicationDbContext db, CourtOrderScopeLine line, IReadOnlyCollection<Guid> people, CancellationToken cancellationToken)
     {
         var id = line.RecordId;
         switch (line.RecordType)
@@ -38,18 +40,19 @@ internal static class CourtOrderEvidence
             // The record stays with its links, and what is held through them stays held (D17). A filing goes only where nobody takes the person's place.
             case CourtOrders.ArrestRecord or CourtOrders.CitationRecord when line.Disposition == CourtOrders.ReIdentify:
                 return await ListsAsync(db, line.RecordType == CourtOrders.ArrestRecord ? InvolvementOwnerTypes.Arrest : InvolvementOwnerTypes.Citation, id, cancellationToken)
-                       || (line.SubstituteNameId is null && await FiledAsync(db, await FiledForAsync(db, line, cancellationToken), cancellationToken));
+                       || (line.SubstituteNameId is null && await FiledAsync(db, await FiledForAsync(db, id, people, cancellationToken), cancellationToken));
             case CourtOrders.ArrestRecord:
                 return await ListsAsync(db, InvolvementOwnerTypes.Arrest, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
                            await db.IncidentArrestLinks.Where(l => l.ArrestId == id).Select(l => l.IncidentId).ToListAsync(cancellationToken),
                            orCounted: false, cancellationToken)).Count > 0
-                       || await FiledAsync(db, db.CaseFilings.Where(f => f.ArrestId == id), cancellationToken);
+                       || await FiledAsync(db, await FiledForAsync(db, id, people, cancellationToken), cancellationToken);
             case CourtOrders.CitationRecord:
                 return await ListsAsync(db, InvolvementOwnerTypes.Citation, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
                            await db.IncidentCitationLinks.Where(l => l.CitationId == id).Select(l => l.IncidentId).ToListAsync(cancellationToken),
-                           orCounted: false, cancellationToken)).Count > 0;
+                           orCounted: false, cancellationToken)).Count > 0
+                       || await FiledAsync(db, await FiledForAsync(db, id, people, cancellationToken), cancellationToken);
             case CourtOrders.IncidentRecord:
                 var linked = await db.IncidentArrestLinks.Where(l => l.IncidentId == id).Select(l => l.ArrestId)
                     .Concat(db.IncidentCitationLinks.Where(l => l.IncidentId == id).Select(l => l.CitationId)).ToListAsync(cancellationToken);
@@ -68,7 +71,7 @@ internal static class CourtOrderEvidence
     }
 
     /// <summary>
-    /// Whether a filing sent for the arrest holds evidence. The filing goes with the arrest, and names it also when the arrest was
+    /// Whether a filing sent on the person holds evidence. The filing goes with the arrest or the citation, also when an arrest was
     /// taken off the incident since: the evidence of that incident, and of what is linked to it, is then held by nothing else.
     /// </summary>
     private static async Task<bool> FiledAsync(IApplicationDbContext db, IQueryable<CaseFiling> filings, CancellationToken cancellationToken)
@@ -81,17 +84,19 @@ internal static class CourtOrderEvidence
         return await InCustody(db).AnyAsync(i => held.Any(h => h.PropertyItemId == i.PropertyItemId), cancellationToken);
     }
 
-    /// <summary>The filings that go with the wrongly named person: those for the arrest, and those against them on a report the arrest or the citation is on.</summary>
-    private static async Task<IQueryable<CaseFiling>> FiledForAsync(IApplicationDbContext db, CourtOrderScopeLine line, CancellationToken cancellationToken)
+    /// <summary>
+    /// The filings that go with the arrest or the citation: those for the arrest, and those against its person, or whoever was wrongly
+    /// named on it, on a report it is on, that say no arrest. Where one may be for another of theirs the removal refuses it.
+    /// </summary>
+    private static async Task<IQueryable<CaseFiling>> FiledForAsync(
+        IApplicationDbContext db, Guid id, IReadOnlyCollection<Guid> people, CancellationToken cancellationToken)
     {
-        var id = line.RecordId;
-        var people = line.PersonNameId is { } person ? (await CourtOrderInvolvements.PersonAsync(db, db.Access, person, cancellationToken)).ToList() : [];
         var incidents = await db.IncidentArrestLinks.Where(l => l.ArrestId == id).Select(l => l.IncidentId)
             .Concat(db.IncidentCitationLinks.Where(l => l.CitationId == id).Select(l => l.IncidentId)).ToListAsync(cancellationToken);
         // The report the arrest was made on is one of them also when the two were unlinked since.
         incidents.AddRange(await db.Arrests.ReadToDecide(db.Access).Where(a => a.Id == id && a.PrimaryIncidentId != null).Select(a => a.PrimaryIncidentId!.Value)
             .ToListAsync(cancellationToken));
-        return db.CaseFilings.Where(f => f.ArrestId == id || (people.Contains(f.DefendantNameId) && incidents.Contains(f.IncidentId)));
+        return db.CaseFilings.Where(f => f.ArrestId == id || (f.ArrestId == null && people.Contains(f.DefendantNameId) && incidents.Contains(f.IncidentId)));
     }
 
     private static Task<bool> ListsAsync(IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken)

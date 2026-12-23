@@ -242,11 +242,11 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The day of the following month by which the agency aims to have sent a month's NIBRS submission (roadmap 1.15):
-    /// 1 to 28, default 15. A target, not a deadline: the work queue shows a month as due after it.
+    /// 1 to 28, default 10 (Texas DPS training gives the 10th). A target, not a deadline: the NIBRS submissions screen shows a month as due after it.
     /// </summary>
     public const string NibrsSubmissionDueDay = "NibrsSubmissionDueDay";
 
-    public const int DefaultNibrsSubmissionDueDay = 15;
+    public const int DefaultNibrsSubmissionDueDay = 10;
     public const int MinNibrsSubmissionDueDay = 1;
     public const int MaxNibrsSubmissionDueDay = 28;
 
@@ -998,6 +998,19 @@ public static class ConfigurationKeys
     public const string CourtOrderTargetDays = "CourtOrderTargetDays";
 
     public const int DefaultCourtOrderTargetDays = 30;
+
+    /// <summary>
+    /// Who, inside the agency, may see a record a court ordered restricted from the public (roadmap 1.20; 3.3 D15):
+    /// <c>AllReaders</c> (default: whoever could read it still can) or <c>PermissionOnly</c> (only holders of
+    /// <c>restricted.nondisclosure</c>). See <see cref="NondisclosureAccesses"/>.
+    /// </summary>
+    public const string NondisclosureAccess = "NondisclosureAccess";
+
+    /// <summary>
+    /// How a release copy cites what it withholds under an order of nondisclosure (roadmap 1.20; 3.3 D26): <c>Shared</c>
+    /// (default) or <c>Specific</c>. See <see cref="NondisclosureReleaseCitations"/>.
+    /// </summary>
+    public const string NondisclosureReleaseCitation = "NondisclosureReleaseCitation";
 
     // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
 
