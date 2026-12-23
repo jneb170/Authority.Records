@@ -291,6 +291,47 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
     }
 
+    /// <summary>
+    /// Two orders put the arrest right, one after the other, and the backup is from before both. The first is done again; the journal's entry of the second does not say
+    /// whom it took off, and its rows are those the first one wrote then. Nobody guesses that it was whom the first one has just put there.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_that_two_orders_put_right_is_hidden_when_the_backup_has_neither()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (first, second) = (await RealAsync(), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+        await DeliverOutboxAsync();
+        BackUp();
+        foreach (var (person, substitute) in new[] { (r.NameId, first), (first, second) })
+        {
+            var orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, person, substitute, instruction: "Adviser: they were not the one either.");
+            await ConfirmAsync(orderId);
+            await CarryOutAsync(orderId);
+        }
+        await RestoreAsync();
+
+        for (var time = 0; time < 2; time++)
+        {
+            var report = await CheckAsync();
+            Assert.Equal((1, 1), (report.Unresolved, report.Held));
+            Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        }
+        await using (var db = CreateDb())
+            Assert.Equal((Guid?)first, (await db.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == r.ArrestId)).NameId);
+
+        // Somebody who may open it puts on it whom the second order did, and nothing is in doubt any more.
+        await Send(new AcquireArrestLockCommand(r.ArrestId));
+        var arrest = (await Send(new GetArrestByIdQuery(r.ArrestId)))!;
+        await Send(Versioned(new SaveArrestPageCommand(r.ArrestId, second, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty)));
+        Assert.Equal(0, (await CheckAsync()).Unresolved);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        await using var after = CreateDb();
+        Assert.Equal((Guid?)second, (await after.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId);
+        Assert.Equal([second], await after.ArrestNameSnapshots.Where(s => s.ArrestId == r.ArrestId).Select(s => s.SourceNameId!.Value).ToListAsync());
+    }
+
     [Fact]
     public async Task The_wrong_person_who_is_back_on_the_report_and_its_filing_is_taken_off_them_again()
     {

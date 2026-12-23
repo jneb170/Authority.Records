@@ -422,6 +422,41 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
             n.Emails.Count, n.Employers.Count, n.DescriptorHistory.Count);
     }
 
+    /// <summary>A merge of two name records says of each detail it moved that it did: that goes with the detail, wherever the merge put it.</summary>
+    [Theory]
+    [InlineData("somebody else")]
+    [InlineData("whoever takes the place")]
+    [InlineData("the wrongly named person")]
+    public async Task A_detail_that_a_merge_moved_goes_with_what_the_merge_says_of_it(string survivor)
+    {
+        string[] ofDetails = [NameMergeEntryKinds.ProfileItem, NameMergeEntryKinds.VehiclePerson];
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (real, third, retired) = (await RealAsync(), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)), await CreateNameAsync("Harbingr", "Odalys", new DateTime(1971, 2, 3)));
+        await LearnEverythingAsync(r.ArrestId, retired, await CreateNameAsync("Bystander", "Benedek", new DateTime(1982, 6, 7)));
+        await MergeAsync(survivor switch { "somebody else" => third, "whoever takes the place" => real, _ => r.NameId }, retired);
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        var decided = (await RowsAsync(orderId, lineId)).Rows.Where(d => d.Kind != NameProfileItemKinds.OrganizationContact).ToList();
+        Assert.Equal(survivor == "the wrongly named person" ? 0 : 9, decided.Count);
+        await DecideAllAsync(orderId, lineId, CourtOrders.KeepRow);
+        if (decided.Count > 0)
+            await DecideAsync(orderId, lineId, [.. decided.Select(d => (d.RowId, survivor == "somebody else" ? CourtOrders.MoveRow : CourtOrders.DeleteRow))]);
+        await using (var before = CreateDb())
+            Assert.Equal(8, await before.NameMerges.SelectMany(m => m.Entries).CountAsync(e => ofDetails.Contains(e.Kind)));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId); // why the records were merged
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.NameMerges.CountAsync());
+        Assert.Equal(0, await db.NameMerges.SelectMany(m => m.Entries).CountAsync(e => ofDetails.Contains(e.Kind)));
+        Assert.Equal(survivor == "somebody else" ? [real] : [], await db.Names.SelectMany(n => n.Aliases).Where(a => a.SourceOwnerId == r.ArrestId).Select(a => EF.Property<Guid>(a, "NameId")).ToListAsync());
+        Assert.Equal(survivor == "somebody else" ? [real] : [], await db.VehiclePersonLinks.Where(l => l.SourceOwnerId == r.ArrestId).Select(l => l.NameId).ToListAsync());
+    }
+
     // ---- The report and its case ----
 
     /// <summary>The report and the case are lines of their own: there too, who was arrested takes the other's place, as an offender and as what they were besides.</summary>
@@ -458,6 +493,38 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await DeliverOutboxAsync();
         await Send(new RebuildReadModelsCommand());
         Assert.Empty(await PlacesOfPersonAsync(r));
+    }
+
+    /// <summary>Two name records of the person were merged: nothing the merge says it moved from the one to the other leads to the arrest, the report or the filing.</summary>
+    [Fact]
+    public async Task A_merge_of_the_persons_name_records_no_longer_says_what_it_moved_on_what_they_are_taken_off()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var filing = await FileAsync(caseId, r.PersonId, r.ArrestId);
+        var (person, real) = (await CreateNameAsync("Quillfether", "Marlow", new DateTime(1990, 4, 21)), await CreateNameAsync("Larkwright", "Tobin", new DateTime(1988, 8, 8)));
+        await MergeAsync(survivor: person, retired: r.PersonId);
+        await DeliverOutboxAsync();
+        string[] onRecords = [NameMergeEntryKinds.Arrest, NameMergeEntryKinds.CaseFiling, NameMergeEntryKinds.IncidentOffender, NameMergeEntryKinds.Involvement,
+            NameMergeEntryKinds.VehicleDriver, NameMergeEntryKinds.VehicleOwner];
+        await using (var before = CreateDb())
+            Assert.Equal(onRecords, (await before.NameMerges.SelectMany(m => m.Entries).Select(e => e.Kind).Distinct().ToListAsync()).Intersect(onRecords).Order(StringComparer.Ordinal));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, person, real);
+        var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, person,
+            Instruction: "Adviser: do.", InvolvementIds: [r.Suspect, r.Witness], IdentityBasis: CourtOrders.GivenFalsely, SubstituteNameId: real));
+        await DecideAllAsync(orderId, report, CourtOrders.KeepRow);
+        await LineAsync(orderId, caseId, person, real, CourtOrders.CaseRecord, instruction: "Adviser: do.");
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal((filing, real), await db.CaseFilings.Select(f => ValueTuple.Create(f.Id, f.DefendantNameId)).SingleAsync());
+        Assert.Equal(1, await db.NameMerges.CountAsync());
+        Assert.Empty((await db.NameMerges.SelectMany(m => m.Entries).Select(e => e.Kind).ToListAsync()).Intersect(onRecords));
     }
 
     [Fact]

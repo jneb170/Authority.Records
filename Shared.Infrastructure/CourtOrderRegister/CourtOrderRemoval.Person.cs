@@ -336,6 +336,7 @@ internal sealed partial class CourtOrderRemoval
         if (byMistake is not null)
             await FindPointersAsync(byMistake, "Incidents", incident, report.People, found, cancellationToken);
 
+        await FindInMergesAsync(incident, report.People, report.VictimGoes, found, cancellationToken);
         await FindCopiesAsync(report, found, cancellationToken);
         return found;
     }

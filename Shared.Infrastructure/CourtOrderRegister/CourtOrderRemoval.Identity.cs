@@ -102,6 +102,7 @@ internal sealed partial class CourtOrderRemoval
         // Held before they are read: what somebody decided is of the detail as it was then, and it is moved or deleted as it is.
         _detailsAsked.UnionWith(await DetailsOfIdentitiesAsync(hold: !order.OnlyLook, cancellationToken));
         var answers = await CourtOrderIdentityCarryOut.AskAsync(db, RecordAccess.AllOf(order.AgencyId), asked, cancellationToken);
+        var going = new List<(string Table, Guid Id, Guid Line)>();
         foreach (var line in lines.Where(l => answers.ContainsKey(l.Id)))
         {
             foreach (var problem in answers[line.Id].Problems)
@@ -110,9 +111,10 @@ internal sealed partial class CourtOrderRemoval
             {
                 if (detail.Decision == CourtOrders.MoveRow && SubstituteOn(line.Id) is { } to)
                     _moves.TryAdd((detail.Table, detail.RowId), new Move(line.Id, to));
-                _taken.Add(detail.Table, detail.RowId, line.Id);
+                going.Add((detail.Table, detail.RowId, line.Id));
             }
         }
+        await _walk.FollowAsync(_taken, going, null, Follows, cancellationToken); // with what a merge of two name records says of one it moved
     }
 
     /// <summary>The details whose source is one of the records, on anybody's name record.</summary>
@@ -292,14 +294,34 @@ internal sealed partial class CourtOrderRemoval
         await FindOwnedAsync(record, identity.People, always: true, found, cancellationToken);
         await FindSourcedAsync(record, identity.People, withContacts: false, found, cancellationToken);
         await FindPointersAsync(identity.Line, identity.Table, record, identity.People, found, cancellationToken);
-        // A merge of two of the person's name records says that this record moved from the one to the other.
-        found.Rows.AddRange((await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => people.Contains(m.SurvivorNameId) || people.Contains(m.RetiredNameId))
-                .SelectMany(m => m.Entries).Where(e => e.ItemId == record).Select(e => e.Id).ToListAsync(cancellationToken))
-            .Select(id => ("NameMergeEntries", id)));
+        await FindInMergesAsync(record, identity.People, victimGoes: true, found, cancellationToken);
         // A blotter prints whoever was arrested or cited.
         if (identity.WasSubject)
             await FindIssuedAsync(record, found, cancellationToken);
         return found;
+    }
+
+    /// <summary>
+    /// What a merge of two of the person's name records says it moved from the one to the other: the record, and of what is on it that which <paramref name="found"/>
+    /// takes from them. A line of a report's crime data is said there with the report's own id.
+    /// </summary>
+    private async Task FindInMergesAsync(Guid record, IReadOnlySet<Guid> people, bool victimGoes, OfPerson found, CancellationToken cancellationToken)
+    {
+        var names = people.ToList();
+        var moved = await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => names.Contains(m.SurvivorNameId) || names.Contains(m.RetiredNameId))
+            .SelectMany(m => m.Entries).Where(e => e.ItemId != null).Select(e => new { e.Id, e.Kind, ItemId = e.ItemId!.Value, e.Detail }).ToListAsync(cancellationToken);
+        var entries = found.Rows.Where(r => r.Table == "NameInvolvements").Select(r => r.Id).ToHashSet();
+        bool IsEmptied(string table, string column, Guid id) => found.Edits.Exists(e => e.Table == table && e.Id == id && e.Set.ContainsKey(column));
+        found.Rows.AddRange(moved.Where(e => e.ItemId == record || e.Kind switch
+        {
+            NameMergeEntryKinds.Involvement => entries.Contains(e.ItemId),
+            NameMergeEntryKinds.PropertyOwner => IsEmptied("PropertyInvolvements", "OwnerNameId", e.ItemId),
+            NameMergeEntryKinds.VehicleOwner => IsEmptied("VehicleInvolvements", "OwnerNameId", e.ItemId),
+            NameMergeEntryKinds.VehicleDriver => IsEmptied("VehicleInvolvements", "DriverNameId", e.ItemId),
+            NameMergeEntryKinds.IncidentOffender => e.Detail == record.ToString("D"),
+            NameMergeEntryKinds.IncidentVictim => victimGoes && e.Detail == record.ToString("D"),
+            _ => false,
+        }).Select(e => ("NameMergeEntries", e.Id)));
     }
 
     /// <summary>What leads from a case of a mistaken identity to the person, beside its filings.</summary>
@@ -395,9 +417,19 @@ internal sealed partial class CourtOrderRemoval
             MoveVersions(("CaseFilings", id), line);
         }
         var ids = moved.Keys.ToList();
+        // A merge of the person's name records says that it moved the filing between them, which is somebody else's now.
+        var merged = (await db.NameMerges.IgnoreQueryFilters().AsNoTracking().SelectMany(m => m.Entries, (m, e) => new { m.SurvivorNameId, m.RetiredNameId, e.Id, e.Kind, e.ItemId })
+                .Where(e => e.Kind == NameMergeEntryKinds.CaseFiling && e.ItemId != null && ids.Contains(e.ItemId.Value)).ToListAsync(cancellationToken))
+            .Select(e => (e.Id, moved[e.ItemId!.Value].Line, Of: new[] { e.SurvivorNameId, e.RetiredNameId })).Where(e => PeopleOf(e.Line).Overlaps(e.Of));
+        await _walk.FollowAsync(_taken, merged.Select(e => ("NameMergeEntries", e.Id, e.Line)), null, Follows, cancellationToken);
         await TakePacketsAsync((await db.CaseFilingPackets.IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.FilingId))
             .Select(p => new { p.Id, p.FilingId }).ToListAsync(cancellationToken)).Select(p => (p.Id, moved[p.FilingId].Line)).ToList(), cancellationToken);
     }
+
+    /// <summary>Whom a line takes off its record, and off the case that goes with it: every name record that is them.</summary>
+    private HashSet<Guid> PeopleOf(Guid line) => _identities.Values.Where(i => i.Line.Id == line).SelectMany(i => i.People)
+        .Concat(_reportsCleared.Values.Where(r => r.Line == line).SelectMany(r => r.People))
+        .Concat(_casesCleared.Values.Where(c => c.Line == line).SelectMany(c => c.People)).ToHashSet();
 
     /// <summary>The filings for an arrest of a mistaken identity, against the person who was named.</summary>
     private async Task<List<(Guid Id, Guid Line, Guid? To)>> FilingsOfIdentitiesAsync(CancellationToken cancellationToken)
