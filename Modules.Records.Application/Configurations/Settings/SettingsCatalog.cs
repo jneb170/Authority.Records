@@ -2707,6 +2707,9 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.Density, DisplayDensities.All),
         },
 
+        // ---- A person's own lists (roadmap 3.11 PR 9b): the columns each leaves out and the filter it starts with ----
+        .. ListSettings.Definitions(),
+
         // ---- By role (roadmap 3.11, D20 to D22): what an agency gives the people of a role, and whose settings somebody with several gets ----
         new()
         {
