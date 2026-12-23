@@ -244,6 +244,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
             "Narrative template \"Patrol report\" switched off for the role Patrol officer."], (await RowsAsync()).Select(r => r.Message));
         Assert.All(await RowsAsync(), r => Assert.Equal((AgencyA, "NarrativeTemplate"), (r.AgencyId!.Value, r.RecordType)));
 
+        ActInRole(RoleNames.Admin);
         ActAs(UserB, AgencyB);
         await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(id, "Taken over", [], Prompt)));
         await NotFoundAsync(() => Send(new SetNarrativeTemplateActiveCommand(id, true)));
