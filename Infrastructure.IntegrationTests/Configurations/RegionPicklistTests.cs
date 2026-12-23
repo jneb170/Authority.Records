@@ -2,6 +2,7 @@ using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Configurations.Transfer;
@@ -19,6 +20,7 @@ using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Configurations;
 
@@ -35,6 +37,10 @@ public sealed class RegionPicklistTests : MasterIndexHarness
     {
         services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
         services.AddSingleton<IUserRoleStore, TestInfrastructure.NoAccountsRoleStore>(); // an import reads it, for its roles
+        // A context for each handler, as the host registers it: a publish sends a copy for each agency, and one that fails leaves the others' alone.
+        var context = services.Single(d => d.ServiceType == typeof(AppDbContext));
+        services.Replace(ServiceDescriptor.Transient(typeof(AppDbContext), context.ImplementationType!));
+        services.Replace(ServiceDescriptor.Transient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>()));
     }
 
     [Fact]
