@@ -21,7 +21,11 @@ public enum ArrestForBookingTrigger
 
 /// <summary>Which arrests an <c>arrest-for-booking</c> message is for: the trigger, and the jail when the agency uses more than one.</summary>
 /// <param name="FacilityId">The booking facility (the agency's own list) the person is taken to; null for any.</param>
-public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null);
+public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null)
+{
+    /// <summary>What a rule says, as this message's conditions.</summary>
+    public static ArrestForBookingConditions Of(InterfaceRule rule) => new(Enum.Parse<ArrestForBookingTrigger>(rule.Trigger), rule.FacilityId);
+}
 
 /// <summary>One arrest as the conditions and the release decision ask about it. Nothing of it is shown.</summary>
 internal sealed record ArrestForBookingState(

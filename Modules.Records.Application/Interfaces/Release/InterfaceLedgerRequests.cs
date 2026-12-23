@@ -21,6 +21,7 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="Changes">What was changed before it left, in plain words.</param>
 /// <param name="Fields">The fields that left, by name; empty for one held back.</param>
 /// <param name="ReleaseTable">The release table that decided, by state and version.</param>
+/// <param name="SentBefore">For one held back: something about it went to this connection before, so the other system still has it.</param>
 public sealed record InterfaceLedgerEntryDto(
     Guid Id,
     DateTime AtUtc,
@@ -39,7 +40,8 @@ public sealed record InterfaceLedgerEntryDto(
     IReadOnlyList<InterfaceReasonDto> Reasons,
     IReadOnlyList<string> Changes,
     IReadOnlyList<string> Fields,
-    string? ReleaseTable) : IAuditSubjects
+    string? ReleaseTable,
+    bool SentBefore) : IAuditSubjects
 {
     /// <summary>
     /// For the audit row of what showed it: the record, when it is shown. Never one held back for a court order: beside the reason
@@ -55,7 +57,8 @@ public sealed record InterfaceLedgerEntryDto(
 /// <param name="CourtOrdersLeftOut">
 /// Some or all lines about court orders are not among them, because the reader does not both carry orders out and read the register:
 /// one under nondisclosure is shown to who reads the register, one held for an order to who does both. True for such a reader whether
-/// or not there are any, so that it tells them nothing.
+/// or not there are any, so that it tells them nothing. A record that is not among the lines may have been held back, but may as well wait, have
+/// failed or be one no rule sends, and nothing tells such a reader which (PR 12b).
 /// </param>
 public sealed record InterfaceLedgerPageDto(
     IReadOnlyList<InterfaceLedgerEntryDto> Items, int TotalCount, int PageNumber, int PageSize, bool CourtOrdersLeftOut) : IAuditSubjects
@@ -68,6 +71,7 @@ public sealed record InterfaceLedgerPageDto(
 /// the state crime reports are read from their own stores by the "what left" screen (PRs 14, 16 and 17).
 /// </summary>
 /// <param name="From">The first day, on the agency's calendar; null for the first there is.</param>
+/// <param name="SentBefore">Only records held back after something about them went (D23): what somebody may have to tell the other system.</param>
 [RequiresPermission(Permissions.InterfaceAudit)]
 [Audited(AuditKind.List)]
 public sealed record GetInterfaceLedgerPageQuery(
@@ -77,7 +81,8 @@ public sealed record GetInterfaceLedgerPageQuery(
     DateOnly? From = null,
     DateOnly? To = null,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<InterfaceLedgerPageDto>;
+    int PageSize = ListPaging.DefaultPageSize,
+    bool SentBefore = false) : IRequest<InterfaceLedgerPageDto>;
 
 public sealed class GetInterfaceLedgerPageValidator : AbstractValidator<GetInterfaceLedgerPageQuery>
 {
@@ -120,6 +125,8 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
             if (reason != InterfaceWithheldReason.SealedByOrder)
                 entries = entries.Where(e => !e.ReasonNames!.Contains(Sealed));
         }
+        if (request.SentBefore)
+            entries = entries.Where(e => e.SentBefore);
         if (request.From is { } from)
         {
             var start = AgencyTimeZone.DayStartUtc(from, zone);
@@ -146,18 +153,22 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
     /// with no number: that a sealed record was not sent is what the ledger is for. Any other line about a record that is sealed or
     /// held for an order now is the custodian's. One about an order of nondisclosure is a reader's of the register, and one held back
     /// for an order a custodian's who reads it: the line does not say whether the arrest carries the order's mark or only the register
-    /// names it, as the dry run has it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>).
+    /// names it, as the dry run has it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>). Nor is a line shown that would repeat
+    /// the last one such a reader was shown, which would tell of the one between. A sealed record's line that says something left before is
+    /// the custodian's alone (D23).
     /// </summary>
     private static IQueryable<InterfaceLedgerEntry> ShownTo(RecordAccess access, IQueryable<InterfaceLedgerEntry> entries)
     {
         if (!access.CanReadCourtOrders)
-            entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Nondisclosure));
+            entries = entries.Where(e => (e.ReasonNames == null || !e.ReasonNames.Contains(Nondisclosure)) && !e.RepeatsWithoutOrders);
+        else if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
+            entries = entries.Where(e => !e.RepeatsWithoutHeld);
         if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
             entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Held));
         if (InterfaceReleaseReading.IsCustodian(access) || access.RestrictedRecords is not { } restricted)
             return entries;
         const int ordered = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
-        return entries.Where(e => (e.ReasonNames != null && e.ReasonNames.Contains(Sealed))
+        return entries.Where(e => (e.ReasonNames != null && e.ReasonNames.Contains(Sealed) && !e.SentBefore)
                                   || !restricted.Any(r => r.RecordId == e.RecordId && (r.Restrictions & ordered) != 0));
     }
 
@@ -173,6 +184,6 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
             shown ? entry.RecordId : null, shown ? number : null, !shown,
             InterfaceReleaseReading.Reasons(isSealed ? [InterfaceWithheldReason.SealedByOrder] : entry.Reasons),
             entry.Changes.Select(InterfaceKindLabels.Of).ToList(),
-            entry.Fields.Select(f => type?.Field(f)?.Name ?? f).ToList(), entry.ReleaseTable);
+            entry.Fields.Select(f => type?.Field(f)?.Name ?? f).ToList(), entry.ReleaseTable, entry.SentBefore);
     }
 }

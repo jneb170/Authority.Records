@@ -98,6 +98,33 @@ public enum InterfaceDestinationKind
     VictimNotification,
 }
 
+/// <summary>Why a send did not deliver (roadmap 1G.0, D27), so the monitor can group failures by cause. Stored by name; a new one goes at the end.</summary>
+public enum InterfaceFailureCause
+{
+    None = 0,
+
+    /// <summary>No answer at all.</summary>
+    NoAnswer,
+
+    /// <summary>An answer, too late.</summary>
+    TimedOut,
+
+    /// <summary>The other system failed (a 5xx).</summary>
+    ServerError,
+
+    /// <summary>The other system refused our credential (401, 403): the connection's problem, not the record's.</summary>
+    CredentialRefused,
+
+    /// <summary>The other system asked us to slow down (429): the connection's problem.</summary>
+    SlowDown,
+
+    /// <summary>The other system refused the record (another 4xx, a validation error): needs a person.</summary>
+    RecordRefused,
+
+    /// <summary>An error on our side: the connector failed, the message could not be made, or the server stopped during the try.</summary>
+    OurError,
+}
+
 /// <summary>Plain words for the kinds, as screens and audit rows show them.</summary>
 public static class InterfaceKindLabels
 {

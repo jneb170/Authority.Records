@@ -130,7 +130,7 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         await db.SaveChangesAsync();
     }
 
-    /// <summary>What becomes of one arrest on a connection, asked by the host with no signed-in user, as the delivery worker will.</summary>
+    /// <summary>What becomes of one arrest on a connection, asked by the host with no signed-in user, as the delivery worker does.</summary>
     protected Task<InterfacePrepared?> PrepareAsync(InterfaceConnection connection, Guid arrestId, ArrestForBookingConditions? conditions = null) =>
         AsTheHost(async () =>
         {
@@ -143,7 +143,7 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
     protected IInterfaceConnector ConnectorOf(InterfaceConnection connection) =>
         Provider.GetRequiredService<IInterfaceConnectorRegistry>().Find(connection.ConnectorKey)!;
 
-    /// <summary>Asks about an arrest and writes the ledger's line for one held back, as the delivery worker will. Returns whether it wrote one.</summary>
+    /// <summary>Asks about an arrest and writes the ledger's line for one held back, as the delivery worker does. Returns whether it wrote one.</summary>
     protected Task<bool> HoldBackAsync(InterfaceConnection connection, Guid arrestId) =>
         AsTheHost(async () =>
         {
@@ -165,12 +165,13 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         return await db.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Include(e => e.People).OrderBy(e => e.AtUtc).ToListAsync();
     }
 
-    /// <summary>A line for a message that left, as the delivery worker will write it (PR 12b).</summary>
+    /// <summary>A line for a message that left, as the delivery worker writes it once the other system has answered.</summary>
     protected async Task<InterfaceLedgerEntry> SentAsync(InterfaceConnection connection, Guid arrestId, params Guid[] people)
     {
-        var entry = InterfaceLedgerEntry.Sent(connection, InterfaceLedger.DestinationOf(connection, ConnectorOf(connection).Descriptor),
+        var entry = InterfaceLedgerEntry.HandedOver(connection, InterfaceLedger.DestinationOf(connection, ConnectorOf(connection).Descriptor),
             Booking.Key, Booking.Version, Guid.NewGuid(), RestrictableRecordTypes.Arrest, arrestId, 1, "TX-1", [],
             [ArrestForBookingMessage.LastName, ArrestForBookingMessage.Offense], people, Now);
+        entry.Answered(InterfaceLedgerOutcome.Sent);
         await using var db = CreateDb();
         db.InterfaceLedgerEntries.Add(entry);
         await db.SaveChangesAsync();

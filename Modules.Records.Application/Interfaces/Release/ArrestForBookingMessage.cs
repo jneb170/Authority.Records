@@ -40,6 +40,11 @@ public static class ArrestForBookingMessage
         CarriesVictims = false,
         GoesBeforeApproval = true,
         BirthDateField = DateOfBirth,
+        Triggers =
+        [
+            new(nameof(ArrestForBookingTrigger.Recorded), "an arrest is recorded with a charge and the person is being taken to the jail"),
+            new(nameof(ArrestForBookingTrigger.Approved), "the report of such an arrest is approved"),
+        ],
         Fields =
         [
             new(Agency, "Arresting agency", InterfaceFieldKind.Text, Required: true, MaxLength: 200),

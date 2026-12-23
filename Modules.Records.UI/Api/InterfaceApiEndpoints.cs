@@ -128,6 +128,7 @@ public static class InterfaceApiEndpoints
         // What became of the messages, "process again" and the alert (PR 9).
         interfaces.MapInterfaceMessageApi(connections);
         interfaces.MapInterfaceReleaseApi(connections);
+        connections.MapInterfaceRuleApi();
 
         return interfaces;
     }
@@ -150,6 +151,8 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<ArrestForBookingTrigger>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceLedgerOutcome>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceWithheldReason>());
+        // The rules (PR 12b).
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceRuleStatus>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }

@@ -1,7 +1,12 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -16,7 +21,7 @@ public sealed record InterfacePrepared(InterfaceRelease Release, InterfaceOutbou
 /// <summary>
 /// The one way from a record to an outbound message (roadmap 1G.0 PR 12a, D18): read the record, ask the release decision, build.
 /// Nothing else may call a message type's builder (<c>InterfaceReleaseGuardTests</c>), and nothing here sends or stores a message:
-/// that is the delivery worker's (PR 12b), which asks again just before each send.
+/// that is the delivery worker's (<c>OutboundDeliveryWorker</c>, PR 12b), which asks again just before each send.
 /// </summary>
 /// <remarks>
 /// System mode, pinned to the connection's agency, whoever asks: a decision made with a user's eyes would miss the records it exists
@@ -28,9 +33,11 @@ public static class InterfaceOutbound
     /// The message of <paramref name="messageType"/> for one record as it now stands, or the decision that holds it back. Null when
     /// the record is not the agency's, is gone, or is not one the message is for (D26): nothing is sent and nothing is written.
     /// </summary>
+    /// <param name="heldBackFields">What the agency holds back beside the other limits (D19): the rule's.</param>
     public static async Task<InterfacePrepared?> PrepareAsync(
         IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
-        InterfaceMessageType messageType, ArrestForBookingConditions conditions, Guid recordId, CancellationToken cancellationToken)
+        InterfaceMessageType messageType, ArrestForBookingConditions conditions, Guid recordId, CancellationToken cancellationToken,
+        IReadOnlySet<string>? heldBackFields = null)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
@@ -43,7 +50,7 @@ public static class InterfaceOutbound
         if (state is null || !state.Meets(conditions))
             return null;
 
-        var release = Decide(connector, messageType, settings.State, state.Facts);
+        var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
         if (!release.Sends)
             return new InterfacePrepared(release, null, state.Version);
         // Gone between the two reads, or changed under them: the next look has it whole.
@@ -70,8 +77,10 @@ public static class InterfaceOutbound
     }
 
     private static InterfaceRelease Decide(
-        IInterfaceConnector connector, InterfaceMessageType messageType, StateProfile state, InterfaceReleaseFacts facts) =>
-        InterfaceRelease.Decide(state.InterfaceReleaseTable, InterfaceDestination.Of(connector.Descriptor), connector.Descriptor.Maximum, messageType, facts);
+        IInterfaceConnector connector, InterfaceMessageType messageType, StateProfile state, InterfaceReleaseFacts facts,
+        IReadOnlySet<string>? heldBackFields = null) =>
+        InterfaceRelease.Decide(state.InterfaceReleaseTable, InterfaceDestination.Of(connector.Descriptor), connector.Descriptor.Maximum, messageType, facts,
+            heldBackFields);
 
     /// <summary>The one outbound message type about a record so far; the next brings its own reader here.</summary>
     private static void RequireArrestForBooking(IInterfaceConnector connector, InterfaceMessageType messageType)
@@ -82,8 +91,8 @@ public static class InterfaceOutbound
 }
 
 /// <summary>
-/// Writes the ledger of what left and what was held back (roadmap 1G.0 PR 12a, D33, D38). The withheld side is written here from the
-/// decision; the sent side comes with the delivery worker (PR 12b), in the save that records the other system's answer.
+/// Writes the ledger of what left and what was held back (roadmap 1G.0 PR 12a, D33, D38), for the caller to save: a line for a record held
+/// back, from the decision; and a line for a message about to be handed over, with its audit row (PR 12b).
 /// </summary>
 public static class InterfaceLedger
 {
@@ -97,6 +106,10 @@ public static class InterfaceLedger
     /// says the same: ten saves of a sealed arrest are one line, and a new line means that something changed. None for a
     /// connection that is not live: nothing was due.
     /// </summary>
+    /// <remarks>
+    /// It reads the last lines and then adds one, so the caller holds the record's send state (<see cref="InterfaceSendState.Claim"/>) and saves
+    /// both together: two at once cannot write one line twice.
+    /// </remarks>
     public static async Task<InterfaceLedgerEntry?> AddWithheldAsync(
         IApplicationDbContext db, InterfaceConnection connection, InterfaceConnectorDescriptor connector, InterfacePrepared prepared,
         DateTime nowUtc, CancellationToken cancellationToken)
@@ -105,15 +118,96 @@ public static class InterfaceLedger
         if (connection.Status != InterfaceConnectionStatus.Live || release.Sends)
             return null;
         var entry = InterfaceLedgerEntry.Withheld(connection, DestinationOf(connection, connector), release.MessageType.Key,
-            release.MessageType.Version, release.RecordType, release.RecordId, prepared.RecordVersion, release.Table, release.Withheld, nowUtc);
-        var last = await db.InterfaceLedgerEntries.AsNoTracking()
-            .Where(e => e.ConnectionId == connection.Id && e.RecordType == entry.RecordType && e.RecordId == entry.RecordId
-                        && e.MessageTypeKey == entry.MessageTypeKey)
-            .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.RecordVersion).ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (last?.SaysTheSameAs(entry) == true)
+            release.MessageType.Version, release.RecordType, release.RecordId, prepared.RecordVersion, release.Table, release.Withheld, nowUtc,
+            await SentBeforeAsync(db, connection, release, cancellationToken));
+        var lines = Lines(db, connection, release);
+        if (await SameAsLastAsync(lines))
             return null;
+
+        // Whoever is not shown a line about an order must not find the same line twice where one came between: it would tell them (3.3, D21).
+        const string held = nameof(InterfaceWithheldReason.HeldForCourtOrder), nondisclosure = nameof(InterfaceWithheldReason.UnderNondisclosure);
+        var withoutHeld = lines.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(held));
+        entry.Repeats(
+            await SameAsLastAsync(withoutHeld),
+            await SameAsLastAsync(withoutHeld.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(nondisclosure))));
         db.InterfaceLedgerEntries.Add(entry);
         return entry;
+
+        async Task<bool> SameAsLastAsync(IQueryable<InterfaceLedgerEntry> among) =>
+            await among.OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.RecordVersion).ThenByDescending(e => e.Id)
+                .FirstOrDefaultAsync(cancellationToken) is { } last && last.SaysTheSameAs(entry);
     }
+
+    /// <summary>
+    /// Adds the line and the audit rows of a message that is about to be handed over (D33; CJIS CA-3 d): saved before it is, so nothing leaves
+    /// that neither tells of. The other system's answer is written on the line later (<see cref="InterfaceLedgerEntry.Answered"/>).
+    /// </summary>
+    public static async Task<InterfaceLedgerEntry> AddHandedOverAsync(
+        IApplicationDbContext db, InterfaceConnection connection, InterfaceConnectorDescriptor connector, InterfacePrepared prepared, Guid messageId,
+        DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var release = prepared.Release;
+        var message = prepared.Message ?? throw new ArgumentException("Only a message that may go is handed over.", nameof(prepared));
+        var destination = DestinationOf(connection, connector);
+        var entry = InterfaceLedgerEntry.HandedOver(connection, destination, message.Type.Key, message.Type.Version, messageId, release.RecordType,
+            release.RecordId, message.RecordVersion, release.Table, release.Changes, message.Fields, message.PeopleNameIds, nowUtc);
+        db.InterfaceLedgerEntries.Add(entry);
+
+        var number = await db.Arrests.AsNoTracking().Where(a => a.Id == release.RecordId).Select(a => (long?)a.RecordNumber).FirstOrDefaultAsync(cancellationToken);
+        var subject = new AuditSubject(release.RecordType, release.RecordId, number);
+        var to = $"{destination.Party}{(destination.Ori is { } ori ? $" ({ori})" : "")}";
+        var payload = JsonSerializer.Serialize(new
+        {
+            connectionId = connection.Id,
+            connection = connection.Name,
+            party = destination.Party,
+            partyOri = destination.Ori,
+            messageType = message.Type.Key,
+            messageTypeVersion = message.Type.Version,
+            messageId,
+            releaseTable = release.Table,
+            recordVersion = message.RecordVersion,
+            fields = message.Fields,
+        });
+        db.AuditLogReadModels.Add(Row(SentAction, $"{message.Type.Name} was sent to {to} through the connection \"{connection.Name}\"."));
+
+        var marks = (RecordRestrictions)(await db.RestrictedRecords.AsNoTracking().Where(r => r.RecordId == release.RecordId)
+            .Select(r => (int?)r.Restrictions).FirstOrDefaultAsync(cancellationToken) ?? 0);
+        if (marks != RecordRestrictions.None)
+            db.AuditLogReadModels.Add(Row(IRestrictedRecordAccessLog.Opened,
+                $"A restricted {RestrictableRecordTypes.Noun(release.RecordType)} ({string.Join(", ", RestrictionCategories.Names(marks))}) was sent to {to} "
+                + $"through the connection \"{connection.Name}\"."));
+        return entry;
+
+        // No user: the connection sent it, by a rule the agency put live.
+        AuditLogReadModel Row(string action, string words) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Of(AuditKind.Export),
+            ActionType = action,
+            EventType = action,
+            Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information",
+            OccurredOnUtc = nowUtc,
+            JurisdictionId = connection.JurisdictionId,
+            AgencyId = connection.AgencyId,
+            Source = AuditSources.Interface,
+            Subjects = [subject],
+            Message = words,
+            Payload = payload,
+        }, userDisplayName: null);
+    }
+
+    /// <summary>The event type of the audit row of a message that was sent.</summary>
+    public const string SentAction = "InterfaceMessageSent";
+
+    /// <summary>Whether anything about the record was handed over on the connection before (D23).</summary>
+    private static Task<bool> SentBeforeAsync(
+        IApplicationDbContext db, InterfaceConnection connection, InterfaceRelease release, CancellationToken cancellationToken) =>
+        Lines(db, connection, release).AnyAsync(e => e.Outcome != InterfaceLedgerOutcome.Withheld, cancellationToken);
+
+    /// <summary>The connection's lines about the record and the message.</summary>
+    private static IQueryable<InterfaceLedgerEntry> Lines(IApplicationDbContext db, InterfaceConnection connection, InterfaceRelease release) =>
+        db.InterfaceLedgerEntries.AsNoTracking()
+            .Where(e => e.ConnectionId == connection.Id && e.RecordType == release.RecordType && e.RecordId == release.RecordId
+                        && e.MessageTypeKey == release.MessageType.Key);
 }

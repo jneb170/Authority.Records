@@ -147,6 +147,12 @@ builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentClea
     builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
 
+// Roadmap 1G.0 PR 12b (D21, D22): the delivery worker sends each record that is due on a live connection, by the agency's rules and the
+// release decision, or holds it back. A connector that reaches a real system is sent nothing while Interfaces:LiveTraffic is off.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.OutboundDeliveryWorker>();
+
 // Roadmap 1G.0 PR 3 (D29): writes the counts of outside systems' refused calls to the audit trail, and disables keys not used
 // for 90 days. In the host that serves the systems routes, whose calls it counts.
 builder.Services.Configure<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions>(

@@ -6,7 +6,7 @@ namespace Shared.Infrastructure.Persistence.Configurations;
 
 /// <summary>
 /// The ledger of what left the agency through a connection and what was held back (roadmap 1G.0 PR 12a, D33, D38). Rows are added
-/// and never changed. It outlives a message's row and content, so <c>MessageId</c> is an id and no foreign key.
+/// and never changed, but for the other system's answer about a message handed over (PR 12b). It outlives a message's row and content, so <c>MessageId</c> is an id and no foreign key.
 /// </summary>
 public sealed class InterfaceLedgerEntryConfiguration : IEntityTypeConfiguration<InterfaceLedgerEntry>
 {
