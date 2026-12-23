@@ -1,8 +1,10 @@
 // What the region's picklist screens work out for themselves (roadmap 3.11, PR 12, D31): the list being edited, and in plain
 // words what publishing it does to each agency. The server decides both again.
-import type { RegionPicklist, RegionPicklistAgency, RegionPicklistEffect, RegionPicklistItem, RegionPicklistSummary } from './api';
+import type { RegionPicklistAgency, RegionPicklistEffect, RegionPicklistItem, RegionPicklistSummary } from './api';
 
 export const picklistLimits = { value: 100, label: 200, items: 500 } as const;
+
+const counted = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
 /** The list as the screen edits it. An item keeps `published`, so one that agencies already have can't be taken out. */
 export type DraftItem = RegionPicklistItem;
@@ -16,6 +18,18 @@ export const byPicklistGroup = (lists: RegionPicklistSummary[]) => {
   }
   return groups;
 };
+
+export function matchesPicklist(list: RegionPicklistSummary, term: string) {
+  const wanted = term.trim().toLowerCase();
+  return [list.name, list.type, list.description, list.groupName].some((t) => t.toLowerCase().includes(wanted));
+}
+
+/** A card's line: how long the list is, or which agencies a publish or a withdrawal has still to reach. */
+export function listState(list: RegionPicklistSummary) {
+  const behind = counted(list.agenciesWithout, 'One agency’s list is', 'agencies’ lists are');
+  if (list.agenciesWithout) return `${behind} behind`;
+  return list.published ? counted(list.itemCount, 'One item', 'items') : 'Not published: each agency has its own';
+}
 
 export const sameDraft = (a: DraftItem[], b: DraftItem[]) =>
   a.length === b.length &&
@@ -56,8 +70,6 @@ const most = 8;
 /** Labels in a row, a long list cut short and counted. */
 const named = (labels: string[]) =>
   labels.length <= most ? labels.join(', ') : `${labels.slice(0, most).join(', ')} and ${labels.length - most} more`;
-
-const counted = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
 /** What a publish changes in one agency's list, a sentence for each kind; none where nothing changes. */
 export function effectChanges(e: RegionPicklistEffect): string[] {

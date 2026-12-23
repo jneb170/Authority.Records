@@ -68,7 +68,10 @@ export const regionPicklistQuery = (type: string) =>
 const sent = (items: RegionPicklistItem[]) => items.map(({ value, label, isActive }) => ({ value, label, isActive }));
 
 /** What publishing the list would do to each agency's own, changing nothing; no list, what withdrawing it would. */
-export const previewRegionPicklist = (type: string, change: { items: RegionPicklistItem[]; locked: boolean } | undefined) =>
+export const previewRegionPicklist = (
+  type: string,
+  change: { items: RegionPicklistItem[]; locked: boolean } | undefined,
+) =>
   unwrap(() =>
     api.POST('/api/v1/region/picklists/{type}/preview', {
       params: { path: { type } },
@@ -79,7 +82,10 @@ export const previewRegionPicklist = (type: string, change: { items: RegionPickl
 /** The edition is the one the list was read at: the server refuses a publish made from an older one. */
 export const publishRegionPicklist = (type: string, items: RegionPicklistItem[], locked: boolean, edition: number) =>
   unwrap(() =>
-    api.PUT('/api/v1/region/picklists/{type}', { params: { path: { type } }, body: { items: sent(items), locked, edition } }),
+    api.PUT('/api/v1/region/picklists/{type}', {
+      params: { path: { type } },
+      body: { items: sent(items), locked, edition },
+    }),
   );
 
 export const withdrawRegionPicklist = (type: string, edition: number) =>

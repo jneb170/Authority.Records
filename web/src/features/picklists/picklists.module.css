@@ -106,6 +106,13 @@
   font-style: italic;
 }
 
+.regionLabel {
+  display: block;
+  font-size: var(--font-size-200);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
 .panel {
   margin: var(--space-4) 0;
   padding: var(--space-4);

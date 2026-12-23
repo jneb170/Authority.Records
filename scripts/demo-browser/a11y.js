@@ -86,7 +86,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
 // its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
-// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json
+// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json and region-picklists.json
 // (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32). Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
@@ -236,6 +236,11 @@ const DEFAULT_PAGES = [
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Reset"):has-text("Idle lock")'], waitFor: '[role="dialog"] h3:has-text("Check before you save")', as: 'region setting review' },
+    // The region's picklists (roadmap 3.11 PR 12): the lists, one of them, the Add item form, and the review by agency.
+    { route: '/app/region/picklists', regionAdmin: true, waitFor: 'a:has-text("Booking Facility")' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, waitFor: 'h2:has-text("Agencies")' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'region picklist item dialog' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Review and publish")'], waitFor: '[role="dialog"] h3:has-text("Check before you publish")', as: 'region picklist review' },
     { route: '/app/admin/modules', admin: true },
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
@@ -506,10 +511,12 @@ async function showLockScreen(page) {
 }
 
 // A region administrator's page (roadmap 3.11 PR 6), for `regionAdmin` entries: the permission the server gives none of the
-// demo's accounts, and the region's settings as the server sends them. Nothing is saved.
-const REGION_ROUTES = ['**/api/v1/auth/me', '**/api/v1/region/settings', '**/api/v1/region/settings/*/preview'];
+// demo's accounts, and the region's settings and picklists as the server sends them. Nothing is saved.
+const REGION_ROUTES = ['**/api/v1/auth/me', '**/api/v1/region/settings', '**/api/v1/region/settings/*/preview',
+  '**/api/v1/region/picklists', '**/api/v1/region/picklists/BookingFacility', '**/api/v1/region/picklists/*/preview'];
 async function actAsRegionAdmin(page) {
   const { settings, preview } = require('./region-settings.json');
+  const picklists = require('./region-picklists.json');
   await page.route(REGION_ROUTES[0], async (route) => {
     const response = await route.fetch();
     const me = await response.json();
@@ -517,6 +524,9 @@ async function actAsRegionAdmin(page) {
   });
   await page.route(REGION_ROUTES[1], (route) => route.fulfill({ json: settings }));
   await page.route(REGION_ROUTES[2], (route) => route.fulfill({ json: preview }));
+  await page.route(REGION_ROUTES[3], (route) => route.fulfill({ json: picklists.lists }));
+  await page.route(REGION_ROUTES[4], (route) => route.fulfill({ json: picklists.list }));
+  await page.route(REGION_ROUTES[5], (route) => route.fulfill({ json: picklists.preview }));
 }
 async function stopActingAsRegionAdmin(page) {
   for (const url of REGION_ROUTES) await page.unroute(url);

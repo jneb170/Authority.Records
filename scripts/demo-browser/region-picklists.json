@@ -1,0 +1,60 @@
+{
+  "lists": [
+    {
+      "type": "BookingFacility", "name": "Booking Facility", "description": "Where a person arrested was taken.",
+      "groupKey": "records", "groupName": "Records and Case Processing", "published": true, "locked": false,
+      "publishedAtUtc": "2026-12-20T15:00:00Z", "itemCount": 2, "agenciesWithout": 0
+    },
+    {
+      "type": "Court", "name": "Court", "description": "The courts on citations and warrants.",
+      "groupKey": "records", "groupName": "Records and Case Processing", "published": true, "locked": true,
+      "publishedAtUtc": "2026-12-20T15:00:00Z", "itemCount": 6, "agenciesWithout": 1
+    },
+    {
+      "type": "ProsecutorOffice", "name": "Prosecutor Office", "description": "Where cases are filed.",
+      "groupKey": "records", "groupName": "Records and Case Processing", "published": false, "locked": false,
+      "publishedAtUtc": null, "itemCount": 0, "agenciesWithout": 0
+    }
+  ],
+  "list": {
+    "type": "BookingFacility", "name": "Booking Facility", "description": "Where a person arrested was taken.",
+    "published": true, "locked": false, "edition": 2, "publishedAtUtc": "2026-12-20T15:00:00Z",
+    "items": [
+      { "value": "COUNTY", "label": "Collin County Detention Facility", "isActive": true, "published": true, "cannotBeSwitchedOff": false },
+      { "value": "PLANO", "label": "Plano City Jail", "isActive": true, "published": true, "cannotBeSwitchedOff": false },
+      { "value": "OLD", "label": "Old annex", "isActive": false, "published": true, "cannotBeSwitchedOff": false }
+    ],
+    "agencies": [
+      {
+        "agencyId": "00000000-0000-0000-0000-0000000000a1", "name": "Allen Police Department",
+        "effect": {
+          "hasList": true, "added": [], "changed": [], "switchedOff": [], "keepsOwnLabel": ["Plano City Jail"], "stillOffered": ["Old annex"],
+          "keptOff": [], "notForItsState": [], "ownStops": [], "ownItemsStop": 0, "ownResumes": 0
+        }
+      },
+      {
+        "agencyId": "00000000-0000-0000-0000-0000000000a2", "name": "Collin County Sheriff’s Office",
+        "effect": {
+          "hasList": true, "added": [], "changed": [], "switchedOff": [], "keepsOwnLabel": [], "stillOffered": [],
+          "keptOff": [], "notForItsState": [], "ownStops": [], "ownItemsStop": 0, "ownResumes": 0
+        }
+      }
+    ]
+  },
+  "preview": [
+    {
+      "agencyId": "00000000-0000-0000-0000-0000000000a1", "name": "Allen Police Department",
+      "effect": {
+        "hasList": false, "added": ["Frisco City Jail"], "changed": ["Plano City Jail"], "switchedOff": ["Old annex"], "keepsOwnLabel": [], "stillOffered": [],
+        "keptOff": [], "notForItsState": [], "ownStops": ["Plano City Jail"], "ownItemsStop": 2, "ownResumes": 0
+      }
+    },
+    {
+      "agencyId": "00000000-0000-0000-0000-0000000000a2", "name": "Collin County Sheriff’s Office",
+      "effect": {
+        "hasList": false, "added": ["Frisco City Jail"], "changed": [], "switchedOff": [], "keepsOwnLabel": [], "stillOffered": [],
+        "keptOff": [], "notForItsState": [], "ownStops": [], "ownItemsStop": 0, "ownResumes": 0
+      }
+    }
+  ]
+}

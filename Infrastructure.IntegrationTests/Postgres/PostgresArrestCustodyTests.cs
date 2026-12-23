@@ -55,10 +55,13 @@ public sealed class PostgresArrestCustodyTests
         await using (var db = database.CreateAppContext())
             await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(Before);
         var before = database.Query(columns);
+        // To this migration and no further: what a later one adds is its own test's.
         await using (var db = database.CreateAppContext())
-            await db.Database.MigrateAsync();
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync("AddArrestCustody");
         // What the image before it writes is what it wrote.
         Assert.Equal(before, database.Query(columns));
+        await using (var db = database.CreateAppContext())
+            await db.Database.MigrateAsync();
 
         var arrest = await ArrestAsync(database, "A26-0931");
         await RecordAsync(database, arrest, new(ArrestCustodyAnswers.Jail, BookedAtUtc: ArrestedAt.AddHours(1), ForeignNational: false));
