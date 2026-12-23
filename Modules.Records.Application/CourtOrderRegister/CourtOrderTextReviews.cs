@@ -37,11 +37,16 @@ public sealed record CourtOrderTextReviewDto(Guid ScopeVersion, int HiddenUnread
 /// <param name="Digest">Says which text was read: a decision about another is refused.</param>
 /// <param name="Suggested">Where the text says one of the person's recorded names, dates or numbers. It misses nicknames, misspellings and descriptions.</param>
 /// <param name="Decision">Null while nobody has decided it, or since it changed.</param>
+/// <param name="IsFile">
+/// A file on a report the person is taken out of, and not a text: <paramref name="Text"/> is what the file was called, and somebody has to open it.
+/// It is kept or deleted (<see cref="KeepCourtOrderFileCommand"/>, <see cref="DeleteCourtOrderFileCommand"/>), and nothing in it is redacted.
+/// </param>
+/// <param name="AttachmentId">Of a file, which attachment it is: by this it is opened, as on the report.</param>
 /// <param name="DecisionVersion">The last decision there is, one that no longer holds among them: a new one says that this is the one it replaces.</param>
 public sealed record CourtOrderTextDto(
     Guid ItemId, int Line, string Store, string Field, IReadOnlyList<CourtOrderTextRecordDto> Records, string Text, string Digest, int? MaxLength,
     bool CanRedact, bool CanDeleteRequest, IReadOnlyList<CourtOrderTextSpan> Suggested, string? Decision, IReadOnlyList<CourtOrderTextSpan> Marked,
-    Guid? ReviewedByUserId, DateTime? ReviewedAtUtc, Guid? DecisionVersion);
+    Guid? ReviewedByUserId, DateTime? ReviewedAtUtc, Guid? DecisionVersion, bool IsFile = false, Guid? AttachmentId = null);
 
 public sealed record CourtOrderTextRecordDto(string Table, Guid Id);
 
@@ -73,6 +78,29 @@ public sealed record ConfirmCourtOrderTextCommand(
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record DeleteCourtOrderTextRequestCommand(
+    Guid Id,
+    Guid ScopeVersion,
+    [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
+
+/// <summary>
+/// Says that a file on a report the person is taken out of stays (the specification, <c>Attachments</c>): no code can tell whom a file shows, so
+/// somebody opened it, and it neither shows the person nor speaks of them.
+/// </summary>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record KeepCourtOrderFileCommand(
+    Guid Id,
+    Guid ScopeVersion,
+    [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
+
+/// <summary>Says that such a file is deleted when the order is carried out: it shows the person, or speaks of them.</summary>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record DeleteCourtOrderFileCommand(
     Guid Id,
     Guid ScopeVersion,
     [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
@@ -116,6 +144,16 @@ public sealed class DeleteCourtOrderTextRequestValidator : AbstractValidator<Del
     public DeleteCourtOrderTextRequestValidator() => CourtOrderTextReading.Decision(this);
 }
 
+public sealed class KeepCourtOrderFileValidator : AbstractValidator<KeepCourtOrderFileCommand>
+{
+    public KeepCourtOrderFileValidator() => CourtOrderTextReading.Decision(this);
+}
+
+public sealed class DeleteCourtOrderFileValidator : AbstractValidator<DeleteCourtOrderFileCommand>
+{
+    public DeleteCourtOrderFileValidator() => CourtOrderTextReading.Decision(this);
+}
+
 public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading, CourtOrderRecordTrail trail)
     : IRequestHandler<GetCourtOrderTextReviewQuery, CourtOrderTextReviewDto>
 {
@@ -136,14 +174,22 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
     /// </summary>
     private async Task RecordShownAsync(CourtOrderTextsRead read, CancellationToken cancellationToken)
     {
-        foreach (var of in read.Texts.Where(t => t.Readable).SelectMany(t => t.Text.Everywhere.Select(r => (Record: r, t.Text.Text))).GroupBy(x => x.Record, x => x.Text))
+        foreach (var of in read.Texts.Where(t => t.Readable).SelectMany(t => t.Text.Everywhere.Select(r => (Record: r, t.Text)))
+                     .GroupBy(x => x.Record, x => (x.Text.Text, x.Text.IsFile)))
         {
             if (!OpenedAs.TryGetValue(of.Key.Table, out var opened))
                 continue; // no restriction and no victim's pseudonym is kept on one of these
             var scope = trail.OpenScope();
             using (AuditScope.Enter(scope))
-                foreach (var text in of)
-                    read.Screens.GetValueOrDefault(of.Key)?.TextWithCodes(text, []);
+                foreach (var (text, isFile) in of)
+                    if (read.Screens.GetValueOrDefault(of.Key) is { } screen)
+                    {
+                        // What a file shows, or its name says without the word, nobody can tell: it was shown whoever is protected there.
+                        if (isFile)
+                            screen.RecordAllShown();
+                        else
+                            screen.TextWithCodes(text, []);
+                    }
             await trail.RecordOpenAsync(AuditSubject.ById(opened.Subject, of.Key.Id), (opened.Request, AuditKind.View), scope, cancellationToken);
         }
     }
@@ -167,8 +213,9 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
         return new CourtOrderTextDto(
             t.ItemId, read.LineOf(text.LineId), text.Store, text.Field, text.Records.Select(r => new CourtOrderTextRecordDto(r.Table, r.Id)).ToList(),
             text.Text, text.Digest, text.MaxLength, text.CanRedact, text.CanDeleteRequest,
-            read.Terms.In(text.Text),
-            review?.Decision, CourtOrderTexts.Read(review?.Spans) ?? [], review?.ReviewedByUserId, review?.ReviewedAtUtc, last?.Version);
+            text.IsFile ? [] : read.Terms.In(text.Text),
+            review?.Decision, CourtOrderTexts.Read(review?.Spans) ?? [], review?.ReviewedByUserId, review?.ReviewedAtUtc, last?.Version,
+            text.IsFile, text.IsFile ? text.RowId : null);
     }
 }
 
@@ -177,6 +224,7 @@ public sealed class RedactCourtOrderTextHandler(CourtOrderTextReading reading) :
     public Task Handle(RedactCourtOrderTextCommand request, CancellationToken cancellationToken) =>
         reading.DecideAsync(request, CourtOrderTexts.Redact, (text, _) =>
         {
+            CourtOrderTextReading.RequireText(text);
             if (!text.CanRedact)
                 throw new DomainException(CourtOrderTexts.InvalidCode,
                     "This text is part of a chain of custody, which the system cannot change yet. It can only be confirmed as not speaking of the person.");
@@ -189,8 +237,23 @@ public sealed class RedactCourtOrderTextHandler(CourtOrderTextReading reading) :
 public sealed class ConfirmCourtOrderTextHandler(CourtOrderTextReading reading) : IRequestHandler<ConfirmCourtOrderTextCommand>
 {
     public Task Handle(ConfirmCourtOrderTextCommand request, CancellationToken cancellationToken) =>
-        reading.DecideAsync(request, CourtOrderTexts.NoReference,
-            (text, _) => Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, [])), cancellationToken);
+        reading.DecideAsync(request, CourtOrderTexts.NoReference, (text, _) =>
+        {
+            CourtOrderTextReading.RequireText(text);
+            return Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, []));
+        }, cancellationToken);
+}
+
+public sealed class KeepCourtOrderFileHandler(CourtOrderTextReading reading) : IRequestHandler<KeepCourtOrderFileCommand>
+{
+    public Task Handle(KeepCourtOrderFileCommand request, CancellationToken cancellationToken) =>
+        reading.DecideFileAsync(request, CourtOrderTexts.KeepFile, cancellationToken);
+}
+
+public sealed class DeleteCourtOrderFileHandler(CourtOrderTextReading reading) : IRequestHandler<DeleteCourtOrderFileCommand>
+{
+    public Task Handle(DeleteCourtOrderFileCommand request, CancellationToken cancellationToken) =>
+        reading.DecideFileAsync(request, CourtOrderTexts.DeleteFile, cancellationToken);
 }
 
 public sealed class DeleteCourtOrderTextRequestHandler(CourtOrderTextReading reading, IApplicationDbContext db)
@@ -239,6 +302,13 @@ public sealed class CourtOrderTextReading(
         v.RuleFor(x => x.Digest).NotEmpty().MaximumLength(64);
     }
 
+    /// <summary>A file is opened and kept or deleted: to say that its name was read says nothing of what it shows.</summary>
+    internal static void RequireText(CourtOrderText text)
+    {
+        if (text.IsFile)
+            throw new DomainException(CourtOrderTexts.InvalidCode, "This is a file. Open it, and say whether it is kept or deleted.");
+    }
+
     /// <param name="scopeVersion">For a decision: the scope the caller was shown.</param>
     internal async Task<CourtOrderTextsRead> ReadAsync(Guid orderId, Guid? scopeVersion, CancellationToken cancellationToken)
     {
@@ -247,8 +317,8 @@ public sealed class CourtOrderTextReading(
         order.EnsureTextsCanBeReviewed(scopeVersion);
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
-        var readableLines = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
-        var removed = lines.Where(l => l.Disposition == CourtOrders.Remove).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
+        var readableLines = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+        var removed = CourtOrderRemovedRecord.Of(lines);
 
         var state = (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).State;
         CourtOrderRemovalPlan plan;
@@ -264,7 +334,7 @@ public sealed class CourtOrderTextReading(
             db, access, order, removed.Where(r => readableLines.Contains(r.LineId)).ToList(), personNames, state, cancellationToken);
         if (plan.Texts is not { } texts)
         {
-            CarryOutCourtOrderHandler.Refuse(lines, readableLines, plan.Obstacles, "The texts cannot be listed.");
+            await CarryOutCourtOrderHandler.RefuseAsync(db, access, lines, readableLines, plan.Obstacles, "The texts cannot be listed.", cancellationToken);
             texts = [];
         }
 
@@ -276,6 +346,14 @@ public sealed class CourtOrderTextReading(
             order, texts.Select((t, i) => new CourtOrderReadText(
                 CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms, screens);
     }
+
+    /// <summary>Decides about a file. A text is read, and marked or confirmed.</summary>
+    internal Task DecideFileAsync(ICourtOrderTextDecision request, string decision, CancellationToken cancellationToken) =>
+        DecideAsync(request, decision, (text, _) =>
+            text.IsFile
+                ? Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, []))
+                : throw new DomainException(CourtOrderTexts.InvalidCode, "This is a text, and not a file. Read it, and mark or confirm it."),
+            cancellationToken);
 
     /// <param name="check">Refuses the decision, or gives the digest of what it is about and the spans it takes out.</param>
     internal async Task DecideAsync(
@@ -312,7 +390,7 @@ public sealed class CourtOrderTextReading(
     internal static readonly IReadOnlyDictionary<string, string[]> Asks = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         // The record's own words, and what was said of it at its review, its corrections and its closing.
-        ["ArrestAmendments"] = [], ["ArrestReviews"] = [], ["CallsForService"] = [], ["CitationCorrections"] = [], ["CitationOffenseDetails"] = [],
+        ["ArrestAmendments"] = [], ["ArrestCustodies"] = [], ["ArrestReviews"] = [], ["CallsForService"] = [], ["CitationCorrections"] = [], ["CitationOffenseDetails"] = [],
         ["Citations"] = [], ["Cases"] = [], ["Incidents"] = [],
         ["CaseActivities"] = [], ["CaseAssignments"] = [], ["CaseClosureRequests"] = [], ["CaseFilingChecklistAnswers"] = [], ["CaseFilings"] = [],
         ["CaseStatusChanges"] = [], ["CaseTasks"] = [],
@@ -387,6 +465,7 @@ public sealed class CourtOrderTextReading(
         var readable = texts.Select(t =>
             (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
+            && (!t.IsRemoved || access.CanSeeDeletedAttachments)
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
         return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));

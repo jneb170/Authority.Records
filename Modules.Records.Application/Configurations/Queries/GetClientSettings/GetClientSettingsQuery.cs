@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Incidents;
@@ -66,6 +67,10 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// (<c>OrganizationRequiredFields</c> codes: Type, Premises, Phone; none when the agency requires none; roadmap 1.13, D18).</param>
 /// <param name="ArrestNumberAsked">Whether an arrest is shown as lacking the state's tracking number (the agency has days to report an
 /// arrest, <c>ArrestReportDays</c>: post-MVP item 5), so the arrests list offers that filter only then.</param>
+/// <param name="ArrestLimitsSet">Whether the agency holds an arrest to any hours (<c>ArrestMagistrateHours</c> or a release limit: post-MVP
+/// item 5), so the arrests list offers "Held past a limit" only then.</param>
+/// <param name="ArrestMagistrateLimitSet">Whether one of them is the magistrate's (<c>ArrestMagistrateHours</c>), so the list offers
+/// "Magistrate due" only then: an agency may set a release limit alone.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -89,7 +94,9 @@ public sealed record ClientSettingsDto(
     bool EvidenceRecordsPawnshop,
     bool EvidenceTakesStateTerms,
     IReadOnlyList<string> OrganizationRequiredFields,
-    bool ArrestNumberAsked);
+    bool ArrestNumberAsked,
+    bool ArrestLimitsSet,
+    bool ArrestMagistrateLimitSet);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -140,6 +147,8 @@ public sealed class GetClientSettingsHandler(
             EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag,
             EvidenceTakesStateTerms: settings.EvidenceDispositionLaws.Count > 0,
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
-            ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null);
+            ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
+            ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny,
+            ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null);
     }
 }

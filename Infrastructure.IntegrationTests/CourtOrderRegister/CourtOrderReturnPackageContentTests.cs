@@ -165,6 +165,14 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             var numbers = new ArrestTracking(JurisdictionId, AgencyA, r.ArrestId);
             numbers.Set("BOOK118", "123456789X", "5123456", [line], [(line.Id, ["A001"])], StateProfile.FromConfigValue("TX").ArrestTracking, UserA);
             db.Add(numbers);
+            PicklistItem Item(string type, string label) => new(JurisdictionId, AgencyA, type, label, label, 0, isSystemDefault: false);
+            PicklistItem jail = Item(PicklistTypes.BookingFacility, "Jaillabel"), method = Item(PicklistTypes.CustodyReleaseMethod, "Releaselabel"),
+                country = Item(PicklistTypes.Country, "Countrylabel");
+            var custody = new ArrestCustody(JurisdictionId, AgencyA, r.ArrestId);
+            var held = new DateTime(2026, 1, 11, 18, 0, 0, DateTimeKind.Utc);
+            custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Jail, jail.Id, null, held.AddMinutes(1), held.AddMinutes(2), held.AddMinutes(3), "Magistratename",
+                held.AddMinutes(4), held.AddMinutes(5), method.Id, true, true, country.Id, held.AddMinutes(6), held.AddMinutes(7)), held, held.AddDays(1), UserA);
+            db.AddRange(jail, method, country, custody);
             await db.SaveChangesAsync();
         }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
@@ -181,6 +189,10 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         // The rest of the charge line and the numbers are in the arrest's own report, before this section.
         Holds(rest, "family violence");
         Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
+        // The whole custody record too: a field added to it is added to the arrest's report and to this list.
+        Holds(Text(package.Sections), "Taken to jail", "Jaillabel", "01/11/2026 12:01 CST", "01/11/2026 12:02 CST", "01/11/2026 12:03 CST", "Magistratename",
+            "01/11/2026 12:04 CST", "01/11/2026 12:05 CST", "Releaselabel", "Written", "Countrylabel", "01/11/2026 12:06 CST", "01/11/2026 12:07 CST");
+        Assert.Equal(15, typeof(ArrestCustodyEntry).GetProperties().Count(p => p.GetMethod?.IsStatic == false));
         Assert.Equal((5, 8), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
     }
 

@@ -14,7 +14,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { connectionQuery, interfaceKeys, type Connection } from './api';
 import { ConnectionNotFound } from './ConnectionScreen';
 import { BatchResult, FileUpload } from './FileImport';
-import { dayFileMaxBytes, fileBatchQuery, useIsOpen } from './fileImport';
+import { dayFileMaxBytes, fileBatchQuery, useIsOpen } from './fileImportQueries';
 import { UnderConnection } from './InterfaceParts';
 import { takesFiles } from './labels';
 import styles from './interfaces.module.css';

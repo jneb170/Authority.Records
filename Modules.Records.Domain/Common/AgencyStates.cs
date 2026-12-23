@@ -364,6 +364,38 @@ public sealed record StateProfile(string Code)
     public string? ArrestReportAuthority => IsTexas ? "Code of Criminal Procedure art. 66.252(b) and (e)" : null;
 
     /// <summary>
+    /// Hours after an arrest by which the person is taken before a magistrate, where the state's law is on file (post-MVP item 5): "not
+    /// later than 48 hours after the person is arrested" in Texas. Null elsewhere. An agency may set fewer, never more
+    /// (<see cref="ConfigurationKeys.ArrestMagistrateHours"/>).
+    /// </summary>
+    public int? ArrestMagistrateHours => IsTexas ? 48 : null;
+
+    /// <summary>The law that sets <see cref="ArrestMagistrateHours"/>, where it is on file.</summary>
+    public string? ArrestMagistrateAuthority => IsTexas ? "Code of Criminal Procedure arts. 14.06(a) and 15.17(a)" : null;
+
+    /// <summary>
+    /// Hours after an arrest without a warrant by which a person held for a misdemeanor is released on bond when no magistrate has
+    /// determined that there is probable cause: "not later than the 24th hour after the person's arrest" in Texas. Null elsewhere.
+    /// </summary>
+    public int? ArrestMisdemeanorReleaseHours => IsTexas ? 24 : null;
+
+    /// <summary>As <see cref="ArrestMisdemeanorReleaseHours"/>, for a felony: "not later than the 48th hour" in Texas.</summary>
+    public int? ArrestFelonyReleaseHours => IsTexas ? 48 : null;
+
+    /// <summary>The law that sets <see cref="ArrestMisdemeanorReleaseHours"/>, where it is on file.</summary>
+    public string? ArrestMisdemeanorReleaseAuthority => IsTexas ? "Code of Criminal Procedure art. 17.033(a)" : null;
+
+    /// <summary>The law that sets <see cref="ArrestFelonyReleaseHours"/>, where it is on file.</summary>
+    public string? ArrestFelonyReleaseAuthority => IsTexas ? "Code of Criminal Procedure art. 17.033(b)" : null;
+
+    /// <summary>
+    /// Whether a release limit counts from the time a hospital releases the person, where they were taken to one before a magistrate saw
+    /// them: Texas, Code of Criminal Procedure art. 17.033(d). False where no such rule is on file, so the limit an agency there sets
+    /// counts from the arrest.
+    /// </summary>
+    public bool ReleaseCountsFromMedicalRelease => IsTexas;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

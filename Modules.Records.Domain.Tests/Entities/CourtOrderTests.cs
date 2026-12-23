@@ -301,7 +301,10 @@ public sealed class CourtOrderTests
             order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, null, "A victim's report.", null, Clerk, Now)));
         Assert.Equal("court-order.note", Code(() =>
             order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, null, null, Clerk, Now)));
-        var lineId = order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now);
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() =>
+            order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now)));
+        var lineId = order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now,
+            involvementIds: [Guid.NewGuid()]);
         var line = Assert.Single(order.ScopeLines);
         Assert.Equal(person, line.PersonNameId);
 
@@ -310,7 +313,59 @@ public sealed class CourtOrderTests
         order.ChangeScopeLine(lineId, CourtOrders.Remove, person, null, null);
         Assert.Null(Assert.Single(order.ScopeLines).PersonNameId); // a removed record names no person
         order.Update(Details(returnOnly: true), null, Today);
-        Assert.Equal("court-order.disposition", Code(() => order.ChangeScopeLine(lineId, CourtOrders.Obliterate, person, "Shared.", null)));
+        Assert.Equal("court-order.disposition", Code(() =>
+            order.ChangeScopeLine(lineId, CourtOrders.Obliterate, person, "Shared.", null, involvementIds: [Guid.NewGuid()])));
+    }
+
+    [Fact]
+    public void A_line_that_takes_a_person_out_of_a_report_names_which_of_their_entries_go_and_no_other_line_does()
+    {
+        var order = Log();
+        var (person, suspect, witness) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Guid Add(string recordType, string disposition, params Guid[]? entries) => order.AddScopeLine(
+            recordType, Guid.NewGuid(), 9, disposition, person, disposition == CourtOrders.Obliterate ? "Shared." : null, null, Clerk, Now, involvementIds: entries);
+        List<Guid> Of(Guid line) => order.ScopeLines.Single(l => l.Id == line).Involvements.Select(i => i.InvolvementId).ToList();
+
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, null)));
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, suspect, Guid.Empty)));
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(
+            CourtOrders.IncidentRecord, CourtOrders.Obliterate, [.. Enumerable.Range(0, CourtOrders.MaxLineInvolvements + 1).Select(_ => Guid.NewGuid())])));
+        Assert.Empty(order.ScopeLines);
+
+        var line = Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, suspect, suspect, witness);
+        Assert.Equal([suspect, witness], Of(line));
+        Assert.Empty(Of(Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate))); // said, and not left out: the person has none on it
+        // A case has no entries of its own, and a record that goes whole goes with all of them.
+        Assert.Empty(Of(Add(CourtOrders.CaseRecord, CourtOrders.Obliterate, suspect)));
+        Assert.Empty(Of(Add(CourtOrders.IncidentRecord, CourtOrders.Remove, suspect)));
+
+        // What the line says is replaced whole, and a scope that says something else is another scope.
+        var (kept, scope) = (order.ScopeLines.Single(l => l.Id == line).Involvements[0], order.ScopeVersion);
+        order.ChangeScopeLine(line, CourtOrders.Obliterate, person, "Shared.", null, involvementIds: [suspect]);
+        Assert.Same(kept, Assert.Single(order.ScopeLines.Single(l => l.Id == line).Involvements));
+        Assert.NotEqual(scope, order.ScopeVersion);
+        order.ChangeScopeLine(line, CourtOrders.Remove, null, null, null);
+        Assert.Empty(Of(line));
+    }
+
+    [Fact]
+    public void An_order_that_took_a_person_out_of_a_report_is_carried_out_again_only_as_what_it_was()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.Obliterate, Guid.NewGuid(), "Shared.", null, Clerk, Now,
+            involvementIds: [Guid.NewGuid()]);
+        Ready(order);
+        var (arrest, report) = (LineOf(order, CourtOrders.ArrestRecord), LineOf(order, CourtOrders.IncidentRecord));
+
+        Assert.False(order.WasCarriedOutAs([arrest.Id])); // the journal would have the other line too
+        // Decided another way after the backup: the journal's order is not this one.
+        Assert.False(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Remove }));
+        Assert.True(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Obliterate }));
+
+        order.CarryOutAgain([arrest.Id, report.Id], Removed(arrest).Concat(Removed(report)).ToDictionary(), None, Now);
+
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.All(order.ScopeLines, l => Assert.NotNull(l.JournalEntryId));
     }
 
     [Fact]
@@ -1167,16 +1222,16 @@ public sealed class CourtOrderTests
         const string why = "The report is also the victim's; removing it whole is impracticable.";
         var refused = Assert.Throws<DomainException>(() => order.AddScopeLine(
             CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote));
+            CourtOrderKinds.TexasExpunctionJuvenileNote, involvementIds: [Guid.NewGuid()]));
         Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
         // The disposition's own note is still asked first, and separately.
         Assert.Equal("court-order.note", Code(() => order.AddScopeLine(
             CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), null, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: proceed.")));
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: proceed.", [Guid.NewGuid()])));
 
         order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: the person was certified as an adult; proceed.");
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: the person was certified as an adult; proceed.", [Guid.NewGuid()]);
         Assert.Equal(why, order.ScopeLines[0].Note);
         Assert.Equal("Adviser: the person was certified as an adult; proceed.", order.ScopeLines[0].Instruction);
     }

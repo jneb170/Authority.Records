@@ -1349,6 +1349,18 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
+    /// The arrests list's custody filters (post-MVP item 5), alone and together, over the read model as the page asks them:
+    /// <c>PostgresArrestCustodyTests</c> says whom they find.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheArrestsListsCustodyFilters_RunOnPostgres()
+    {
+        var all = (await SendAsync(DemoEmail, new GetArrestsPageQuery())).TotalCount;
+        foreach (var filter in new GetArrestsPageQuery[] { new(MagistrateDue: true), new(PastCustodyLimit: true), new(MagistrateDue: true, PastCustodyLimit: true, TrackingMissing: true) })
+            Assert.InRange((await SendAsync(DemoEmail, filter)).TotalCount, 0, all);
+    }
+
+    /// <summary>
     /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
     /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
     /// kind for a column, so each filter must reach the query through the column's converter.

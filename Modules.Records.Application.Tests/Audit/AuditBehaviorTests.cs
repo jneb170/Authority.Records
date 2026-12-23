@@ -668,6 +668,20 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public void A_refused_custody_record_does_not_tell_that_the_person_is_a_foreign_national()
+    {
+        // Only a foreign national has a country or a consulate to tell (post-MVP item 5, D16).
+        static string Kept(Exception refusal) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(refusal));
+        foreach (var field in new[] { "foreign-national", "country", "consular-rights-at", "consulate-told-at" })
+            Assert.Equal("{\"Error\":\"DomainException\",\"Code\":\"arrest.custody.nationality-and-consulate\"}", Kept(new DomainException($"arrest.custody.{field}", "Refused.")));
+        foreach (var property in new[] { "ConsularRightsAt", "ConsulateToldAt" })
+            Assert.Contains("\"PropertyName\":\"NationalityAndConsulate\"", Kept(new FluentValidation.ValidationException([new(property, "This time happens twice.")])));
+
+        Assert.Contains("arrest.custody.booked-at", Kept(new DomainException("arrest.custody.booked-at", "Refused.")));
+        Assert.Contains("\"PropertyName\":\"BookedAt\"", Kept(new FluentValidation.ValidationException([new("BookedAt", "This time happens twice.")])));
+    }
+
+    [Fact]
     public void A_handlers_not_found_is_classified_as_not_found()
     {
         // Handlers in this assembly say "X not found." (the convention ApiProblems maps to 404).

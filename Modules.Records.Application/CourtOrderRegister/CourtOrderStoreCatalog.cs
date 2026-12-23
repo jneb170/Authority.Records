@@ -159,6 +159,8 @@ public static class CourtOrderStoreCatalog
         // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
         Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
+        // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5).
+        Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests, "PlaceName", "MagistrateName").GoesWith("ArrestId"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
@@ -470,6 +472,8 @@ public static class CourtOrderStoreCatalog
         new("CourtOrders", CourtOrderStoreClass.Register),
         new("CourtOrderMatters", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
+        // Which entries of a person's on a report a line takes off it (PR 5b): ids that name nothing any more once it is carried out.
+        new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).

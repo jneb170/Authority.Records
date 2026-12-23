@@ -269,6 +269,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<IncidentCitationLink> IncidentCitationLinks => throw new NotImplementedException();
         public DbSet<ArrestChargeLink> ArrestChargeLinks => throw new NotImplementedException();
         public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
+        public DbSet<ArrestCustody> ArrestCustodies => throw new NotImplementedException();
         public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
         public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
         public DbSet<Case> Cases => throw new NotImplementedException();
@@ -363,6 +364,7 @@ public sealed class GetAuditLogsHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            modelBuilder.Ignore<CourtOrderLineInvolvement>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

@@ -41,6 +41,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks { get; set; } = null!;
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
+    public DbSet<ArrestCustody> ArrestCustodies => throw new NotImplementedException();
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
     public DbSet<IncidentChargeLink> IncidentChargeLinks { get; set; } = null!;
     public DbSet<Case> Cases => throw new NotImplementedException();
@@ -143,6 +144,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+        modelBuilder.Ignore<CourtOrderLineInvolvement>();
         ConfigureEntity<Incident>(modelBuilder);
         ConfigureEntity<Arrest>(modelBuilder);
         ConfigureEntity<ArrestNameSnapshot>(modelBuilder);

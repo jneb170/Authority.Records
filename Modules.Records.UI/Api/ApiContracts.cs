@@ -1183,6 +1183,58 @@ public sealed record ArrestTrackingRequest(
 }
 
 /// <summary>
+/// What became of the arrested person, all of it (post-MVP item 5): a field left out is cleared, and no answer clears the whole record.
+/// Which fields an answer takes is in the read's <c>answers</c>; one it does not take is refused.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the record was read with, null while the arrest had none. A save over a newer one is
+/// a 409 <c>concurrency</c>.</param>
+/// <param name="Answer">Where the person went: Jail, CitedAndReleased, ReleasedWithoutCharges, Hospital or OtherAgency.</param>
+/// <param name="FacilityId">The jail, an item of the agency's BookingFacility picklist.</param>
+/// <param name="PlaceName">The hospital, or the agency the person was turned over to, up to 200 characters.</param>
+/// <param name="MedicalReleaseAt">When the hospital let the person go, where they were taken to one before a magistrate saw them.</param>
+/// <param name="MagistrateName">Up to 100 characters, with <paramref name="MagistrateAt"/>.</param>
+/// <param name="ProbableCauseAt">When a magistrate found probable cause: on the papers, on seeing the person, or before the arrest, on a warrant.</param>
+/// <param name="ReleasedAt">When the person left the agency's custody.</param>
+/// <param name="ReleaseMethodId">How, an item of the agency's CustodyReleaseMethod picklist, with <paramref name="ReleasedAt"/>.</param>
+/// <param name="ForeignNational">Null while not answered. The three fields after it are for a foreign national only.</param>
+/// <param name="CountryId">An item of the agency's Country picklist.</param>
+/// <param name="ConsularRightsAt">When the person was told that their consulate can be told of the arrest.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the times were typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+public sealed record ArrestCustodyRequest(
+    Guid? ExpectedVersion = null,
+    string? Answer = null,
+    Guid? FacilityId = null,
+    string? PlaceName = null,
+    CustodyTimeRequest? BookedAt = null,
+    CustodyTimeRequest? MedicalReleaseAt = null,
+    CustodyTimeRequest? MagistrateAt = null,
+    string? MagistrateName = null,
+    CustodyTimeRequest? ProbableCauseAt = null,
+    CustodyTimeRequest? ReleasedAt = null,
+    Guid? ReleaseMethodId = null,
+    bool AffidavitWritten = false,
+    bool? ForeignNational = null,
+    Guid? CountryId = null,
+    CustodyTimeRequest? ConsularRightsAt = null,
+    CustodyTimeRequest? ConsulateToldAt = null,
+    string? EntryTimeZoneId = null)
+{
+    public Modules.Records.Application.Arrests.Custody.SaveArrestCustodyCommand ToCommand(Guid arrestId) => new(
+        arrestId, ExpectedVersion, Answer, FacilityId, PlaceName, BookedAt?.ToTime(), MedicalReleaseAt?.ToTime(), MagistrateAt?.ToTime(), MagistrateName,
+        ProbableCauseAt?.ToTime(), ReleasedAt?.ToTime(), ReleaseMethodId, AffidavitWritten, ForeignNational, CountryId, ConsularRightsAt?.ToTime(),
+        ConsulateToldAt?.ToTime(), EntryTimeZoneId);
+}
+
+/// <summary>A time on the clock of the zone the save names, with no offset.</summary>
+/// <param name="Choice">Which of the two, for a time that happens twice when daylight saving time ends.</param>
+public sealed record CustodyTimeRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime At,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? Choice = null)
+{
+    public Modules.Records.Application.Arrests.Custody.CustodyTime ToTime() => new(At, Choice);
+}
+
+/// <summary>
 /// A person or business as they were on a record (an arrest, a citation): the snapshot the record keeps beside the
 /// linked name. Dates of birth and death are calendar dates.
 /// </summary>

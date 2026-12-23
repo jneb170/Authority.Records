@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -8,7 +10,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
 /// What the person of a court order is written as (roadmap 1.20 PR 5a, D23): the names, aliases, dates of birth, phones and
-/// identifiers of their name records and of what the arrests and citations on the order copied of them, and the order's own words. It
+/// identifiers of their name records and of what the arrests, the citations and the reports on the order copied of them, and the order's own words. It
 /// marks where to look first; it cannot find a nickname, a misspelling or a description, so a person reads every text all the same.
 /// </summary>
 internal sealed partial class CourtOrderPersonTerms
@@ -62,6 +64,19 @@ internal sealed partial class CourtOrderPersonTerms
             terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
             terms.AddIdentifier(copy.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             terms.AddPhones(copy.Phones);
+        }
+        // A report the person is taken out of says of them what they were called when they were put on it.
+        foreach (var report in readable.Where(r => r is { TakenOut: not null, RecordType: CourtOrders.IncidentRecord }))
+        {
+            var person = personNames[report.LineId].Where(theirs.Contains).ToList();
+            foreach (var copy in await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                         .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && x.OwnerId == report.RecordId && person.Contains(x.NameId) && x.Snapshot != null)
+                         .Select(x => x.Snapshot!).ToListAsync(cancellationToken))
+            {
+                terms.AddName(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName);
+                terms.AddBirth(copy.DateOfBirth);
+                terms.AddPhones(copy.Phone is { } phone ? [phone] : []);
+            }
         }
         return terms;
     }

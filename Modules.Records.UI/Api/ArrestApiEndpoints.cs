@@ -22,6 +22,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetDeletedArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Common.Paging;
@@ -182,6 +183,20 @@ public static class ArrestApiEndpoints
                 + "part of the report: any arrest but an archived one takes them. Needs arrest.write. Refusals are 422s: arrest.tracking.number, "
                 + "arrest.tracking.state-id, arrest.tracking.booking-number, arrest.tracking.suffix, arrest.tracking.suffix-count, "
                 + "arrest.tracking.suffix-twice and arrest.tracking.archived.");
+        arrests.MapGet("/{id:guid}/custody", GetCustodyAsync).Produces<ArrestCustodyDto>()
+            .WithSummary("Where the arrested person went, the jail, the magistrate and the release, and the clocks that run from the arrest")
+            .WithDescription("answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. "
+                + "Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an "
+                + "arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from "
+                + "dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or "
+                + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for.");
+        arrests.MapPut("/{id:guid}/custody", SaveCustodyAsync).Produces<ArrestCustodyDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record what became of the arrested person (needs no lock, and changes no approval)")
+            .WithDescription("Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. "
+                + "Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named "
+                + "for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, "
+                + ".probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived. "
+                + "A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
             .WithSummary("The incidents the arrest is linked to")
             .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
@@ -213,7 +228,9 @@ public static class ArrestApiEndpoints
             parameters.Page ?? 1,
             parameters.PageSize ?? ListPaging.DefaultPageSize,
             parameters.StopDataMissing ?? false,
-            parameters.TrackingMissing ?? false), ct);
+            parameters.TrackingMissing ?? false,
+            parameters.MagistrateDue ?? false,
+            parameters.PastCustodyLimit ?? false), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -399,6 +416,15 @@ public static class ArrestApiEndpoints
     private static Task<IResult> SaveTrackingAsync(Guid id, ArrestTrackingRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestTrackingQuery(id), c), sender, users, user, ct);
 
+    private static async Task<IResult> GetCustodyAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The arrest first, as for its numbers.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestCustodyQuery(id), ct) is not { } custody
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(custody);
+
+    private static Task<IResult> SaveCustodyAsync(Guid id, ArrestCustodyRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestCustodyQuery(id), c), sender, users, user, ct);
+
     private static async Task<IResult> ListIncidentsAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is null
             ? ApiProblems.NotFound("arrest")
@@ -448,6 +474,11 @@ public static class ArrestApiEndpoints
 /// Not asked of deleted arrests.</param>
 /// <param name="TrackingMissing">Only those that lack the state tracking number their charges need; none in an agency that sets no days to
 /// report an arrest. Not asked of deleted arrests.</param>
+/// <param name="MagistrateDue">Only those of a person still held (or, for seven days, of whom nobody has said where they went) whom no
+/// magistrate has seen, within the agency's warning hours of its limit or past it; none in an agency that sets no limit. Not asked of
+/// deleted arrests.</param>
+/// <param name="PastCustodyLimit">Only those of such a person past the magistrate limit, or past a release limit with no finding of probable
+/// cause; none in an agency that sets no limit. Not asked of deleted arrests.</param>
 public sealed record ArrestListParameters(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -458,4 +489,6 @@ public sealed record ArrestListParameters(
     int? Page = null,
     int? PageSize = null,
     bool? StopDataMissing = null,
-    bool? TrackingMissing = null);
+    bool? TrackingMissing = null,
+    bool? MagistrateDue = null,
+    bool? PastCustodyLimit = null);

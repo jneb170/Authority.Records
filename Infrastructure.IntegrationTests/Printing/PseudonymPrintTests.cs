@@ -178,6 +178,9 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             await db.SaveChangesAsync();
         }
         await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", null, [new(line.Id, ["A001"])]));
+        await Send(new Modules.Records.Application.Arrests.Custody.SaveArrestCustodyCommand(arrestId, null, ArrestCustodyAnswers.Hospital,
+            PlaceName: "Medical City, as Alma Pseudo-Victim", MagistrateAt: new(DateTime.UtcNow.Date.AddDays(-1).AddHours(10)),
+            MagistrateName: "R. Ortiz, by video with Pseudo-Victim", ForeignNational: true, CountryId: await RoleAsync(PicklistTypes.Country, "MX")));
         await Send(new MergeNamesCommand(report.VictimNameId, retired, [], "Same person"));
 
         var incidentPrint = Printed(await Send(new PrintIncidentReportCommand(report.IncidentId)));
@@ -189,6 +192,10 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal(PseudonymSubstitution.WithheldCell, person["Date of birth"]);
         // The jail and the state know her by these numbers (post-MVP item 5).
         Assert.Equal((PseudonymSubstitution.WithheldCell, PseudonymSubstitution.WithheldCell), (person["Booking number"], person["Tracking number (TRN)"]));
+        // So would her country help to say who she is.
+        Assert.Equal((PseudonymSubstitution.WithheldCell, "Held at a hospital"), (person["Country"], person["Where the person went"]));
+        Assert.Equal(("Medical City, as [A.B.]", "R. Ortiz, by video with [A.B.]"), (person["Hospital or agency"], person["Magistrate"]));
+        Assert.DoesNotContain("Mexico", Printed(arrestPrint));
         Assert.DoesNotContain("123456789X", Printed(arrestPrint));
         Assert.DoesNotContain("A001", Printed(arrestPrint));
         var narrative = Assert.IsType<ReportText>(Assert.Single(arrestPrint.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));

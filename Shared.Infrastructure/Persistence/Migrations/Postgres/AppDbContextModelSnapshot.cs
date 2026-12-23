@@ -3701,6 +3701,103 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ArrestContributors", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestCustody", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AffidavitWritten")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("BookedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ConsularRightsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ConsulateToldAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CountryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CustodyVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("ForeignNational")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("MagistrateAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MagistrateName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("MedicalReleaseAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PlaceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("ProbableCauseAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReleaseMethodId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArrestId")
+                        .IsUnique();
+
+                    b.ToTable("ArrestCustodies");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestNameSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14423,6 +14520,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestCustody", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
+                        .WithMany()
+                        .HasForeignKey("ArrestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestNameSnapshot", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
@@ -15056,6 +15162,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.WithOwner()
                                 .HasForeignKey("OrderId");
+
+                            b1.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLineInvolvement", "Involvements", b2 =>
+                                {
+                                    b2.Property<Guid>("LineId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid>("InvolvementId")
+                                        .HasColumnType("uuid");
+
+                                    b2.HasKey("LineId", "InvolvementId");
+
+                                    b2.ToTable("CourtOrderLineInvolvements", (string)null);
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("LineId");
+                                });
+
+                            b1.Navigation("Involvements");
                         });
 
                     b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderSetAside", "SetAsides", b1 =>

@@ -63,6 +63,10 @@ public static class PicklistTypes
     public const string StreetType = "StreetType";  // St, Ave, Blvd, Dr, Ct, Ln, Pl, Rd, Way, Hwy, Pkwy
     public const string Country    = "Country";     // US, CA, MX, etc.
 
+    // Custody record picklist types (post-MVP item 5)
+    public const string BookingFacility = "BookingFacility";           // The jails the agency books into (agency-defined, no defaults)
+    public const string CustodyReleaseMethod = "CustodyReleaseMethod"; // How a person left custody: on bond, no charges filed
+
     // Citation form picklist types (offense details printed on the citation; first used by the Texas UTC form)
     public const string ViolationSourceType = "ViolationSourceType";
     public const string ViolationGroup = "ViolationGroup";
@@ -163,6 +167,8 @@ public static class PicklistTypes
         Direction,
         StreetType,
         Country,
+        BookingFacility,
+        CustodyReleaseMethod,
         ViolationSourceType,
         ViolationGroup,
         SpeedBand,

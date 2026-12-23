@@ -1257,6 +1257,43 @@ public static class ConfigurationKeys
     public const int MinArrestReportDays = 1;
     public const int MaxArrestReportDays = 60;
 
+    /// <summary>
+    /// Hours after an arrest by which a magistrate sees the person (post-MVP item 5): the arrest's page and two filters of the arrests list
+    /// say who is due and who is past it. The default is the state's own (<see cref="StateProfile.ArrestMagistrateHours"/>: 48 in Texas,
+    /// none on file elsewhere), and where the state has one the agency may only shorten it. Not set, only the hours gone are shown.
+    /// </summary>
+    public const string ArrestMagistrateHours = "ArrestMagistrateHours";
+
+    /// <summary>
+    /// Hours after an arrest without a warrant by which a person held for a misdemeanor is released when no magistrate has found probable
+    /// cause (<see cref="StateProfile.ArrestMisdemeanorReleaseHours"/>: 24 in Texas, none on file elsewhere). As
+    /// <see cref="ArrestMagistrateHours"/>, shortened and never lengthened.
+    /// </summary>
+    public const string ArrestMisdemeanorReleaseHours = "ArrestMisdemeanorReleaseHours";
+
+    /// <summary>As <see cref="ArrestMisdemeanorReleaseHours"/>, for a felony (<see cref="StateProfile.ArrestFelonyReleaseHours"/>: 48 in Texas).</summary>
+    public const string ArrestFelonyReleaseHours = "ArrestFelonyReleaseHours";
+
+    public const int MinArrestLimitHours = 1;
+    public const int MaxArrestLimitHours = 96;
+
+    /// <summary>How many hours before the magistrate limit an arrest is shown as due: 0 to 96, default 24.</summary>
+    public const string ArrestMagistrateWarningHours = "ArrestMagistrateWarningHours";
+    public const int DefaultArrestMagistrateWarningHours = 24;
+
+    /// <summary>How many hours before a release limit an arrest is shown as due: 0 to 96, default 6.</summary>
+    public const string ArrestReleaseWarningHours = "ArrestReleaseWarningHours";
+    public const int DefaultArrestReleaseWarningHours = 6;
+
+    public const int MinArrestWarningHours = 0;
+    public const int MaxArrestWarningHours = 96;
+
+    /// <summary>
+    /// The arrest types made on a warrant, by their picklist values (<see cref="ArrestWarrantTypes"/>): the release limits are for an
+    /// arrest without one. A type that is not listed counts as made without a warrant, so its clock runs rather than being missed.
+    /// </summary>
+    public const string ArrestWarrantTypes = "ArrestWarrantTypes";
+
     /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
     public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
     public const int DefaultInterfaceKeyGraceHours = 24;

@@ -482,6 +482,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks => throw new NotImplementedException();
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
+    public DbSet<ArrestCustody> ArrestCustodies => throw new NotImplementedException();
     public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
     public DbSet<Case> Cases => throw new NotImplementedException();
@@ -570,6 +571,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+        modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);
