@@ -32999,6 +32999,17 @@
         ],
         "type": "object"
       },
+      "PrintEvidenceChainRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PrintEvidenceLabelsRequest": {
         "properties": {
           "itemIds": {
@@ -61862,6 +61873,54 @@
           }
         },
         "summary": "Change an evidence item's notes",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/print": {
+      "post": {
+        "description": "Its intake description, the values fixed at acceptance and what changed them, every entry of the chain with corrections and late entries marked, its holds, disposition requests with their sign-offs and decisions, and the completed audits and inventories that covered it. It first says whether the chain agrees with the tamper-evident audit trail, checked as it is printed: verified, not verified with each entry that failed, or could not be checked. It is printed whatever the answer. Everything is as its own page shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. The optional recipient, who the copy is for, is at most 120 characters. Answers the PDF, logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintEvidenceChainRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print an evidence item's chain of custody for court (records.print and evidence.read)",
         "tags": [
           "Evidence"
         ]

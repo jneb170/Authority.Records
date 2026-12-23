@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Shared.Infrastructure.Audit.Integrity;
@@ -33,7 +34,7 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 /// <c>Documents/specs/1.11-evidence-custody.md</c>): the HMAC-SHA256, under the custody key (<see cref="AuditCustodyKeyRing"/>), of
 /// the event's canonical form. <c>AppDbContext</c> puts it in the event's change row in the save that inserts the event, with the
 /// key's id and the format version, so the MAC'd audit trail vouches for the custody table; <see cref="CheckAsync"/> recomputes it
-/// from the rows as they are now, for the chain-of-custody print (PR 7b).
+/// from the rows as they are now, for the chain-of-custody print (<see cref="EvidenceChainVerifier"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -63,7 +64,9 @@ public static class CustodyDigest
     public const string VersionProperty = "CustodyDigestVersion";
 
     /// <summary>The payload property naming the event a change row is about (<c>EvidenceCustodyEventRecordedDomainEvent</c>).</summary>
-    private const string EventIdProperty = "CustodyEventId";
+    private const string EventIdProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.CustodyEventId);
+    private const string SequenceProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.Sequence);
+    private const string KindProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.Kind);
 
     /// <summary>The digest of <paramref name="custodyEvent"/> under <paramref name="key"/>, in the current version.</summary>
     /// <param name="item">The event's item: what a <see cref="EvidenceCustodyKind.Submitted"/> event covers of it.</param>
@@ -105,7 +108,7 @@ public static class CustodyDigest
     /// Recomputes <paramref name="custodyEvent"/>'s digest as the rows are now and compares it with the one its change row carries.
     /// A row that is not this event's, or carries no digest, <see cref="CustodyDigestCheck.Differs"/>; a key this host cannot
     /// read, or a version this build does not know, <see cref="CustodyDigestCheck.CouldNotBeChecked"/>. Whether the row itself
-    /// is as written is 1.4's verifier's to say (its MAC), and whether every change row of the item has its event, the print's.
+    /// is as written, and whether every change row of the item has its event, <see cref="EvidenceChainVerifier"/> says.
     /// </summary>
     public static async Task<CustodyDigestCheck> CheckAsync(
         AuditCustodyKeyRing keys, EvidenceCustodyEvent custodyEvent, EvidenceItem item, AuditLogReadModel changeRow,
@@ -313,13 +316,24 @@ public static class CustodyDigest
     internal const int WeightScale = 3;
     internal const int IntakeCopyBarrelLengthScale = 1;
 
-    private static Guid? EventIdOf(string? payload)
+    /// <summary>The event a change row's payload names, or null when it names none: altered, or emptied by the application (<see cref="AuditTombstoner"/>).</summary>
+    internal static Guid? EventIdOf(string? payload)
     {
         using var json = Parse(payload);
         return json is not null && json.RootElement.TryGetProperty(EventIdProperty, out var id)
             && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var eventId)
                 ? eventId
                 : null;
+    }
+
+    /// <summary>The place in the chain and the kind of act a change row's payload says its event has.</summary>
+    internal static (int? Sequence, string? Kind) PlaceOf(string? payload)
+    {
+        using var json = Parse(payload);
+        return json is null ? (null, null) : (
+            json.RootElement.TryGetProperty(SequenceProperty, out var sequence) && sequence.ValueKind == JsonValueKind.Number && sequence.TryGetInt32(out var number)
+                ? number : null,
+            json.RootElement.TryGetProperty(KindProperty, out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : null);
     }
 
     /// <summary>The payload as a JSON object, or null when it is none.</summary>

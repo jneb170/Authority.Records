@@ -48,6 +48,19 @@ internal readonly record struct AuditRowContent(string Current, string Original,
     public bool IsAsWritten(AuditLogReadModel row) => AuditCanonical.Same(Original, row.ContentDigest);
 }
 
+/// <summary>What can be said of one row's own content, MAC and chain hash (<see cref="AuditRowContents.StandingAsync"/>).</summary>
+internal enum AuditRowStanding
+{
+    /// <summary>All of them check out.</summary>
+    Genuine,
+
+    /// <summary>None is found wrong, and a key it names cannot be read now, or could not be when it was sealed.</summary>
+    KeyUnavailable,
+
+    /// <summary>One of them does not, or it names a key this installation does not have: altered, or not written by the application.</summary>
+    Altered,
+}
+
 /// <summary>
 /// The one place that says whether a row's content checks out (roadmap 1.4 PR 5, "unless it is a backed tombstone"; 1.20 PR 9): the
 /// verifier, the sealer, retention and the fingerprint of an acknowledged break all ask here, so none calls an entry altered
@@ -68,14 +81,7 @@ internal readonly record struct AuditRowContent(string Current, string Original,
 /// </remarks>
 internal static class AuditRowContents
 {
-    private enum Backing
-    {
-        Genuine,
-        KeyUnavailable,
-        No,
-    }
-
-    private readonly record struct Edge(string From, string To, Backing Backing);
+    private readonly record struct Edge(string From, string To, AuditRowStanding Backing);
 
     public static async Task<Dictionary<Guid, AuditRowContent>> ReadAsync(
         AppDbContext db, AuditKeyRing keys, IReadOnlyCollection<AuditLogReadModel> rows,
@@ -119,7 +125,7 @@ internal static class AuditRowContents
     /// </summary>
     private static AuditRowContent LeadBack(string current, string written, IReadOnlyList<Edge> replacements)
     {
-        bool Reaches(Func<Backing, bool> accepted)
+        bool Reaches(Func<AuditRowStanding, bool> accepted)
         {
             var reached = new HashSet<string>(StringComparer.Ordinal) { current };
             var next = new Queue<string>([current]);
@@ -130,17 +136,17 @@ internal static class AuditRowContents
             return reached.Contains(written);
         }
 
-        if (Reaches(b => b == Backing.Genuine))
+        if (Reaches(b => b == AuditRowStanding.Genuine))
             return new AuditRowContent(current, written, KeyUnavailable: false);
 
         // Not to what was written: to what it was altered to before it was replaced, by the earliest replacement at each step.
         var (original, seen) = (current, new HashSet<string>(StringComparer.Ordinal) { current });
-        while (replacements.FirstOrDefault(r => r.Backing == Backing.Genuine && AuditCanonical.Same(r.To, original) && !seen.Contains(r.From)) is { From: { } from })
+        while (replacements.FirstOrDefault(r => r.Backing == AuditRowStanding.Genuine && AuditCanonical.Same(r.To, original) && !seen.Contains(r.From)) is { From: { } from })
         {
             seen.Add(from);
             original = from;
         }
-        return new AuditRowContent(current, original, Reaches(b => b != Backing.No));
+        return new AuditRowContent(current, original, Reaches(b => b != AuditRowStanding.Altered));
     }
 
     /// <summary>The replacements of each entry, the earliest first, leaving out rows that are not the application's.</summary>
@@ -167,37 +173,53 @@ internal static class AuditRowContents
         var found = new List<(Guid Entry, Edge Edge)>();
         foreach (var row in rows.OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id))
             if (AuditRedaction.Of(row) is { } said
-                && await BackingAsync(keys, row, subjects.GetValueOrDefault(row.Id, []), entries[row.AggregateId], cancellationToken) is var backing and not Backing.No)
+                && await BackingAsync(keys, row, subjects.GetValueOrDefault(row.Id, []), entries[row.AggregateId], cancellationToken) is var backing and not AuditRowStanding.Altered)
                 found.Add((row.AggregateId, new Edge(said.ContentDigest, said.TombstoneDigest, backing)));
         return found.ToLookup(f => f.Entry, f => f.Edge);
     }
 
-    private static async Task<Backing> BackingAsync(
+    private static async Task<AuditRowStanding> BackingAsync(
         AuditKeyRing keys, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, AuditLogReadModel entry,
-        CancellationToken cancellationToken)
-    {
-        var chain = AuditChains.For(AuditCategories.Integrity, entry.JurisdictionId, entry.AgencyId);
-        if (row.JurisdictionId != entry.JurisdictionId
-            || row.SealFlag is not (null or AuditSealFlags.Unverified)
-            || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest)
-            || (row.ChainSequence is null ? row.ChainId is not null || row.SealFlag is not null : !string.Equals(row.ChainId, chain, StringComparison.Ordinal)))
-            return Backing.No;
+        CancellationToken cancellationToken) =>
+        row.JurisdictionId == entry.JurisdictionId
+            ? await StandingAsync(keys, row, AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest),
+                AuditChains.For(AuditCategories.Integrity, entry.JurisdictionId, entry.AgencyId), cancellationToken)
+            : AuditRowStanding.Altered;
 
-        var (state, key) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
+    /// <summary>
+    /// Whether one row is as the application wrote it, for whoever relies on what it says and not on the whole chain: its content is what it was
+    /// written with (<paramref name="contentChecksOut"/>, by <see cref="ReadAsync"/> or its own digest), its MAC checks out and, once it is
+    /// sealed, so does its chain hash in <paramref name="chain"/>, and the sealer did not find it without a valid MAC.
+    /// </summary>
+    internal static async Task<AuditRowStanding> StandingAsync(
+        AuditKeyRing keys, AuditLogReadModel row, bool contentChecksOut, string chain, CancellationToken cancellationToken)
+    {
+        if (row.SealFlag is not (null or AuditSealFlags.Unverified)
+            || !contentChecksOut
+            || (row.ChainSequence is null ? row.ChainId is not null || row.SealFlag is not null : !string.Equals(row.ChainId, chain, StringComparison.Ordinal)))
+            return AuditRowStanding.Altered;
+
+        var (state, key) = await FindAsync(keys, row.RowMacKeyId, cancellationToken);
         if (state == AuditKeyState.Unknown
             || (state == AuditKeyState.Available && !key!.Verifies(AuditCanonical.Row(row, row.ContentDigest!, row.RowMacKeyId!.Value), row.RowMac)))
-            return Backing.No;
+            return AuditRowStanding.Altered;
         // Its own MAC could not be checked when it was sealed, and was made again then (Unverified): as little can be said of it now.
         var unavailable = state == AuditKeyState.Unavailable || row.SealFlag == AuditSealFlags.Unverified;
         if (row.ChainSequence is { } sequence)
         {
-            var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
+            var (hashState, hashKey) = await FindAsync(keys, row.HashKeyId, cancellationToken);
             if (hashState == AuditKeyState.Unknown
                 || (hashState == AuditKeyState.Available && !hashKey!.Verifies(
                     AuditCanonical.Chain(chain, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value), row.Hash)))
-                return Backing.No;
+                return AuditRowStanding.Altered;
             unavailable |= hashState == AuditKeyState.Unavailable;
         }
-        return unavailable ? Backing.KeyUnavailable : Backing.Genuine;
+        return unavailable ? AuditRowStanding.KeyUnavailable : AuditRowStanding.Genuine;
     }
+
+    /// <summary>The key, looked for again at once when this process has not seen it: another may have made it within the last minute.</summary>
+    private static async Task<(AuditKeyState State, AuditIntegrityKey? Key)> FindAsync(AuditKeyRing keys, Guid? id, CancellationToken cancellationToken) =>
+        await keys.FindAsync(id, cancellationToken) is { State: not AuditKeyState.Unknown } found
+            ? found
+            : await keys.FindAsync(id, refreshNow: true, cancellationToken);
 }

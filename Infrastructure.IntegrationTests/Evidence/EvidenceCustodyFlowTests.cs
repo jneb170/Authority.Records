@@ -67,7 +67,7 @@ public sealed partial class EvidenceCustodyFlowTests : MasterIndexHarness, IDisp
 
     protected override void ConfigureServices(IServiceCollection services)
     {
-        services.AddSingleton(_keys.Ring);
+        _keys.AddTo(services);
         services.AddSingleton<IUserDirectory>(new Directory(_users));
     }
 
