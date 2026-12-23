@@ -485,9 +485,9 @@ newest copy of the journal back and check, as "After a restore" says.
 5. Restore keys and uploads from the same set if they are affected.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
-   that lacks a table or column. A dump from before 23 December 2026 that holds a region's own settings or
-   people's own shortcuts is refused too: the log names the one version to start on it first, which copies them
-   (roadmap 3.11 PR 4b-2).
+   that lacks a table or column. A dump taken before the versions of 22 and 23 December 2026 had copied a
+   region's own settings and people's own shortcuts is refused too, if it holds any: the log names the one version to
+   start on it first, which copies them (roadmap 3.11 PR 4b-2).
 7. Do what "After a restore: records a court ordered removed" says, before anybody uses the system.
 8. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.

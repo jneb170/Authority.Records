@@ -20,6 +20,10 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
     private const string ShortcutsCopy = "3.11/own-shortcuts-copy";
     private const string TheMigration = "DropRegionSettingColumnsAndUserHotkeyOverrides";
 
+    /// <summary>One version, by its full revision: "the version before" is another one in each later release, and has no copy step.</summary>
+    private const string TheVersionWithTheCopies =
+        "Install the version of 23 December 2026, revision 567c9fc338370b4c1c7f3fae52023eba7939c2db, and start it once";
+
     private static readonly Guid Region = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid Other = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
     private static readonly Guid Officer = Guid.NewGuid();
@@ -108,6 +112,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
             var message = await RefusedAsync();
 
             Assert.Contains($"Region settings never copied (region {Region}: {title}).", message, StringComparison.Ordinal);
+            Assert.EndsWith($"\nWhat to do: {TheVersionWithTheCopies}: it copies what was never copied. Then install this version again.", message, StringComparison.Ordinal);
             Assert.DoesNotContain(chosen.Trim('\''), message.Replace(title, "", StringComparison.Ordinal), StringComparison.Ordinal);
         }
 
@@ -138,9 +143,11 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         Assert.Contains(
             $"(region {Region}: Shortcut: Save, Arrests closed before the incident; region {Other}: Link a new person with a matching FBI number)",
             message, StringComparison.Ordinal);
-        Assert.Contains("open Region settings, change each setting named above and save", message, StringComparison.Ordinal);
+        Assert.EndsWith(
+            $"\nWhat to do: {TheVersionWithTheCopies}. There, as the region's administrator (the Super user can add one, under Jurisdictions), open Region settings, "
+            + "change each setting named above and save, and then set it as the region wants it. Then install this version again.",
+            message, StringComparison.Ordinal);
         Assert.DoesNotContain("xxx", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("DELETE FROM", message, StringComparison.Ordinal);
 
         Keep(Region, "HotkeySave");
         Keep(Region, "MustCloseAllArrests", reset: true);
@@ -204,7 +211,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
 
         Assert.Contains("Keyboard shortcuts people chose for themselves, never copied (shortcuts: 3; people: 2).", message, StringComparison.Ordinal);
         Assert.DoesNotContain(Officer.ToString(), message, StringComparison.Ordinal);
-        Assert.DoesNotContain("DELETE FROM", message, StringComparison.Ordinal);
+        Assert.EndsWith($"\nWhat to do: {TheVersionWithTheCopies}: it copies what was never copied. Then install this version again.", message, StringComparison.Ordinal);
 
         MarkCopied(ShortcutsCopy);
         await MigrateAsync();
