@@ -54,7 +54,7 @@ internal static class DemoJuvenileCustody
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not add the seeded juvenile's arrest.");
+            logger.LogWarning(ex, "Demo dataset: could not add the seeded juvenile's arrest or its NIBRS arrestee fields.");
         }
     }
 
