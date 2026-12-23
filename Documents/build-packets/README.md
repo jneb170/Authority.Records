@@ -125,7 +125,6 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
-- **Post-MVP item 5, arrest to court:** PR 3 (PRs 1 and 2 are built).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.

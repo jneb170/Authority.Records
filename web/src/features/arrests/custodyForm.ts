@@ -107,6 +107,8 @@ export interface TypedCustody {
   placeName: string;
   /** The answer `placeName` was given under: a hospital's name is not an agency's. */
   placeOf: string;
+  /** The names typed under the other answers, so that going back to one finds its own again. Never sent. */
+  otherPlaces: Readonly<Record<string, string>>;
   magistrateName: string;
   releaseMethodId: string;
   affidavitWritten: boolean;
@@ -138,6 +140,7 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
     facilityId: record.facilityId ?? '',
     placeName: record.placeName ?? '',
     placeOf: record.answer ?? '',
+    otherPlaces: {},
     magistrateName: record.magistrateName ?? '',
     releaseMethodId: record.releaseMethodId ?? '',
     affidavitWritten: record.affidavitWritten,
@@ -150,12 +153,18 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
 
 /**
  * Another answer: a hospital and an agency share one field, so the name of the one is not kept as the name of the other.
- * The one recorded comes back with its answer.
+ * What was typed or recorded for each comes back with its answer.
  */
 export function withAnswer(record: ArrestCustodyRecord, typed: TypedCustody, answer: string): TypedCustody {
   const asksPlace = record.answers.find((a) => a.code === answer)?.fields.includes(codes.placeName) ?? false;
   if (!asksPlace || typed.placeOf === answer) return { ...typed, answer };
-  return { ...typed, answer, placeOf: answer, placeName: (record.answer === answer && record.placeName) || '' };
+  return {
+    ...typed,
+    answer,
+    placeOf: answer,
+    placeName: typed.otherPlaces[answer] ?? ((record.answer === answer && record.placeName) || ''),
+    otherPlaces: { ...typed.otherPlaces, [typed.placeOf]: typed.placeName },
+  };
 }
 
 /** A time typed: the answer for a time that happened twice belongs to the time it was given for, never to another. */

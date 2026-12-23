@@ -1,7 +1,9 @@
 // A custody record as GET /arrests/{id}/custody answers it, for the tests: Texas, an arrest on Nov 20, 2026 at 08:00 in
-// Chicago, with the questions each answer has as the server lists them (ArrestCustodyAnswers).
+// Chicago, with the questions each answer has as the server lists them (custodyAnswers.json, which ArrestCustodyTests holds to
+// ArrestCustodyAnswers).
 import type { ArrestCustodyRecord } from './api';
 import type { ArrestClock } from './custodyClocks';
+import answers from './custodyAnswers.json';
 
 export const custodyZone = 'America/Chicago';
 
@@ -40,26 +42,10 @@ export const releaseClock = (over: Partial<ArrestClock> = {}): ArrestClock =>
     ...over,
   });
 
-const held = ['magistrate-at', 'magistrate-name', 'probable-cause-at'];
-
 export const custodyRecord = (over: Partial<ArrestCustodyRecord> = {}): ArrestCustodyRecord => ({
   version: null,
   answer: null,
-  answers: [
-    {
-      code: 'Jail',
-      label: 'Taken to jail',
-      fields: ['facility', 'booked-at', 'medical-release-at', ...held, 'released-at', 'release-method'],
-    },
-    { code: 'CitedAndReleased', label: 'Cited and released', fields: ['released-at'] },
-    { code: 'ReleasedWithoutCharges', label: 'Released without charges', fields: ['released-at'] },
-    {
-      code: 'Hospital',
-      label: 'Held at a hospital',
-      fields: ['place', 'medical-release-at', ...held, 'released-at', 'release-method'],
-    },
-    { code: 'OtherAgency', label: 'Turned over to another agency', fields: ['place', 'released-at'] },
-  ],
+  answers,
   alwaysAsked: ['affidavit', 'foreign-national', 'country', 'consular-rights-at', 'consulate-told-at'],
   facilityId: null,
   placeName: null,

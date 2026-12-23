@@ -117,6 +117,15 @@ describe('a change of the answer', () => {
     expect(clearedBy(hospital, jail)).toEqual(['Hospital']);
   });
 
+  it('finds the name typed for each answer again', () => {
+    const hospital = { ...withAnswer(blank, typed(), 'Hospital'), placeName: 'Medical City' };
+    const agency = { ...withAnswer(blank, hospital, 'OtherAgency'), placeName: 'Allen Police Department' };
+    const back = withAnswer(blank, withAnswer(blank, agency, 'Jail'), 'Hospital');
+    expect(back.placeName).toBe('Medical City');
+    expect(withAnswer(blank, back, 'OtherAgency').placeName).toBe('Allen Police Department');
+    expect(toRequest(blank, agency, zone).placeName).toBe('Allen Police Department');
+  });
+
   it('is nothing to save when it is changed back', () => {
     expect(saysMore(booked, typedFrom(booked), zone)).toBe(false);
     expect(saysMore(booked, typed({ answer: 'OtherAgency' }, booked), zone)).toBe(true);

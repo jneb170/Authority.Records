@@ -180,6 +180,26 @@ public sealed class ArrestCustodyTests
         Assert.Equal(no, yes);
     }
 
+    private sealed record ScreenAnswer(string Code, string Label, List<string> Fields);
+
+    /// <summary>
+    /// The new-arrest form lists the answers itself (<c>custodyForm.ts</c>), since it has no arrest to read them from. Its tests and this one
+    /// read the same file, so neither list can change alone.
+    /// </summary>
+    [Fact]
+    public void The_screens_tests_have_the_answers_and_what_each_asks()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Authority.Records.sln")))
+            root = root.Parent;
+        var screen = System.Text.Json.JsonSerializer.Deserialize<List<ScreenAnswer>>(
+            File.ReadAllText(Path.Combine(root!.FullName, "web", "src", "features", "arrests", "custodyAnswers.json")),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(ArrestCustodyAnswers.All, screen.Select(a => (a.Code, a.Label)));
+        Assert.All(screen, a => Assert.Equal(ArrestCustodyAnswers.FieldsOf(a.Code), a.Fields));
+    }
+
     [Fact]
     public void A_save_from_an_older_record_is_refused()
     {

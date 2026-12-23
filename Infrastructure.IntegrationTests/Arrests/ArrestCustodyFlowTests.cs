@@ -358,6 +358,10 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var hospital = await ArrestAsync(OffenseLevel.ClassAMisdemeanor);
         await SaveAsync(arrestId, Jailed);
         await SaveAsync(hospital, new(hospital, null, ArrestCustodyAnswers.Hospital));
+        var early = await ArrestAsync(OffenseLevel.ClassAMisdemeanor);
+        var earlyFinding = await SaveAsync(early, Jailed with { ProbableCauseAt = At(ArrestedAt.AddDays(-20)) });
+        Assert.StartsWith("Probable cause is recorded as found before the arrest", earlyFinding.Warning);
+        Assert.DoesNotContain("limit", earlyFinding.Warning);
 
         _clock.Now = ArrestedAt.AddHours(200);
         var clock = Assert.Single((await ReadAsync(arrestId)).Clocks);
@@ -372,6 +376,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Empty(await DueAsync());
         var release = (await ReadAsync(hospital)).Clocks.Single(c => c.Kind == "release");
         Assert.Equal(("past", 72, null), (release.State, release.LimitHours, release.Law));
+        Assert.Contains("no release limit runs", (await ReadAsync(early)).Warning);
         // A release limit alone leaves nothing for the "Magistrate due" filter to find, so it is not offered.
         Assert.Equal((true, false), await LimitsSetAsync());
     }

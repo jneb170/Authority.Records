@@ -185,11 +185,13 @@ export function custodyFromArrest(
   record: ArrestCustodyRecord,
 ): { custody: string; says: string | undefined } | undefined {
   if (record.atFiling) return { custody: record.atFiling, says: undefined };
-  const answer = record.answers.find((a) => a.code === record.answer)?.label;
+  const answer = record.answers.find((a) => a.code === record.answer);
   if (!answer) return undefined;
+  // Only a person the agency held is let go later: for the rest, when it was is part of the answer.
+  const letGo = record.releasedAt && answer.fields.includes('release-method');
   return {
     custody: '',
-    says: `The arrest's custody record says: ${answer}${record.releasedAt ? ', then released' : ''}.`,
+    says: `The arrest's custody record says: ${answer.label}${letGo ? ', then released' : ''}.`,
   };
 }
 

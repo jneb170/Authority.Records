@@ -88,4 +88,16 @@ describe('custody now, on a new filing', () => {
     });
     expect(custodyFromArrest(custodyRecord())).toBeUndefined();
   });
+
+  it.each([
+    ['Jail', 'Taken to jail, then released.'],
+    ['Hospital', 'Held at a hospital, then released.'],
+    ['CitedAndReleased', 'Cited and released.'],
+    ['ReleasedWithoutCharges', 'Released without charges.'],
+    ['OtherAgency', 'Turned over to another agency.'],
+  ])('says of %s with a release time only that a person held was released', (answer, said) => {
+    expect(custodyFromArrest(custodyRecord({ answer, releasedAt: at('2026-11-21T09:00') }))?.says).toBe(
+      `The arrest's custody record says: ${said}`,
+    );
+  });
 });
