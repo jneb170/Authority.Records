@@ -156,6 +156,10 @@ const DEFAULT_PAGES = [
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'arrest add photo' },
     // Arrest to court PR 2: the booking and tracking numbers, open for editing (no lock is taken).
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the numbers")'], waitFor: '#arrest-numbers', as: 'arrest numbers' },
+    // Arrest to court PR 4: the custody record open for editing with a foreign national's questions (no lock is taken), and
+    // the arrest whose limit is past (the seeded burglary's, whose magistrate nobody recorded), found by the list's filter.
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the custody record")', '#arrest-custody [role="radiogroup"] label:has-text("Yes")'], waitFor: '#arrest-custody a[href*="travel.state.gov"]', as: 'arrest custody' },
+    { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },

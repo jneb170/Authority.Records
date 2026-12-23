@@ -117,7 +117,7 @@ internal static class DemoHistory
             ["a laptop bag", "a handbag", "a set of power tools", "a backpack", "a wallet and phone", "a gym bag", "a tablet"],
             ["NoSolvabilityFactors", "NoSolvabilityFactors", "NoSolvabilityFactors", "HandledByPatrol"]),
 
-        new("shoplifting", 13, ["23C"], null, "B", ["Theft Under $100"], ["mall", "pharmacy", "quickstop"], (11, 9), 0.08, ["OnView"], "Property",
+        new("shoplifting", 13, ["23C"], null, "B", ["Theft Under $100"], ["mall", "pharmacy", "quickstop"], (11, 9), 0.08, ["Summons"], "Property",
             ["Shoplifting at {P}: loss prevention detained a subject with {I}.",
              "Shoplifting at {P}: a subject left without paying for {I}."],
             ["Store staff at {P} reported a subject who concealed {I} and walked past the last register. I ({O}) reviewed the store video, which showed the concealment.\n\nThe merchandise was recovered or valued by the store. The store asked for the subject to be trespassed from the property.",
@@ -188,7 +188,7 @@ internal static class DemoHistory
             ["a small bag of marijuana and a glass pipe", "marijuana in a plastic bag and a pipe", "marijuana and rolling papers with a pipe"],
             ["HandledByPatrol", "NoSolvabilityFactors"]),
 
-        new("disorderly-conduct", 4, [], null, "S", ["Disorderly Conduct"], ["taproom", "5th-main", "park", "quickstop"], (21, 6), 0.20, ["OnView"], "Persons",
+        new("disorderly-conduct", 4, [], null, "S", ["Disorderly Conduct"], ["taproom", "5th-main", "park", "quickstop"], (21, 6), 0.20, ["Summons"], "Persons",
             ["Disorderly conduct at {P}: {I}.",
              "Disturbance at {P}: {I}."],
             ["I ({O}) responded to {P} on a disturbance: {I}. The subject was identified and warned. Staff asked that the subject leave.\n\nNo one was hurt."],

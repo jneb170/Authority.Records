@@ -8,7 +8,9 @@ import {
   nextArrestDefaults,
   newArrestSchema,
   toCreateRequest,
+  toCustodyRequest,
   toFollowUpRequest,
+  type CreateApi,
   type NewArrestPicks,
   type NewArrestValues,
 } from './createArrest';
@@ -121,15 +123,48 @@ describe('a new arrest', () => {
   it('never creates twice: a failed second step is an outcome, and a role that cannot read gets the number', async () => {
     const save = vi.fn().mockRejectedValue(new Error('refused'));
     const create = vi.fn().mockResolvedValue(created);
-    const outcome = await createArrest(values({ arrestTypeId: 't1' }), picks(), zone, modes, { create, save });
+    const saveCustody = vi.fn();
+    const outcome = await createArrest(values({ arrestTypeId: 't1' }), picks(), zone, modes, {
+      create,
+      save,
+      saveCustody,
+    });
     expect(outcome.kind).toBe('partly-saved');
     expect(create).toHaveBeenCalledTimes(1);
     const noRead = await createArrest(values({ arrestTypeId: 't1' }), picks(), zone, modes, {
       create: vi.fn().mockResolvedValue({ recordNumber: 30002 }),
       save,
+      saveCustody,
     });
     expect(noRead).toEqual({ kind: 'no-id', recordNumber: 30002 });
     expect(save).toHaveBeenCalledTimes(1);
+    expect(saveCustody).not.toHaveBeenCalled();
+  });
+
+  it('saves where the person went by itself, with what that answer asks, whatever became of the second step', async () => {
+    expect(toCustodyRequest(values(), zone)).toBeUndefined();
+    const typed = { custodyFacilityId: 'jail-1', custodyPlace: ' Medical City Plano ' };
+    const sent = (custodyAnswer: string) => toCustodyRequest(values({ ...typed, custodyAnswer }), zone);
+    expect(sent('Jail')).toMatchObject({ expectedVersion: null, facilityId: 'jail-1', placeName: null });
+    expect(sent('Hospital')).toMatchObject({ facilityId: null, placeName: 'Medical City Plano' });
+    expect(sent('CitedAndReleased')).toMatchObject({ facilityId: null, placeName: null });
+
+    const refused = new Error('refused');
+    const run = (api: Partial<CreateApi>) =>
+      createArrest(values({ arrestTypeId: 't1', custodyAnswer: 'Jail' }), picks(), zone, modes, {
+        create: () => Promise.resolve(created),
+        save: () => Promise.resolve(created),
+        saveCustody: () => Promise.resolve(),
+        ...api,
+      });
+    expect(await run({})).toEqual({ kind: 'created', arrest: created });
+    const saveCustody = vi.fn();
+    expect(await run({ save: () => Promise.reject(refused), saveCustody })).toMatchObject({ kind: 'partly-saved' });
+    expect(saveCustody).toHaveBeenCalledWith(created.id, expect.objectContaining({ answer: 'Jail' }));
+    expect(await run({ saveCustody: () => Promise.reject(refused) })).toMatchObject({
+      kind: 'created',
+      custodyProblem: refused,
+    });
   });
 
   it('names the incidents the create did not link', () => {
@@ -148,6 +183,9 @@ describe('the form for the next arrest', () => {
       arrestedAt: '2026-11-20T14:05',
       arrestedAtChoice: 'later' as const,
       fromMotorVehicleStop: 'yes',
+      custodyAnswer: 'Jail',
+      custodyFacilityId: 'jail-1',
+      custodyPlace: '',
     };
     expect(nextArrestDefaults(zone, previous, Date.UTC(2026, 10, 21, 1, 0))).toEqual({
       nameId: '',
@@ -159,6 +197,10 @@ describe('the form for the next arrest', () => {
       arrestedAtChoice: 'later',
       // The next arrest is usually from the same stop.
       fromMotorVehicleStop: 'yes',
+      // Where that person went says nothing of the next.
+      custodyAnswer: '',
+      custodyFacilityId: '',
+      custodyPlace: '',
     });
   });
 });

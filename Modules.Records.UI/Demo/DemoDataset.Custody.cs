@@ -1,0 +1,85 @@
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Demo;
+
+/// <summary>
+/// What became of the demo's arrested people (post-MVP item 5, PR 4). Every time is counted from the arrest, and the arrests from the
+/// seeding, so the clocks are live after every reset: the robbery's still runs, and the burglary's is past, since nobody recorded that a
+/// magistrate saw him in the five days he has been in jail.
+/// </summary>
+internal static partial class DemoDataset
+{
+    private const string CountyJail = "CollinCounty";
+    private const string Hospital = "Medical City Plano";
+    private const string DemoMagistrate = "Hon. Linda Marsh";
+
+    /// <summary>The jails the demo agency books people into: the list has no defaults, since each agency names its own.</summary>
+    private static readonly (string Value, string Label, int SortOrder)[] Jails =
+        [(CountyJail, "Collin County Jail", 1), ("PlanoCity", "Plano City Jail", 2)];
+
+    /// <param name="Jail">A <see cref="Jails"/> value.</param>
+    /// <param name="Booked">Hours after the arrest, as every time here; a warrant's finding of probable cause came before it.</param>
+    private sealed record CustodySeed(
+        string Answer, string? Jail = null, string? Place = null, double? Booked = null, double? MedicalRelease = null, double? Magistrate = null,
+        double? ProbableCause = null, double? Released = null, string? ReleaseMethod = null, bool Affidavit = true);
+
+    private static readonly Dictionary<string, CustodySeed> CustodySeeds = new()
+    {
+        // Held on the warrant, given nine days ago. The magistrate is not recorded, so his limit is past.
+        ["carter-warrant"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.5, ProbableCause: -94),
+        ["reyes-robbery"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.2),
+        ["doyle-assault"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1, Magistrate: 14, ProbableCause: 14, Released: 19, ReleaseMethod: "SuretyBond"),
+        // The laboratory has to tell marijuana from hemp before the case is filed.
+        ["simmons-park"] = new(ArrestCustodyAnswers.ReleasedWithoutCharges, Released: 2.5, Affidavit: false),
+    };
+
+    /// <summary>
+    /// A history arrest's: a person summoned was cited and let go; of the others most went to jail and bonded out in time, and some to
+    /// the hospital or another agency. From the record number, since the history is seeded apart from the weeks.
+    /// </summary>
+    private static CustodySeed HistoryCustody(string arrestType, long recordNumber)
+    {
+        if (arrestType == ArrestTypeCited)
+            return new(ArrestCustodyAnswers.CitedAndReleased, Released: 0.5, Affidavit: false);
+        // On a warrant, probable cause was found before the arrest.
+        double? found = arrestType == "Warrant" ? -40 : null;
+        return (recordNumber % 5) switch
+        {
+            0 => new(ArrestCustodyAnswers.Hospital, Place: Hospital, MedicalRelease: 20, Magistrate: 9, ProbableCause: found ?? 9, Released: 20,
+                ReleaseMethod: "PersonalBond"),
+            1 => new(ArrestCustodyAnswers.OtherAgency, Place: "Allen Police Department", Released: 2),
+            var n => new(ArrestCustodyAnswers.Jail, n == 2 ? Jails[1].Value : CountyJail, Booked: 1.3, Magistrate: 12, ProbableCause: found ?? 12, Released: 17,
+                ReleaseMethod: n == 3 ? "CashBond" : "SuretyBond"),
+        };
+    }
+
+    private const string ArrestTypeCited = "Summons";
+
+    private sealed partial class Seeder
+    {
+        private Task RecordCustodyAsync(Guid arrestId, CustodySeed s, TimeSpan arrestedAgo)
+        {
+            CustodyTime? At(double? hoursAfter)
+            {
+                if (hoursAfter is not { } hours) return null;
+                var time = AgoAgencyLocal(arrestedAgo - Hours(hours));
+                return new(time.Local, time.ChoiceIn(DemoZone));
+            }
+            return _sender.Send(new SaveArrestCustodyCommand(
+                arrestId, ExpectedVersion: null, s.Answer,
+                FacilityId: Pick(PicklistTypes.BookingFacility, s.Jail),
+                PlaceName: s.Place,
+                BookedAt: At(s.Booked),
+                MedicalReleaseAt: At(s.MedicalRelease),
+                MagistrateAt: At(s.Magistrate),
+                MagistrateName: s.Magistrate is null ? null : DemoMagistrate,
+                ProbableCauseAt: At(s.ProbableCause),
+                ReleasedAt: At(s.Released),
+                ReleaseMethodId: Pick(PicklistTypes.CustodyReleaseMethod, s.ReleaseMethod),
+                AffidavitWritten: s.Affidavit,
+                ForeignNational: false,
+                EntryTimeZoneId: DemoZoneId));
+        }
+    }
+}

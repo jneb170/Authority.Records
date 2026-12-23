@@ -96,7 +96,9 @@ import { ArrestChargeLines } from './ArrestChargeLines';
 import { fromRead, sameLines } from './chargeLines';
 import { useChargeLineErrors } from './useChargeLineErrors';
 import { ArrestLocation } from './ArrestLocation';
+import { ArrestCustody } from './ArrestCustody';
 import { ArrestTracking } from './ArrestTracking';
+import { arrestTypeHelp } from './arrestTypes';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { arrestAttachmentOwner } from './arrestAttachments';
@@ -199,6 +201,15 @@ export function ArrestByNumberScreen({ recordNumber, modify = false }: { recordN
   return <p aria-busy="true">Loading the arrest…</p>;
 }
 
+/** Goes there without a navigation, which the custody form's own unsaved typing would hold up. */
+function focusCustody(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+  target.scrollIntoView?.({ block: 'start' });
+}
+
 function ArrestEditor({
   arrest,
   settings,
@@ -219,6 +230,7 @@ function ArrestEditor({
     if (handover) dropHandover(queryClient, arrest.id);
   }, [handover, queryClient, arrest.id]);
   const [createdNotice, setCreatedNotice] = useState(handover !== undefined);
+  const [custodyUnsaved, setCustodyUnsaved] = useState(handover?.unsavedCustody !== undefined);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
@@ -923,6 +935,15 @@ function ArrestEditor({
           onDismiss={() => setUnsavedShown(false)}
         />
       )}
+      {custodyUnsaved && (
+        <StatusMessage kind="warning" dismissible onDismiss={() => setCustodyUnsaved(false)}>
+          Where the person went is not saved yet.{' '}
+          <a href="#arrest-sec-custody" onClick={focusCustody}>
+            Save it under Custody
+          </a>
+          .
+        </StatusMessage>
+      )}
       {saved && linkConflicts.length === 0 && (
         <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
           Saved.
@@ -1085,6 +1106,7 @@ function ArrestEditor({
                   isReadOnly={!changeable}
                   loadedId={baseline.arrestTypeId}
                   isRequired={typeNeededToSave}
+                  help={arrestTypeHelp}
                   description={
                     changeable && arrestTypeRequired && !arrest.isFinalized && !typedType
                       ? arrestTypeDraftWarning
@@ -1245,6 +1267,16 @@ function ArrestEditor({
               lines={linkedCharges.data ? savedLines : undefined}
               mayChange={mayWrite && arrest.status !== 'Archived'}
               settings={settings}
+            />
+          )}
+          {/* What became of the person (arrest to court PR 4): as the numbers are, saved by itself (D12). */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <ArrestCustody
+              arrestId={arrest.id}
+              mayChange={mayWrite && arrest.status !== 'Archived'}
+              settings={settings}
+              unsaved={handover?.unsavedCustody}
+              onSaved={() => setCustodyUnsaved(false)}
             />
           )}
           {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}

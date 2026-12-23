@@ -13,6 +13,8 @@ export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
 export type ArrestTrackingNumbers = components['schemas']['ArrestTrackingDto'];
+export type ArrestCustodyRecord = components['schemas']['ArrestCustodyDto'];
+export type SaveArrestCustody = components['schemas']['ArrestCustodyRequest'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
 export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
@@ -26,6 +28,10 @@ export interface ArrestListParams {
   stopDataMissing?: boolean | undefined;
   /** The state's tracking number is missing (post-MVP item 5). */
   trackingMissing?: boolean | undefined;
+  /** Held, not seen by a magistrate, and within the warning hours of that limit or past it (arrest to court PR 4). */
+  magistrateDue?: boolean | undefined;
+  /** Held past the magistrate's limit or a release limit. */
+  pastCustodyLimit?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -44,6 +50,9 @@ export const ArrestSort = {
 /** The picklists an arrest uses (PicklistTypes in Modules.Records.Domain). */
 export const ArrestPicklists = {
   arrestType: 'ArrestType',
+  bookingFacility: 'BookingFacility',
+  custodyReleaseMethod: 'CustodyReleaseMethod',
+  country: 'Country',
   sex: 'Sex',
   race: 'Race',
   ethnicity: 'Ethnicity',
@@ -62,6 +71,8 @@ export const arrestKeys = {
   incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
   /** The booking and tracking numbers: under the detail key, so a change of the charges reads them again. */
   tracking: (id: string) => ['arrests', 'detail', id, 'tracking'] as const,
+  /** The custody record: under the detail key, so a change of the arrest's time, type or charges reads its clocks again. */
+  custody: (id: string) => ['arrests', 'detail', id, 'custody'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
   /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
@@ -104,6 +115,8 @@ export const arrestListQuery = (params: ArrestListParams) =>
             status: params.status || undefined,
             stopDataMissing: params.stopDataMissing || undefined,
             trackingMissing: params.trackingMissing || undefined,
+            magistrateDue: params.magistrateDue || undefined,
+            pastCustodyLimit: params.pastCustodyLimit || undefined,
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -144,6 +157,18 @@ export const arrestTrackingQuery = (id: string) =>
 /** Saves the numbers by themselves, over the version they were read with; no lock is taken (D4). */
 export const saveArrestTracking = (id: string, body: components['schemas']['ArrestTrackingRequest']) =>
   unwrap(() => api.PUT('/api/v1/arrests/{id}/tracking', { params: { path: { id } }, body }));
+
+/** Where the person went, the magistrate and the release, with the clocks as they stood when it was read. */
+export const arrestCustodyQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.custody(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/custody', { signal, params: { path: { id } } })),
+  });
+
+/** Saves the whole custody record by itself, over the version it was read with; no lock is taken (D12). */
+export const saveArrestCustody = (id: string, body: SaveArrestCustody) =>
+  unwrap(() => api.PUT('/api/v1/arrests/{id}/custody', { params: { path: { id } }, body }));
 
 export const arrestIncidentsQuery = (id: string) =>
   queryOptions({
@@ -296,6 +321,8 @@ export const exportArrestList = (params: ArrestListParams) => () =>
       status: params.status || undefined,
       stopDataMissing: params.stopDataMissing || undefined,
       trackingMissing: params.trackingMissing || undefined,
+      magistrateDue: params.magistrateDue || undefined,
+      pastCustodyLimit: params.pastCustodyLimit || undefined,
       sort: params.sort,
       descending: params.desc,
     },
