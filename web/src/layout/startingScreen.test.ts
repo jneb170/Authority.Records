@@ -13,13 +13,14 @@ vi.mock('../api/mySettings', async (original) => ({
   mySettingsQuery: { queryKey: ['me', 'settings'], queryFn: () => mock.read(), staleTime: 300_000 },
 }));
 
-const { screenOf, startBeforeLoad, startingScreenOptions } = await import('./startingScreen');
+const { screenOf, startBeforeLoad, startingScreenOptions, startLabel } = await import('./startingScreen');
 
 const user = (...permissions: string[]) =>
   ({ userId: 'u', permissions, roles: [], switchedOffModules: [] }) as unknown as CurrentUser;
 
 async function startOf(signedIn: CurrentUser) {
-  const client = new QueryClient();
+  // The app reads again by default, and a locked session's read waits for good (main.tsx, retryQuery).
+  const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 1 } } });
   const thrown: unknown = await startBeforeLoad(client, signedIn).catch((e: unknown) => e);
   if (!isRedirect(thrown)) throw new Error('no redirect');
   return thrown.options;
@@ -53,6 +54,14 @@ describe('startingScreenOptions', () => {
       'Search',
     ]);
     expect(startingScreenOptions(user('admin.org'))).toEqual([]);
+  });
+});
+
+describe('startLabel', () => {
+  it('names the screen the user starts on, where they have no home page the first of their menu', () => {
+    expect(startLabel(user('records.read', 'name.read'), 'Home')).toBe('Home');
+    expect(startLabel(user('records.read', 'name.read'), 'FirstList')).toBe('Names');
+    expect(startLabel(user('evidence.read'), 'Home')).toBe('Evidence');
   });
 });
 

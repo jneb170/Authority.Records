@@ -194,8 +194,8 @@ function RoleValue({ setting, given, isRetired }: { setting: SettingByRole; give
         <p className={styles.caution}>
           <AlertTriangle aria-hidden="true" />
           <span>
-            This role&rsquo;s permissions don&rsquo;t open it. Its people have {choiceLabel(setting, given.value)},
-            unless another role of theirs opens it.
+            This role&rsquo;s permissions don&rsquo;t open it, so its people don&rsquo;t start there unless another role
+            of theirs opens it.
           </span>
         </p>
       )}

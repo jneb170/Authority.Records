@@ -157,7 +157,7 @@ export function RoleOrderSection({ order, isOwn }: { order: RoleRank[]; isOwn: b
         <Button
           variant="primary"
           onPress={() => save.mutate(keys)}
-          isDisabled={!isChanged}
+          isDisabled={!isChanged || (save.isPending && save.variables === null)}
           isPending={save.isPending && save.variables !== null}
         >
           Save the order

@@ -144,17 +144,19 @@ export function signOutAskingFirst(queryClient: QueryClient, router: AnyRouter) 
 
 /**
  * The session has ended (signed out here or in another tab, expired, or at its absolute limit; sessionEvents.ts): every
- * cached record is dropped and sign-in shown, with this page as the way back (main.tsx). Nothing on the page can be
+ * cached record is dropped and sign-in shown (main.tsx). A session that ended by itself comes back to this page; one that
+ * somebody signed out of does not, here or in another tab: whoever signs in next, perhaps somebody else, asked for no page
+ * and starts on their starting screen (roadmap 3.11 PR 11). Nothing on the page can be
  * saved any more, so no screen's "Leave without saving?" is asked on the way: it would keep the page on show for whoever
  * is at the computer next, as the lock does not ask when it leaves for /account/unlock. The header's "Sign out" asks
  * before the session ends instead (`signOutAskingFirst`).
  */
-export function showSignIn(queryClient: QueryClient, router: AnyRouter) {
+export function showSignIn(queryClient: QueryClient, router: AnyRouter, reason: 'expired' | 'elsewhere') {
   queryClient.clear();
   queryClient.setQueryData(sessionQuery.queryKey, null);
   void router.navigate({
     to: '/sign-in',
-    search: { returnTo: window.location.pathname + window.location.search },
+    search: reason === 'expired' ? { returnTo: window.location.pathname + window.location.search } : {},
     ignoreBlocker: true,
   });
 }

@@ -21,7 +21,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// policies. A signed-out visitor is sent to sign in and comes back through it; a signed-in user the page refused is
 /// refused the same way and recorded once, by the route template and never the query; and nothing a caller types can
 /// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
-/// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number, and the
+/// everyone else to the React app's start. The case page's address (B17) lands on the React case by its incident's number, and the
 /// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify. The
 /// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served. The
 /// name list's and the name page's (B8) land on the React list and the React name, by its number; the possible duplicate

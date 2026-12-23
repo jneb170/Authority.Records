@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { redirect } from '@tanstack/react-router';
 import { mySettingsQuery, mySettingValue, myStartingScreenKey } from '../api/mySettings';
 import type { CurrentUser } from '../auth/session';
+import { landingEntry } from './areas';
 import { entryAllowed, navigation, type NavEntry } from './navigation';
 
 /** The setting's values (`StartingScreens`, ConfigurationKeys.cs). */
@@ -31,6 +32,14 @@ export function startingScreenOptions(user: CurrentUser): { id: StartingScreen; 
     const screen = screenOf(user, id);
     return screen ? [{ id, label: label(screen) }] : [];
   });
+}
+
+/**
+ * The name of the screen the user starts on where `value` is in use. Home for somebody without a home page is the first screen
+ * of their menu (`homeBeforeLoad`), and so is the default for them.
+ */
+export function startLabel(user: CurrentUser, value: string | null): string {
+  return (screenOf(user, value) ?? landingEntry(user))?.label ?? 'Home';
 }
 
 /**

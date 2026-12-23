@@ -142,7 +142,9 @@ describe('settings by role', () => {
     expect(await row('Everyone')).toHaveTextContent('Home, the standard');
     expect(await row('Administrator')).toHaveTextContent('The same as everyone');
     expect(await row('Records clerk')).toHaveTextContent('SearchLocked: its people can’t choose their own');
-    expect(await row('Officer')).toHaveTextContent('This role’s permissions don’t open it. Its people have Home');
+    expect(await row('Officer')).toHaveTextContent(
+      'This role’s permissions don’t open it, so its people don’t start there',
+    );
     expect(await row('Old role')).toHaveTextContent('Retired: Search is kept for when it is reinstated.');
     expect(within(await row('Old role')).queryByRole('button')).toBeNull();
     expect((await axe(container)).violations).toEqual([]);

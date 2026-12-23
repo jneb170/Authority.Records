@@ -1,5 +1,27 @@
 import { currentEntryOf, isCurrentScreen, navigation, onScreen, visibleNavigation, type NavEntry } from './navigation';
 
+describe('the lists of records', () => {
+  // The server says who can open a first list by `RecordListReads` (SettingsCatalog.cs), and FirstListNavigationTests holds it to
+  // the menu. CI runs no .NET test for a change of web/ alone, so this one stops it here: change both, then this.
+  it('are these, each opened by its own read permission', () => {
+    const lists = navigation.flatMap((s) => s.entries).filter((e) => e.recordList);
+    expect(lists.map((e) => [e.to, e.anyOf])).toEqual([
+      ['/incidents', ['incident.read']],
+      ['/calls', ['call.read']],
+      ['/arrests', ['arrest.read']],
+      ['/citations', ['citation.read']],
+      ['/names', ['name.read']],
+      ['/locations', ['location.read']],
+      ['/property', ['property.read']],
+      ['/evidence', ['evidence.read']],
+      ['/vehicles', ['vehicle.read']],
+      ['/protection-orders', ['protection-order.read']],
+      ['/warrants', ['warrant.read']],
+      ['/field-contacts', ['fieldcontact.read']],
+    ]);
+  });
+});
+
 describe('visibleNavigation', () => {
   // Without My settings, which everybody has whatever they hold: its own test is the first.
   const sections = (perms: string[], demo = false) =>

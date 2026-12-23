@@ -200,7 +200,9 @@ describe('the keyboard shortcuts', () => {
   // D20: a role's value is the agency's to lock, and the person asks the same people about it.
   it.each([['Agency'], ['Role']] as const)('says a lock of the %s layer is the agency’s', async (layer) => {
     mock.read.mockResolvedValue(
-      mySettingsOf({ HotkeySave: { value: 'Alt+G', source: layer, lockedBy: layer, inheritedValue: 'Alt+G', inheritedSource: layer } }),
+      mySettingsOf({
+        HotkeySave: { value: 'Alt+G', source: layer, lockedBy: layer, inheritedValue: 'Alt+G', inheritedSource: layer },
+      }),
     );
     show();
     expect(await field('Save')).toHaveAccessibleDescription(/^Locked by your agency/);
@@ -351,6 +353,12 @@ describe('the starting screen', () => {
     expect(await start()).toHaveTextContent('What my agency gives me: Home');
     expect(screen.getByText(/You chose First list you can read, which you can’t open any more/)).toBeInTheDocument();
     expect(await options()).toEqual(['What my agency gives me: Home', 'Home', 'Search']);
+    await user.keyboard('{Escape}');
+    // The list shows what is used already, so there is another way to take the choice away. The button goes with it, and the
+    // keyboard stays at the setting.
+    await press('Clear your own starting screen');
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'StartingScreen', value: null }]]]);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Starting screen' })).toHaveFocus());
   });
 
   it('shows a lock with the user’s own kept, which can be cleared', async () => {
