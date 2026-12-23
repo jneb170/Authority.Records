@@ -34,7 +34,7 @@ The frame, navigation and routes, under `web/src/`:
 | `layout/shortcuts.ts` | 9-72 | `ShortcutAction` (9), `matchesBinding` (12), `leftToControl` (35), `useShortcuts` (43), `showBinding` (72) | The four hotkeys (New, Modify, Save, Release) from the agency's or the user's bindings. `layout/containHotkeys.ts` (`useContainHotkeys`) keeps them out of a subform. |
 | `layout/focusHeading.ts` | 8-45 | `requestHeadingFocus` (8), `takePendingHeadingFocus` (19), `claimFocus` (30), `focusHeadingAfterNavigation` (43) | Focus goes to the page's `h1` after a navigation; a screen that focuses something itself claims it. Used by `layout/useFocusOnNavigate.ts`. |
 | `routes/base.tsx` | 14-91 | `RouterContext` (14), `rootRoute` (18), `signInRoute` (32), `aboutRoute` (47), `signedInRoute` (58) | Root, sign-in and the signed-in parent every area hangs from. |
-| `router.tsx` | 65-119 | `routeTree` (65), `incidentRoutes` (71) | One line per area; 30 areas. |
+| `router.tsx` | 65-119 | `routeTree` (65), `incidentRoutes` (71) | One line per area; 31 areas. |
 
 Shared components, under `web/src/components/` (each with its `.module.css` beside it):
 

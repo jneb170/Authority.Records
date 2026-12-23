@@ -208,7 +208,7 @@ describe('command palette', () => {
     const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
     expect(box).toHaveFocus();
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations', 'My settings']);
+    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations', 'My settings', 'Help']);
     await user.type(box, 'nam');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/names'));

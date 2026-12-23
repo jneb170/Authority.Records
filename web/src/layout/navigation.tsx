@@ -18,6 +18,7 @@ import {
   Building2,
   Car,
   ChartNoAxesColumn,
+  CircleQuestionMark,
   CircleUserRound,
   Database,
   FileLock,
@@ -108,7 +109,13 @@ export const navigation: NavSection[] = [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
       { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
-      { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents', recordList: true },
+      {
+        label: 'Incidents',
+        icon: icon(FileText),
+        anyOf: [Permissions.incidentRead],
+        to: '/incidents',
+        recordList: true,
+      },
       // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
       { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls', recordList: true },
       {
@@ -164,7 +171,13 @@ export const navigation: NavSection[] = [
         recordList: true,
       },
       // A new module: React screens only, no Blazor page (roadmap 1.16).
-      { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants', recordList: true },
+      {
+        label: 'Warrants',
+        icon: icon(FileWarning),
+        anyOf: [Permissions.warrantRead],
+        to: '/warrants',
+        recordList: true,
+      },
       // Stops, detentions and other contacts (roadmap 1.17): React screens only.
       {
         label: 'Field contacts',
@@ -309,6 +322,8 @@ export const navigation: NavSection[] = [
         to: '/settings',
         neverLanding: true,
       },
+      // The guides (roadmap 1.6, SA-5): React only, and for anybody signed in.
+      { label: 'Help', icon: icon(CircleQuestionMark), anyOf: [], everyone: true, to: '/help', neverLanding: true },
     ],
   },
   {

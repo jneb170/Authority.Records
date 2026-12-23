@@ -1,0 +1,34 @@
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { guides } from './guides';
+import { HelpScreen } from './HelpScreen';
+
+describe('HelpScreen', () => {
+  it('shows each guide in the list, with a contents link to every task', () => {
+    render(<HelpScreen />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Help' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(guides.map((g) => g.title));
+    for (const guide of guides) {
+      const contents = screen.getByRole('navigation', { name: `${guide.title} contents` });
+      for (const task of guide.tasks) {
+        const id = `${guide.id}-${task.id}`;
+        expect(within(contents).getByRole('link', { name: task.title })).toHaveAttribute('href', `#${id}`);
+        expect(screen.getByRole('heading', { level: 3, name: task.title })).toHaveAttribute('id', id);
+      }
+    }
+  });
+
+  it('shows screen labels in bold, without the marks', () => {
+    const { container } = render(<HelpScreen />);
+    expect(screen.getAllByText('New incident', { selector: 'strong' }).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain('**');
+  });
+
+  it('keeps each task address unique and each pair of marks closed', () => {
+    for (const guide of guides) {
+      expect(new Set(guide.tasks.map((t) => t.id)).size).toBe(guide.tasks.length);
+      for (const task of guide.tasks)
+        for (const text of [...task.steps, ...(task.notes ?? [])]) expect(text.split('**').length % 2).toBe(1);
+    }
+  });
+});
