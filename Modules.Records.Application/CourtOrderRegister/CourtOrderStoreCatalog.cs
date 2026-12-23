@@ -482,6 +482,7 @@ public static class CourtOrderStoreCatalog
         // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
         new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
+        new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
         new("CourtOrderStoreCounts", CourtOrderStoreClass.Register, "CourtOrders"),

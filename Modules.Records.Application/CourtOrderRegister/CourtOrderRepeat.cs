@@ -4,6 +4,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.CourtOrderRegister;
@@ -96,6 +97,53 @@ public sealed class CourtOrderRepeat
         await StoreCopiesAsync(db, cancellationToken);
         _order.AwaitRemovalAgain(_removedLines, nowUtc);
         return true;
+    }
+
+    /// <summary>
+    /// Writes a carried-out order of nondisclosure again that the backup does not have (PR 6b, <see cref="CourtOrder.WriteAgain"/>), with the copies that
+    /// left (D30), so that its marks can be lifted. It keeps its number unless another order was given that one since. The caller saves.
+    /// </summary>
+    /// <param name="counts">Which lines' records carry the mark.</param>
+    /// <returns>Whether it kept its number.</returns>
+    public static async Task<bool> WriteAgainAsync(
+        IApplicationDbContext db, RecordAccess access, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CourtOrderKind kind,
+        IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts, DateTime carriedOutAtUtc, TimeZoneInfo zone,
+        CancellationToken cancellationToken)
+    {
+        var numbers = db.CourtOrders.AsNoTracking().Where(o => o.AgencyId == of.AgencyId && o.Year == was.Year);
+        var isTaken = await numbers.AnyAsync(o => o.Number == was.Number, cancellationToken);
+        var last = await numbers.MaxAsync(o => (long?)o.Number, cancellationToken) ?? 0;
+        var counter = await db.AgencySequenceCounters.FirstOrDefaultAsync(c => c.JurisdictionId == of.JurisdictionId && c.AgencyId == of.AgencyId
+            && c.CounterKey == CourtOrders.SequenceKey && c.Year == was.Year, cancellationToken);
+        if (counter is null)
+            db.AgencySequenceCounters.Add(counter = new AgencySequenceCounter(of.JurisdictionId, of.AgencyId, CourtOrders.SequenceKey, was.Year));
+        // The backup's counter is as old as its orders: the next one logged must not be given this number.
+        counter.EnsureAtLeast(isTaken ? last : was.Number);
+
+        var order = CourtOrder.WriteAgain(
+            of.Id, of.JurisdictionId, of.AgencyId, was.Year, isTaken ? counter.Increment() : was.Number, kind, lines, carriedOutAtUtc);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+        db.CourtOrders.Add(order);
+        return !isTaken;
+    }
+
+    /// <summary>
+    /// Writes on an order of nondisclosure that the backup has from before it was carried out what the journal says was carried out
+    /// (<see cref="CourtOrder.MarkAgain"/>), with the copies that left (D30). The caller saves.
+    /// </summary>
+    public static async Task MarkAgainAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts,
+        DateTime carriedOutAtUtc, TimeZoneInfo zone, CancellationToken cancellationToken)
+    {
+        order.MarkAgain(lines, carriedOutAtUtc);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+    }
+
+    private static async Task AddOutcomeAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderStoreCount> counts, TimeZoneInfo zone, CancellationToken cancellationToken)
+    {
+        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken)));
+        db.CourtOrderStoreCounts.AddRange(counts);
     }
 
     private async Task StoreCopiesAsync(IApplicationDbContext db, CancellationToken cancellationToken)

@@ -171,11 +171,4 @@ public abstract class CourtOrderRestoreHarness : CourtOrderSharedReportHarness
         await using var accounts = CreateAccountsDb();
         return await accounts.AuditAlerts.AsNoTracking().Where(a => a.Kind == AuditAlertKinds.RestoredRecords).ToListAsync();
     }
-
-    protected async Task<RecordRestrictions> MarksOfAsync(Guid recordId)
-    {
-        await using var db = CreateDb();
-        return (await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r => r.RecordId == recordId))?.Flags
-            ?? RecordRestrictions.None;
-    }
 }

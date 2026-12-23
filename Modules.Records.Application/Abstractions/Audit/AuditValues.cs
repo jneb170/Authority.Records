@@ -110,6 +110,12 @@ public static class IntegrityActions
     public const string RestoredRecordsShown = "RestoredRecordsShown";
 
     /// <summary>
+    /// A restored backup had a carried-out order of nondisclosure, or its lift, as it was before (roadmap 1.20 PR 6b, D29): the system put the marks on
+    /// its records again, or took them off, and wrote on the order what was missing. The row names the order and counts, and says what is left to a person.
+    /// </summary>
+    public const string RestoredMarksSet = "RestoredMarksSet";
+
+    /// <summary>
     /// The audit trail said again, as after a restore of it, or still, what a court order had removed, and the system emptied those entries
     /// (roadmap 1.20 PR 9, D27, D29). The row names the order and counts.
     /// </summary>

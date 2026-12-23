@@ -340,6 +340,36 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
+    /// An order of nondisclosure (PR 6b) puts its marks on, a restored backup from before it gets them and the order's end again, and the
+    /// lift takes them off, also after a restore.
+    /// </summary>
+    [PostgresFact]
+    public async Task Records_are_marked_and_lifted_and_both_again_after_a_restore_on_postgres()
+    {
+        var r = await ArrestAsync();
+        BackUp();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(orderId);
+        Assert.Equal(RecordRestrictions.Nondisclosed, await MarksOfAsync(r.ArrestId));
+
+        // The backup is from before the order was logged.
+        await RestoreAsync();
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+        Assert.Equal((RecordRestrictions.Nondisclosed, RecordRestrictions.Nondisclosed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+
+        BackUp();
+        await LiftAsync(orderId);
+        Assert.Equal((RecordRestrictions.None, RecordRestrictions.None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        await RestoreAsync();
+        Assert.Equal(new CourtOrderRestoreReport(3, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+        Assert.Equal((RecordRestrictions.None, RecordRestrictions.None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        Assert.NotNull((await GetAsync(orderId)).Lift!.LiftedAtUtc);
+        Assert.Equal(0, (await CheckAsync()).MarksSet);
+    }
+
+    /// <summary>
     /// A person is taken out of a report that stays (PR 5b), with a filing, a copy that was given out and a blotter, and out of the same again
     /// once a restored backup has put them back.
     /// </summary>

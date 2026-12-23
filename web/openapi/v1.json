@@ -9018,6 +9018,16 @@
           "kindLabel": {
             "type": "string"
           },
+          "lift": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderLiftDto"
+              }
+            ]
+          },
           "logged": {
             "$ref": "#/components/schemas/CourtOrderStepDto"
           },
@@ -9199,6 +9209,7 @@
           "undecidedCandidates",
           "scopeVersion",
           "canBeConfirmedByCaller",
+          "lift",
           "version"
         ],
         "type": "object"
@@ -9245,6 +9256,54 @@
           "dateRule",
           "dateIsStatutory",
           "returnOnlyHelp"
+        ],
+        "type": "object"
+      },
+      "CourtOrderLiftDto": {
+        "properties": {
+          "asked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canBeConfirmedByCaller": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "liftedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "authority",
+          "asked",
+          "liftedAtUtc",
+          "confirmed",
+          "canBeConfirmedByCaller"
         ],
         "type": "object"
       },

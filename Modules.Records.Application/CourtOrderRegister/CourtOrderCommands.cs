@@ -274,6 +274,9 @@ internal static class CourtOrderRules
 {
     public const string NotFound = "Court order record not found.";
 
+    /// <summary>The refusal of what a visitor of the shared demo may not do to its records.</summary>
+    public const string DemoCode = "court-order.demo";
+
     public static Guid RequireAgency(ITenantProvider tenant)
     {
         var agencyId = tenant.GetAgencyId();
@@ -672,6 +675,40 @@ internal static class CourtOrderRules
             throw new InvalidOperationException("Record not found.");
     }
 
+    /// <summary>
+    /// A case has no mark of its own: it carries its report's. So an order that restricts one restricts nothing while that report is not on it, and
+    /// the line is refused before anybody takes it for done (the owner's default, 1.20 PR 6b).
+    /// </summary>
+    public static async Task RequireReportOfCaseAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, string recordType, Guid recordId, string disposition, CancellationToken cancellationToken)
+    {
+        if (disposition == CourtOrders.Restrict && recordType == CourtOrders.CaseRecord && await IsAnyWithoutReportAsync(db, access, order, [recordId], cancellationToken))
+            throw new DomainException(CourtOrders.CaseAloneCode,
+                "A case takes this restriction from its report, which is not on this order. Put the report on the order first.");
+    }
+
+    /// <summary>
+    /// The same of every line, for a scope that lost the report since. It is said to whoever declares the scope complete, who may not be able to open
+    /// what it is about, so it names no kind of record (D25).
+    /// </summary>
+    public static async Task RequireReportsOfCasesAsync(IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var cases = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Restrict && l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        if (await IsAnyWithoutReportAsync(db, access, order, cases, cancellationToken))
+            throw new DomainException(CourtOrders.CaseAloneCode,
+                "Something on this order takes its restriction from a record that is not on it. Open the scope again, and put that record on the order as well.");
+    }
+
+    /// <summary>Whether one of the cases is of a report the order does not name. One that is gone is of none.</summary>
+    private static async Task<bool> IsAnyWithoutReportAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<Guid> caseIds, CancellationToken cancellationToken)
+    {
+        if (caseIds.Count == 0)
+            return false;
+        var reports = order.ScopeLines.Where(l => l.RecordType == CourtOrders.IncidentRecord).Select(l => l.RecordId).ToList();
+        return await db.Cases.AsNoTracking().ReadToDecide(access).AnyAsync(c => caseIds.Contains(c.Id) && !reports.Contains(c.IncidentId), cancellationToken);
+    }
+
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>
     public static async Task RequirePersonAsync(
         IApplicationDbContext db, RecordAccess access, Guid? personNameId, CancellationToken cancellationToken)
@@ -1058,6 +1095,7 @@ public sealed class AddCourtOrderScopeLineHandler(
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
         await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
         order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
+        await CourtOrderRules.RequireReportOfCaseAsync(db, access, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
@@ -1089,6 +1127,7 @@ public sealed class ChangeCourtOrderScopeLineHandler(
         {
             await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
             order.EnsureDispositionAllowed(line.RecordType, request.Disposition);
+            await CourtOrderRules.RequireReportOfCaseAsync(db, access, order, line.RecordType, line.RecordId, request.Disposition, cancellationToken);
         }
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         string? instructionNeeded = null;
@@ -1192,6 +1231,7 @@ public sealed class DeclareCourtOrderScopeCompleteHandler(
         {
             await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
             await CourtOrderIdentities.RequireDecidedAsync(db, db.Access, order, cancellationToken);
+            await CourtOrderRules.RequireReportsOfCasesAsync(db, db.Access, order, cancellationToken);
         }
         order.DeclareScopeComplete(tenant.GetUserId(), DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
@@ -1234,6 +1274,7 @@ public sealed class ConfirmCourtOrderScopeHandler(
         {
             await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
             await CourtOrderIdentities.RequireDecidedAsync(db, db.Access, order, cancellationToken);
+            await CourtOrderRules.RequireReportsOfCasesAsync(db, db.Access, order, cancellationToken);
         }
         order.Confirm(request.ScopeVersion, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
