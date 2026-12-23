@@ -53,6 +53,7 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
@@ -684,10 +685,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var openReport = await ApiRecords.CreateIncidentAsync(client);
         await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, openReport, person, role.Id));
         var arrest = await ApiRecords.CreateArrestAsync(client, person);
-        // Somebody only an alias from the arrest makes like them.
-        var like = await CreateNameAsync(client, "Sealalias");
+        // Somebody only an alias and a date of birth from the arrest make like them.
+        var like = await CreateNameAsync(client, "Sealalias", dateOfBirth: "1988-03-04");
         var alias = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == like).Select(n => n.LastOrBusinessName).SingleAsync());
         await SendAsync(OfficerEmail, new SaveNameAliasCommand(person, null, null, alias, "Quinn", null, InvolvementOwnerTypes.Arrest, arrest));
+        await SendAsync(OfficerEmail, new SaveNameAdditionalDateOfBirthCommand(person, null, new DateTime(1988, 3, 4), InvolvementOwnerTypes.Arrest, arrest));
         var number = await ReadAsync(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest).Select(a => a.RecordNumber).SingleAsync());
         var personNumber = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync());
         var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
@@ -1931,9 +1933,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     private Task<double> LegacyShiftMinutesAsync(Guid agencyId) => InApiScopeAsync(DemoEmail, services =>
         Task.FromResult(-services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId).GetUtcOffset(DateTime.UtcNow).TotalMinutes));
 
-    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix)
+    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix, string? dateOfBirth = null)
     {
-        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn" });
+        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn", dateOfBirth });
         var body = await ReadOkAsync(created, "name", HttpStatusCode.Created);
         return body.GetProperty("name").GetProperty("id").GetGuid();
     }

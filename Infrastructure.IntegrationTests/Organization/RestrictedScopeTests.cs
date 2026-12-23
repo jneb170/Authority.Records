@@ -958,6 +958,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         // record of the agency, even once the agency organises access by unit.
         var layout = await LayoutAsync();
         var (_, nameNumber) = await JuvenileSuspectOnAsync(layout.ByA3);
+        var (_, childNumber) = await JuvenileSuspectOnAsync(await IncidentByAsync(OfficerA2));
         await SensitiveAsync(layout.ByA2, layout.ByA3, layout.Unowned);
         await UnitsOnAsync();
         // The Supervisor as an agency stored it before PR 5: its own list, bare names, one permission taken away.
@@ -970,7 +971,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await AssignAsync(supervisor, layout.North, Today.AddDays(-30));
         await AssignAsync(records, layout.North, Today.AddDays(-30));
 
-        async Task<(int Incidents, bool Name)> SeenAsync(Guid user, string role)
+        async Task<(int Incidents, bool Name, bool Child)> SeenAsync(Guid user, string role)
         {
             ActAs(user, AgencyA, role);
             var ids = new[] { layout.ByA2, layout.ByA3, layout.Unowned };
@@ -981,16 +982,18 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             var listed = (await Send(new GetIncidentsPageQuery(PageSize: 100))).Page.Items.Count(i => ids.Contains(i.Id));
             Assert.Equal(seen, listed);
             var name = await Send(new GetNameByRecordNumberQuery(nameNumber)) is not null;
+            var child = await Send(new GetNameByRecordNumberQuery(childNumber)) is not null;
             AsAdminA();
-            return (seen, name);
+            return (seen, name, child);
         }
 
-        // Supervisor: restricted.juvenile and restricted.sensitive agency-wide, as before: every record and the juvenile's name.
-        Assert.Equal((3, true), await SeenAsync(supervisor, RoleNames.Supervisor));
-        // Records: restricted.juvenile only: the juvenile record (also Sensitive) stays hidden, its name seen, as before.
-        Assert.Equal((0, true), await SeenAsync(records, RoleNames.Records));
+        // Supervisor: restricted.juvenile and restricted.sensitive agency-wide, as before: every record and the juveniles' names.
+        Assert.Equal((3, true, true), await SeenAsync(supervisor, RoleNames.Supervisor));
+        // Records: restricted.juvenile only: the name on a juvenile record is seen, as before. The one whose record is Sensitive too is
+        // hidden with it, since 3.3 (D18) widened D15 to every mark.
+        Assert.Equal((0, false, true), await SeenAsync(records, RoleNames.Records));
         // Officer: no restricted permission: neither, as before.
-        Assert.Equal((0, false), await SeenAsync(OfficerA, RoleNames.Officer));
+        Assert.Equal((0, false, false), await SeenAsync(OfficerA, RoleNames.Officer));
 
         ActAs(supervisor, AgencyA, RoleNames.Supervisor);
         Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(Permissions.RestrictedJuvenile));
