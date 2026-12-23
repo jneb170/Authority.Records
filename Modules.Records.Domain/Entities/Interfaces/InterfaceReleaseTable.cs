@@ -43,7 +43,10 @@ public enum InterfaceReleaseAnswer
 /// <summary>How well a cell is supported. Only a <see cref="Proposed"/> one is not used as written: it withholds.</summary>
 public enum InterfaceReleaseBasis
 {
-    /// <summary>A reading nobody has checked against the statute's own text. Decides withhold, whatever the cell says.</summary>
+    /// <summary>
+    /// A reading nobody has checked against the statute's own text, or one that the text, once read, does not settle (the cell's
+    /// reading says which). Decides withhold, whatever the cell says.
+    /// </summary>
     Proposed = 0,
 
     /// <summary>Read against the statute's own text, on the date the cell's reading gives.</summary>
@@ -69,11 +72,16 @@ public enum InterfaceReleaseCondition
 
     /// <summary>
     /// The juvenile justice information system's own connector, for conduct above fine-only, once a referral to juvenile court is
-    /// recorded. The product holds no such referral, so nothing meets it.
+    /// recorded that was made on or before the 10th day after the child was taken into custody, and not while the child is in a first
+    /// offender program (or its 90 days) or on informal disposition (Texas: Family Code 58.001(c), 58.104(a)). The product holds
+    /// no such referral, so nothing meets it.
     /// </summary>
     JuvenileReferralRecorded,
 
-    /// <summary>The message carries the order's mark, so that whoever receives the record knows of the order (its connector declares it).</summary>
+    /// <summary>
+    /// The message carries the order's mark, so that whoever receives the record knows of the order: its type has a field for it and
+    /// its connector passes it on.
+    /// </summary>
     CarriesOrderMark,
 
     /// <summary>The message type may go before the report is approved (D26).</summary>
@@ -95,7 +103,7 @@ public sealed record InterfaceReleaseCell(
 /// agency may only hold back more. A state without one releases nothing restricted (D20).
 /// </summary>
 /// <remarks>
-/// It fails closed: a cell that is missing, or that nobody has read against the statute's own text
+/// It fails closed: a cell that is missing, or that the statute's own text has not been read to support
 /// (<see cref="InterfaceReleaseBasis.Proposed"/>), withholds. A change to a cell raises <see cref="Version"/>, and what left keeps the
 /// version that decided it. Before a real agency relies on it, the state's counsel signs it and the agency's own attorney confirms it
 /// (<c>Documents/rulings/1G.0.md</c>).

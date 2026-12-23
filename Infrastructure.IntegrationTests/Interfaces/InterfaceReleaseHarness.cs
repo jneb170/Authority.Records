@@ -24,7 +24,7 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 /// </summary>
 public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
 {
-    protected const string JailKey = "jail-of-a-test", ApartKey = "own-jail-apart", CountyJail = "Example County Jail";
+    protected const string JailKey = "jail-of-a-test", ApartKey = "own-system-apart", CountyJail = "Example County Jail";
 
     /// <summary>What the arrested person, the reports and the charges hold that no list, count or ledger row may.</summary>
     protected const string Last = "Quillfeather", License = "41235678", Born = "1990-04-12", Narrated = "Thistledown Lane";
@@ -39,7 +39,7 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         }));
         services.AddSingleton<IInterfaceConnector>(new Declares(LoopbackConnector.Declared with
         {
-            Key = ApartKey, Name = "The agency's own jail", KeepsChildrensRecordsApart = true,
+            Key = ApartKey, Name = "A system that keeps children's records apart", KeepsChildrensRecordsApart = true,
         }));
     }
 

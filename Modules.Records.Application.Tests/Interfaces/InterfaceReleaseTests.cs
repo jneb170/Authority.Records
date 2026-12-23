@@ -161,19 +161,59 @@ public sealed class InterfaceReleaseTests
         var own = new InterfaceDestination(InterfaceDestinationKind.OwnSystem, KeepsChildrensRecordsApart: false, CarriesOrderMark: false);
         var child = Plain with { AboutAChild = true };
 
-        // Kept apart, it goes only as far as the cell has been read against the statute.
-        var cell = Texas.Cell(InterfaceReleaseSubject.Child, InterfaceDestinationKind.OwnSystem)!;
         Assert.Equal([InterfaceWithheldReason.AboutAChild], Decide(child, own).Withheld);
-        Assert.Equal(cell.Decides == InterfaceReleaseAnswer.Send, Decide(child, own with { KeepsChildrensRecordsApart = true }).Sends);
-
-        var order = Plain with { UnderNondisclosure = true };
-        var marked = Texas.Cell(InterfaceReleaseSubject.Nondisclosure, InterfaceDestinationKind.Jail)!;
-        Assert.Equal([InterfaceWithheldReason.UnderNondisclosure], Decide(order).Withheld);
-        Assert.Equal(marked.Decides == InterfaceReleaseAnswer.Send, Decide(order, Jail with { CarriesOrderMark = true }).Sends);
+        Assert.True(Decide(child, own with { KeepsChildrensRecordsApart = true }).Sends);
+        // It tells a child by the date of birth: with that left out, or not known, it could not keep the record apart.
+        Assert.Equal([InterfaceWithheldReason.AboutAChild],
+            InterfaceRelease.Decide(Texas, own with { KeepsChildrensRecordsApart = true }, Everything, Booking, child,
+                new HashSet<string> { ArrestForBookingMessage.DateOfBirth }).Withheld);
+        Assert.Equal([InterfaceWithheldReason.AgeNotKnown],
+            Decide(Plain with { AgeKnown = false }, own with { KeepsChildrensRecordsApart = true }).Withheld);
+        // Kept apart or not, a child's record goes to no jail.
+        Assert.Equal([InterfaceWithheldReason.AboutAChild], Decide(child, Jail with { KeepsChildrensRecordsApart = true }).Withheld);
 
         // Nothing in the product says yet that a prosecutor takes juvenile referrals, or that a referral was made.
         Assert.False(Decide(child, new InterfaceDestination(InterfaceDestinationKind.Prosecutor, true, true)).Sends);
         Assert.False(Decide(child, new InterfaceDestination(InterfaceDestinationKind.StateRepository, true, true)).Sends);
+    }
+
+    /// <summary>
+    /// The booking message has no field that tells of an order, so no connector's word sends it to another party: the mark has to be in
+    /// what is sent.
+    /// </summary>
+    [Fact]
+    public void A_record_under_an_order_of_nondisclosure_goes_to_another_party_only_with_the_orders_mark_in_the_message()
+    {
+        const string mark = "order-of-nondisclosure";
+        var marked = Booking with
+        {
+            Key = "with-order-mark", OrderMarkField = mark,
+            Fields = [.. Booking.Fields, new InterfaceMessageField(mark, "Under an order of nondisclosure", InterfaceFieldKind.Text)],
+        };
+        var maximum = Everything with { Fields = [.. Everything.Fields, mark] };
+        var order = Plain with { UnderNondisclosure = true };
+        InterfaceRelease To(InterfaceDestination to, InterfaceMessageType type, InterfaceMaximum most, params string[] heldBack) =>
+            InterfaceRelease.Decide(Texas, to, most, type, order, heldBack.ToHashSet(StringComparer.Ordinal));
+
+        foreach (var kind in new[] { InterfaceDestinationKind.Jail, InterfaceDestinationKind.Prosecutor, InterfaceDestinationKind.StateRepository })
+        {
+            var passesItOn = new InterfaceDestination(kind, KeepsChildrensRecordsApart: false, CarriesOrderMark: true);
+
+            Assert.Null(Booking.OrderMarkField);
+            Assert.Equal([InterfaceWithheldReason.UnderNondisclosure], To(passesItOn, Booking, maximum).Withheld);
+            Assert.True(To(passesItOn, marked, maximum).Sends);
+            Assert.Contains(mark, To(passesItOn, marked, maximum).Fields);
+            // The connector does not pass it on, cannot carry it, or the agency holds it back.
+            Assert.False(To(passesItOn with { CarriesOrderMark = false }, marked, maximum).Sends);
+            Assert.False(To(passesItOn, marked, Everything).Sends);
+            Assert.False(To(passesItOn, marked, maximum, mark).Sends);
+        }
+
+        // The agency's own system is no other party.
+        Assert.True(To(new InterfaceDestination(InterfaceDestinationKind.OwnSystem, false, false), Booking, maximum).Sends);
+        Assert.Contains((marked with { OrderMarkField = "no-such-field" }).FieldProblems(), p => p.Contains("order of nondisclosure", StringComparison.Ordinal));
+        Assert.Empty(marked.FieldProblems());
+        Assert.Contains((Booking with { BirthDateField = "no-such-field" }).FieldProblems(), p => p.Contains("date of birth", StringComparison.Ordinal));
     }
 
     [Fact]

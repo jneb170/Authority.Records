@@ -19,36 +19,36 @@ public sealed class InterfaceReleaseTableTests
     /// <summary>Every cell: what it says, on what basis, and what must be true for it to say more than withhold.</summary>
     public static TheoryData<InterfaceReleaseSubject, InterfaceDestinationKind, InterfaceReleaseAnswer, InterfaceReleaseBasis, InterfaceReleaseCondition> Cells => new()
     {
-        { Child, OwnSystem, Send, Proposed, KeepsChildrensRecordsApart },
-        { Child, Jail, Withhold, Proposed, None },
+        { Child, OwnSystem, Send, Checked, KeepsChildrensRecordsApart },
+        { Child, Jail, Withhold, Checked, None },
         { Child, Prosecutor, Send, Proposed, TakesJuvenileReferrals },
         { Child, StateCrimeReporting, Send, Product, None },
-        { Child, StateRepository, Send, Proposed, JuvenileReferralRecorded },
-        { AdultBesideAChild, OwnSystem, SendChanged, Proposed, None },
-        { AdultBesideAChild, Jail, SendChanged, Proposed, None },
-        { AdultBesideAChild, Prosecutor, SendChanged, Proposed, None },
+        { Child, StateRepository, Send, Checked, JuvenileReferralRecorded },
+        { AdultBesideAChild, OwnSystem, SendChanged, Checked, None },
+        { AdultBesideAChild, Jail, SendChanged, Checked, None },
+        { AdultBesideAChild, Prosecutor, SendChanged, Checked, None },
         { AdultBesideAChild, StateCrimeReporting, Send, Product, None },
-        { AdultBesideAChild, StateRepository, SendChanged, Proposed, None },
-        { Sealed, OwnSystem, Withhold, Proposed, None },
-        { Sealed, Jail, Withhold, Proposed, None },
-        { Sealed, Prosecutor, Withhold, Proposed, None },
+        { AdultBesideAChild, StateRepository, SendChanged, Checked, None },
+        { Sealed, OwnSystem, Withhold, Checked, None },
+        { Sealed, Jail, Withhold, Checked, None },
+        { Sealed, Prosecutor, Withhold, Checked, None },
         { Sealed, StateCrimeReporting, Withhold, Product, None },
-        { Sealed, StateRepository, Withhold, Proposed, None },
-        { Nondisclosure, OwnSystem, Send, Proposed, None },
-        { Nondisclosure, Jail, Send, Proposed, CarriesOrderMark },
-        { Nondisclosure, Prosecutor, Send, Proposed, CarriesOrderMark },
+        { Sealed, StateRepository, Withhold, Checked, None },
+        { Nondisclosure, OwnSystem, Send, Checked, None },
+        { Nondisclosure, Jail, Send, Checked, CarriesOrderMark },
+        { Nondisclosure, Prosecutor, Send, Checked, CarriesOrderMark },
         { Nondisclosure, StateCrimeReporting, Send, Product, None },
-        { Nondisclosure, StateRepository, Send, Proposed, CarriesOrderMark },
-        { ProtectedVictim, OwnSystem, SendChanged, Proposed, None },
-        { ProtectedVictim, Jail, Withhold, Proposed, None },
+        { Nondisclosure, StateRepository, Send, Checked, CarriesOrderMark },
+        { ProtectedVictim, OwnSystem, SendChanged, Checked, None },
+        { ProtectedVictim, Jail, Withhold, Checked, None },
         { ProtectedVictim, Prosecutor, Send, Owner, None },
         { ProtectedVictim, StateCrimeReporting, Send, Product, None },
-        { ProtectedVictim, StateRepository, Withhold, Proposed, None },
+        { ProtectedVictim, StateRepository, Withhold, Checked, None },
         { ChildVictim, OwnSystem, Send, Proposed, None },
-        { ChildVictim, Jail, Withhold, Proposed, None },
-        { ChildVictim, Prosecutor, Send, Proposed, None },
+        { ChildVictim, Jail, Withhold, Checked, None },
+        { ChildVictim, Prosecutor, Send, Checked, None },
         { ChildVictim, StateCrimeReporting, Send, Product, None },
-        { ChildVictim, StateRepository, Withhold, Proposed, None },
+        { ChildVictim, StateRepository, Withhold, Checked, None },
         { NotApproved, OwnSystem, Send, Product, MessageTypeGoesBeforeApproval },
         { NotApproved, Jail, Send, Product, MessageTypeGoesBeforeApproval },
         { NotApproved, Prosecutor, Withhold, Product, None },
@@ -83,10 +83,20 @@ public sealed class InterfaceReleaseTableTests
     [Fact]
     public void A_cell_read_against_the_statute_says_which_and_on_what_day()
     {
-        foreach (var subject in Enum.GetValues<InterfaceReleaseSubject>())
-            foreach (var kind in InterfaceReleaseTable.Columns)
-                if (Texas.Cell(subject, kind) is { Basis: Checked } cell)
-                    Assert.Matches(@"(Family Code|Government Code|Code of Criminal Procedure) .*\d.*, read \d{4}-\d{2}-\d{2}", cell.Reading);
+        var cells = Enum.GetValues<InterfaceReleaseSubject>()
+            .SelectMany(subject => InterfaceReleaseTable.Columns.Select(kind => Texas.Cell(subject, kind)!)).ToList();
+
+        var read = cells.Where(c => c.Basis == Checked).ToList();
+        Assert.Equal(21, read.Count);
+        Assert.All(read, c => Assert.Matches(@"^(Family Code|Government Code|Code of Criminal Procedure) .*\d.*, read \d{4}-\d{2}-\d{2}\.$", c.Reading));
+        // Read too, but the text does not settle them: they say what is open, claim no reading, and withhold.
+        var open = cells.Where(c => c.Basis == Proposed).ToList();
+        Assert.Equal(2, open.Count);
+        Assert.All(open, c =>
+        {
+            Assert.StartsWith("Not settled by the text. ", c.Reading, StringComparison.Ordinal);
+            Assert.Equal(Withhold, c.Decides);
+        });
     }
 
     [Fact]

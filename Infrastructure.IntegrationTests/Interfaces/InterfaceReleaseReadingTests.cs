@@ -270,6 +270,22 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
             (await PrepareAsync(connection, await ArrestAsync("AR-26-0034", new DateTime(2011, 6, 1), last: "Child")))!.Release.Withheld);
     }
 
+    /// <summary>
+    /// Family Code 58.008(b)(2): a system of the agency's own may hold a child's record under controls of their own. It is sent the
+    /// date of birth it tells the child by, and nothing about a person whose age nobody knows.
+    /// </summary>
+    [Fact]
+    public async Task A_system_that_keeps_childrens_records_apart_is_sent_a_childs_arrest_with_the_date_of_birth()
+    {
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: ApartKey);
+
+        var sent = (await PrepareAsync(connection, await ArrestAsync("AR-26-0041", new DateTime(2011, 6, 1), last: "Child")))!;
+        Assert.True(sent.Release.Sends);
+        Assert.Contains("\"date-of-birth\":\"2011-06-01\"", Encoding.UTF8.GetString(sent.Message!.Content.Span));
+        Assert.Equal([InterfaceWithheldReason.AgeNotKnown],
+            (await PrepareAsync(connection, await ArrestAsync("AR-26-0042", bornKnown: false, last: "Unknown")))!.Release.Withheld);
+    }
+
     [Fact]
     public async Task A_message_type_the_connector_does_not_send_is_refused()
     {

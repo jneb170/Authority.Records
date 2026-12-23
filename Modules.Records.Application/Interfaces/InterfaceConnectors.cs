@@ -99,13 +99,15 @@ public sealed record InterfaceConnectorDescriptor
 
     /// <summary>
     /// For <see cref="InterfaceDestinationKind.OwnSystem"/>: the system keeps children's records apart, under controls separate from
-    /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)). Without it, it is sent no child's record.
+    /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)(2)). Without it, or without the date of birth it tells a child by
+    /// (<see cref="InterfaceMessageType.BirthDateField"/>), it is sent no child's record.
     /// </summary>
     public bool KeepsChildrensRecordsApart { get; init; }
 
     /// <summary>
-    /// Its messages carry the mark of an order of nondisclosure (PR 12a), so whoever receives the record knows that it is closed to
-    /// the public. Without it, another party is sent no record under such an order.
+    /// It passes on the mark of an order of nondisclosure (PR 12a), so whoever receives the record knows that it is closed to the
+    /// public. Without it, or with a message type that has no field for the mark
+    /// (<see cref="InterfaceMessageType.OrderMarkField"/>), another party is sent no record under such an order.
     /// </summary>
     public bool CarriesOrderMark { get; init; }
 
@@ -241,6 +243,20 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// </summary>
     public bool CarriesVictims { get; init; }
 
+    /// <summary>
+    /// For a type we send: the field that says the record is under an order of nondisclosure (PR 12a). Null for a type with none:
+    /// whoever received it could not know of the order, so where the release table asks for the order's mark it does not go,
+    /// whatever the connector declares.
+    /// </summary>
+    public string? OrderMarkField { get; init; }
+
+    /// <summary>
+    /// For a type we send: the field with the date of birth of the person it is about, which is how whoever receives it tells a child's
+    /// record (PR 12a). Without it in the message, a system that keeps children's records apart would file a child's with the adults',
+    /// so it is sent none.
+    /// </summary>
+    public string? BirthDateField { get; init; }
+
     /// <summary>For a type we send: it may go before the report is approved, where the destination may have it then (D26).</summary>
     public bool GoesBeforeApproval { get; init; }
 
@@ -287,6 +303,10 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
         }
         if (Fields.Where(f => f is not null).GroupBy(f => f.Key).Any(g => g.Count() > 1))
             problems.Add($"{Key} declares a field twice");
+        if (OrderMarkField is not null && Field(OrderMarkField) is null)
+            problems.Add($"{Key} marks an order of nondisclosure in a field it does not have");
+        if (BirthDateField is not null && Field(BirthDateField) is null)
+            problems.Add($"{Key} gives the date of birth in a field it does not have");
         return problems;
     }
 }

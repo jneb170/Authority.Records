@@ -39,6 +39,7 @@ public static class ArrestForBookingMessage
         RecordKind = RestrictableRecordTypes.Arrest,
         CarriesVictims = false,
         GoesBeforeApproval = true,
+        BirthDateField = DateOfBirth,
         Fields =
         [
             new(Agency, "Arresting agency", InterfaceFieldKind.Text, Required: true, MaxLength: 200),

@@ -120,6 +120,7 @@ public sealed class InterfaceRelease
 
         var withheld = new SortedSet<InterfaceWithheldReason>();
         var changes = new List<InterfaceReleaseSubject>();
+        var fields = messageType.Fields.Where(f => maximum.Fields.Contains(f.Key) && heldBackFields?.Contains(f.Key) != true).ToList();
 
         // Ours, for every destination and in every state (D19, D22, D23): no table's cell opens these.
         if (facts.Deleted)
@@ -137,7 +138,10 @@ public sealed class InterfaceRelease
             Ask(InterfaceReleaseSubject.Sealed, InterfaceWithheldReason.SealedByOrder);
         if (facts.AboutAChild)
             Ask(InterfaceReleaseSubject.Child, InterfaceWithheldReason.AboutAChild);
-        else if (!facts.AgeKnown && Answer(InterfaceReleaseSubject.Child) == InterfaceReleaseAnswer.Withhold)
+        // Nobody can say that the person is not a child, the system that receives it no more than we: it goes only where a child's
+        // record goes with nothing asked.
+        else if (!facts.AgeKnown
+                 && table?.Cell(InterfaceReleaseSubject.Child, destination.Kind) is not { Decides: InterfaceReleaseAnswer.Send, Condition: InterfaceReleaseCondition.None })
             withheld.Add(InterfaceWithheldReason.AgeNotKnown);
         if (facts.NamesAnotherChild)
             Ask(InterfaceReleaseSubject.AdultBesideAChild, InterfaceWithheldReason.NamesAnotherChild);
@@ -150,7 +154,6 @@ public sealed class InterfaceRelease
         if (!facts.Approved)
             Ask(InterfaceReleaseSubject.NotApproved, InterfaceWithheldReason.NotApproved);
 
-        var fields = messageType.Fields.Where(f => maximum.Fields.Contains(f.Key) && heldBackFields?.Contains(f.Key) != true).ToList();
         if (messageType.Fields.Any(f => f.Required && !fields.Contains(f)))
             withheld.Add(InterfaceWithheldReason.NotCarried);
 
@@ -186,12 +189,17 @@ public sealed class InterfaceRelease
         bool Meets(InterfaceReleaseCondition condition) => condition switch
         {
             InterfaceReleaseCondition.None => true,
-            InterfaceReleaseCondition.KeepsChildrensRecordsApart => destination.KeepsChildrensRecordsApart,
-            InterfaceReleaseCondition.CarriesOrderMark => destination.CarriesOrderMark,
+            // It keeps a child's record apart only if the message lets it tell one.
+            InterfaceReleaseCondition.KeepsChildrensRecordsApart => destination.KeepsChildrensRecordsApart && Goes(messageType.BirthDateField),
+            // The connector passes a mark on only if the message has one.
+            InterfaceReleaseCondition.CarriesOrderMark => destination.CarriesOrderMark && Goes(messageType.OrderMarkField),
             InterfaceReleaseCondition.MessageTypeGoesBeforeApproval => messageType.GoesBeforeApproval,
             // TakesJuvenileReferrals and JuvenileReferralRecorded: nothing in the product records either yet.
             _ => false,
         };
+
+        // The type has a field for it, and the connector's maximum and the agency let it through.
+        bool Goes(string? field) => field is not null && fields.Any(f => f.Key == field);
     }
 
     private static bool Known(InterfaceDestinationKind kind) =>
