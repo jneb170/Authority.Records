@@ -129,6 +129,10 @@ public sealed class DefaultRoleSetTests
     }
 
     [Fact]
+    public void Only_the_records_unit_sees_nondisclosed_records_by_the_permission()
+        => Assert.Equal([RoleNames.Records, RoleNames.RecordsSupervisor], RolePermissions.RolesWith(Permissions.RestrictedNondisclosure).Order(StringComparer.Ordinal));
+
+    [Fact]
     public void The_spec_table_roles_hold_what_it_gives_them()
     {
         // The audit log, evidence audits (roadmap 1.11, D19 and D23), and the interfaces' connections and what left the agency

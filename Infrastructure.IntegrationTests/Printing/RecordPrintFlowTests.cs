@@ -4,6 +4,8 @@ using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -137,6 +139,51 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Contains(report.Sections.Single(s => s.Code == PrintSections.Photo).Blocks, b => b is ReportNote { Text: "No photo." });
         await using var check = CreateDb();
         Assert.Equal(RecordOutputs.ArrestReport, (await check.RecordOutputs.IgnoreQueryFilters().SingleAsync()).OutputType);
+    }
+
+    private const string NotForThePublic = "Not for release to the public.";
+
+    /// <summary>
+    /// 3.3 D15: a print of a record under an order of nondisclosure is for use inside the agency, and says so with the law the order
+    /// rests on, whether the record printed is the one under the order or one it shows. A reader the agency keeps such records from is
+    /// told nothing by the print of a record they may see.
+    /// </summary>
+    [Fact]
+    public async Task A_print_of_a_record_under_an_order_of_nondisclosure_says_it_is_not_for_the_public()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTND");
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("Printorder", "Kay", new DateTime(1980, 6, 1)),
+            new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTND", incidentId);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrest.Id, UserA));
+            await db.SaveChangesAsync();
+        }
+        async Task<(string Incident, string Case, string Arrest)> MarkingsAsync() => (
+            (await Send(new PrintIncidentReportCommand(incidentId))).Header.Marking,
+            (await Send(new PrintCaseReportCommand(caseId))).Header.Marking,
+            (await Send(new PrintArrestReportCommand(arrest.Id))).Header.Marking);
+
+        var before = await MarkingsAsync();
+        Assert.DoesNotContain("order", before.Incident + before.Case + before.Arrest, StringComparison.OrdinalIgnoreCase);
+
+        // The arrest alone: its report and the case show it, so all three say so.
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrest.Id);
+        var law = CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!.Authority;
+        var line = $"Under a court order restricting disclosure ({law}). {NotForThePublic}";
+        var after = await MarkingsAsync();
+        Assert.All(new[] { after.Incident, after.Case, after.Arrest }, m => Assert.EndsWith(line, m));
+        Assert.All(new[] { after.Incident, after.Case, after.Arrest }, m => Assert.StartsWith(ConfigurationKeys.PrintInternalCopyLine, m));
+
+        // Kept to the permission: the arrest is not on the report's print for a reader without it, and the print does not say why.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CaseRead));
+        var kept = await Send(new PrintIncidentReportCommand(incidentId));
+        Assert.DoesNotContain("order", kept.Header.Marking, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AR-PRINTND", string.Join("\n", AllText(kept)));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new PrintArrestReportCommand(arrest.Id)));
     }
 
     [Fact]

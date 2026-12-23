@@ -347,6 +347,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
         { ConfigurationKeys.InterfaceSecondPersonActivates, "Off" }, { ConfigurationKeys.InterfaceSecondPersonActivates, "Sometimes" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
+        // An order of nondisclosure (3.3 D15, D26): an access value nobody knows closes the records, a citation nobody knows names no order.
+        { ConfigurationKeys.NondisclosureAccess, null }, { ConfigurationKeys.NondisclosureAccess, " PermissionOnly " }, { ConfigurationKeys.NondisclosureAccess, "Nobody" },
+        { ConfigurationKeys.NondisclosureReleaseCitation, null }, { ConfigurationKeys.NondisclosureReleaseCitation, " Specific " }, { ConfigurationKeys.NondisclosureReleaseCitation, "Loud" },
         { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, null }, { ConfigurationKeys.ReportFiscalYearStartMonth, "07" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
@@ -751,6 +754,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
             case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
+            case ConfigurationKeys.NondisclosureReleaseCitation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NondisclosureCitation;
+            // The agency's structure reads it through AgencySettings (UserOrganizationResolver).
+            case ConfigurationKeys.NondisclosureAccess: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.CourtOrderConfirmation:
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).Confirmation;
             case ConfigurationKeys.CourtOrderTargetDays:

@@ -52,7 +52,8 @@ internal static class ArrestForBookingReader
         [CourtOrders.Noticed, CourtOrders.NoRecords, CourtOrders.CannotIdentify, CourtOrders.Withdrawn];
 
     /// <summary>The marks that have a fact of their own; any other is a restriction, which goes nowhere (D19).</summary>
-    private const RecordRestrictions MarksWithAFact = RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder;
+    private const RecordRestrictions MarksWithAFact =
+        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
 
     /// <summary>
     /// Whether an order's line takes the record away or closes it: such a record leaves no more, from the day the order names it until
@@ -132,7 +133,9 @@ internal static class ArrestForBookingReader
                     Sealed = marks.HasFlag(RecordRestrictions.Sealed),
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
                     OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
-                    UnderNondisclosure = ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
+                    // By the mark, or from the day an order names it, before the order is carried out.
+                    UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
+                    MarkedNondisclosed = marks.HasFlag(RecordRestrictions.Nondisclosed),
                     // By what an approved report is, not by what waits: a review status that comes later is not approved until somebody decides.
                     Approved = a.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.NotRequired,
                 },

@@ -124,6 +124,11 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
         var undisclosed = await ArrestAsync("AR-26-0017", last: "Undisclosed");
         await LogOrderAsync(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, undisclosed);
         await HeldAsync(InterfaceWithheldReason.UnderNondisclosure, undisclosed);
+
+        // By the mark alone, which a restored backup can hold without the order: its own reason, not an agency's restriction.
+        var marked = await ArrestAsync("AR-26-0026", last: "Marked");
+        await MarkAsync(marked, RecordRestrictions.Nondisclosed);
+        await HeldAsync(InterfaceWithheldReason.UnderNondisclosure, marked);
     }
 
     /// <summary>Every mark there is, and one there is not yet: none but a child's own rules lets a marked arrest go to another party.</summary>

@@ -145,6 +145,14 @@ public sealed class PermissionScopeTests
         Assert.NotNull(PermissionScopes.Refusal(permission, PermissionScope.Assigned));
     }
 
+    [Fact]
+    public void Access_to_nondisclosed_records_is_held_agency_wide_or_not_at_all()
+    {
+        // 3.3 D15: the court's order does not depend on whose unit's record it is.
+        Assert.Equal(new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(Permissions.RestrictedNondisclosure));
+        Assert.NotNull(PermissionScopes.Refusal(Permissions.RestrictedNondisclosure, PermissionScope.Unit));
+    }
+
     [Theory]
     [InlineData(Permissions.IncidentWrite, true)]
     [InlineData(Permissions.CaseWork, true)]

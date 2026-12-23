@@ -27,7 +27,7 @@ public sealed class PublicOutputRestrictionCoverageTests
     public void Every_restriction_is_classified_for_public_outputs(RecordRestrictions value) =>
         Assert.True(PublicOutputRestrictions.Classified.ContainsKey(value),
             $"RecordRestrictions.{value} is not classified for public outputs. Add its row to PublicOutputRestrictions.Classified, " +
-            "saying whether the media blotter leaves it out or drops it, and whether public statistics count it (D37).");
+            "saying whether the media blotter leaves it out or drops it, whether public statistics count it (D37), and what a release copy does with it.");
 
     [Fact]
     public void Sealed_and_internal_records_never_reach_the_blotter_and_juvenile_and_sensitive_ones_are_left_out_and_counted()
@@ -35,6 +35,8 @@ public sealed class PublicOutputRestrictionCoverageTests
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sealed));
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Internal));
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.HeldForCourtOrder));
+        // 3.3 D15: dropped, not left out and counted, since the count would tell the preparer of a record they may not see.
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Nondisclosed));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Juvenile));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sensitive));
         // A record carrying both is dropped: dropping says nothing, leaving out is counted.
@@ -45,21 +47,32 @@ public sealed class PublicOutputRestrictionCoverageTests
     [Fact]
     public void A_restriction_no_row_classifies_fails_closed()
     {
-        const int later = 32; // a flag 3.3's nondisclosure might add
+        const int later = 64; // the next flag somebody adds
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter(later));
         Assert.NotEqual(0, later & PublicOutputRestrictions.Unknown);
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease(later | (int)RecordRestrictions.Nondisclosed));
         Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
-                              | RecordRestrictions.HeldForCourtOrder)
+                              | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed)
                         & PublicOutputRestrictions.Unknown);
     }
 
     [Fact]
-    public void Public_statistics_count_every_restriction_but_the_held_ones_unless_the_agency_leaves_sealed_and_internal_out()
+    public void A_release_copy_leaves_a_nondisclosed_person_out_and_is_refused_for_a_record_that_may_not_leave_at_all()
+    {
+        foreach (var clerk in new[] { RecordRestrictions.None, RecordRestrictions.Juvenile, RecordRestrictions.Sensitive, RecordRestrictions.Internal })
+            Assert.Equal(ReleaseRestrictionRule.ClerkDecides, PublicOutputRestrictions.ForRelease((int)clerk));
+        Assert.Equal(ReleaseRestrictionRule.WithholdPerson, PublicOutputRestrictions.ForRelease((int)(RecordRestrictions.Nondisclosed | RecordRestrictions.Sensitive)));
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease((int)(RecordRestrictions.Sealed | RecordRestrictions.Nondisclosed)));
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease((int)RecordRestrictions.HeldForCourtOrder));
+    }
+
+    [Fact]
+    public void Public_statistics_count_every_restriction_but_the_held_ones_unless_the_agency_leaves_the_closed_ones_out()
     {
         // A record a court order removed, back from a restored backup (1.20, D29), is counted under no choice: it should not be there.
         Assert.Equal((int)RecordRestrictions.HeldForCourtOrder, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
         var leftOut = PublicOutputRestrictions.NotCountedInStatistics(countRestricted: false);
-        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder), leftOut);
+        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed), leftOut);
     }
 }
 

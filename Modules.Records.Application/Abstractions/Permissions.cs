@@ -280,6 +280,12 @@ public static class Permissions
     /// <summary>See records marked Internal by a person, or by their owning unit's default (internal affairs, for example).</summary>
     public const string RestrictedInternal = "restricted.internal";
     /// <summary>
+    /// See records a court ordered restricted from the public (roadmap 1.20; 3.3 D15) in an agency whose <c>NondisclosureAccess</c>
+    /// setting is <c>PermissionOnly</c>: then only its holders do, the record's own writer included. At the setting's default,
+    /// <c>AllReaders</c>, it opens nothing more. Held agency-wide only.
+    /// </summary>
+    public const string RestrictedNondisclosure = "restricted.nondisclosure";
+    /// <summary>
     /// Apply Sensitive and Internal to a record one can see, with a reason, lift them, and edit its access list (PR 4c).
     /// Gives no sight of a record of its own (D37): lifting a category needs its own permission, and the list is set only
     /// by a holder of every category the record carries, and only while a person's restriction is on it.
@@ -380,7 +386,7 @@ public static class Permissions
         InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
         CallRead, CallRemarks,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
-        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RecordRestrict,
+        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

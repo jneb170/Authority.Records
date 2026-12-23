@@ -117,7 +117,7 @@ public sealed class IssueReleaseCopyHandler(
         var marking = string.Join(" ", new[] { ReleaseSettings.PublicCopyLine, settings.CopyMarking }
             .Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()));
         var header = await printer.PublicHeaderAsync(reservation, marking, $"Records request {found.DisplayNumber}", cancellationToken);
-        var composed = ReleaseCopyReport.Compose(build, copy, settings.State, settings.RedactionNotice, header);
+        var composed = ReleaseCopyReport.Compose(build, copy, settings.State, settings.RedactionNotice, header, settings.NondisclosureCitation);
 
         // Drawn before the save: a copy that cannot be drawn is never recorded as issued.
         var content = renderer.Render(composed.Report);

@@ -53,21 +53,21 @@ the record types the user can read, deleted records only for those who may see t
 | 661-790 | `WhereNameAllows` (661), `HiddenNamesAsync` (690), `NameAllows` (733), `RecordSeen` (750), `RecordInScope` (756), `InlineRecordSeen` (762), `ReplaceParameter` (787) | Names hidden because of the records they appear on (1.3 D15), or held for a court order (1.20 D29; `HeldNamesAsync`, 719, for whom they are held). |
 | 804-929 | `ReadToDecide` overloads (incident 804, arrest 810, citation 816, field contact 822, case 831, court order 841, name 851, release copy 859, pseudonym 871, name involvement 881, location 890, arrest and citation name snapshots 894, 900, warrant 910, protection order 919), `WhereVisibleTo` for `ReleaseCopy` (925) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 745-731. |
 
-## `Modules.Records.Application/Abstractions/RecordAccess.cs` (676 lines)
+## `Modules.Records.Application/Abstractions/RecordAccess.cs` (700 lines)
 
-`public sealed class RecordAccess` (50): an immutable snapshot of what the signed-in user may see, built once per
-query from the user's permissions and scopes. Read the class comment (7-48) first.
+`public sealed class RecordAccess` (57): an immutable snapshot of what the signed-in user may see, built once per
+query from the user's permissions and scopes. Read the class comment (7-55) first.
 
 | Lines | Member | What it is |
 |---|---|---|
-| 50-114 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles, calls for service, field contacts), the deleted-types flags and the restriction sources. |
-| 116-206 | `ScopeFor` (121), `Effective` (124), `ReadScopeOf` (142), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
-| 202-293 | restricted-access qualification, `UnqualifiedOn` (225), `UnqualifiedOnCase` (244), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. |
-| 315-325 | `WithRestrictionSources` | The context supplies the tables the check reads. |
-| 327-404 | `AgencyId`, `UserId`, `CanRead*`, `QualifiesForUnownedJuvenile` (368) and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); a call about a child, which no unit owns, needs `restricted.juvenile` at any scope; the deleted flags need the type's delete permission as well (D30). |
-| **418-533** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
-| 534-611 | `AllOf` (539), `CanReadOwner` (552), `CanSeeDeletedOwner` (571), owner-type lists, `DeletedRecordTypes` (612) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
-| 627-676 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
+| 57-121 | class, private constructor, `HeldAgencyWide` | Constructor takes the agency, the user, one bool per record type (incidents, arrests, citations, cases, names, locations, protection orders, release, property, warrants, sealed warrants, court orders, vehicles, calls for service, field contacts), the deleted-types flags and the restriction sources. |
+| 123-219 | `ScopeFor` (128), `Effective` (131), `ReadScopeOf` (149), `ReadScopes` use, unit and division subtrees | Permission scope (own / unit / division / agency); unit and division are agency until the agency organises access by unit (D8). |
+| 196-311 | restricted-access qualification, `UnqualifiedOn` (235), `UnqualifiedOnCase` (254), `HiddenWhateverTheirPart` (296), restriction sources | Which restriction categories the user qualifies for, per unit subtree; a case also at its assigned unit. `HiddenWhateverTheirPart`: the marks that hide a record even from who wrote it or is on its access list. |
+| 329-339 | `WithRestrictionSources` | The context supplies the tables the check reads. |
+| 341-418 | `AgencyId`, `UserId`, `CanRead*`, `QualifiesForUnownedJuvenile` (382) and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); a call about a child, which no unit owns, needs `restricted.juvenile` at any scope; the deleted flags need the type's delete permission as well (D30). |
+| **437-556** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
+| 558-650 | `AllOf` (562), `CanReadOwner` (576), `CanSeeDeletedOwner` (595), owner-type lists, `DeletedRecordTypes` (636) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
+| 651-700 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
 ## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,454 lines)
 

@@ -8,7 +8,7 @@ public enum BlotterRestrictionRule
     /// <summary>Left out of the blotter, and counted for its preparer only (D39(a)): Juvenile, Sensitive.</summary>
     LeaveOut,
 
-    /// <summary>Never enters the blotter, and is never shown, counted, or counted as left out (D37): Sealed, Internal.</summary>
+    /// <summary>Never enters the blotter, and is never shown, counted, or counted as left out (D37): Sealed, Internal, Nondisclosed.</summary>
     Drop,
 }
 
@@ -20,7 +20,7 @@ public enum AggregateRestrictionRule
 
     /// <summary>
     /// Counted unless the agency chose to leave such records out (<c>PublicStatisticsRestrictedRecords</c>): Sealed,
-    /// Internal, and 3.3's nondisclosure mark when it is added.
+    /// Internal, and 3.3's nondisclosure mark.
     /// </summary>
     CountUnlessLeftOut,
 
@@ -28,30 +28,57 @@ public enum AggregateRestrictionRule
     NotCounted,
 }
 
+/// <summary>What a record carrying a restriction puts on a release copy (roadmap 1.19), on the copy's own report or on a record linked to it.</summary>
+public enum ReleaseRestrictionRule
+{
+    /// <summary>
+    /// The mark itself changes nothing: the clerk decides each item, and the copy's own rules protect a child, an offender under
+    /// the juvenile age and a victim under a pseudonym (1.19, D12 to D15), marked or not. Juvenile, Sensitive, Internal.
+    /// </summary>
+    ClerkDecides,
+
+    /// <summary>
+    /// Everything about the person the court order names is withheld, whatever the clerk decides (3.3 D15, D26): their items, the
+    /// arrests of them, and their details in free text. Nondisclosed.
+    /// </summary>
+    WithholdPerson,
+
+    /// <summary>No copy of a report that carries it, or is linked to a record that does. Sealed (3.3 D26), held for a court order.</summary>
+    Refuse,
+}
+
+/// <summary>What one restriction does to each output for the public.</summary>
+public sealed record PublicRestrictionRules(BlotterRestrictionRule Blotter, AggregateRestrictionRule Aggregate, ReleaseRestrictionRule Release);
+
 /// <summary>
-/// The allow-list of record restrictions for outputs that leave the agency (roadmap 1.21, D37): every
-/// <see cref="RecordRestrictions"/> value is classified here for the media blotter and for public statistics, and a value not
-/// classified fails closed. A record carrying one is dropped from the blotter, and public statistics that would count it are
-/// refused ("a restriction the public rules do not know"). <c>PublicOutputRestrictionCoverageTests</c> fails when a value is
-/// added without its row, so this item does not wait for 3.3's court-order marks: they fail closed until they are classified.
+/// The one place that says what a record restriction does to an output that leaves the agency for the public (roadmap 1.21, D37;
+/// 3.3 D15): every <see cref="RecordRestrictions"/> value is classified here for the media blotter, for public statistics and for
+/// release copies, and a value not classified fails closed. A record carrying one is dropped from the blotter, public statistics
+/// that would count it are refused ("a restriction the public rules do not know"), and so is a release copy of it. A new output
+/// for the public, or a decision about what an interface may send outside law enforcement, asks this table rather than keeping a
+/// list of its own. <c>PublicOutputRestrictionCoverageTests</c> fails when a value is added without its row.
 /// </summary>
+/// <remarks>These rules are for every reader: whether the person preparing the output may see the record is <c>RecordAccess</c>'s.</remarks>
 public static class PublicOutputRestrictions
 {
-    /// <summary>Each restriction the public rules know, with how the blotter and the statistics treat it.</summary>
-    public static readonly IReadOnlyDictionary<RecordRestrictions, (BlotterRestrictionRule Blotter, AggregateRestrictionRule Aggregate)> Classified =
-        new Dictionary<RecordRestrictions, (BlotterRestrictionRule, AggregateRestrictionRule)>
+    /// <summary>Each restriction the public rules know, with how the blotter, the statistics and a release copy treat it.</summary>
+    public static readonly IReadOnlyDictionary<RecordRestrictions, PublicRestrictionRules> Classified =
+        new Dictionary<RecordRestrictions, PublicRestrictionRules>
         {
             // D39(a): a juvenile's record is left out of the blotter and counted for its preparer, and counted in aggregates
             // (juvenile arrests only as an agency total, D43).
-            [RecordRestrictions.Juvenile] = (BlotterRestrictionRule.LeaveOut, AggregateRestrictionRule.Count),
+            [RecordRestrictions.Juvenile] = new(BlotterRestrictionRule.LeaveOut, AggregateRestrictionRule.Count, ReleaseRestrictionRule.ClerkDecides),
             // D39(a): a record restricted Sensitive is left out of the blotter; aggregates count it.
-            [RecordRestrictions.Sensitive] = (BlotterRestrictionRule.LeaveOut, AggregateRestrictionRule.Count),
-            // 3.3 D15: a sealed record "cannot be put on ... a public list"; 3.3 D24: sealing changes nothing reported.
-            [RecordRestrictions.Sealed] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut),
+            [RecordRestrictions.Sensitive] = new(BlotterRestrictionRule.LeaveOut, AggregateRestrictionRule.Count, ReleaseRestrictionRule.ClerkDecides),
+            // 3.3 D15 and D26: a sealed record "cannot be put on a release copy or a public list"; 3.3 D24: sealing changes nothing reported.
+            [RecordRestrictions.Sealed] = new(BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut, ReleaseRestrictionRule.Refuse),
             // D37: an Internal record never reaches the blotter; aggregates count it, as the NIBRS submission does.
-            [RecordRestrictions.Internal] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut),
+            [RecordRestrictions.Internal] = new(BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut, ReleaseRestrictionRule.ClerkDecides),
             // 3.3 D29: a court ordered the record destroyed, and only a restored backup has it.
-            [RecordRestrictions.HeldForCourtOrder] = (BlotterRestrictionRule.Drop, AggregateRestrictionRule.NotCounted),
+            [RecordRestrictions.HeldForCourtOrder] = new(BlotterRestrictionRule.Drop, AggregateRestrictionRule.NotCounted, ReleaseRestrictionRule.Refuse),
+            // 3.3 D15, D24, D26: a court keeps the record from the public (nondisclosure). Nothing public names it or says that
+            // something was left out; an aggregate still counts it, as the state's report does.
+            [RecordRestrictions.Nondisclosed] = new(BlotterRestrictionRule.Drop, AggregateRestrictionRule.CountUnlessLeftOut, ReleaseRestrictionRule.WithholdPerson),
         };
 
     /// <summary>Every flag classified above, as the integer the restriction rows store.</summary>
@@ -83,7 +110,16 @@ public static class PublicOutputRestrictions
     public static int NotCountedInStatistics(bool countRestricted) =>
         NeverCounted | (countRestricted ? 0 : LeftOutOfStatisticsOnRequest);
 
-    private static int Flags(Func<(BlotterRestrictionRule Blotter, AggregateRestrictionRule Aggregate), bool> match) =>
+    /// <summary>
+    /// What a release copy does with a record that carries these flags, the strictest of its marks deciding: a flag no row
+    /// classifies refuses the copy.
+    /// </summary>
+    public static ReleaseRestrictionRule ForRelease(int flags) =>
+        (flags & (~Known | Flags(r => r.Release == ReleaseRestrictionRule.Refuse))) != 0 ? ReleaseRestrictionRule.Refuse
+        : (flags & Flags(r => r.Release == ReleaseRestrictionRule.WithholdPerson)) != 0 ? ReleaseRestrictionRule.WithholdPerson
+        : ReleaseRestrictionRule.ClerkDecides;
+
+    private static int Flags(Func<PublicRestrictionRules, bool> match) =>
         Classified.Where(c => match(c.Value)).Aggregate(0, (all, c) => all | (int)c.Key);
 }
 

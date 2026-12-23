@@ -32,6 +32,25 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("The victim, [A.B.], said [A.B.] knew him.", redacted);
     }
 
+    /// <summary>3.3 D26: what a person's order of nondisclosure withholds carries the order's own reason, where the state has one.</summary>
+    [Fact]
+    public void A_name_under_an_order_of_nondisclosure_carries_the_orders_reason()
+    {
+        var text = "Dale Petitionerson and Marisol Ventana left.";
+        ProtectedTerm[] terms =
+        [
+            new("Dale Petitionerson", false, null, WithheldUnder: ReleaseReasons.TexasNondisclosure),
+            new("Marisol Ventana", false, null),
+        ];
+
+        Assert.Equal([ReleaseReasons.TexasNondisclosure, ReleaseReasons.TexasProtected],
+            ReleaseSpanFinder.Find(text, Texas, terms, []).OrderBy(s => s.Start).Select(s => s.ReasonCode));
+
+        // A reason the state does not have, or that is a clerk's to choose, never decides it: the protected person's does.
+        Assert.All(ReleaseSpanFinder.Find(text, Texas, [new("Dale Petitionerson", false, null, WithheldUnder: ReleaseReasons.Other)], []),
+            s => Assert.Equal(ReleaseReasons.TexasProtected, s.ReasonCode));
+    }
+
     [Fact]
     public void Phones_addresses_and_recorded_numbers_are_found_whatever_their_separators()
     {

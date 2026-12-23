@@ -196,19 +196,21 @@ internal sealed class ReportPrinter(
         var outputType = body.OutputType ?? throw new InvalidOperationException($"A {body.RecordType} has no print of its own.");
         var reservation = await LogAsync(outputType, body.RecordType, body.RecordId, body.RecordNumber,
             body.Printed, recipient, cancellationToken);
-        var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken);
+        var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken,
+            restricted: await NondisclosureMarking.ForRecordAsync(db, body.RecordId, cancellationToken));
         return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded) { AlsoNames = body.AlsoNames ?? [] };
     }
 
     /// <summary>The page header and footer of a print logged under <paramref name="reservation"/>.</summary>
     /// <param name="marking">The handling line in place of the agency's internal-copy marking: a return package is the court's.</param>
+    /// <param name="restricted">What the print says of a record under an order of nondisclosure that it holds (<see cref="NondisclosureMarking"/>), or null.</param>
     public async Task<ReportHeader> HeaderAsync(
         RecordOutputLog.Reservation reservation, string? recipient, bool containsJuvenile, CancellationToken cancellationToken,
-        string? marking = null)
+        string? marking = null, string? restricted = null)
     {
         var logo = await GetAgencyPrintLogoHandler.ReadAsync(db, storage, reservation.AgencyId, cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        var line = marking ?? Settings.Marking;
+        var line = NondisclosureMarking.After(marking ?? Settings.Marking, restricted);
         return new ReportHeader(Settings.HeaderText, logo?.Content, containsJuvenile ? $"{line} Contains juvenile information." : line, reservation.DisplayNumber, printedBy,
             Time(reservation.AtUtc), string.IsNullOrWhiteSpace(recipient) ? null : recipient.Trim(), containsJuvenile);
     }

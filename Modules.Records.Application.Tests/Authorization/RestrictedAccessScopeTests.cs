@@ -43,6 +43,8 @@ public sealed class RestrictedAccessScopeTests
         if (held.Contains(Permissions.RestrictedInternal)) categories |= RecordRestrictions.Internal;
         // A record a restored backup brought back against a court order (roadmap 1.20, D29): whoever carries orders out deals with it.
         if (held.Contains(Permissions.CourtOrderCarryOut)) categories |= RecordRestrictions.HeldForCourtOrder;
+        // A record under an order of nondisclosure (3.3 D15), here in an agency whose setting is not known: only its permission.
+        if (held.Contains(Permissions.RestrictedNondisclosure)) categories |= RecordRestrictions.Nondisclosed;
         return categories;
     }
 
@@ -118,6 +120,31 @@ public sealed class RestrictedAccessScopeTests
         var access = Holding(grants);
         Assert.Equal(Categories(grants.Keys), access.Qualifies);
         Assert.NotEqual(RecordRestrictions.None, access.Qualifies);
+    }
+
+    /// <summary>
+    /// Records under an order of nondisclosure (3.3 D15): open to every reader while the agency's setting says so, closed whatever
+    /// part the reader had when it does not, and never asked of a holder of the permission. A setting nobody can read closes them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, null, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, null, true)]
+    public void A_nondisclosed_record_is_open_by_the_agencys_setting_or_the_permission(bool holds, bool? byPermissionOnly, bool open)
+    {
+        var asked = 0;
+        var access = RecordAccess.For(Agency, User, p => p == Permissions.IncidentRead || (holds && p == Permissions.RestrictedNondisclosure),
+            nondisclosureByPermissionOnly: byPermissionOnly is { } only ? () => { asked++; return only; } : null);
+
+        Assert.Equal(open, access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed));
+        Assert.Equal(open ? 0 : (int)RecordRestrictions.Nondisclosed, access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed);
+        Assert.Equal(open ? 0 : (int)RecordRestrictions.Nondisclosed, access.UnqualifiedOn((int)RecordRestrictions.Nondisclosed, null));
+        // Not the marks of the records held for a court order, which a name can carry.
+        Assert.True(access.HeldRecordsHidden);
+        Assert.Equal(!holds && byPermissionOnly is not null ? 1 : 0, asked);
     }
 
     [Theory]
