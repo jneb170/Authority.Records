@@ -475,26 +475,34 @@ public sealed partial class EvidenceHoldFlowTests
         }
     }
 
-    /// <summary>A record merged into another says nothing of its own: whoever is hidden now is the person the words may name.</summary>
-    [Fact]
-    public async Task What_was_typed_stays_withheld_where_the_record_of_a_recipient_before_was_merged_into_another()
+    /// <summary>
+    /// A record merged into another says nothing of its own: whoever is hidden now is the person the words may name, by a pseudonym or as someone
+    /// who is only a juvenile on another agency's report.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_typed_stays_withheld_where_the_record_of_a_recipient_before_was_merged_into_one_out_of_sight(bool byPseudonym)
     {
         var drop = await RoomAsync();
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
         var coat = await ShelvedItemAsync(drop);
-        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
         AsCommander();
-        var (survivor, mother) = (await CreateNameAsync("Pseudovictim", "Alma"), await CreateNameAsync("Vance", "Ruth"));
+        var (survivor, mother) = (await CreateNameAsync("Brooks", "Alma"), await CreateNameAsync("Vance", "Ruth"));
+        var earlier = byPseudonym ? await PseudonymousVictimAsync(coat, "Brooks") : await CreateNameAsync("Brooks", "Almah");
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
-        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]))).Id;
-        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = mother, Reason = "Alma Pseudovictim asked her to." }));
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = earlier }, [coat.Item]))).Id;
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = mother, Reason = "Alma Brooks asked her to." }));
         AsCommander();
-        await Send(new MergeNamesCommand(survivor, victim, [], SamePerson));
+        await Send(new MergeNamesCommand(survivor, earlier, [], SamePerson));
+        if (!byPseudonym)
+            await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
+                new JuvenileOnlyNameRecord(survivor, Guid.NewGuid(), RestrictableRecordTypes.Incident, JurisdictionId, AgencyB, recordDeleted: false, Now)));
 
         AsCustodian(Custodian2);
         var read = await ReadAsync(asked);
         Assert.Equal(("Vance, Ruth", true, true), (read.Terms.RecipientName, read.WordsWithheld, read.PartNotShown));
-        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Brooks", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = mother }))));
     }
 
