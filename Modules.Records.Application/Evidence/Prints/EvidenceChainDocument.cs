@@ -15,7 +15,8 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// <param name="Recipient">Their name, or a victim's pseudonym; null when the printing person may not see them.</param>
 /// <param name="TakerWithheld">Who took it for them is not named: it could name a person the paper hides.</param>
 /// <param name="WordsWithheld">Nor is anything typed about the return.</param>
-internal sealed record EvidenceChainRelease(string? Recipient, bool TakerWithheld, bool WordsWithheld);
+/// <param name="NamedByPseudonym"><paramref name="Recipient"/> is a victim's pseudonym.</param>
+internal sealed record EvidenceChainRelease(string? Recipient, bool TakerWithheld, bool WordsWithheld, bool NamedByPseudonym = false);
 
 /// <summary>What one completed audit or inventory says of the item: its last line of it.</summary>
 internal sealed record EvidenceChainCount(
@@ -23,11 +24,12 @@ internal sealed record EvidenceChainCount(
     string ConductorName, string? WitnessName, EvidenceInventoryResult Result, string? ScannedLocationPath);
 
 /// <summary>Everything a chain of custody prints, already cut to what the printing person may see.</summary>
+/// <param name="Orders">The register's numbers of its orders that the requests rest on, by id: none for whoever may not open the register.</param>
 /// <param name="Reports">How the reports they may see are named, by id: the item's own, and those that hold it.</param>
 /// <param name="WithholdsVehicle">The description was copied from a vehicle record, whose identifiers they may not see.</param>
 internal sealed record EvidenceChainContent(
     EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, EvidenceChainFindings Check, EvidenceChainRelease? Release, bool ToJuvenile,
-    IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
+    IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyDictionary<Guid, string> Orders, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
     IReadOnlyDictionary<Guid, string> Reports, bool WithholdsVehicle);
 
 /// <summary>
@@ -68,6 +70,8 @@ internal sealed record EvidenceChainFindings(EvidenceChainCheck Trail, EvidenceC
 internal sealed class EvidenceChainDocument(
     EvidenceChainContent content, ReportPrinter printer, Func<string, string, string> words, PseudonymSubstitution pseudonyms)
 {
+    public const string ItemSection = "item";
+
     private const string NotShown = "Not shown to the person who printed this";
 
     private readonly EvidenceItem _item = content.Item;
@@ -77,14 +81,13 @@ internal sealed class EvidenceChainDocument(
     private readonly Dictionary<Guid, EvidenceCustodyEvent> _correctedBy =
         content.Chain.Where(e => e.CorrectsEventId is not null).GroupBy(e => e.CorrectsEventId!.Value).ToDictionary(g => g.Key, g => g.First());
 
-    public IReadOnlyList<ReportSection> Sections(ReportNote? pseudonymNote) =>
+    /// <summary>Whether a victim is named by a pseudonym in what <see cref="Sections"/> made.</summary>
+    public bool NamesByPseudonym { get; private set; } = content.Release is { NamedByPseudonym: true };
+
+    public IReadOnlyList<ReportSection> Sections() =>
     [
         new("verification", "Check against the audit trail", [Verification()]),
-        new("item", "The item",
-        [
-            Item(),
-            .. pseudonymNote is not null ? [pseudonymNote] : Array.Empty<ReportBlock>(),
-        ]),
+        new(ItemSection, "The item", [Item()]),
         new("intake", "As described when it was taken in", [Intake()]),
         new("values", "Values", [Values()]),
         new("chain", "Chain of custody", [Chain()]),
@@ -105,23 +108,32 @@ internal sealed class EvidenceChainDocument(
             .. check.NotChecked.Count == 0 ? Array.Empty<string>() :
                 [$"{Entries(check.NotChecked)} could not be checked: a key or a record that the check needs cannot be read now.{(log.HasOpenFindings ? "" : " That is no finding that anything was changed.")}"],
             .. !log.HasOpenFindings ? Array.Empty<string>() :
-                ["The audit trail's own check found something in the agency's log of changes that is not settled yet. It may have nothing to do with this item, but until it is settled "
-                    + "an entry removed together with its record in the trail cannot be ruled out."],
+                ["The audit trail's own check found something in the log that holds this item's records that is not settled yet. It may have nothing to do with this item, but until it is "
+                    + "settled an entry removed together with its record in the trail cannot be ruled out."],
         ];
+        // Settled, and so no bar to "verified": but whoever relies on the paper may ask what it was.
+        string[] before = log is { HasOpenFindings: false, SettledFindingAtUtc: { } found }
+            ? [$"That check has found something in the log before, the last time {Time(found)}, which is no longer open. Whether it had to do with this item is not said by the check made here."]
+            : [];
         if (check.HasFailed)
             return new ReportText("NOT VERIFIED", null, string.Join("\n", ["This chain of custody does not agree with the audit trail:", .. Failures().Select(f => $"- {f}"), .. open, scope]));
         if (open.Length > 0)
             return new ReportText(check.NotChecked.Count == _chain.Count ? "Could not be checked" : "Could not be checked in full", null,
-                string.Join("\n", ["Nothing was found wrong with the entries below.", .. open, scope]));
+                string.Join("\n", ["Nothing was found wrong with the entries below.", .. open, .. before.Length > 0 ? [TrailsOwnCheck(log)] : Array.Empty<string>(), .. before, scope]));
         return new ReportText("Verified against the audit trail", null, string.Join("\n",
         [
             $"When this was printed, {(_chain.Count == 1 ? "the one entry" : $"each of the {Number(_chain.Count)} entries")} below agreed with the record of it that the agency's tamper-evident audit trail "
                 + "keeps, every record the trail has of this item's custody had its entry below, and what the item's own record says agreed with its chain.",
-            "An entry removed together with its record in the trail leaves a gap in the trail, which the trail's own daily check looks for. "
-                + (log.CheckedAtUtc is { } at ? $"It last ran {Time(at)}, and nothing it found in the agency's log of changes is unsettled." : "It has not run yet."),
+            TrailsOwnCheck(log),
+            .. before,
             scope,
         ]));
     }
+
+    private string TrailsOwnCheck(EvidenceTrailState log) =>
+        "An entry removed together with its record in the trail leaves nothing here to compare. The trail's own check is for that: it looks for missing records every day, and reads "
+        + "the whole log every week. "
+        + (log.CheckedAtUtc is { } at ? $"It last ran {Time(at)}, and nothing it found in the log that holds this item's records is unsettled." : "It has not run yet.");
 
     private IEnumerable<string> Failures()
     {
@@ -145,7 +157,9 @@ internal sealed class EvidenceChainDocument(
                 : $"The audit trail recorded an entry that is not below: {(entry.Sequence is { } sequence ? $"entry {Number(sequence)}, " : "")}"
                     + $"{(Enum.TryParse<EvidenceCustodyKind>(entry.Kind, out var kind) ? $"{Kind(kind)}, " : "")}{(entry.WrittenAtUtc is { } on ? Time(on) : "time unknown")}.";
         if (check.State is null)
-            yield return _chain.Count == 0 ? "The item has no chain of custody." : $"The entries cannot be followed past entry {Number(check.BreaksAt ?? 1)}: one before it is missing, or it could not have been recorded as it stands.";
+            yield return (_chain.Count == 0 ? "The item has no chain of custody."
+                    : $"The entries cannot be followed past entry {Number(check.BreaksAt ?? 1)}: one before it is missing, or it could not have been recorded as it stands.")
+                + " What this paper says of what the item is held as, where it is and who has it is then the item's own record, which no chain bears out.";
         if (check.ItemDiffers)
             yield return "The item's own record of its values, or of where it is and who has it, is not what its chain says. This paper prints what the chain says.";
     }
@@ -386,6 +400,7 @@ internal sealed class EvidenceChainDocument(
                     new("Reason", request.WordsWithheld ? NotShown : Line(request.Terms.Reason)),
                     new("To", request.Terms.PartyCode is { } party ? words(PicklistTypes.EvidenceExternalParty, party) : null),
                     new("Court order", request.WordsWithheld || request.Terms.OrderNumber is null ? null : Line($"{request.Terms.OrderCourt}, {request.Terms.OrderNumber}")),
+                    new("Order of the register", request.Terms.CourtOrderId is { } order && content.Orders.TryGetValue(order, out var number) ? number : null),
                     new("Condition of the order", request.WordsWithheld ? null : Line(request.Terms.OrderCondition)),
                     new("Carried out", onIt.Outcome is { } done
                         ? $"{Time(done.CarriedOutAtUtc)}, {EvidencePrintRules.OneLine(done.CarriedOutByName)}{(done.AwaitsWitness ? "; NOT CONFIRMED by its witness" : "")}, {EntryOf(done.CustodyEventId)}"
@@ -444,7 +459,15 @@ internal sealed class EvidenceChainDocument(
     private static string Lower(string text) => char.ToLowerInvariant(text[0]) + text[1..];
 
     /// <summary>A typed text on one line, with a victim's name replaced by their pseudonym.</summary>
-    private string? Line(string? text) => string.IsNullOrWhiteSpace(text) ? null : pseudonyms.Text(EvidencePrintRules.OneLine(text));
+    private string? Line(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var line = EvidencePrintRules.OneLine(text);
+        var said = pseudonyms.Text(line);
+        NamesByPseudonym |= said != line;
+        return said;
+    }
 
     private string? Lines(params string?[] texts) => string.Join("\n", texts.Select(Line).OfType<string>()) is { Length: > 0 } lines ? lines : null;
 

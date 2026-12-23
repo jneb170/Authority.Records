@@ -214,11 +214,16 @@ internal static class EvidencePrintRules
     /// The pseudonyms a print about <paramref name="items"/> names victims by, to everyone, whatever the agency's screens show (1.27): those in force
     /// on the items' reports, and those that protect anyone the items were, or were to be, given back to (<paramref name="recipients"/>).
     /// </summary>
+    public static Task<PseudonymSubstitution> PseudonymsAsync(IApplicationDbContext db, ICurrentUserContext user,
+        IEnumerable<EvidenceItem> items, IEnumerable<Guid> recipients, CancellationToken cancellationToken) =>
+        PseudonymsAsync(db, user, items.Select(i => (i.OwnerType, i.OwnerId)), recipients, cancellationToken);
+
+    /// <summary>The same, for a print whose typed words come from <paramref name="reports"/>.</summary>
     public static async Task<PseudonymSubstitution> PseudonymsAsync(IApplicationDbContext db, ICurrentUserContext user,
-        IEnumerable<EvidenceItem> items, IEnumerable<Guid> recipients, CancellationToken cancellationToken)
+        IEnumerable<(string OwnerType, Guid OwnerId)> reports, IEnumerable<Guid> recipients, CancellationToken cancellationToken)
     {
         var incidents = new List<Guid?>();
-        foreach (var (ownerType, ownerId) in items.Select(i => (i.OwnerType, i.OwnerId)).Distinct())
+        foreach (var (ownerType, ownerId) in reports.Distinct())
             incidents.AddRange(await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, ownerId, cancellationToken));
         foreach (var nameId in recipients)
             incidents.AddRange((await ScreenPseudonyms.IncidentsProtectingNameAsync(db, user, nameId, cancellationToken)).Cast<Guid?>());

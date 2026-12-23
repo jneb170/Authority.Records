@@ -89,13 +89,16 @@ public sealed class PrintEvidenceChainHandler(
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, printer, cancellationToken);
+        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, holds, printer, cancellationToken);
 
-        var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
+        var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, await OrdersAsync(requests, cancellationToken), holds, counts, reports,
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
             WithholdsVehicle: item.IntakeCopy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead));
         var document = new EvidenceChainDocument(content, printer, await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken), pseudonyms);
-        var sections = document.Sections(await printer.PseudonymNoteAsync(pseudonyms, cancellationToken));
+        var sections = document.Sections();
+        // Only where a victim is named by one here: the pseudonyms looked for are also those of other reports that what was typed could come from.
+        if (document.NamesByPseudonym && await printer.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
+            sections = sections.Select(s => s.Code == EvidenceChainDocument.ItemSection ? s with { Blocks = [.. s.Blocks, note] } : s).ToList();
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
@@ -164,6 +167,19 @@ public sealed class PrintEvidenceChainHandler(
     }
 
     /// <summary>
+    /// How the register numbers each of its orders that a request rests on. Only a caller who may open the register is told of one, and by its number
+    /// alone: what the order says, and of whom, stays in the register, as the paper leaves the agency.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> OrdersAsync(IReadOnlyList<EvidenceDispositionDto> requests, CancellationToken cancellationToken)
+    {
+        var ids = requests.Select(r => r.Terms.CourtOrderId).OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0 || !db.Access.CanReadCourtOrders
+            ? new Dictionary<Guid, string>()
+            : await db.CourtOrders.AsNoTracking().Where(o => ids.Contains(o.Id)).Select(o => new { o.Id, o.Year, o.Number })
+                .ToDictionaryAsync(o => o.Id, o => CourtOrders.FormatNumber(o.Year, o.Number), cancellationToken);
+    }
+
+    /// <summary>
     /// What each completed count the caller may read says of the item, whether it found it or not: a count that missed it belongs on a paper that
     /// is disclosed as much as one that did not.
     /// </summary>
@@ -188,12 +204,14 @@ public sealed class PrintEvidenceChainHandler(
     /// juvenile on that day, who is marked as every print marks one (1.7).
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, PseudonymSubstitution Pseudonyms, bool ToJuvenile)> ReleaseAsync(
-        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, ReportPrinter printer, CancellationToken cancellationToken)
+        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer,
+        CancellationToken cancellationToken)
     {
         var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
             .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, item.JurisdictionId, onRequests, cancellationToken);
-        var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser, [item], everNamed, cancellationToken);
+        var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
+            await ReportsOfWordsAsync(agencyId, item, chain, onRequests.Select(r => r.Id).ToList(), holds, cancellationToken), everNamed, cancellationToken);
         if (chain.FirstOrDefault(e => e.Kind == EvidenceCustodyKind.ReleasedToOwner) is not { } release)
             return (null, pseudonyms, false);
 
@@ -213,7 +231,33 @@ public sealed class PrintEvidenceChainHandler(
 
         var toJuvenile = Printing.Export.ExportContext.WasJuvenile([born],
             [AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(release.OccurredAtUtc, DateTimeKind.Utc), printer.Zone)], printer.AdultCriminalAge);
-        return (new EvidenceChainRelease(victim?.NameCell ?? release.RecipientName, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden), pseudonyms, toJuvenile);
+        return (new EvidenceChainRelease(victim?.NameCell ?? release.RecipientName, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden, NamedByPseudonym: victim is not null),
+            pseudonyms, toJuvenile);
+    }
+
+    /// <summary>
+    /// The reports that what was typed here may be about, whose victims with a pseudonym it could name: the item's own; every other that lists it or
+    /// holds it, as a hold is printed with its note; and those of the items it shares a request or an act with, as one reason is typed for them all.
+    /// </summary>
+    private async Task<IReadOnlyList<(string Type, Guid Id)>> ReportsOfWordsAsync(
+        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyCollection<Guid> requestIds, IReadOnlyList<EvidenceHoldDto> holds,
+        CancellationToken cancellationToken)
+    {
+        var together = await db.EvidenceDispositionItems.AsNoTracking().Where(i => i.AgencyId == agencyId && requestIds.Contains(i.EvidenceDispositionRequestId))
+            .Select(i => i.EvidenceItemId).Distinct().ToListAsync(cancellationToken);
+        // An act on several items at once is an event of each, recorded by one person at one moment.
+        var typed = chain.Where(e => e.Reason is not null || e.ExternalReference is not null || e.To?.Party is not null || e.From?.Party is not null).ToList();
+        var (by, at) = (typed.Select(e => e.RecordedBy.UserId).Distinct().ToList(), typed.Select(e => e.RecordedAtUtc).Distinct().ToList());
+        together.AddRange(await db.EvidenceCustodyEvents.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId && by.Contains(e.RecordedByUserId) && at.Contains(e.RecordedAtUtc))
+            .Select(e => e.EvidenceItemId).Distinct().ToListAsync(cancellationToken));
+        var takenInOn = await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && together.Contains(i.Id))
+            .Select(i => new { i.OwnerType, i.OwnerId }).Distinct().ToListAsync(cancellationToken);
+        var listedOn = await EvidenceHoldFacts.Listed(db).Where(p => p.PropertyItemId == item.PropertyItemId)
+            .Select(p => new { p.OwnerType, p.OwnerId }).Distinct().ToListAsync(cancellationToken);
+        return takenInOn.Concat(listedOn).Select(r => (r.OwnerType, r.OwnerId)).Append((item.OwnerType, item.OwnerId))
+            .Concat(holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)))
+            .Distinct().ToList();
     }
 
     /// <summary>What the caller may not see, named whether or not there is any of it, so that the paper is not taken for the whole.</summary>

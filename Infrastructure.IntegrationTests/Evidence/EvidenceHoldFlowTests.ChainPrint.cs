@@ -137,6 +137,67 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Contains(chain.NotIncluded, n => n.StartsWith("Particulars of holds", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// What was typed on a paper about one item may name a victim of another report: one reason is typed for every item of a request or of an act, and a
+    /// hold on another report that lists the item is printed with its note.
+    /// </summary>
+    [Fact]
+    public async Task A_victim_of_another_report_that_shares_a_request_an_act_or_the_item_is_named_by_the_pseudonym()
+    {
+        var drop = await RoomAsync();
+        var (asked, moved, listed) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var hers = await ShelvedItemAsync(drop);
+        await PseudonymousVictimAsync(hers, "Pseudovictim", onTheReport: true);
+        const string said = "Alma Pseudovictim agreed.";
+
+        await AskAsync(EvidenceDispositionKind.Destroy, Incinerate with { Reason = said }, asked.Item, hers.Item);
+        var shelf = await LocationAsync("MAIN-BULK");
+        AsCustodian();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, [moved.Item, hers.Item], LocationId: shelf, Reason: said));
+        AsCommander();
+        await EntryAsync(InvolvementOwnerTypes.Incident, hers.Incident, listed.Property);
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: hers.Incident, Note: said));
+
+        foreach (var item in new[] { asked, moved, listed })
+        {
+            AsCommander();
+            var chain = await PrintAsync(item);
+            AssertVerified(chain);
+            Assert.Contains("A.B. agreed.", Words(chain).Replace("[A.B.]", "A.B.", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.DoesNotContain("Pseudovictim", Words(chain), StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(chain.Sections.Single(s => s.Code == "item").Blocks.OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
+        }
+
+        // A paper that names nobody by one does not say that somebody has one.
+        var plain = await ShelvedItemAsync(drop);
+        AsCustodian();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, [plain.Item], LocationId: shelf));
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, [plain.Item, hers.Item], LocationId: await LocationAsync("MAIN-GEN"), Reason: "Shelf cleared."));
+        AsCommander();
+        Assert.Empty((await PrintAsync(plain)).Sections.Single(s => s.Code == "item").Blocks.OfType<ReportNote>());
+    }
+
+    [Fact]
+    public async Task An_order_of_the_register_that_a_disposal_rests_on_is_printed_by_its_number_only_for_who_may_open_the_register()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+
+        AsCommander();
+        var chain = await PrintAsync(held);
+        Assert.Equal(CourtOrders.FormatNumber(2026, _orders), FieldOf(chain, "Order of the register"));
+        // What it says and of whom stays in the register.
+        foreach (var word in new[] { "Quill", $"CR-{_orders}" })
+            Assert.DoesNotContain(word, Words(chain), StringComparison.Ordinal);
+
+        AsCommander(Permissions.CourtOrderRead);
+        chain = await PrintAsync(held);
+        Assert.Null(FieldOf(chain, "Order of the register"));
+        Assert.DoesNotContain(CourtOrders.FormatNumber(2026, _orders), Words(chain), StringComparison.Ordinal);
+    }
+
     /// <summary>As many requests as a page holds: the page after the last answers with the last again.</summary>
     [Fact]
     public async Task Every_disposition_request_is_printed_once_when_they_fill_the_last_page()

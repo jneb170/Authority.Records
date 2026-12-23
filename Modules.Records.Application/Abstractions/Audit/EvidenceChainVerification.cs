@@ -37,7 +37,11 @@ public sealed record EvidenceEntryWithoutEvent(bool EntryAltered, int? Sequence 
 /// </summary>
 /// <param name="HasOpenFindings">It found something there that nobody has settled.</param>
 /// <param name="CheckedAtUtc">When its scheduled run last completed; null when none has, or it cannot be told.</param>
-public sealed record EvidenceTrailState(bool HasOpenFindings, DateTime? CheckedAtUtc);
+/// <param name="SettledFindingAtUtc">
+/// When it last found something there that is no longer open; null when it never did. Settling a finding is a person's word that it is a known
+/// exception, and takes nothing back, so a paper that relies on the log says that there was one.
+/// </param>
+public sealed record EvidenceTrailState(bool HasOpenFindings, DateTime? CheckedAtUtc, DateTime? SettledFindingAtUtc = null);
 
 /// <summary>The check of an item's whole chain, both ways: each event has its entry, and each entry its event.</summary>
 /// <param name="Events">What was found of each event of the chain, by its id.</param>

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
@@ -217,6 +218,47 @@ public sealed partial class EvidenceCustodyFlowTests
     }
 
     [Fact]
+    public async Task A_chain_is_printed_no_further_than_the_print_permissions_scope()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        async Task<RecordReport> WithOwnPrintsAsync(Guid by)
+        {
+            ActAs(by, AgencyA);
+            ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.RecordsPrint] = PermissionScope.Own });
+            return await Send(new PrintEvidenceChainCommand(item));
+        }
+
+        // A custodian reads every item of the room, and may print their own records only.
+        await Assert.ThrowsAsync<EvidencePrintScopeException>(() => WithOwnPrintsAsync(Tech2));
+        Assert.Empty(await OutputsAsync());
+        Assert.Equal(Verified, CheckOf(await PrintChainAsync(Tech2, item)).Heading);
+    }
+
+    [Fact]
+    public async Task What_a_description_took_from_a_vehicle_record_is_printed_only_for_a_reader_of_vehicles()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        await AtTheConsoleAsync(db => db.EvidenceItems.Where(i => i.Id == item).ExecuteUpdateAsync(s => s
+            .SetProperty(i => i.IntakeCopy.TakenFromVehicle, true).SetProperty(i => i.IntakeCopy.Make, "Zorbo").SetProperty(i => i.IntakeCopy.Model, "Quicksilver")
+            .SetProperty(i => i.IntakeCopy.Color, "Vermilion").SetProperty(i => i.IntakeCopy.SerialNumberState, PropertySerialStates.Known)
+            .SetProperty(i => i.IntakeCopy.SerialNumberAsMarked, "1ZVFT80N475211367")));
+
+        foreach (var reads in new[] { true, false })
+        {
+            ActAs(Tech, AgencyA);
+            ActWith(RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.VehicleRead]).Concat(reads ? [Permissions.VehicleRead] : []).ToHashSet());
+            var chain = await Send(new PrintEvidenceChainCommand(item));
+            var words = System.Text.Json.JsonSerializer.Serialize(chain.Sections.SelectMany(s => s.Blocks).Select(b => (object)b));
+            foreach (var word in new[] { "Zorbo", "Quicksilver", "Vermilion", "1ZVFT80N475211367" })
+                Assert.Equal(reads, words.Contains(word, StringComparison.Ordinal));
+            Assert.Equal(reads ? "1ZVFT80N475211367" : "Not shown to the person who printed this", Field(chain, "Serial number"));
+            Assert.Equal(!reads, chain.NotIncluded.Contains("The vehicle's make, model, color and numbers (no permission)"));
+        }
+    }
+
+    [Fact]
     public async Task A_count_is_printed_whether_it_found_the_item_or_not_and_an_audit_only_for_an_auditor()
     {
         var locations = await SeedAsync();
@@ -280,6 +322,13 @@ public sealed partial class EvidenceCustodyFlowTests
         chain = await FailedAsync(gone, "- The audit trail recorded an entry that is not below: entry 4, Moved, ", "- The item's own record of its values, or of where it is and who has it, is not what its chain says.");
         Assert.Equal(3, RowsOf(chain, "chain").Count);
 
+        // One before the last gone: the chain cannot be followed over the gap, and where the item is now is only the item's word.
+        var broken = await MovedAsync();
+        await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE EvidenceItemId = {0} AND Sequence = 3", broken));
+        chain = await FailedAsync(broken, "- The audit trail recorded an entry that is not below: entry 3, Moved, ", "- The entries cannot be followed past entry ",
+            "where it is and who has it is then the item's own record, which no chain bears out.");
+        Assert.EndsWith("MAIN-GEN General shelving", Field(chain, "Where it was"), StringComparison.Ordinal);
+
         // What only the item says, its tag here, is what the check of its first entry covers.
         var retagged = await MovedAsync();
         await AtTheConsoleAsync(db => db.EvidenceItems.Where(i => i.Id == retagged).ExecuteUpdateAsync(s => s.SetProperty(i => i.TagNumber, "EV-1999-000001")));
@@ -326,7 +375,7 @@ public sealed partial class EvidenceCustodyFlowTests
     {
         var locations = await SeedAsync();
         var (robbed, other) = (await InStorageAsync(locations), await InStorageAsync(locations));
-        Assert.Contains("which the trail's own daily check looks for. It has not run yet.", CheckOf(await PrintChainAsync(Tech, robbed)).Body);
+        Assert.Contains("and reads the whole log every week. It has not run yet.", CheckOf(await PrintChainAsync(Tech, robbed)).Body);
 
         await AtTheConsoleAsync(async db => 1 + await db.Database.ExecuteSqlRawAsync("CREATE TABLE Kept AS SELECT * FROM EvidenceItems WHERE Id = {0}", robbed));
         await ActAsync(Tech, On(EvidenceCustodyKind.Moved, robbed) with { LocationId = locations["MAIN-BULK"] });
@@ -334,8 +383,9 @@ public sealed partial class EvidenceCustodyFlowTests
         await ActAsync(Tech, On(EvidenceCustodyKind.Moved, other) with { LocationId = locations["MAIN-BULK"] });
         await _keys.SealAsync(CreateDb, verify: true);
         var body = CheckOf(await PrintChainAsync(Tech, robbed)).Body;
-        Assert.Contains("daily check looks for. It last ran ", body);
-        Assert.Contains(", and nothing it found in the agency's log of changes is unsettled.", body);
+        Assert.Contains("and reads the whole log every week. It last ran ", body);
+        Assert.Contains(", and nothing it found in the log that holds this item's records is unsettled.", body);
+        Assert.DoesNotContain("has found something in the log before", body);
 
         await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE EvidenceItemId = {0} AND Sequence = 3", robbed));
         await AtTheConsoleAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AggregateId == robbed && r.Payload!.Contains("\"Sequence\":3")).ExecuteDeleteAsync());
@@ -352,7 +402,7 @@ public sealed partial class EvidenceCustodyFlowTests
         {
             var chain = await PrintChainAsync(Tech, item);
             Assert.Equal("Could not be checked in full", CheckOf(chain).Heading);
-            Assert.StartsWith("Nothing was found wrong with the entries below.\nThe audit trail's own check found something in the agency's log of changes that is not settled yet.", CheckOf(chain).Body);
+            Assert.StartsWith("Nothing was found wrong with the entries below.\nThe audit trail's own check found something in the log that holds this item's records that is not settled yet.", CheckOf(chain).Body);
             Assert.All(RowsOf(chain, "chain"), r => Assert.Equal("Verified", r[^1]));
         }
 
@@ -366,7 +416,13 @@ public sealed partial class EvidenceCustodyFlowTests
                 found.Acknowledge(Tech, "Looked into.", DateTime.UtcNow, key);
             await db.SaveChangesAsync();
         });
-        Assert.Equal(Verified, CheckOf(await PrintChainAsync(Tech, other)).Heading);
+        // Settled is somebody's word for it: the paper says that there was something, and leaves nobody to think that there never was.
+        foreach (var item in new[] { robbed, other })
+        {
+            var check = CheckOf(await PrintChainAsync(Tech, item));
+            Assert.Equal(Verified, check.Heading);
+            Assert.Matches(@"That check has found something in the log before, the last time \d{2}/\d{2}/\d{4} \d{2}:\d{2} C[SD]T \(UTC-0[56]:00\), which is no longer open\.", check.Body);
+        }
     }
 
     /// <summary>

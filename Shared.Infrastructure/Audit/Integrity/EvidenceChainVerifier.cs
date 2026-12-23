@@ -98,13 +98,16 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
         var isHeadGenuine = head is null || (await keys.FindAsync(head.KeyId, cancellationToken) is { State: AuditKeyState.Available, Key: { } key }
             && key.Verifies(head.Canonical(head.KeyId), head.Mac));
 
-        var breaks = auth.AuditChainBreaks.AsNoTracking().Where(b => b.ChainId == log && b.Epoch == epoch);
+        var found = auth.AuditChainBreaks.AsNoTracking().Where(b => b.ChainId == log);
+        var breaks = found.Where(b => b.Epoch == epoch);
         var open = !isHeadGenuine || await breaks.AnyAsync(b => b.AcknowledgedUtc == null, cancellationToken);
         // Settled by the application, and not by whoever can write to the table.
         if (!open)
             foreach (var settled in await breaks.OrderByDescending(b => b.DetectedUtc).Take(AuditIntegrityService.BreaksRead).ToListAsync(cancellationToken))
                 open |= !await AuditBreakReporter.ChecksOutAsync(keys, settled, cancellationToken);
-        return (new EvidenceTrailState(open, await AuditVerifierRuns.LastCompletedAsync(scopes, keys, cancellationToken)), isHeadGenuine ? head?.FirstSequence : null);
+        // Settled, or of an epoch before this one, whose check finds again what is still wrong.
+        var before = await found.Where(b => b.Epoch != epoch || b.AcknowledgedUtc != null).MaxAsync(b => (DateTime?)b.DetectedUtc, cancellationToken);
+        return (new EvidenceTrailState(open, await AuditVerifierRuns.LastCompletedAsync(scopes, keys, cancellationToken), before), isHeadGenuine ? head?.FirstSequence : null);
     }
 
     private async Task<AuditRowStanding> StandingAsync(
