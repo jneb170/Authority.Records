@@ -49,6 +49,12 @@ internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid Re
     /// <summary>False for a line that is only repeated with the others of its order: nothing it took has come back.</summary>
     public bool IsBack { get; init; } = true;
 
+    /// <summary>
+    /// False as well where no more than a file is there again, or cannot be asked for: the records were not restored, and what the audit trail says
+    /// of one that stays is what was done to it since.
+    /// </summary>
+    public bool AreRowsBack { get; init; } = true;
+
     /// <summary>For a report a person is taken out of: which of their entries go. Again, the journal's rows say it.</summary>
     public IReadOnlyList<Guid> Involvements { get; init; } = [];
 

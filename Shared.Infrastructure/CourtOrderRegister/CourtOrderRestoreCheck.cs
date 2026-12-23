@@ -185,7 +185,7 @@ public sealed class CourtOrderRestoreCheck(
             foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id)))
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
         }
-        var back = await CameBackAsync(known, cancellationToken);
+        var (back, rowsBack) = await CameBackAsync(known, cancellationToken);
         var toFinish = apply ? await AwaitedAsync(known.Where(e => !doubted.Contains(e.Id)), cancellationToken) : [];
 
         // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
@@ -215,7 +215,7 @@ public sealed class CourtOrderRestoreCheck(
                     + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
-                (var removed, left) = await RepeatAsync(left, back, cancellationToken);
+                (var removed, left) = await RepeatAsync(left, back, rowsBack, cancellationToken);
                 again += removed;
             }
             // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
@@ -341,11 +341,12 @@ public sealed class CourtOrderRestoreCheck(
     /// The entries of which a row or a file is there again. A file that this records database says is still to be deleted was never
     /// gone: <see cref="CourtOrderAfterCommit"/> goes on trying, and says so.
     /// </summary>
-    private async Task<HashSet<Guid>> CameBackAsync(IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+    /// <returns>Those entries, and which of them have a row or a text there again.</returns>
+    private async Task<(HashSet<Guid> Back, HashSet<Guid> Rows)> CameBackAsync(IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var back = new HashSet<Guid>();
         if (known.Count == 0)
-            return back;
+            return (back, []);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using (await db.Database.BeginTransactionAsync(cancellationToken))
@@ -362,6 +363,7 @@ public sealed class CourtOrderRestoreCheck(
             }
             back.UnionWith(await TextsCameBackAsync(tables, known, cancellationToken));
         }
+        var rows = back.ToHashSet();
         var orders = known.Select(e => e.Entry!.OrderId).Distinct().ToList();
         var waiting = (await db.CourtOrderPendingFiles.IgnoreQueryFilters().AsNoTracking().Where(f => orders.Contains(f.OrderId))
             .Select(f => new { f.Store, f.Key }).ToListAsync(cancellationToken)).Select(f => new CourtOrderJournalFile(f.Store, f.Key)).ToHashSet();
@@ -381,7 +383,7 @@ public sealed class CourtOrderRestoreCheck(
                 logger.LogError(exception, "Whether a file that court order {OrderId} removed is back cannot be told.", entry.Entry!.OrderId);
                 back.Add(entry.Id);
             }
-        return back;
+        return (back, rows);
     }
 
     /// <summary>
@@ -451,15 +453,19 @@ public sealed class CourtOrderRestoreCheck(
     /// left out and the others are planned again without it: a court ordered each of them destroyed.
     /// </summary>
     /// <param name="back">The entries of which something is there again. None are when all that is left is to finish the order (<see cref="AwaitedAsync"/>).</param>
+    /// <param name="rowsBack">Those of them of which it is more than a file.</param>
     /// <returns>How many lines were done, and the entries of those that were not.</returns>
     private async Task<(int Removed, List<CourtOrderJournaled> Blocked)> RepeatAsync(
-        List<CourtOrderJournaled> entries, HashSet<Guid> back, CancellationToken cancellationToken)
+        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, CancellationToken cancellationToken)
     {
         var order = entries[0].Entry!;
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
         var lines = entries.GroupBy(e => e.Entry!.LineId).Select(g => new CourtOrderSubjectLine(
             g.Key, g.Last().Content!.RecordType, g.Last().Content!.RecordId, g.Last().Entry!.Disposition,
-            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList())) { IsBack = g.Any(e => back.Contains(e.Id)) }).ToList();
+            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList()))
+        {
+            IsBack = g.Any(e => back.Contains(e.Id)), AreRowsBack = g.Any(e => rowsBack.Contains(e.Id)),
+        }).ToList();
         var blocked = new HashSet<Guid>();
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId);
         if (noRebuild is null)
@@ -561,7 +567,8 @@ public sealed class CourtOrderRestoreCheck(
             "Records that court order {OrderId} removed were back, as after a restored backup, and were removed again ({Rows} rows, {Files} files). "
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
-        afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.IsBack).Select(l => l.Id), DateTime.UtcNow);
+        if (of.Lines.Any(l => l.AreRowsBack))
+            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
     }

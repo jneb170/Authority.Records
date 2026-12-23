@@ -253,6 +253,36 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
     }
 
+    /// <summary>The files are restored by themselves: the report is as it was left and edited since, and only the file goes again.</summary>
+    [Fact]
+    public async Task What_was_done_to_the_report_since_stays_when_no_more_than_a_file_of_it_came_back()
+    {
+        var r = await SharedReportAsync();
+        var theirs = await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await DecideFilesAsync(orderId, theirs);
+        BackUp();
+        await CarryOutAsync(orderId);
+        Guid since;
+        await using (var db = CreateDb())
+        {
+            var row = AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "IncidentDetailsUpdated", "Information", DateTime.UtcNow, JurisdictionId, r.IncidentId, 9,
+                AuditSubjects.Incident, "Updated", UserA, "Incident updated.", """{"Details":"The door was open."}""", userDisplayName: "Officer Tester", agencyId: AgencyA);
+            db.AuditLogReadModels.Add(row);
+            await db.SaveChangesAsync();
+            since = row.Id;
+        }
+        await RestoreFilesAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
+        // Nor does the second look that follows a removal repeated.
+        await CompletedAsync(CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
+    }
+
     /// <summary>A narrative is no part of the report by any key. Its text can have named them once and not now, so that nothing of it is redacted.</summary>
     [Fact]
     public async Task An_earlier_title_of_a_narrative_that_named_them_goes_from_the_trail_and_the_outbox_though_no_text_was_redacted()
