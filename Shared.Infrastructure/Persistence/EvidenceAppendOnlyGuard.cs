@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Shared.Infrastructure.Persistence;
@@ -253,11 +254,13 @@ internal static class EvidenceAppendOnlyGuard
     /// <summary>
     /// D14: everything on a disposition request, and each custody event that carries it out, is saved with it, so each act moves its row
     /// version and of two at once one conflicts: an approval never lands on terms changed, or items added, at the same moment. An item on it ends once, and a request already denied,
-    /// cancelled or completed when it was read never changes, but for the name record of its recipient, which follows a merge of names (D17).
+    /// cancelled or completed when it was read never changes, but for the name record of its recipient, which follows a merge of names or its undo
+    /// saved with it (D17). Apart from that, whom the items go back to changes only with a new version of the terms.
     /// </summary>
     private static void CheckDispositionsMoveWhole(ChangeTracker tracker)
     {
         var moved = new HashSet<Guid>();
+        var mergesNames = tracker.Entries<NameMerge>().Any(m => m.State is EntityState.Added or EntityState.Modified);
         foreach (var entry in tracker.Entries<EvidenceDispositionRequest>())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified))
@@ -266,11 +269,14 @@ internal static class EvidenceAppendOnlyGuard
                 && (EvidenceDispositionStatus)entry.Property(nameof(EvidenceDispositionRequest.Status)).OriginalValue!
                     is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled or EvidenceDispositionStatus.Completed)
             {
-                if (!OnlyMovesItsRecipient(entry))
+                if (!mergesNames || !OnlyMovesItsRecipient(entry))
                     throw Refused("A denied, cancelled or completed disposition request never changes (D14).");
                 // Not among those that moved: nothing else is saved with it.
                 continue;
             }
+            if (entry.State == EntityState.Modified && !mergesNames && Changes(entry.Property(nameof(EvidenceDispositionRequest.RecipientNameId)))
+                && !tracker.Entries<EvidenceDispositionTermsVersion>().Any(t => t.State == EntityState.Added && t.Entity.EvidenceDispositionRequestId == entry.Entity.Id))
+                throw Refused("Whom evidence goes back to changes with a merge of names, or with new terms (D17).");
             moved.Add(entry.Entity.Id);
         }
 

@@ -169,7 +169,10 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             ? await _db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
                 .CountAsync(c => c.Persons.Any(p => p.NameId == name.Id), cancellationToken)
             : null;
-        int? evidenceReturns = EvidenceRecipients.RequestsTo(_db, _currentUser, name.Id) is { } returns ? await returns.CountAsync(cancellationToken) : null;
+        // Not for a reviewer whom those requests do not tell who they are to: the count would.
+        int? evidenceReturns = EvidenceRecipients.RequestsTo(_db, _currentUser, name.Id) is { } returns
+            && !await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, name.JurisdictionId, name.Id, cancellationToken)
+                ? await returns.CountAsync(cancellationToken) : null;
 
         // The reviewer's agency's files only (the agency filter), as the name's attachments list shows them (roadmap 1.8, D35):
         // a protected victim's name's files the list leaves out for this reviewer are not counted either (D12 b).

@@ -149,8 +149,11 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .ToDictionaryAsync(i => i.Id, i => (i.OwnerType, i.OwnerId), cancellationToken);
             foreach (var r in returns)
                 onReport[r.Id] = r.ItemIds.Where(takenInFrom.ContainsKey).Select(id => takenInFrom[id]).Distinct().ToList();
+            // Withheld as well from a reader whom the request itself does not tell who it is to, on whichever incident they have the pseudonym.
+            var unseen = returns.Count > 0
+                && await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.NameId, cancellationToken);
             // No address of its own until the disposition screens (1.11 PR 10).
-            links.AddRange(returns.Select(r => new NameLinkDto(
+            links.AddRange(returns.Select(r => unseen ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null) : new NameLinkDto(
                 NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", string.Empty, r.RequestedAtUtc)));
         }
 

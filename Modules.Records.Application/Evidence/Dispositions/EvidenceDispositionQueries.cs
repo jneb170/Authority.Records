@@ -69,7 +69,8 @@ public sealed record EvidenceDispositionListItemDto(
 /// <param name="EarlierTerms">What was asked for before it was changed, newest first.</param>
 /// <param name="WordsWithheld">
 /// The reasons, notes, references, prosecutor's particulars, whom a return goes back to and what the state's law asks for are left out: they are for whoever works on it, who holds
-/// <c>evidence.custody</c> or <c>evidence.approve-disposition</c> or is the case officer of an item on it.
+/// <c>evidence.custody</c> or <c>evidence.approve-disposition</c> or is the case officer of an item on it. And only where they may see everyone
+/// the request gives, or gave, its items back to, as what was typed may name them.
 /// </param>
 /// <param name="PartNotShown">
 /// Part of the request is out of the caller's sight, so they can neither change what it asks for nor decide it. A holder of
@@ -107,6 +108,10 @@ public sealed record EvidenceDispositionDto(
 /// <param name="RecipientNameId">Whom a return goes back to, by the record they have now; null for a reader who is not shown them.</param>
 /// <param name="RecipientName">Their name as it was when these terms were set.</param>
 /// <param name="RecipientNotShown">It goes back to someone the reader may not see in the name index, or whom the screens show by a pseudonym.</param>
+/// <param name="RecipientMergedSince">
+/// The record these terms named was merged into another since, and <paramref name="RecipientNameId"/> is that one. Nothing is approved again for
+/// it, as it is said to be the same person or organization: whoever approves or hands over compares the two first.
+/// </param>
 /// <param name="OrderCondition">What the order named by court and number makes the return conditional on.</param>
 /// <param name="RelinkReason">Why the recipient was corrected from the name index, where that is what made this version.</param>
 public sealed record EvidenceDispositionTermsDto(
@@ -124,6 +129,7 @@ public sealed record EvidenceDispositionTermsDto(
     Guid? RecipientNameId,
     string? RecipientName,
     bool RecipientNotShown,
+    bool RecipientMergedSince,
     string? OrderCondition,
     string? RelinkReason,
     Guid RecordedByUserId,
@@ -263,7 +269,14 @@ public sealed class GetEvidenceDispositionHandler(
         var approves = currentUser.HasPermission(Permissions.EvidenceApproveDisposition);
         var carriesOut = currentUser.HasPermission(Permissions.EvidenceCustody);
         var worksOnThem = approves || carriesOut;
-        var seesWords = worksOnThem || access.OwnCases.Count > 0;
+        var worksOnThis = worksOnThem || access.OwnCases.Count > 0;
+        // Whom each version names, by the record they have now: whoever may not see that one is not shown the name it had either, nor what was
+        // typed on the request, which may say it.
+        var recipients = worksOnThis
+            ? await EvidenceRecipients.SurvivorsAsync(db, disposition.JurisdictionId, disposition.TermsVersions.Select(t => t.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)
+            : new Dictionary<Guid, Guid>();
+        var hidden = await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
+        var seesWords = worksOnThis && hidden.Count == 0;
         var seesOrders = db.Access.CanReadCourtOrders;
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
@@ -324,11 +337,6 @@ public sealed class GetEvidenceDispositionHandler(
 
         // An item taken off and put on again has a row for each time: the last one is how it stands.
         var last = disposition.Items.GroupBy(i => i.EvidenceItemId).ToDictionary(g => g.Key, g => g.MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc))!);
-        // Whom each version names, by the record they have now: whoever may not see that one is not shown the name it had either.
-        var recipients = seesWords
-            ? await EvidenceRecipients.SurvivorsAsync(db, disposition.JurisdictionId, disposition.TermsVersions.Select(t => t.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)
-            : new Dictionary<Guid, Guid>();
-        var hidden = await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
         await EvidenceRecipients.RecordShownAsync(db, currentUser, recipients.Values.Distinct().Except(hidden).ToList(), cancellationToken);
         Guid? RecipientOf(EvidenceDispositionTermsVersion t) => t.RecipientNameId is { } named && recipients.TryGetValue(named, out var now) && !hidden.Contains(now) ? now : null;
 
@@ -336,7 +344,8 @@ public sealed class GetEvidenceDispositionHandler(
             t.Version, seesWords ? t.Reason : null, t.PartyCode, seesWords ? t.PartyReference : null, t.DestructionMethodCode, t.ReviewOn,
             seesOrders ? t.CourtOrderId : null, seesOrders && t.OrderDirectsDisposition,
             seesWords ? t.OrderCourt : null, seesWords ? t.OrderNumber : null, seesWords ? t.Terms.State : null,
-            RecipientOf(t), RecipientOf(t) is null ? null : t.RecipientName, RecipientNotShown: seesWords && t.RecipientNameId is not null && RecipientOf(t) is null,
+            RecipientOf(t), RecipientOf(t) is null ? null : t.RecipientName, RecipientNotShown: worksOnThis && t.RecipientNameId is not null && RecipientOf(t) is null,
+            RecipientMergedSince: RecipientOf(t) is { } now && now != t.RecipientNameId,
             seesWords ? t.OrderCondition : null, seesWords ? t.RelinkReason : null, t.RecordedByUserId, t.RecordedByName, t.RecordedAtUtc)).ToList();
         return new EvidenceDispositionDto(
             disposition.Id, disposition.RecordNumber, disposition.Kind, disposition.Status, disposition.TermsVersion, versions[0], versions.Skip(1).ToList(),
@@ -369,15 +378,21 @@ public sealed class GetEvidenceDispositionHandler(
     /// other way could while the item was on them, and is told here how that ended.
     /// </summary>
     private async Task<ILookup<Guid, EvidenceDispositionDecisionDto>> EarlierDenialsAsync(
-        Guid agencyId, Guid requestId, List<Guid> itemIds, Func<Guid, bool> seesNote, CancellationToken cancellationToken) =>
-        (await db.EvidenceDispositionDecisions.AsNoTracking()
+        Guid agencyId, Guid requestId, List<Guid> itemIds, Func<Guid, bool> seesNote, CancellationToken cancellationToken)
+    {
+        var denials = await db.EvidenceDispositionDecisions.AsNoTracking()
             .Where(d => d.AgencyId == agencyId && !d.Approved && d.EvidenceDispositionRequestId != requestId && itemIds.Contains(d.EvidenceItemId))
-            .Join(db.EvidenceDispositionRequests, d => d.EvidenceDispositionRequestId, r => r.Id, (d, r) => new { Decision = d, r.RecordNumber, r.Kind, r.TermsVersion })
-            .ToListAsync(cancellationToken))
-        .OrderByDescending(d => d.Decision.DecidedAtUtc)
-        .ToLookup(d => d.Decision.EvidenceItemId, d => new EvidenceDispositionDecisionDto(
-            d.Decision.EvidenceDispositionRequestId, d.RecordNumber, d.Kind, d.Decision.TermsVersion, d.Decision.TermsVersion == d.TermsVersion, false,
-            seesNote(d.Decision.EvidenceItemId) ? d.Decision.Note : null, d.Decision.DecidedByUserId, d.Decision.DecidedByName, d.Decision.DecidedAtUtc));
+            .Join(db.EvidenceDispositionRequests, d => d.EvidenceDispositionRequestId, r => r.Id, (d, r) => new { Decision = d, r.JurisdictionId, r.RecordNumber, r.Kind, r.TermsVersion })
+            .ToListAsync(cancellationToken);
+        var withheld = denials.Count == 0 ? new HashSet<Guid>() : await EvidenceRecipients.RequestsWithUnseenAsync(
+            db, currentUser, denials[0].JurisdictionId, denials.Select(d => d.Decision.EvidenceDispositionRequestId).Distinct().ToList(), cancellationToken);
+        return denials
+            .OrderByDescending(d => d.Decision.DecidedAtUtc)
+            .ToLookup(d => d.Decision.EvidenceItemId, d => new EvidenceDispositionDecisionDto(
+                d.Decision.EvidenceDispositionRequestId, d.RecordNumber, d.Kind, d.Decision.TermsVersion, d.Decision.TermsVersion == d.TermsVersion, false,
+                seesNote(d.Decision.EvidenceItemId) && !withheld.Contains(d.Decision.EvidenceDispositionRequestId) ? d.Decision.Note : null,
+                d.Decision.DecidedByUserId, d.Decision.DecidedByName, d.Decision.DecidedAtUtc));
+    }
 }
 
 public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones)

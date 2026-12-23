@@ -68,6 +68,8 @@ public sealed partial class EvidenceHoldFlowTests
         AsCustodian();
         var read = await ReadAsync(approved);
         Assert.Equal((survivor, "Brooks, Hanna", true), (read.Terms.RecipientNameId!.Value, read.Terms.RecipientName, read.Items.Single().CallerMayCarryOut));
+        // Whoever hands it over is told that the record is another now, to compare the two first.
+        Assert.True(read.Terms.RecipientMergedSince);
         // Saying again who it goes back to, by either record, changes nothing.
         foreach (var same in new[] { survivor, retired })
             Assert.Equal(1, (await Send(new ChangeDispositionRequestCommand(approved, 1, back with { RecipientNameId = same }))).TermsVersion);
@@ -77,6 +79,8 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal((0, 0), (undone.ItemsMovedBack, undone.ItemsKept));
         Assert.Equal((retired, EvidenceDispositionStatus.Approved, 1), await RecipientAsync(approved));
         Assert.Equal((retired, EvidenceDispositionStatus.Completed, 1), await RecipientAsync(closed));
+        AsCustodian();
+        Assert.False((await ReadAsync(approved)).Terms.RecipientMergedSince);
         await GiveBackAsync(approved, StolenCheck, items: [coat]);
         Assert.Equal("Brooks, Hanna", (await ReleaseOfAsync(coat)).RecipientName);
 
@@ -86,9 +90,30 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(4, rows.Count);
         Assert.All(rows, r =>
         {
+            Assert.Equal("Warning", r.Severity);
             foreach (var word in new[] { "Brooks", "Hanna", survivor.ToString(), retired.ToString() })
                 Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    /// <summary>The record moves with a merge of names, or with new terms, and by nothing else (<c>EvidenceAppendOnlyGuard</c>).</summary>
+    [Fact]
+    public async Task No_save_moves_the_recipient_of_a_request_but_a_merge_or_new_terms()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (named, other) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Okafor", "Chidi"));
+        var (coat, bag) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var approved = await ApprovedAsync(Return, GiveBack with { RecipientNameId = named }, coat);
+        var closed = await ApprovedAsync(Return, GiveBack with { RecipientNameId = named }, bag);
+        await GiveBackAsync(closed, StolenCheck, items: [bag]);
+        foreach (var request in new[] { approved, closed })
+        {
+            await using var db = CreateDb();
+            (await db.EvidenceDispositionRequests.IgnoreQueryFilters().Include(r => r.TermsVersions).SingleAsync(r => r.Id == request)).MoveRecipient(named, other);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            Assert.Equal(named, (await RecipientAsync(request)).Recipient);
+        }
     }
 
     [Fact]

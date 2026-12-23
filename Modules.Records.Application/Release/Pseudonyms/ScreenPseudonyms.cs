@@ -253,6 +253,21 @@ internal sealed partial class ScreenPseudonyms
     public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
     {
+        var (person, protecting, screens) = await ProtectingAsync(db, user, nameId, cancellationToken);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(person);
+    }
+
+    /// <summary>
+    /// The incidents that make <see cref="ForNameAsync"/> show the person by a pseudonym: what a print that names them loads its own substitution
+    /// from, for the text beside the name.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> IncidentsProtectingNameAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken) =>
+        (await ProtectingAsync(db, user, nameId, cancellationToken)).Incidents;
+
+    private static async Task<(Guid Person, IReadOnlySet<Guid> Incidents, ScreenPseudonyms Screens)> ProtectingAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
+    {
         // Read to decide, whatever the caller may see: the survivor's visibility does not change who the record stands for.
         var person = nameId;
         var seen = new HashSet<Guid> { person };
@@ -268,8 +283,7 @@ internal sealed partial class ScreenPseudonyms
             person = next;
         }
         var screens = await ForPeopleAsync(db, user, [person], cancellationToken);
-        var protecting = screens.IncidentsProtecting(person);
-        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(person);
+        return (person, screens.IncidentsProtecting(person), screens);
     }
 
     /// <summary>

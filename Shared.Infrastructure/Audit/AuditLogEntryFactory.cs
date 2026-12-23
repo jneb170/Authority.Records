@@ -907,6 +907,7 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata(
                 disposing.Change is EvidenceDispositionChanges.Approved or EvidenceDispositionChanges.Denied or EvidenceDispositionChanges.Cancelled
                     or EvidenceDispositionChanges.WitnessAwaited or EvidenceDispositionChanges.CarriedOut
+                    or EvidenceDispositionChanges.RecipientMoved or EvidenceDispositionChanges.RecipientRelinked
                     ? "Warning" : "Information",
                 "EvidenceDisposition", disposing.Change,
                 Truncate($"Evidence disposition ({disposing.Kind}): {DispositionAct(disposing.Change)}, {disposing.EvidenceItemIds.Count} item(s).", AuditMessageMaxLength));

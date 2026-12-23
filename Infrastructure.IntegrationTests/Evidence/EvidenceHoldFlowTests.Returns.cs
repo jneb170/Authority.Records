@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
@@ -63,14 +65,17 @@ public sealed partial class EvidenceHoldFlowTests
     private static string? FieldOf(RecordReport receipt, string label) =>
         receipt.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>().SelectMany(f => f.Fields).SingleOrDefault(f => f.Label == label)?.Value;
 
-    /// <summary>A name that is a victim of the item's report, with a pseudonym there.</summary>
-    private async Task<Guid> PseudonymousVictimAsync(Held held, string last)
+    /// <summary>The owner the item's report records, who is a victim with a pseudonym: on another incident of a Texas agency, or on
+    /// that report of one elsewhere.</summary>
+    private async Task<Guid> PseudonymousVictimAsync(Held held, string last, bool onTheReport = false)
     {
         AsCommander();
         var victim = await CreateNameAsync(last, "Alma", new DateTime(1980, 6, 1));
-        var incident = await CreateIncidentAsync();
+        var incident = onTheReport ? held.Incident : await CreateIncidentAsync();
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(onTheReport
+            ? new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.StateLaw, "Okla. Stat. tit. 21, sec. 142A-3", new DateOnly(2026, 11, 20))
+            : new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
         await OwnedByAsync(held, victim);
         return victim;
     }
@@ -324,12 +329,23 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal("Terms.RecipientNameId", await FieldAsync(() => AskAsync(Return, GiveBack with { RecipientNameId = victim }, coat.Item)));
 
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
-        var asked = await Send(new RequestEvidenceDispositionCommand(Return, GiveBack, [coat.Item]));
-        Assert.Equal("Pseudovictim, Alma", (await ReadAsync(asked.Id)).Terms.RecipientName);
+        var telling = GiveBack with { Reason = "Alma Pseudovictim asked for it.", OrderCourt = "296th District Court", OrderNumber = "296-114", OrderCondition = "Kept for the trial by Alma Pseudovictim." };
+        var asked = await Send(new RequestEvidenceDispositionCommand(Return, telling, [coat.Item]));
+        Assert.Equal(("Pseudovictim, Alma", telling.Reason, false), ((await ReadAsync(asked.Id)).Terms.RecipientName, (await ReadAsync(asked.Id)).Terms.Reason, (await ReadAsync(asked.Id)).WordsWithheld));
 
         AsCustodian(Custodian2);
         var read = await ReadAsync(asked.Id);
         Assert.Equal(((Guid?)null, (string?)null, true, true), (read.Terms.RecipientNameId, read.Terms.RecipientName, read.Terms.RecipientNotShown, read.PartNotShown));
+        // Nor anything typed on it, which may say who it is.
+        Assert.True(read.WordsWithheld);
+        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
+        // Whoever finds the person in the name index is not told there either that it is they.
+        AsCommander(Permissions.RecordsPseudonym);
+        var links = await Send(new GetNameLinksQuery(victim));
+        Assert.DoesNotContain(links, l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient || l.RecordId == asked.Id);
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        Assert.Null((await Send(new GetNameMergePreviewQuery(await NameNumberAsync(victim), await NameNumberAsync(other))))!.First.EvidenceReturns);
+        AsCustodian(Custodian2);
         // They change nothing of it, and may still take it back.
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked.Id, 1, GiveBack with { RecipientNameId = victim }))));
 
@@ -353,8 +369,28 @@ public sealed partial class EvidenceHoldFlowTests
             var receipt = await Send(new PrintEvidenceReceiptCommand([new(coat.Item, release.Id)]));
             var printed = System.Text.Json.JsonSerializer.Serialize(receipt.Sections.SelectMany(s => s.Blocks).Select(b => (object)b));
             Assert.Contains("A.B.", printed, StringComparison.Ordinal);
+            Assert.StartsWith("Kept for the trial by ", FieldOf(receipt, "Condition of the order"), StringComparison.Ordinal);
             Assert.DoesNotContain("Pseudovictim", printed, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    /// <summary>The screens of an agency elsewhere may show true names (1.27); what is printed beside the report's number may not.</summary>
+    [Fact]
+    public async Task A_receipt_names_a_victim_of_the_items_report_by_the_pseudonym_whatever_the_screens_show()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        await PseudonymousVictimAsync(coat, "Pseudovictim", onTheReport: true);
+        var asked = await ApprovedAsync(Return, GiveBack with { OrderCourt = "Court of Alma Pseudovictim", OrderNumber = "114", OrderCondition = "Kept by Alma Pseudovictim." }, coat);
+        Assert.Equal(("Pseudovictim, Alma", false), ((await ReadAsync(asked)).Terms.RecipientName, (await ReadAsync(asked)).WordsWithheld));
+        await GiveBackAsync(asked, StolenCheck, new EvidencePartyReceipt("Theo Pseudovictim"), items: [coat]);
+
+        var receipt = await Send(new PrintEvidenceReceiptCommand([new(coat.Item, (await ReleaseOfAsync(coat)).Id)]));
+        var printed = System.Text.Json.JsonSerializer.Serialize(receipt.Sections.SelectMany(s => s.Blocks).Select(b => (object)b));
+        Assert.Contains("A.B.", FieldOf(receipt, "Returned to"), StringComparison.Ordinal);
+        Assert.Contains(receipt.Sections.SelectMany(b => b.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
+        Assert.Null(FieldOf(receipt, "Taken by"));
+        Assert.DoesNotContain("Pseudovictim", printed, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

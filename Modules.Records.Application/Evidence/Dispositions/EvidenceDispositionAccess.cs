@@ -48,7 +48,10 @@ internal sealed class EvidenceDispositionAccess
     /// <summary>Its terms name an order, and the caller may not open the register.</summary>
     public required bool OrderUnseen { get; init; }
 
-    /// <summary>It goes back to someone the caller may not see in the name index, or a victim the screens show them by a pseudonym.</summary>
+    /// <summary>
+    /// It goes back, or did in an earlier version of its terms, to someone the caller may not see in the name index, or a victim the screens show
+    /// them by a pseudonym. What was typed on it is then withheld from them.
+    /// </summary>
     public required bool RecipientUnseen { get; init; }
 
     /// <summary>An item still on it, its recipient or its basis is out of the caller's sight.</summary>
@@ -114,8 +117,8 @@ internal sealed class EvidenceDispositionAccess
                 Request = request, Seen = seen, OwnCases = own,
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
                 OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
-                RecipientUnseen = request.RecipientNameId is { } recipient
-                    && await EvidenceRecipients.IsUnseenAsync(db, user, request.JurisdictionId, recipient, cancellationToken),
+                RecipientUnseen = request.RecipientNameId is not null
+                    && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0,
             };
     }
 

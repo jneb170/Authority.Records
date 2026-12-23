@@ -783,7 +783,9 @@ public sealed class EvidenceDispositionRequestTests
 
         // Terms changed after the merge, but for the same recipient, still name the record of before it.
         request.MoveRecipient(Owner, survivor);
-        request.ChangeTerms(1, Returned with { RecipientNameId = survivor, Reason = "They asked again." }, Custodian, Now, Today, "Brooks, Hannah L");
+        request.ChangeTerms(1, Returned with { RecipientNameId = survivor, Reason = "They asked again." }, Custodian, Now, Today, "Vance, Maria");
+        // The name goes with the record: a change of the reason alone never puts the other record's name into what is approved.
+        Assert.Equal(((Guid?)Owner, "Brooks, Hannah"), (request.TermsInForce.RecipientNameId, request.TermsInForce.RecipientName));
         Assert.True(request.MoveRecipientBack(survivor, Owner, none));
 
         // Merged twice, and the later merge undone: back to the record in between, which the first one's was merged into.

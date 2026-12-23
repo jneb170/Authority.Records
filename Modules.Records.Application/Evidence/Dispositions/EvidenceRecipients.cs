@@ -99,6 +99,27 @@ internal static class EvidenceRecipients
         return unseen;
     }
 
+    /// <summary>
+    /// Which of <paramref name="requestIds"/> give, or in an earlier version gave, their items back to someone out of the caller's sight. What was
+    /// typed on those (a reason, a note, a condition) may name that person, so it is withheld whole.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> RequestsWithUnseenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken)
+    {
+        if (requestIds.Count == 0)
+            return new HashSet<Guid>();
+        var agencyId = db.Access.AgencyId;
+        var named = (await db.EvidenceDispositionRequests.AsNoTracking()
+                .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id) && r.RecipientNameId != null)
+                .SelectMany(r => r.TermsVersions, (r, t) => new { r.Id, r.RecipientNameId, Named = t.RecipientNameId })
+                .ToListAsync(cancellationToken))
+            .SelectMany(r => new[] { (r.Id, Name: r.RecipientNameId), (r.Id, Name: r.Named) })
+            .Where(r => r.Name is not null).Select(r => (r.Id, Name: r.Name!.Value)).Distinct().ToList();
+        var survivors = await SurvivorsAsync(db, jurisdictionId, named.Select(r => r.Name).ToList(), cancellationToken);
+        var unseen = await UnseenAsync(db, user, jurisdictionId, survivors.Values.Distinct().ToList(), cancellationToken);
+        return named.Where(r => unseen.Contains(survivors[r.Name])).Select(r => r.Id).ToHashSet();
+    }
+
     /// <summary>Records on the request's audit row that the true names of victims with a pseudonym among <paramref name="shown"/> were shown (1.27).</summary>
     public static Task RecordShownAsync(
         IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken) =>

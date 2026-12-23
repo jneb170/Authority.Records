@@ -523,9 +523,10 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
         if ((terms.RecipientNameId is null) != (name is null) || name?.Length > EvidenceDispositionTermsVersion.RecipientNameMaxLength)
             throw new ArgumentException("The name on the recipient's record goes with it.", nameof(recipientName));
         var kept = terms.Trimmed();
-        // The record they were first named by, so that undoing a merge since still finds them.
-        if (TermsVersion > 0 && kept.RecipientNameId == RecipientNameId)
-            kept = kept with { RecipientNameId = TermsInForce.RecipientNameId };
+        // Moved by a merge since and not named again: the record they were named by, with its own name, so that undoing the merge finds them and
+        // a change of something else never puts another name into the terms.
+        if (TermsVersion > 0 && RecipientNameId is not null && kept.RecipientNameId == RecipientNameId && TermsInForce.RecipientNameId != RecipientNameId)
+            (kept, name) = (kept with { RecipientNameId = TermsInForce.RecipientNameId }, TermsInForce.RecipientName);
         RecipientNameId = terms.RecipientNameId;
         TermsVersion++;
         _termsVersions.Add(EvidenceDispositionTermsVersion.Create(this, TermsVersion, kept, name, relinkReason, by, nowUtc));
