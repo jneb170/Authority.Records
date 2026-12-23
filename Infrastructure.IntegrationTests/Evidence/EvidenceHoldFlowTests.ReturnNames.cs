@@ -278,6 +278,8 @@ public sealed partial class EvidenceHoldFlowTests
                 (await Send(new GetNameMergePreviewQuery(ownerNumber, otherNumber)))!.First.EvidenceReturns);
         AsCommander();
         Assert.Equal((1, 1), await SeenAsync());
+        Assert.Equal($"/app/evidence/dispositions/{asked.Id}",
+            (await Send(new GetNameLinksQuery(owner))).Single(l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient).Url);
         AsCommander(Permissions.EvidenceCustody);
         Assert.Equal((1, 1), await SeenAsync());
         // Null, which is not to say that there are none.

@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -78,6 +81,37 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
     }
 
     private static async Task<string?> CodeAsync(HttpResponseMessage response, HttpStatusCode expected) => Problem.Code(await Problem.ReadAsync(response, expected));
+
+    [Fact]
+    public async Task Any_other_active_user_of_the_agency_may_be_named_as_a_counts_witness_and_only_who_opens_counts_is_told_who_they_are()
+    {
+        using var agency = await NewAgencyAsync();
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
+        var elsewhere = await host.CreateUserAsync(RoleNames.EvidenceTechnician, Guid.NewGuid());
+        var left = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(left.UserId.ToString()))!;
+            user.IsActive = false;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
+        async Task<Dictionary<Guid, string>> WitnessesAsync(ApiClient client) =>
+            (await JsonAsync(await client.GetAsync($"{Route}/witnesses"))).EnumerateArray().ToDictionary(
+                w => w.GetProperty("userId").GetGuid(), w => w.GetProperty("name").GetString()!);
+
+        var seenByTech = await WitnessesAsync(agency.Tech);
+        // Neither the auditor nor the dispatcher acts on evidence, so GET /evidence/people offers neither.
+        Assert.Equal((agency.AuditorAccount.DisplayName, dispatcher.DisplayName),
+            (seenByTech[agency.AuditorAccount.UserId], seenByTech[dispatcher.UserId]));
+        Assert.DoesNotContain(seenByTech.Keys, id => id == agency.TechAccount.UserId || id == elsewhere.UserId || id == left.UserId);
+        Assert.Contains(agency.TechAccount.UserId, (await WitnessesAsync(agency.Auditor)).Keys);
+
+        // One of them is taken as the witness, and who may open no count is not told who works at the agency.
+        await JsonAsync(await agency.Tech.PostAsync(Route,
+            new { kind = "Inventory", locationId = agency.Locations["MAIN"], witnessUserId = dispatcher.UserId }), HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agency.Investigator.GetAsync($"{Route}/witnesses")).StatusCode);
+    }
 
     [Fact]
     public async Task A_technician_counts_the_property_room_and_reads_what_to_resolve()

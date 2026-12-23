@@ -13064,6 +13064,9 @@
           "callerMayDecide": {
             "type": "boolean"
           },
+          "callerMayRecordProsecutor": {
+            "type": "boolean"
+          },
           "callerMaySignAsCaseOfficer": {
             "type": "boolean"
           },
@@ -13173,6 +13176,7 @@
           "attestationsNeeded",
           "isCaseOfficer",
           "callerMaySignAsCaseOfficer",
+          "callerMayRecordProsecutor",
           "callerMayDecide",
           "callerMayCarryOut",
           "outcome",
@@ -14525,6 +14529,22 @@
           "movedDuringCount",
           "missing",
           "discrepancies"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryWitnessDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
         ],
         "type": "object"
       },
@@ -62197,7 +62217,7 @@
     },
     "/api/v1/evidence-dispositions/{id}": {
       "get": {
-        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Of a ReturnToOwner, terms.recipientNotShown says that it goes back to someone you may not see, recipientMergedSince that the name record was merged into another since the terms were set, and the blocker evidence.disposition.recipient that it is no longer in the name index. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, who may see everyone the request gives, or gave before it was changed, its items back to.",
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayRecordProsecutor that it needs the prosecutor's sign-off and you may record it (you neither asked for the item's disposal nor approved it, nor recorded or watched the destruction that waits), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Of a ReturnToOwner, terms.recipientNotShown says that it goes back to someone you may not see, recipientMergedSince that the name record was merged into another since the terms were set, and the blocker evidence.disposition.recipient that it is no longer in the name index. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. An approval stops counting too once whoever gave it has had another part in the item, say by moving it. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, who may see everyone the request gives, or gave before it was changed, its items back to.",
         "parameters": [
           {
             "in": "path",
@@ -62766,6 +62786,30 @@
           }
         },
         "summary": "Open a count of a storage location and every location beneath it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/witnesses": {
+      "get": {
+        "description": "The agency's other active users, by name, whatever their roles: a witness records nothing in the system. Needs evidence.custody or evidence.audit, as opening a count does. You are not listed. The witness of an act on an item is one of GET /evidence/people instead.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EvidenceInventoryWitnessDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users who may be named as a count's witness",
         "tags": [
           "Evidence"
         ]

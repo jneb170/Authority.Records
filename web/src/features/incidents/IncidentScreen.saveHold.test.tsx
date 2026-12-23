@@ -119,6 +119,7 @@ for (const [path, name] of [
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
   ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
+  ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/NarrativesSection', 'NarrativesSection'],
   ['../../components/LocationPicker', 'LocationPicker'],

@@ -21,8 +21,11 @@ export function useFormSend(
     /** Its value changed, so what was said of the field no longer stands. */
     clear: (name: string) => setErrors((prev) => without(prev, name)),
     dismiss: () => setProblem(undefined),
-    /** Sends unless the screen found something first; true when the server took it. */
-    send: async (found: Errors, act: () => Promise<unknown>): Promise<boolean> => {
+    /**
+     * Sends unless the screen found something first; true when the server took it. `after` is what follows then (reading the records
+     * again, closing the form): the form stays busy until it is over, so nothing is sent twice.
+     */
+    send: async (found: Errors, act: () => Promise<unknown>, after?: () => Promise<unknown>): Promise<boolean> => {
       setProblem(undefined);
       setOther([]);
       setErrors(found);
@@ -31,6 +34,7 @@ export function useFormSend(
       setBusy(true);
       try {
         await act();
+        await after?.();
         return true;
       } catch (e) {
         const placed = placeServerErrors(e, fieldFor, codeFields);

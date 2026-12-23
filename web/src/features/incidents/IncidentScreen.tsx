@@ -60,6 +60,7 @@ import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { incidentAttachmentOwner } from './incidentAttachments';
 import { incidentNarrativeOwner, incidentSupplementOwner } from './incidentNarratives';
 import { DigitalEvidenceCard } from '../evidence/DigitalEvidenceCard';
+import { ReportHolds } from '../evidence/HoldsPanel';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
@@ -933,6 +934,12 @@ function IncidentEditor({
                 approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
               />
             </section>
+          )}
+
+          {/* What holds the report's evidence (roadmap 1.11, D11): for who reads evidence, while the module is on. It needs no lock on
+              the report. */}
+          {hasPermission(user, Permissions.evidenceRead) && !incident.isDeleted && settings && (
+            <ReportHolds ownerType="Incident" ownerId={incident.id} settings={settings} />
           )}
 
           {/* Digital evidence (roadmap 1.11, D22): the recordings other systems hold, part of the report whatever the evidence
