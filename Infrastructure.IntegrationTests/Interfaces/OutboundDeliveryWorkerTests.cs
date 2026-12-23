@@ -683,6 +683,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
     [InlineData("ordered", InterfaceSendOutcome.Withheld)]
     [InlineData("rule turned off", InterfaceSendOutcome.NotMatched)]
     [InlineData("rule replaced", InterfaceSendOutcome.Sent)]
+    [InlineData("saved", InterfaceSendOutcome.Sent)]
     [InlineData("paused", null)]
     public async Task What_was_decided_is_asked_once_more_just_before_the_message_leaves(string change, InterfaceSendOutcome? then)
     {
@@ -693,6 +694,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
             "marked" => () => SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder),
             "ordered" => () => LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, arrest),
             "paused" => () => ChangeAsync(connection, c => c.Pause(UserA, Now)),
+            "saved" => () => MoveVersionAsync(arrest),
             _ => async () =>
             {
                 await using (var db = CreateDb())
@@ -715,8 +717,66 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         await DeliverAsync(TimeSpan.FromSeconds(5));
         state = (await StateAsync(connection, arrest))!;
         Assert.Equal(then, state.OutcomeUtc is null ? null : state.Outcome);
-        Assert.All(ArrivedAt(connection), sent => Assert.DoesNotContain(License, sent));
         Assert.Equal(then == InterfaceSendOutcome.Sent ? 1 : 0, ArrivedAt(connection).Count);
+        // By the rule as it is now.
+        Assert.All(ArrivedAt(connection), sent => Assert.Equal(change != "rule replaced", sent.Contains(License)));
+    }
+
+    /// <summary>The save before the hand-over is the last word on whether the try is still this worker's, the second time a message is handed over too.</summary>
+    [Fact]
+    public async Task A_change_that_comes_before_an_unanswered_message_is_handed_over_again_starts_the_look_again()
+    {
+        var connection = await SendingAsync(Told);
+        var arrest = await ArrestAsync("AR-26-0341");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "No answer."));
+        await DeliverAsync();
+        AfterDeciding = () => SayItChangedAsync(arrest);
+        await DeliverAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Single(Teller.Handed);
+        Assert.Null((await StateAsync(connection, arrest))!.TryId);
+        await DeliverAsync();
+        Assert.Equal(2, Teller.Handed.Count);
+        Assert.Single(Teller.Handed.Select(h => h.MessageId).Distinct());
+        Assert.Single(await LedgerAsync());
+    }
+
+    /// <summary>D33: a list of copies that left must not have the day a system was down for the day, weeks later, that it had the message.</summary>
+    [Fact]
+    public async Task An_unanswered_message_that_leaves_after_a_long_pause_has_a_line_and_an_audit_row_of_its_own()
+    {
+        var connection = await SendingAsync(Told);
+        await ArrestAsync("AR-26-0342");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "No answer."));
+        await DeliverAsync();
+        await ChangeAsync(connection, c => c.Pause(UserA, Now));
+        Time.Advance(TimeSpan.FromDays(20));
+        await ChangeAsync(connection, c => c.Activate(new InterfaceActivation(false, InterfaceDestinationKind.Jail, false, false, false, UserA, DateOnly.FromDateTime(Now), Now)));
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered(null));
+        await DeliverAsync();
+
+        Assert.Single(Teller.Handed.Select(h => h.MessageId).Distinct());
+        var lines = await LedgerAsync();
+        Assert.Equal([NotConfirmed, Sent], lines.Select(e => e.Outcome));
+        Assert.True(lines[1].AtUtc - lines[0].AtUtc > TimeSpan.FromDays(19));
+        Assert.Equal(2, (await AuditRowsAsync(InterfaceLedger.SentAction)).Count);
+
+        // And no wait between tries, however many an agency allows, is taken for a pause.
+        var waits = Enumerable.Range(1, ConfigurationKeys.MaxInterfaceSendTries - 1).Aggregate(TimeSpan.Zero, (sum, tries) => sum + InterfaceMessage.WaitAfter(tries));
+        Assert.True(waits * 1.2 < InterfaceLedger.SameTry);
+    }
+
+    [Fact]
+    public async Task A_number_typed_in_a_connections_name_is_not_repeated_in_the_audit_row_of_each_message()
+    {
+        var connection = await SendingAsync();
+        await ChangeAsync(connection, c => c.Rename("Jail, ask 512-555-0147", UserA, Now));
+        await ArrestAsync("AR-26-0343");
+        await DeliverAsync();
+
+        var sent = Assert.Single(await AuditRowsAsync(InterfaceLedger.SentAction));
+        Assert.All([sent.Message, sent.Payload], text => Assert.DoesNotContain("555-0147", text));
+        Assert.Contains("Jail, ask [PHONE", sent.Message);
     }
 
     /// <summary>D23: the jail has the arrest, whatever became of it since. What it must not have any more is told of, and only that.</summary>

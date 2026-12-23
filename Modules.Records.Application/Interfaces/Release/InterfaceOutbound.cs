@@ -73,9 +73,13 @@ public static class InterfaceOutbound
 
     /// <summary>
     /// Whether what <paramref name="prepared"/> was decided on still stands, asked as late as it can be, just before the message is handed over: the
-    /// connection and the rule are live, and the record carries the marks, and the register says of it, what the decision saw. A no is not a decision to
-    /// hold it back: the record is looked at again.
+    /// connection and the rule are live, and the record is at the version, carries the marks and has the facts that the decision saw. A no is not a
+    /// decision to hold it back: the record is looked at again.
     /// </summary>
+    /// <remarks>
+    /// The version too: the facts are read one query after another, so a save that came between two of them can have given the decision an older version
+    /// with newer facts, and those facts are the same when they are read again.
+    /// </remarks>
     public static async Task<bool> StillStandsAsync(
         IApplicationDbContext db, InterfaceConnection connection, InterfaceRule rule, InterfacePrepared prepared, CancellationToken cancellationToken)
     {
@@ -85,7 +89,7 @@ public static class InterfaceOutbound
             return false;
         var settings = await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken);
         return (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [prepared.Release.RecordId], cancellationToken)).SingleOrDefault() is { } now
-            && now.Marks == prepared.Marks && now.Facts == prepared.Facts;
+            && now.Version == prepared.RecordVersion && now.Marks == prepared.Marks && now.Facts == prepared.Facts;
     }
 
     /// <summary>
@@ -125,6 +129,12 @@ public static class InterfaceOutbound
 /// </summary>
 public static class InterfaceLedger
 {
+    /// <summary>
+    /// How long a message that is not answered can be the same try going on: longer than the waits between as many tries as an agency may set. One that is
+    /// handed over again after that had to wait for something else (a paused connection, a module or real traffic switched off, a server that was down).
+    /// </summary>
+    public static readonly TimeSpan SameTry = TimeSpan.FromDays(1);
+
     /// <summary>To whom, for the ledger: the other party the agreement names, or the connection's own name where none is needed.</summary>
     public static InterfaceLedgerDestination DestinationOf(InterfaceConnection connection, InterfaceConnectorDescriptor connector) =>
         new(string.IsNullOrWhiteSpace(connection.AgreementOtherParty) ? connection.Name : connection.AgreementOtherParty,
@@ -171,16 +181,17 @@ public static class InterfaceLedger
 
     /// <summary>
     /// Whether the ledger tells of this hand-over already: a message that is handed over again, never answered, is the one its line tells of
-    /// while it is the same try going on. Not once a look at the record ended in between (it was held back, or the tries ran out), the destination has
-    /// changed, or the record carries another mark: what leaves then, leaves anew, and has a line, a date and audit rows of its own.
+    /// while it is the same try going on. Not once a look at the record ended in between (it was held back, or the tries ran out), the line is older than
+    /// <see cref="SameTry"/>, the destination has changed, or the record carries another mark: what leaves then, leaves anew, and has a line, a date and
+    /// audit rows of its own.
     /// </summary>
     /// <param name="lookEndedUtc">When the last look at the record ended; null when none has.</param>
     public static async Task<bool> TellsOfAsync(
         IApplicationDbContext db, InterfaceConnection connection, InterfaceConnectorDescriptor connector, InterfacePrepared prepared, Guid messageId,
-        DateTime? lookEndedUtc, CancellationToken cancellationToken) =>
+        DateTime? lookEndedUtc, DateTime nowUtc, CancellationToken cancellationToken) =>
         await Lines(db, connection, prepared.Release).Where(e => e.MessageId == messageId)
             .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(cancellationToken) is { } last
-        && (lookEndedUtc is not { } ended || last.AtUtc > ended)
+        && (lookEndedUtc is not { } ended || last.AtUtc > ended) && last.AtUtc > nowUtc - SameTry
         && new InterfaceLedgerDestination(last.Party, last.PartyOri, last.DestinationKind) == DestinationOf(connection, connector)
         && !await db.RestrictedRecords.AsNoTracking().AnyAsync(r => r.RecordId == prepared.Release.RecordId && r.ChangedAtUtc > last.AtUtc, cancellationToken);
 
@@ -189,8 +200,8 @@ public static class InterfaceLedger
     /// that neither tells of. The other system's answer is written on the line later (<see cref="InterfaceLedgerEntry.Answered"/>).
     /// </summary>
     public static async Task<InterfaceLedgerEntry> AddHandedOverAsync(
-        IApplicationDbContext db, InterfaceConnection connection, InterfaceConnectorDescriptor connector, InterfacePrepared prepared, Guid messageId,
-        DateTime nowUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, IAuditIdentifierTokenizer tokenizer, InterfaceConnection connection, InterfaceConnectorDescriptor connector,
+        InterfacePrepared prepared, Guid messageId, DateTime nowUtc, CancellationToken cancellationToken)
     {
         var release = prepared.Release;
         var message = prepared.Message ?? throw new ArgumentException("Only a message that may go is handed over.", nameof(prepared));
@@ -201,12 +212,14 @@ public static class InterfaceLedger
 
         var number = await db.Arrests.AsNoTracking().Where(a => a.Id == release.RecordId).Select(a => (long?)a.RecordNumber).FirstOrDefaultAsync(cancellationToken);
         var subject = new AuditSubject(release.RecordType, release.RecordId, number);
-        var to = $"{destination.Party}{(destination.Ori is { } ori ? $" ({ori})" : "")}";
+        // Both are typed: a number that somebody put in one is kept in the audit trail as everywhere (AuditMask.FreeText).
+        var (name, party) = (AuditCriteria.ScrubFreeText(connection.Name, tokenizer), AuditCriteria.ScrubFreeText(destination.Party, tokenizer));
+        var to = $"{party}{(destination.Ori is { } ori ? $" ({ori})" : "")}";
         var payload = JsonSerializer.Serialize(new
         {
             connectionId = connection.Id,
-            connection = connection.Name,
-            party = destination.Party,
+            connection = name,
+            party,
             partyOri = destination.Ori,
             messageType = message.Type.Key,
             messageTypeVersion = message.Type.Version,
@@ -215,12 +228,12 @@ public static class InterfaceLedger
             recordVersion = message.RecordVersion,
             fields = message.Fields,
         });
-        db.AuditLogReadModels.Add(Row(SentAction, $"{message.Type.Name} was sent to {to} through the connection \"{connection.Name}\"."));
+        db.AuditLogReadModels.Add(Row(SentAction, $"{message.Type.Name} was sent to {to} through the connection \"{name}\"."));
 
         if (prepared.Marks != RecordRestrictions.None)
             db.AuditLogReadModels.Add(Row(IRestrictedRecordAccessLog.Opened,
                 $"A restricted {RestrictableRecordTypes.Noun(release.RecordType)} ({string.Join(", ", RestrictionCategories.Names(prepared.Marks))}) was sent to {to} "
-                + $"through the connection \"{connection.Name}\"."));
+                + $"through the connection \"{name}\"."));
         return entry;
 
         // No user: the connection sent it, by a rule the agency put live.

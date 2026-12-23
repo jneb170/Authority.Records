@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
@@ -313,9 +314,14 @@ public sealed class OutboundDeliveryWorker(
                 return await LookAgainAsync();
 
             var handOver = state.HandOver(digest);
+            // The same message again changes nothing of the state, and its row version must be compared all the same: a change of the record, an order
+            // that removed it, or a worker that took the try over is seen by this save.
+            db.TouchConcurrencyToken(state);
             if (handOver.IsNew || !await InterfaceLedger.TellsOfAsync(
-                    db, connection, connector.Descriptor, prepared, handOver.MessageId, state.OutcomeUtc, cancellationToken))
-                await InterfaceLedger.AddHandedOverAsync(db, connection, connector.Descriptor, prepared, handOver.MessageId, Now, cancellationToken);
+                    db, connection, connector.Descriptor, prepared, handOver.MessageId, state.OutcomeUtc, Now, cancellationToken))
+                await InterfaceLedger.AddHandedOverAsync(
+                    db, scope.ServiceProvider.GetRequiredService<IAuditIdentifierTokenizer>(), connection, connector.Descriptor, prepared, handOver.MessageId, Now,
+                    cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
 
             var outcome = await SendAsync(connector,
