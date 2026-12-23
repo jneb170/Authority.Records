@@ -371,6 +371,11 @@ public static class CourtOrderStoreCatalog
         Row("NibrsSubmissionFiles", CourtOrderStoreClass.Sent, "NibrsSubmissions").GoesWith("SubmissionId").By(CourtOrderStoreEffect.NotCleared),
         Row("NibrsSubmissionResponses", CourtOrderStoreClass.Sent, "NibrsSubmissions").GoesWith("SubmissionId").By(CourtOrderStoreEffect.NotCleared),
         Row("NibrsSubmissionResults", CourtOrderStoreClass.Sent, "NibrsSubmissions", "Message").GoesWith("SubmissionId").By(CourtOrderStoreEffect.StateReports),
+        // The interface engine's ledger (roadmap 1G.0 PR 12a, D33, D38): what it sent of a record to another system, or held back, and
+        // which people a message named. Codes and our field names, never what a field said. An order's list of copies that left is read
+        // from it before the rows go (3.3 D30). A person's name record does not wait for it: the row goes with the name.
+        Row("InterfaceLedgerEntries", CourtOrderStoreClass.Sent).GoesWith("RecordId", Subjects),
+        Row("InterfaceLedgerPeople", CourtOrderStoreClass.Sent, "InterfaceLedgerEntries").GoesWith("EntryId").GoesWith("NameId", Names),
 
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),

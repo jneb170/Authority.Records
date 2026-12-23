@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
 
@@ -38,7 +39,7 @@ public sealed class LoopbackConnectorContractTests : InterfaceConnectorContract
         Loopback.Received(connectionId).Select(r => r.MessageId).ToList();
 
     [Fact]
-    public void It_declares_a_test_bench_that_needs_no_agreement_and_carries_no_record()
+    public void It_declares_a_test_bench_that_needs_no_agreement_and_is_told_of_arrests_and_of_no_child()
     {
         var declared = Loopback.Descriptor;
 
@@ -47,9 +48,12 @@ public sealed class LoopbackConnectorContractTests : InterfaceConnectorContract
         Assert.False(declared.NeedsAgreement);
         Assert.Null(declared.State);
         Assert.Equal(InterfaceTransport.InProcess, declared.Transport);
-        Assert.Empty(declared.Maximum.RecordKinds);
-        Assert.Empty(declared.Maximum.Fields);
-        Assert.Equal([InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn], declared.MessageTypes);
+        // PR 12a: it carries arrests for booking, so that "what would be sent" has an answer before there is a jail to send to.
+        Assert.Equal([RestrictableRecordTypes.Arrest], declared.Maximum.RecordKinds);
+        Assert.Equal(InterfaceMessageTypes.ArrestForBooking.Fields.Select(f => f.Key), declared.Maximum.Fields);
+        Assert.False(declared.KeepsChildrensRecordsApart);
+        Assert.False(declared.CarriesOrderMark);
+        Assert.Equal([InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn, InterfaceMessageTypes.ArrestForBooking], declared.MessageTypes);
         Assert.Equal(InterfaceDirection.Both, declared.Direction);
     }
 
