@@ -8,6 +8,7 @@ import {
   nextArrestDefaults,
   newArrestSchema,
   toCreateRequest,
+  isJuvenileArrest,
   toCustodyRequest,
   toFollowUpRequest,
   type CreateApi,
@@ -147,7 +148,17 @@ describe('a new arrest', () => {
     const sent = (custodyAnswer: string) => toCustodyRequest(values({ ...typed, custodyAnswer }), zone);
     expect(sent('Jail')).toMatchObject({ expectedVersion: null, facilityId: 'jail-1', placeName: null });
     expect(sent('Hospital')).toMatchObject({ facilityId: null, placeName: 'Medical City Plano' });
-    expect(sent('CitedAndReleased')).toMatchObject({ facilityId: null, placeName: null });
+    expect(sent('CitedAndReleased')).toMatchObject({ facilityId: null, placeName: null, juvenile: null });
+    // A juvenile's: the one field holds the item of the answer's own list.
+    expect(sent('ProcessingOffice')).toMatchObject({
+      facilityId: null,
+      juvenile: { processingOfficeId: 'jail-1', facilityId: null },
+    });
+    expect(sent('JuvenileFacility')).toMatchObject({
+      facilityId: null,
+      juvenile: { processingOfficeId: null, facilityId: 'jail-1' },
+    });
+    expect(sent('School')).toMatchObject({ placeName: 'Medical City Plano', juvenile: null });
 
     const refused = new Error('refused');
     const run = (api: Partial<CreateApi>) =>
@@ -169,6 +180,31 @@ describe('a new arrest', () => {
 
   it('names the incidents the create did not link', () => {
     expect(droppedIncidents([incA, incB], ['ia'])).toEqual([incB]);
+  });
+});
+
+describe('whether a juvenile’s answers are offered', () => {
+  it.each([
+    ['the day before turning 17', '2009-11-21', [], true],
+    ['on the 17th birthday', '2009-11-20', [], false],
+    ['16 at the offense and 17 at the arrest', '2009-11-20', ['', '2026-10-01'], true],
+    ['16 at the offense and 18 at the arrest', '2008-11-20', ['2024-12-01'], false],
+    ['the day before turning 18, for an offense at 16', '2008-11-21', ['2024-12-01'], true],
+    ['no date of birth', null, ['2024-12-01'], false],
+  ])('%s', (_, born, offenses, expected) => {
+    expect(isJuvenileArrest(born, '2026-11-20', offenses, 17)).toBe(expected);
+  });
+
+  it('goes by the state’s own age, and waits for the date of the arrest', () => {
+    expect(isJuvenileArrest('2009-11-20', '2026-11-20', [], 18)).toBe(true);
+    expect(isJuvenileArrest('2015-01-01', undefined, [], 17)).toBe(false);
+  });
+
+  it('has the birthday of one born on February 29 on the 28th in other years, as the server does', () => {
+    expect(isJuvenileArrest('2008-02-29', '2025-02-27', [], 17)).toBe(true);
+    expect(isJuvenileArrest('2008-02-29', '2025-02-28', [], 17)).toBe(false);
+    expect(isJuvenileArrest('2007-02-28', '2024-02-28', [], 17)).toBe(false);
+    expect(isJuvenileArrest('2004-02-29', '2024-02-28', [], 20)).toBe(true);
   });
 });
 

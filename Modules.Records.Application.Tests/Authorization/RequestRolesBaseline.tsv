@@ -790,6 +790,12 @@ Modules.Records.Application.Interfaces.Release.GetInterfaceRulesQuery	Admin,Audi
 Modules.Records.Application.Interfaces.Release.PutInterfaceRuleLiveCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.SaveInterfaceRuleDraftCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.TurnOffInterfaceRuleCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveriesQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveryRecordsPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceSentContentQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.SendInterfaceFailuresAgainCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.SendInterfacePeriodAgainCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.SendInterfaceRecordAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Suggestions.AcceptSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces

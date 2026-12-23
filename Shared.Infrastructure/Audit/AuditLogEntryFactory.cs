@@ -623,6 +623,10 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "MessagesProcessedAgain", Truncate(
                     $"Interface connection \"{Scrubbed(sent.ConnectionName, tokenizer)}\": {sent.Messages} {(sent.TestMode ? "test " : "")}{(sent.Messages == 1 ? "message" : "messages")} sent back to be processed again ({why}).",
                     AuditMessageMaxLength));
+            case InterfaceRecordsSentAgainDomainEvent again:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "RecordsSentAgain", Truncate(
+                    $"Interface connection \"{Scrubbed(again.ConnectionName, tokenizer)}\": {(again.Records is { } records ? $"{records} {(records == 1 ? "record" : "records")}" : "records")} to be sent again ({again.What}).",
+                    AuditMessageMaxLength));
             case InterfaceKeyMadeDomainEvent made:
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyMade", Truncate(
                     $"Interface connection \"{Scrubbed(made.ConnectionName, tokenizer)}\": {made.Mode.ToString().ToLowerInvariant()} key {made.KeyIdentifier} made{(made.Replaces is null ? "" : $" in place of {made.Replaces}")}{(made.NetworkRanges == 0 ? "" : $", held to {made.NetworkRanges} network {(made.NetworkRanges == 1 ? "range" : "ranges")}")}.",

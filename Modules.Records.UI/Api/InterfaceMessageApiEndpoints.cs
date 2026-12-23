@@ -20,8 +20,9 @@ public static class InterfaceMessageApiEndpoints
             .Produces<InterfaceAlertDto>()
             .WithSummary("The live connections with a problem")
             .WithDescription("Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than "
-                + "the agency's minutes before an alert; held and failed ones only for its days in the alert. For the menu's count and the banner. "
-                + "Counts only.");
+                + "the agency's minutes before an alert; held and failed ones only for its days in the alert. sendProblem while its other system has not been "
+                + "answering, or has refused us, for that long, notSent for records that could not be sent and sendLate for those that should have been. For the menu's "
+                + "count and the banner. Counts only.");
 
         connections.MapGet("/{id:guid}/traffic", (Guid id, DateOnly from, DateOnly to, bool? byHour, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceTrafficQuery(id, from, to, byHour ?? false), ct))

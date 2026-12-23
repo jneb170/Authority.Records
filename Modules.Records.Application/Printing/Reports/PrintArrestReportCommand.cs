@@ -142,7 +142,7 @@ internal sealed class ArrestReportBuilder(
         // to the person, so a pseudonym in force withholds them. The SID identifies the person in the state's criminal history
         // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
         var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
-        var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id), cancellationToken);
+        var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id) { AsRecorded = true }, cancellationToken);
         var custodyLabel = await ReportParts.LabelsAsync(db, tenant,
             [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId, custody?.Juvenile?.ProcessingOfficeId, custody?.Juvenile?.FacilityId],
             cancellationToken);

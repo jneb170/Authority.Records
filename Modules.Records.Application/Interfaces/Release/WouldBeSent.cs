@@ -10,6 +10,7 @@ using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Release;
@@ -98,16 +99,10 @@ public sealed class GetWouldBeSentHandler(IApplicationDbContext db, ITenantProvi
         if (!connector.Descriptor.MessageTypes.Contains(type))
             throw new DomainException("interface.release.not-sent", "This connection does not send that message.");
 
-        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
-        var (start, end) = (AgencyTimeZone.DayStartUtc(request.From, zone), AgencyTimeZone.DayStartUtc(request.To.AddDays(1), zone));
-        var (firstDay, dayAfter) = (request.From.ToDateTime(TimeOnly.MinValue), request.To.AddDays(1).ToDateTime(TimeOnly.MinValue));
         List<Guid> ids;
         // Every arrest of the period, those hidden from the person asking too: they are counted, and never listed.
         using (SystemAccess.Begin())
-            ids = await db.Arrests.AsNoTracking()
-                .Where(a => a.AgencyId == agencyId
-                            && ((a.ArrestedAtUtc != null && a.ArrestedAtUtc >= start && a.ArrestedAtUtc < end)
-                                || (a.ArrestedAtUtc == null && a.ArrestedAt >= firstDay && a.ArrestedAt < dayAfter)))
+            ids = await InterfaceReleaseReading.ArrestsOf(db, agencyId, settings, request.From, request.To)
                 .OrderByDescending(a => a.ArrestedAt).ThenBy(a => a.Id)
                 .Select(a => a.Id).ToListAsync(cancellationToken);
 
@@ -177,6 +172,18 @@ internal static class InterfaceReleaseReading
 
     /// <summary>The agency keeps records marked as under nondisclosure to a permission the person does not hold (3.3, D15).</summary>
     public static bool HidesNondisclosed(RecordAccess access) => (access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed) != 0;
+
+    /// <summary>The agency's arrests that were made on the days, on its own calendar. The caller says as whom they are read.</summary>
+    public static IQueryable<Arrest> ArrestsOf(IApplicationDbContext db, Guid agencyId, AgencySettings settings, DateOnly from, DateOnly to)
+    {
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        var (start, end) = (AgencyTimeZone.DayStartUtc(from, zone), AgencyTimeZone.DayStartUtc(to.AddDays(1), zone));
+        var (firstDay, dayAfter) = (from.ToDateTime(TimeOnly.MinValue), to.AddDays(1).ToDateTime(TimeOnly.MinValue));
+        return db.Arrests.AsNoTracking()
+            .Where(a => a.AgencyId == agencyId
+                        && ((a.ArrestedAtUtc != null && a.ArrestedAtUtc >= start && a.ArrestedAtUtc < end)
+                            || (a.ArrestedAtUtc == null && a.ArrestedAt >= firstDay && a.ArrestedAt < dayAfter)));
+    }
 
     public static IReadOnlyList<InterfaceReasonDto> Reasons(IEnumerable<InterfaceWithheldReason> reasons) =>
         reasons.Select(r => new InterfaceReasonDto(r, InterfaceKindLabels.Of(r))).ToList();

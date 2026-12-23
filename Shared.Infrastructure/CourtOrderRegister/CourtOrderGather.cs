@@ -54,7 +54,8 @@ internal static class CourtOrderGather
     /// <summary>
     /// Narratives and photographs live while a link to them does. A narrative goes with its last link. A photograph goes when it
     /// was the removed arrest's and no other arrest's, with its link to the person's name record; one that is another arrest's
-    /// too stays that arrest's (the spec, "Links and shared rows"). Answers whether anything was added.
+    /// too stays that arrest's (the spec, "Links and shared rows"). What another system was sent goes with each person it named (1G.0, D32).
+    /// Answers whether anything was added.
     /// </summary>
     /// <param name="keptNarratives">Set to the narratives that stay because a surviving record links to them too, each with its line.</param>
     public static async Task<bool> TakeSharedAsync(
@@ -83,9 +84,20 @@ internal static class CourtOrderGather
                 .Select(l => new { l.Id, l.MugshotId, l.OwnerType }).ToListAsync(cancellationToken))
             .Where(l => !taken.Has("MugshotLinks", l.Id)).ToLookup(l => l.MugshotId, l => l.OwnerType);
 
+        // What was sent of a record that stays says who was on it then: it goes with the line of the ledger that names a person who goes.
+        var named = taken.Ids("InterfaceLedgerPeople");
+        var said = (await (from entry in db.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking()
+                           from person in entry.People
+                           where named.Contains(person.Id)
+                           join content in db.InterfaceSentContents.IgnoreQueryFilters() on entry.MessageId equals content.MessageId
+                           where content.RecordId == entry.RecordId
+                           select new { PersonId = person.Id, content.Id }).ToListAsync(cancellationToken))
+            .Where(c => !taken.Has("InterfaceSentContents", c.Id)).DistinctBy(c => c.Id).ToList();
+
         var gone = narratives.Where(n => !linkedStill.Contains(n.Key)).Select(n => ("Narratives", n.Key, n.Value))
             .Concat(photos.Where(p => p.Value.OfArrest ? left[p.Key].All(owner => owner == MugshotOwnerTypes.Name) : !left[p.Key].Any())
                 .Select(p => ("Mugshots", p.Key, p.Value.Line)))
+            .Concat(said.Select(c => ("InterfaceSentContents", c.Id, taken.LineOf("InterfaceLedgerPeople", c.PersonId))))
             .ToList();
         await walk.FollowAsync(taken, gone, null, Follows, cancellationToken);
         return gone.Count > 0;
