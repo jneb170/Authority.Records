@@ -43243,6 +43243,15 @@
       },
       "SettingByRoleDto": {
         "properties": {
+          "agencyLocked": {
+            "type": "boolean"
+          },
+          "agencyOwnValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "agencySource": {
             "$ref": "#/components/schemas/SettingSource"
           },
@@ -43284,6 +43293,8 @@
           "choices",
           "agencyValue",
           "agencySource",
+          "agencyOwnValue",
+          "agencyLocked",
           "mayLock",
           "roles"
         ],
@@ -69701,7 +69712,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in; one you can't open is passed over, whoever chose it, and no page reads it yet. canSave is false for the shared demo account, which keeps none.",
+        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in or changing agency; one you can't open is passed over, whoever chose it. canSave is false for the shared demo account, which keeps none.",
         "responses": {
           "200": {
             "content": {
@@ -78185,7 +78196,7 @@
         ]
       },
       "put": {
-        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
+        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them, and so are those at the end of a list too long to keep whole. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -78209,7 +78220,7 @@
     },
     "/api/v1/roles/settings": {
       "get": {
-        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops a value of the role's own.",
+        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops a value of the role's own. agencyValue is what the agency's people have where their role has none, and agencyOwnValue and agencyLocked what the agency itself set for everyone, which PUT and DELETE /configuration/settings/{key} change (admin.config).",
         "responses": {
           "200": {
             "content": {

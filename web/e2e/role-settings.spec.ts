@@ -1,0 +1,119 @@
+// Settings by role and the starting screen (roadmap 3.11 PR 11, D20 to D22): the administrator gives the role of the demo's
+// visitors a starting screen, a visitor who signs in starts there and may choose their own, and a page asked for still opens.
+// Then the order of the roles, by the buttons and by keyboard. What a test changes for the agency it puts back.
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
+import { signInAsAdmin, watchForErrors } from './helpers';
+
+/** The role every demo visitor holds. */
+const visitors = 'Patrol supervisor';
+
+const byRole = (page: Page) => page.getByRole('list', { name: 'Starting screen by role' });
+const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+
+async function openSettingsByRole(page: Page) {
+  await page.goto('/app/admin/roles/settings');
+  await expect(byRole(page)).toBeVisible();
+}
+
+async function give(page: Page, role: string, value: string) {
+  await page.getByRole('button', { name: `Change for ${role}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `Starting screen for ${role}` });
+  await dialog.getByRole('button', { name: /Value/ }).click();
+  await page.getByRole('option', { name: value, exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function exploreTheDemo(page: Page, from = '/app/sign-in') {
+  await page.goto(from);
+  await page.getByRole('button', { name: 'Explore the live demo' }).click();
+}
+
+test('a role’s people start on the screen it was given, unless they choose their own or ask for a page', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  // From the classic Roles page, which links here until its React screens come.
+  await page.goto('/admin/roles');
+  await page.getByRole('link', { name: 'Settings by role' }).last().click();
+  await expect(h1(page, 'Settings by role')).toBeVisible();
+  // As the demo comes: the records clerks start on the search.
+  await expect(byRole(page).getByRole('listitem').filter({ hasText: 'Records clerk' })).toContainText('Search');
+
+  await give(page, visitors, 'Search');
+  await expect(page.getByText(`Starting screen for ${visitors}: Search.`)).toBeVisible();
+  try {
+    const context = await browser.newContext();
+    const visitor = await context.newPage();
+    const visitorHasNoErrors = watchForErrors(visitor);
+    await exploreTheDemo(visitor);
+    await expect(h1(visitor, 'Search')).toBeVisible();
+    expect(new URL(visitor.url()).pathname).toBe('/app/search');
+    // Home stays where the menu says it is.
+    await visitor.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Home' }).click();
+    await expect(h1(visitor, 'Home')).toBeVisible();
+
+    await visitor.goto('/app/settings');
+    const start = visitor.getByRole('button', { name: /Start on/ });
+    await expect(start).toContainText('What my agency gives me: Search');
+    // Past the demo's hourly cap of visitor accounts, sign-ins share one, which keeps nothing (the run-demo skill).
+    if (await start.isEnabled()) {
+      await start.click();
+      await visitor.getByRole('option', { name: 'First list you can read (Incidents)' }).click();
+      await expect(visitor.getByText('Your starting screen is saved.')).toBeVisible();
+      await visitor.goto('/app/start');
+      await expect(h1(visitor, 'Incidents')).toBeVisible();
+    }
+    visitorHasNoErrors();
+    await context.close();
+
+    const other = await browser.newContext();
+    const asked = await other.newPage();
+    await exploreTheDemo(asked, `/app/sign-in?returnTo=${encodeURIComponent('/app/names')}`);
+    await expect(h1(asked, 'Names')).toBeVisible();
+    await other.close();
+  } finally {
+    await give(page, visitors, 'The same as everyone');
+  }
+  await expect(page.getByText(`Starting screen: ${visitors} has the same as everyone again.`)).toBeVisible();
+  noErrors();
+});
+
+test('the roles are put in another order by the buttons and by keyboard, and back in the standard one', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openSettingsByRole(page);
+  const rows = page.getByRole('grid', { name: 'Roles, the highest first' }).getByRole('row');
+  const names = async () => (await rows.allInnerTexts()).map((t) => t.replace(/^\d+\s*/, '').trim());
+  const before = await names();
+  const [first, second, third] = before as [string, string, string];
+
+  await page.getByRole('button', { name: `Move ${second} up`, exact: true }).click();
+  await expect(rows.first()).toContainText(second);
+  await expect(page.getByRole('button', { name: `Move ${second} down`, exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(rows.first()).toContainText(first);
+
+  // By keyboard alone: into the list, down to the third role and onto its handle; Enter picks it up, the arrows choose the
+  // place, and Enter drops it there. Discard gave the focus to the section's heading.
+  await expect(page.getByRole('heading', { name: 'Order of the roles' })).toBeFocused();
+  for (const key of ['Tab', 'Home', 'ArrowDown', 'ArrowDown', 'Tab']) await page.keyboard.press(key);
+  await expect(page.getByRole('button', { name: `Drag ${third}` })).toBeFocused();
+  for (const key of ['Enter', 'ArrowUp', 'ArrowUp', 'Enter']) await page.keyboard.press(key);
+  await expect.poll(async () => (await names()).indexOf(third)).toBe(1);
+
+  await page.getByRole('button', { name: 'Save the order' }).click();
+  await expect(page.getByText('The order of the roles is saved.')).toBeVisible();
+  await page.reload();
+  await expect.poll(async () => (await names()).indexOf(third)).toBe(1);
+  await page.getByRole('button', { name: 'Use the standard order' }).click();
+  await expect(page.getByText('The roles are in their standard order again.')).toBeVisible();
+  expect(await names()).toEqual(before);
+  noErrors();
+});

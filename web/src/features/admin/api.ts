@@ -5,8 +5,9 @@
 // shifts and settings needs config.read. The server refuses every request on its own. Each change takes its body as one
 // object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess) changes no call site. Dates are agency-local
 // calendar dates (`yyyy-MM-dd`).
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
+import { mySettingsQuery } from '../../api/mySettings';
 import type { components } from '../../api/schema.gen';
 
 export type OrgUnit = components['schemas']['OrgUnitDto'];
@@ -38,6 +39,7 @@ export const adminKeys = {
   modules: ['admin', 'modules'] as const,
   settings: ['admin', 'settings'] as const,
   roles: ['admin', 'roles'] as const,
+  roleSettings: ['admin', 'roles', 'settings'] as const,
 };
 
 /** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
@@ -153,3 +155,41 @@ export const setModule = (key: string, body: SetModuleRequest) =>
  */
 export const setModuleUnits = (key: string, body: SetModuleUnitsRequest) =>
   unwrap(() => api.PUT('/api/v1/modules/{key}/units', { params: { path: { key } }, body }));
+
+export type RoleSettings = components['schemas']['RoleSettingsDto'];
+export type SettingByRole = components['schemas']['SettingByRoleDto'];
+export type RoleSetting = components['schemas']['RoleSettingDto'];
+export type RoleRank = components['schemas']['RoleRankDto'];
+
+/** The roles' order and what the agency gave each role (roadmap 3.11 PR 11; RoleApiEndpoints.cs), under admin.roles. */
+export const roleSettingsQuery = queryOptions({
+  queryKey: adminKeys.roleSettings,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/roles/settings', { signal })),
+});
+
+/** A value and its lock: for one role, or for everyone in the agency where `role` is null (admin.config). The lock is always said. */
+export const setValueByRole = (role: string | null, key: string, value: string, locked: boolean): Promise<unknown> =>
+  role === null
+    ? unwrap(() =>
+        api.PUT('/api/v1/configuration/settings/{key}', { params: { path: { key } }, body: { value, locked } }),
+      )
+    : unwrap(() =>
+        api.PUT('/api/v1/roles/{role}/settings/{key}', { params: { path: { role, key } }, body: { value, locked } }),
+      );
+
+/** Takes a role's value away, or the agency's for everyone, and the lock with it. */
+export const resetValueByRole = (role: string | null, key: string): Promise<unknown> =>
+  role === null
+    ? unwrap(() => api.DELETE('/api/v1/configuration/settings/{key}', { params: { path: { key } } }))
+    : unwrap(() => api.DELETE('/api/v1/roles/{role}/settings/{key}', { params: { path: { role, key } } }));
+
+export const setRoleOrder = (roles: string[]) => unwrap(() => api.PUT('/api/v1/roles/order', { body: { roles } }));
+
+export const resetRoleOrder = () => unwrap(() => api.DELETE('/api/v1/roles/order'));
+
+/** After a change: this page, and what the administrator has themselves, whose role may be the one changed. */
+export const refreshRoleSettings = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: adminKeys.roleSettings }),
+    client.invalidateQueries({ queryKey: mySettingsQuery.queryKey }),
+  ]);

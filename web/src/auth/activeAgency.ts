@@ -3,7 +3,7 @@
 // account may work in, keeps the choice on the session, and refuses a request stating another agency than the
 // session's (409 `agency-changed`). Here:
 //  - a switch: `PUT /auth/active-agency`, then the query cache cleared whole, the other tabs told (`agency-changed` on
-//    the session channel) and `/app/` loaded afresh, so nothing of the agency left stays on screen or in memory (D16,
+//    the session channel) and the user's start (`/app/start`) loaded afresh, so nothing of the agency left stays on screen or in memory (D16,
 //    D18). Never while this tab is editing; the antiforgery token is kept (D13). Record locks are not touched (D14);
 //  - a tab that learns the session moved (a broadcast, a 409, /auth/me): if it is idle it restarts the same way; if it
 //    is editing (a record lock held by this tab, or a form with typed input) it keeps the work on screen and shows
@@ -15,6 +15,7 @@ import { api, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { unsavedChanges } from '../components/useUnsavedGuard';
 import { lockEvents } from '../locks/lockEvents';
+import { startPath } from './returnPath';
 import { sessionQuery, type CurrentUser } from './session';
 import { sessionEvents } from './sessionEvents';
 
@@ -61,10 +62,10 @@ export const page = {
 };
 
 // Set once the page has begun loading afresh: a late answer (another 409, /auth/me) then changes nothing, so the load
-// that a switch chose (the link's address, D21) is not replaced by `/app/`.
+// that a switch chose (the link's address, D21) is not replaced by the starting screen.
 let restarting = false;
 
-function restart(queryClient: QueryClient, href = '/app/') {
+function restart(queryClient: QueryClient, href = startPath) {
   restarting = true;
   queryClient.clear();
   page.load(href);
@@ -131,11 +132,11 @@ export class EditingInProgress extends Error {
 }
 
 /**
- * Moves the session to `agencyId` and starts the app afresh at `href` (`/app/` unless a link named the agency, D21).
+ * Moves the session to `agencyId` and starts the app afresh at `href` (their starting screen there unless a link named the agency, D21).
  * Throws the server's refusal (404 `not-found` for an agency the account may not work in, 503 `audit-unavailable`
  * when the switch could not be recorded), and then nothing has changed here either.
  */
-export async function switchAgency(queryClient: QueryClient, agencyId: string, href = '/app/'): Promise<void> {
+export async function switchAgency(queryClient: QueryClient, agencyId: string, href = startPath): Promise<void> {
   if (tabEditing()) throw new EditingInProgress();
   const user = await unwrap(() => api.PUT('/api/v1/auth/active-agency', { body: { agencyId } }));
   restarting = true;
