@@ -6,6 +6,8 @@ using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.Arrests;
@@ -91,6 +93,16 @@ public abstract class ArrestCustodyHarness : MasterIndexHarness
     {
         await using var db = CreateDb();
         db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, state));
+        await db.SaveChangesAsync();
+    }
+
+    protected async Task BornAsync(Guid arrestId, DateTime born)
+    {
+        await using var db = CreateDb();
+        var nameId = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId).SingleAsync();
+        await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.DateOfBirth, born));
+        // A save of the arrest works its restriction out again.
+        db.Arrests.Single(a => a.Id == arrestId).UpdateNibrsArrestee(new NibrsArresteeDetails { Age = (2026 - born.Year).ToString() }, new UserModificationContext(UserA));
         await db.SaveChangesAsync();
     }
 }

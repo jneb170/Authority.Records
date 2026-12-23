@@ -71,6 +71,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <c>JuvenileProcessingHours</c>: post-MVP items 5 and 6), so the arrests list offers "Held past a limit" only then.</param>
 /// <param name="ArrestMagistrateLimitSet">Whether one of them is the magistrate's (<c>ArrestMagistrateHours</c>), so the list offers
 /// "Magistrate due" only then: an agency may set a release limit alone.</param>
+/// <param name="JuvenileCustodyUnderAge">The age under which a person is a juvenile for what they did, where custody is asked about (the law's of the
+/// agency's state, else the agency's own; post-MVP item 6, D2), so the new-arrest form offers a juvenile's answers. The arrest itself decides.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -96,7 +98,8 @@ public sealed record ClientSettingsDto(
     IReadOnlyList<string> OrganizationRequiredFields,
     bool ArrestNumberAsked,
     bool ArrestLimitsSet,
-    bool ArrestMagistrateLimitSet);
+    bool ArrestMagistrateLimitSet,
+    int JuvenileCustodyUnderAge);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -149,6 +152,7 @@ public sealed class GetClientSettingsHandler(
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
             ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
             ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny || JuvenileCustody.Limits(settings).ProcessingHours is not null,
-            ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null);
+            ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null,
+            JuvenileCustodyUnderAge: JuvenileCustody.UnderAge(settings));
     }
 }

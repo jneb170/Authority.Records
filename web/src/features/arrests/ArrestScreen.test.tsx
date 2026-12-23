@@ -1061,6 +1061,19 @@ describe('the arrest record', () => {
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
   });
 
+  it('shows on the incidents that the custody record keeps the arrest on one', async () => {
+    const detail = 'Only a user who may see the victim’s name can take the arrest off it.';
+    saveAnswer = new ApiProblem(422, { status: 422, code: 'arrest.custody.pseudonym', title: 'Refused', detail });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    expect(await within(screen.getByRole('region', { name: /Incidents/ })).findByText(detail)).toBeInTheDocument();
+  });
+
   it.each([
     ['incident.link.voided', 'This incident has been voided.', 'Voided'],
     ['incident.link.archived', 'This incident has been archived.', 'Archived'],
@@ -1648,7 +1661,14 @@ describe('the arrest record', () => {
       handOver(c, id, {
         recordNumber: 30001,
         dropped: [],
-        unsavedCustody: { answer: 'CitedAndReleased', facilityId: '', placeName: '', problem: new Error('offline') },
+        unsavedCustody: {
+          answer: 'CitedAndReleased',
+          facilityId: '',
+          processingOfficeId: '',
+          juvenileFacilityId: '',
+          placeName: '',
+          problem: new Error('offline'),
+        },
       }),
     );
     const link = await screen.findByRole('link', { name: 'Save it under Custody' });

@@ -182,6 +182,8 @@ public sealed class ArrestCustodyTests
 
     private sealed record ScreenAnswer(string Code, string Label, List<string> Fields);
 
+    private sealed record JuvenileScreen(List<ScreenAnswer> Answers, List<string> AlwaysAsked);
+
     /// <summary>
     /// The new-arrest form lists the answers itself (<c>custodyForm.ts</c>), since it has no arrest to read them from. Its tests and this one
     /// read the same file. CI skips this one on a PR that changes only <c>web/</c>, so such a PR runs it locally (test-affected.py picks it).
@@ -189,15 +191,24 @@ public sealed class ArrestCustodyTests
     [Fact]
     public void The_screens_tests_have_the_answers_and_what_each_asks()
     {
+        var screen = ScreenFile<List<ScreenAnswer>>("custodyAnswers.json");
+        Assert.Equal(ArrestCustodyAnswers.All, screen.Select(a => (a.Code, a.Label)));
+        Assert.All(screen, a => Assert.Equal(ArrestCustodyAnswers.FieldsOf(a.Code), a.Fields));
+
+        var juvenile = ScreenFile<JuvenileScreen>("juvenileCustodyAnswers.json");
+        Assert.Equal(ArrestCustodyAnswers.ForJuvenile, juvenile.Answers.Select(a => (a.Code, a.Label)));
+        Assert.All(juvenile.Answers, a => Assert.Equal(ArrestCustodyAnswers.FieldsOf(a.Code, juvenile: true), a.Fields));
+        Assert.Equal(ArrestCustodyFields.AlwaysFor(juvenile: true), juvenile.AlwaysAsked);
+    }
+
+    private static T ScreenFile<T>(string name)
+    {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Authority.Records.sln")))
             root = root.Parent;
-        var screen = System.Text.Json.JsonSerializer.Deserialize<List<ScreenAnswer>>(
-            File.ReadAllText(Path.Combine(root!.FullName, "web", "src", "features", "arrests", "custodyAnswers.json")),
+        return System.Text.Json.JsonSerializer.Deserialize<T>(
+            File.ReadAllText(Path.Combine(root!.FullName, "web", "src", "features", "arrests", name)),
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
-
-        Assert.Equal(ArrestCustodyAnswers.All, screen.Select(a => (a.Code, a.Label)));
-        Assert.All(screen, a => Assert.Equal(ArrestCustodyAnswers.FieldsOf(a.Code), a.Fields));
     }
 
     [Fact]
