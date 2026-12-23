@@ -29,7 +29,11 @@ let courtRequired = false;
 let fromIncident: unknown;
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  Link: ({ children, search }: { children: ReactNode; search?: object }) => (
+    <a href="/app/x" data-search={JSON.stringify(search)}>
+      {children}
+    </a>
+  ),
   useBlocker: () => ({ status: 'idle' }),
   useNavigate: () => navigate,
 }));
@@ -222,6 +226,11 @@ describe('a new citation', () => {
     mount();
     await create();
     expect(await screen.findByText('We could not tell whether the citation was created')).toBeInTheDocument();
+    // Whatever filter the user's list starts with.
+    expect(screen.getByRole('link', { name: 'Look for it in the citations list' })).toHaveAttribute(
+      'data-search',
+      '{"everything":true}',
+    );
     expect(screen.getByRole('button', { name: /^Create the citation/ })).toBeDisabled();
     expect(posted).toHaveLength(1);
   });

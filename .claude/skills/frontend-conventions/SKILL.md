@@ -171,7 +171,8 @@ lists them). Read the one the screen needs before you build it:
   - **Landing:** a sign-in or a change of agency with no page asked for goes to `/app/start`, which sends the user on to their
     starting screen (Home, their first record list or Search: `layout/startingScreen.ts`, roadmap 3.11 PR 11). A new list of
     records gets `recordList` on its menu entry and its permission in `RecordListReads` (`SettingsCatalog.cs`); a test holds the
-    two together. `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
+    two together. It also gets its columns and, where one is safe, its starting filters in `web/src/lists/recordLists.ts` and
+    `ListSettings.cs`, `openList` in its route and `useRecordList` on its screen (3.11, "As built: PR 9b"). `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
     marked `neverLanding` (Super's Installation notice). "Page not found" links there. Never hard-code a landing screen.
     A holder of `super.jurisdictions` with nowhere to land goes to the Super pages, as from the site's root
     (`homeBeforeLoad`, `layout/areas.ts`).

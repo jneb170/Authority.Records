@@ -5,6 +5,7 @@ import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { FieldContactCreateScreen } from './FieldContactCreateScreen';
 import { FieldContactListScreen } from './FieldContactListScreen';
 import { FieldContactByNumberScreen, FieldContactScreen } from './FieldContactScreen';
@@ -19,7 +20,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/field-contacts',
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'field-contacts');
+  },
   validateSearch: fieldContactListSearch,
   component: function FieldContactListRoute() {
     return <FieldContactListScreen params={withDefaults(list.useSearch())} />;

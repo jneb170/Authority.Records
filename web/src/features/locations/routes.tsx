@@ -7,6 +7,7 @@ import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../co
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { LocationByNumberScreen } from './LocationByNumberScreen';
 import { LocationListScreen } from './LocationListScreen';
 import { LocationNewScreen } from './LocationNewScreen';
@@ -29,6 +30,7 @@ const list = createRoute({
     // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, locationTypedKeys);
     readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'locations');
   },
   validateSearch: urlSearchWithout(locationListSearch, locationTypedKeys),
   component: function LocationListRoute() {

@@ -452,7 +452,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
           The server did not answer, so the arrest is not sent again.{' '}
           <Link
             to="/arrests"
-            search={{}}
+            // Not only what their starting filter shows: a draft it hides would be entered twice.
+            search={{ everything: true }}
             // The arrestee's last name in the history entry's state, never the URL (components/typedSearch.ts).
             state={typedSearchState(typedArrestList, { q: arrestee?.label.split(',')[0] })}
           >
