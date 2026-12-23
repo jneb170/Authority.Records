@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261223032830_AddAuditTombstoneFunction")]
+    [Migration("20261223055319_AddAuditTombstoneFunction")]
     partial class AddAuditTombstoneFunction
     {
         /// <inheritdoc />
@@ -6098,6 +6098,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("IdentificationSeen")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<bool>("IsLateEntry")
                         .HasColumnType("boolean");
 
@@ -6201,6 +6205,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(100)");
 
                     b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReceivedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("RecipientName")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -6498,6 +6510,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RecipientNameId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -6533,6 +6548,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RecipientNameId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -6650,6 +6667,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("OrderCondition")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("OrderCourt")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -6668,6 +6689,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateOnly?>("OwnerNoticeOn")
                         .HasColumnType("date");
 
+                    b.Property<bool?>("OwnershipContested")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PartyCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -6681,6 +6705,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("RecipientNameId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("RecordedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -6692,10 +6723,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("RecordedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("RelinkReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<DateOnly?>("RetentionNoticeOn")
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("ReturnNoticeOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ReturnRequestedOn")
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("ReviewOn")
@@ -6710,6 +6748,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasKey("Id");
 
                     b.HasIndex("CourtOrderId");
+
+                    b.HasIndex("RecipientNameId");
 
                     b.HasIndex("EvidenceDispositionRequestId", "Version")
                         .IsUnique();
@@ -9241,6 +9281,165 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("IssuedPublicOutputFiles", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklist", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Edition")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Locked")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PicklistType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "PicklistType")
+                        .IsUnique();
+
+                    b.ToTable("JurisdictionPicklists");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistCopy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("GivenIsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("GivenLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("GivenSortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("OwnIsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OwnLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("OwnSortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PicklistItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PicklistType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PicklistItemId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "PicklistType", "AgencyId");
+
+                    b.ToTable("JurisdictionPicklistCopies");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionPicklistId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionPicklistId", "Value")
+                        .IsUnique();
+
+                    b.ToTable("JurisdictionPicklistItems", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionSetting", b =>
@@ -15307,6 +15506,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", null)
@@ -15334,6 +15541,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("EvidenceDispositionRequestId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHold", b =>
@@ -16651,6 +16863,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Cells");
 
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistCopy", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.PicklistItem", null)
+                        .WithMany()
+                        .HasForeignKey("PicklistItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistItem", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.JurisdictionPicklist", null)
+                        .WithMany("Items")
+                        .HasForeignKey("JurisdictionPicklistId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>
@@ -18930,6 +19160,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMessage", b =>
                 {
                     b.Navigation("AttemptHistory");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklist", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>
