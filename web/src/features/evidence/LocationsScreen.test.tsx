@@ -9,10 +9,11 @@ import { axe } from 'vitest-axe';
 import { locations, settings } from './testEvidence';
 
 const navigate = vi.fn();
+const blocker = { status: 'idle', proceed: vi.fn(), reset: vi.fn() };
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
-  useBlocker: () => ({ status: 'idle' }),
+  useBlocker: () => blocker,
 }));
 const session = { userId: 'tech', displayName: 'Terry Technician', permissions: [] as string[] };
 vi.mock('../../auth/session', () => ({
@@ -63,6 +64,7 @@ const one = '/api/v1/evidence-locations/{id}';
 beforeEach(() => {
   answers.clear();
   sent.length = 0;
+  blocker.status = 'idle';
   session.permissions = ['evidence.read', 'evidence.manage', 'records.print'];
   answers.set('GET /api/v1/evidence-locations', locations);
 });
@@ -120,7 +122,8 @@ describe('LocationsScreen', () => {
     answers.set(`PUT ${one}`, () => {
       if (version > 1) return { version: 3 };
       version = 2;
-      return new ApiProblem(409, { code: 'concurrency', detail: 'Someone else changed it. Read it again.' });
+      // As the server answers a stale version of a location: its code is no other than any refusal's.
+      return new ApiProblem(422, { code: 'refused', detail: 'Someone else changed it. Read it again.' });
     });
     show();
     await u.click(await screen.findByRole('button', { name: /General shelving/ }));
@@ -134,6 +137,16 @@ describe('LocationsScreen', () => {
     await u.click(screen.getByRole('button', { name: 'Save the location' }));
     await waitFor(() => expect(bodies(one)).toHaveLength(2));
     expect(bodies(one)[1]).toMatchObject({ name: 'East shelving', sortOrder: 7, expectedVersion: 2 });
+  });
+
+  it('asks before another page is opened over what was typed', async () => {
+    const u = userEvent.setup();
+    blocker.status = 'blocked';
+    show();
+    await u.click(await screen.findByRole('button', { name: /General shelving/ }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    await u.click(within(ask).getByRole('button', { name: 'Discard what I typed' }));
+    expect(blocker.proceed).toHaveBeenCalled();
   });
 
   it('puts the refusal of a used code on the code', async () => {

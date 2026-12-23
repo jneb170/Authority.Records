@@ -2,12 +2,11 @@
 // it. With evidence.manage a location is added, changed, moved with all beneath it, taken out of use and put back; with
 // records.print too, its barcode label is printed. The server holds every rule: a code once used is fixed, a location that holds
 // items is neither moved nor taken out of use, and one being counted is not moved; its refusals are shown as it words them. A
-// change that lost to someone else's (409) reads the locations again and keeps what was typed.
+// change refused reads the locations again, since it may have lost to someone else's, and keeps what was typed.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
-import { ProblemCodes, isProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -422,7 +421,7 @@ function LocationForm({
   const [busy, setBusy] = useState(false);
   const [submitCount, setSubmitCount] = useState(0);
   const changed = (Object.keys(v) as (keyof LocationFields)[]).some((k) => v[k] !== base.fields[k]);
-  useUnsavedGuard(changed);
+  const leave = useUnsavedGuard(changed);
   // Nothing typed: the form follows the location as it is read again.
   if (location && location.version !== base.version && !changed && !busy) {
     const fields = fieldsOf(location);
@@ -498,11 +497,12 @@ function LocationForm({
         setErrors(placed.errors);
         setOther(placed.other);
       } else {
-        // Someone else changed it meanwhile: it is read again, what was typed stays, and every field left alone takes the
-        // saved value, so saving again does not undo the other change.
-        if (location && isProblem(e, ProblemCodes.concurrency)) {
+        // Someone else may have changed it meanwhile, which the server answers as any other refusal (422 `refused`): it is read
+        // again, and when its version moved, what was typed stays and every field left alone takes the saved value, so saving
+        // again is accepted and does not undo the other change.
+        if (location) {
           const now = (await reload(queryClient)).find((l) => l.id === location.id);
-          if (now) {
+          if (now && now.version !== base.version) {
             const fields = fieldsOf(now);
             setV((typed) => mergeFields(typed, base.fields, fields));
             setBase({ fields, version: now.version });
@@ -612,6 +612,16 @@ function LocationForm({
           </Button>
         )}
       </div>
+      <ConfirmDialog
+        isOpen={leave.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Discard what I typed"
+        cancelLabel="Keep editing"
+        onConfirm={() => leave.proceed?.()}
+        onCancel={() => leave.reset?.()}
+      >
+        The location you are editing has changes that are not saved.
+      </ConfirmDialog>
     </Form>
   );
 }
@@ -651,7 +661,8 @@ function MoveForm({
       setTo('');
       onMoved(`Moved: it is now ${moved ? locationLabel(moved, now) : 'where you chose'}.`);
     } catch (e) {
-      if (isProblem(e, ProblemCodes.concurrency)) await reload(queryClient);
+      // It may have been changed meanwhile (422 `refused`): the next try sends the version it has now.
+      await reload(queryClient);
       setProblem(e);
     } finally {
       setBusy(false);

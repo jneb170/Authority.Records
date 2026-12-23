@@ -10,10 +10,18 @@ import type { Inventory, InventoryLine } from './inventoryApi';
 import { locations, settings } from './testEvidence';
 
 const navigate = vi.fn();
+interface Move {
+  current: { pathname: string };
+  next: { pathname: string };
+}
+let blocks: (move: Move) => boolean = () => false;
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
-  useBlocker: () => ({ status: 'idle' }),
+  useBlocker: ({ shouldBlockFn }: { shouldBlockFn: (move: Move) => boolean }) => {
+    blocks = shouldBlockFn;
+    return { status: 'idle' };
+  },
 }));
 const session = { userId: 'tech', displayName: 'Terry Technician', permissions: [] as string[] };
 vi.mock('../../auth/session', () => ({
@@ -51,11 +59,12 @@ const one = '/api/v1/evidence-inventories/{id}';
 
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const shown = render(
     <QueryClientProvider client={client}>
       <InventoryScreen id={id} view={viewWithDefaults({})} />
     </QueryClientProvider>,
   );
+  return { ...shown, client };
 }
 
 const line = (over: Partial<InventoryLine> = {}): InventoryLine => ({
@@ -171,11 +180,30 @@ describe('InventoryScreen', () => {
       { locationId: 'loc-main', tags: ['E26-00041'] },
       { locationId: 'loc-gen', tags: ['E26-00042'] },
     ]);
-    // A shelf outside the count changes nothing.
-    await u.type(field(), 'LOC:ANNEX{Enter}');
-    expect(
-      screen.getByText(/ANNEX is not a location of this count: still scanning in General shelving/),
-    ).toBeInTheDocument();
+    // A shelf outside the count: what is scanned there is not recorded under the shelf before.
+    await u.type(field(), 'LOC:ANNEX{Enter}E26-00043{Enter}');
+    expect(screen.getByText(/^Not recorded: E26-00043\. ANNEX is not a location of this count/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Where you are/ })).toHaveTextContent('Choose where you are');
+    expect(bodies(`${one}/scans`)).toHaveLength(2);
+    await u.type(field(), 'LOC:MAIN{Enter}E26-00043{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(3));
+    expect(bodies(`${one}/scans`)[2]).toEqual({ locationId: 'loc-main', tags: ['E26-00043'] });
+    expect(screen.queryByText(/ANNEX is not a location/)).not.toBeInTheDocument();
+  });
+
+  it('records each tag of a pasted list in the location whose label comes before it', async () => {
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
+    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/evidence-locations')).toBe(true));
+    await u.click(field());
+    await u.paste('E26-00041\nLOC:MAIN-GEN\nE26-00042\nE26-00043\nLOC:MAIN\nE26-00044\n');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(3));
+    expect(bodies(`${one}/scans`)).toEqual([
+      { locationId: 'loc-main', tags: ['E26-00041'] },
+      { locationId: 'loc-gen', tags: ['E26-00042', 'E26-00043'] },
+      { locationId: 'loc-main', tags: ['E26-00044'] },
+    ]);
   });
 
   it('keeps scans that were not recorded, in order, and sends them again', async () => {
@@ -197,6 +225,71 @@ describe('InventoryScreen', () => {
     expect(bodies(`${one}/scans`)[1]).toEqual({ locationId: 'loc-main', tags: ['E26-00041', 'E26-00042'] });
     await waitFor(() => expect(screen.queryByText(/waiting to be recorded/)).not.toBeInTheDocument());
     expect(field()).toHaveFocus();
+  });
+
+  it('keeps the scans waiting when another tab of the count is opened, also one that cannot be loaded', async () => {
+    const u = userEvent.setup();
+    answers.set(`POST ${one}/scans`, new ApiProblem(503, { title: 'The server is busy.' }));
+    answers.set(`GET ${one}`, (init: Sent['init']) =>
+      init.params?.query?.show === 'Found' ? new ApiProblem(503, { title: 'The server is busy.' }) : count(),
+    );
+    const { rerender, client } = show();
+    await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
+    await u.type(field(), 'E26-00041{Enter}');
+    expect(await screen.findByText(/1 scanned but not recorded/)).toBeInTheDocument();
+    const here = { pathname: `/evidence/inventories/${id}` };
+    expect(blocks({ current: here, next: here })).toBe(false);
+    expect(blocks({ current: here, next: { pathname: '/evidence' } })).toBe(true);
+    rerender(
+      <QueryClientProvider client={client}>
+        <InventoryScreen id={id} view={viewWithDefaults({ show: 'Found' })} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/Could not load these tags/)).toBeInTheDocument();
+    expect(screen.getByText(/1 scanned but not recorded/)).toBeInTheDocument();
+  });
+
+  it('takes what it could not read out of the field, so it is never joined to the next scan', async () => {
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
+    await u.type(field(), '41{Enter}');
+    expect(field()).toHaveValue('');
+    expect(screen.getByText(/41 is not a tag/)).toBeInTheDocument();
+    await u.keyboard('E26-00041{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toEqual([{ locationId: 'loc-main', tags: ['E26-00041'] }]));
+    expect(screen.queryByText(/41 is not a tag/)).not.toBeInTheDocument();
+  });
+
+  it('names the scans not recorded, drops only the batch refused, and keeps the rest when the count is closed', async () => {
+    const u = userEvent.setup();
+    const { client } = show();
+    await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
+    const refusal = new ApiProblem(422, { title: 'Refused.', detail: 'That location was taken out of use.' });
+    answers.set(`POST ${one}/scans`, refusal);
+    await u.type(field(), 'E26-00041{Enter}LOC:MAIN-GEN{Enter}E26-00042{Enter}');
+    const list = await screen.findByRole('list', { name: 'Scanned but not recorded' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['E26-00041Main property room', 'E26-00042General shelving']);
+    await u.click(screen.getByRole('button', { name: 'Drop E26-00041' }));
+    // The next one goes out by itself, and is refused in turn.
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(2));
+    expect(bodies(`${one}/scans`)[1]).toEqual({ locationId: 'loc-gen', tags: ['E26-00042'] });
+    expect(await screen.findByRole('button', { name: 'Drop E26-00042' })).toBeInTheDocument();
+    // Someone else completes the count.
+    answers.set(
+      `GET ${one}`,
+      count({ status: 'Completed', completedAtUtc: '2026-12-10T18:00:00Z', closedByName: 'Ivy' }),
+    );
+    await client.invalidateQueries();
+    expect(await screen.findByText(/never recorded is not in it/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Scanned but not recorded' })).toHaveTextContent('E26-00042');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Drop E26-00042' }));
+    await waitFor(() => expect(screen.queryByText(/never recorded is not in it/)).not.toBeInTheDocument());
   });
 
   it('completes after saying how many were never scanned, then prints the discrepancy report', async () => {

@@ -50,8 +50,8 @@ import {
   type InventoryShow,
 } from './labels';
 import { subtreeOf } from './locationTree';
-import { useScanQueue } from './scanQueue';
-import { TagScanField } from './TagField';
+import { useScanQueue, type QueuedScan } from './scanQueue';
+import { TagScanField, type ReadableScan } from './TagField';
 import styles from './evidence.module.css';
 
 /** How long after the last scan the totals and tags are read again: each reading is a logged view of the count. */
@@ -65,7 +65,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function InventoryScreen({ id, view }: { id: string; view: InventoryView }) {
   const valid = uuid.test(id);
   const { data, error, isFetching } = useQuery({ ...inventoryQuery(id, view), enabled: valid });
-  if (data) return <InventoryPage count={data} view={view} isFetching={isFetching} />;
+  // The count as last read: another tab or page of tags that could not be read must not take the page away, and with it the
+  // scans still waiting to be recorded.
+  const [last, setLast] = useState<Inventory>();
+  if (data && data !== last) setLast(data);
+  const count = data ?? last;
+  if (count)
+    return <InventoryPage count={count} view={view} isFetching={isFetching} linesError={data ? undefined : error} />;
   if (!valid || isProblem(error, ProblemCodes.notFound)) return <InventoryNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the count" />;
   return <p aria-busy="true">Loading the count…</p>;
@@ -98,13 +104,29 @@ export const mayRun = (count: Pick<Inventory, 'kind' | 'conductorUserId'>, user:
 export const mayCancel = (count: Pick<Inventory, 'kind'>, user: CurrentUser) =>
   kindsToRun(user).includes(count.kind) || hasPermission(user, Permissions.evidenceAudit);
 
-function InventoryPage({ count, view, isFetching }: { count: Inventory; view: InventoryView; isFetching: boolean }) {
+function InventoryPage({
+  count,
+  view,
+  isFetching,
+  linesError,
+}: {
+  count: Inventory;
+  view: InventoryView;
+  isFetching: boolean;
+  /** Why the tags of this tab or page could not be read; the rest is then the count as last read. */
+  linesError: unknown;
+}) {
   const navigate = useNavigate({ from: '/evidence/inventories/$inventoryId' });
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: settings } = useAgencySettings();
   const labels = useEvidenceLabels();
   const [waiting, setWaiting] = useState(0);
+  const waitingNow = useRef(0);
+  const onWaiting = useCallback((n: number) => {
+    waitingNow.current = n;
+    setWaiting(n);
+  }, []);
   const [asking, setAsking] = useState<'complete' | 'cancel'>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -138,10 +160,12 @@ function InventoryPage({ count, view, isFetching }: { count: Inventory; view: In
     setProblem(undefined);
     await refresh();
     setBusy(false);
-    setAsking('complete');
+    // A tag scanned meanwhile and not recorded yet: the count waits for it.
+    if (waitingNow.current === 0) setAsking('complete');
   };
   const complete = async () => {
     setAsking(undefined);
+    if (waitingNow.current > 0) return;
     setBusy(true);
     try {
       await completeInventory(count.id);
@@ -191,7 +215,10 @@ function InventoryPage({ count, view, isFetching }: { count: Inventory; view: In
       </div>
       <div className={styles.layout}>
         <div className={styles.column}>
-          {isOpen && mayRun(count, user) && <ScanSection count={count} onChanged={refresh} onWaiting={setWaiting} />}
+          {/* Once the count is closed, by whomever, the scans it never took still show until they are let go. */}
+          {((isOpen && mayRun(count, user)) || waiting > 0) && (
+            <ScanSection count={count} isPaused={busy} onChanged={refresh} onWaiting={onWaiting} />
+          )}
           <section className={styles.card} aria-labelledby="count-tags-title">
             <h2 id="count-tags-title" className={styles.cardTitle}>
               What the count says
@@ -202,24 +229,28 @@ function InventoryPage({ count, view, isFetching }: { count: Inventory; view: In
               selectedKey={view.show}
               onSelect={(key) => update({ show: key === 'Discrepancies' ? undefined : key })}
             >
-              <div className={styles.listCard}>
-                <DataTable
-                  label={inventoryShowLabels[view.show]}
-                  columns={lineColumns(labels.category)}
-                  rows={count.lines.items}
-                  rowKey={(l) => l.tagNumber}
-                  isLoading={isFetching}
-                  empty={emptyText(view.show, isOpen)}
-                />
-                <Pager
-                  label="Tag pages"
-                  page={count.lines.pageNumber}
-                  pageSize={count.lines.pageSize}
-                  totalCount={count.lines.totalCount}
-                  onPageChange={(page) => update({ page })}
-                  onPageSizeChange={(size) => update({ size })}
-                />
-              </div>
+              {linesError ? (
+                <ProblemMessage error={linesError} action="Could not load these tags" />
+              ) : (
+                <div className={styles.listCard}>
+                  <DataTable
+                    label={inventoryShowLabels[view.show]}
+                    columns={lineColumns(labels.category)}
+                    rows={count.lines.items}
+                    rowKey={(l) => l.tagNumber}
+                    isLoading={isFetching}
+                    empty={emptyText(view.show, isOpen)}
+                  />
+                  <Pager
+                    label="Tag pages"
+                    page={count.lines.pageNumber}
+                    pageSize={count.lines.pageSize}
+                    totalCount={count.lines.totalCount}
+                    onPageChange={(page) => update({ page })}
+                    onPageSizeChange={(size) => update({ size })}
+                  />
+                </div>
+              )}
             </Tabs>
           </section>
         </div>
@@ -438,26 +469,33 @@ interface Outcome {
 /** The scan field, where the user stands, and what the count said of each tag scanned here. */
 function ScanSection({
   count,
+  isPaused,
   onChanged,
   onWaiting,
 }: {
   count: Inventory;
+  /** The count is being completed: a tag scanned now would be too late for it. */
+  isPaused: boolean;
   onChanged: () => void;
   onWaiting: (n: number) => void;
 }) {
   const { data: all, error } = useQuery(locationsQuery);
   const counted = subtreeOf(count.locationId, all ?? []);
-  const [locationId, setLocationId] = useState(count.locationId);
+  // Undefined after a label the count does not hold: nothing is recorded until it is known where the user stands.
+  const [locationId, setLocationId] = useState<string | undefined>(count.locationId);
+  const [refused, setRefused] = useState<string>();
   const [locationNote, setLocationNote] = useState<string>();
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [scanned, setScanned] = useState(0);
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const nextKey = useRef(0);
-  const here = counted.find((l) => l.id === locationId);
+  const queryClient = useQueryClient();
+  const isOpen = count.status === 'Open';
+  const nameOf = (at: string) => counted.find((l) => l.id === at)?.name ?? count.locationPath;
 
   const queue = useScanQueue(count.id, (tags, at) => {
-    const where = counted.find((l) => l.id === at)?.name ?? count.locationPath;
+    const where = nameOf(at);
     // The newest first, so the tag just scanned is where the eye is.
     const read = tags.map((t) => ({ key: nextKey.current++, tag: t.tagNumber, result: t.result, where })).reverse();
     setOutcomes((list) => [...read, ...list].slice(0, listedScans));
@@ -468,77 +506,123 @@ function ScanSection({
   useEffect(() => () => clearTimeout(timer.current), []);
   // The scanner types into the tag field, so it takes focus in place of the page's heading.
   useEffect(() => claimFocus(field.current), []);
-  useEffect(() => onWaiting(queue.waiting), [onWaiting, queue.waiting]);
+  const waiting = queue.waiting.length;
+  useEffect(() => onWaiting(waiting), [onWaiting, waiting]);
   // Scans not recorded yet are lost with the page: leaving asks first.
-  const leave = useUnsavedGuard(queue.waiting > 0);
+  // Another tab or page of the count's tags is the same page, and loses nothing.
+  const leave = useUnsavedGuard(waiting > 0, {
+    shouldBlock: (move) => waiting > 0 && move.current.pathname !== move.next.pathname,
+  });
 
   const last = outcomes[0];
   const note = [
     locationNote,
     last &&
       `Tag ${last.tag}: ${inventoryResultLabels[last.result].toLowerCase()} in ${last.where}. ${scanned} recorded.`,
-    queue.waiting > 0 && `${queue.waiting} waiting to be recorded.`,
+    waiting > 0 && `${waiting} waiting to be recorded.`,
   ]
     .filter(Boolean)
     .join(' ');
+
+  const onScans = (scans: ReadableScan[]) => {
+    // In the order read: a pasted list may hold several shelves, each tag in the one whose label comes before it. A label the
+    // count does not hold leaves nowhere to record what is scanned after it, rather than the shelf before.
+    let at = locationId;
+    let why = refused;
+    let moved: string | undefined;
+    const read: QueuedScan[] = [];
+    const unrecorded: string[] = [];
+    for (const scan of scans) {
+      if (scan.kind === 'tag') {
+        if (at) read.push({ tag: scan.tag, locationId: at });
+        else unrecorded.push(scan.tag);
+        continue;
+      }
+      const found = counted.find((l) => l.code === scan.code);
+      at = found?.id;
+      moved = found && `Now scanning in ${found.name} (${found.code}).`;
+      why = found
+        ? undefined
+        : `${scan.code} is not a location of this count. Nothing is recorded until you scan the label of one that is, or choose it above.`;
+      // One added since the locations were read is found when its label is scanned again.
+      if (!found) void queryClient.invalidateQueries({ queryKey: locationsQuery.queryKey });
+    }
+    setLocationId(at);
+    setRefused(unrecorded.length > 0 && !at ? `Not recorded: ${unrecorded.join(', ')}. ${why ?? ''}`.trim() : why);
+    setLocationNote(
+      [unrecorded.length > 0 && at && `Not recorded, as no location was known: ${unrecorded.join(', ')}.`, moved]
+        .filter(Boolean)
+        .join(' ') || undefined,
+    );
+    if (read.length > 0) queue.add(read);
+  };
 
   return (
     <section className={styles.card} aria-labelledby="count-scan-title">
       <h2 id="count-scan-title" className={styles.cardTitle}>
         Scan the shelves
       </h2>
-      {error && <ProblemMessage error={error} action="Could not load the storage locations" />}
-      <SelectField
-        // A location chosen by its label shows as chosen (the field keeps its own choice otherwise).
-        key={locationId}
-        label="Where you are"
-        help="The counted location, or one inside it. Scanning a location’s label (LOC: and its code) into the tag field changes it."
-        options={
-          counted.length > 0
-            ? counted.map((l) => ({ id: l.id, label: locationLabel(l, all ?? []) }))
-            : [{ id: count.locationId, label: count.locationPath }]
-        }
-        selectedKey={locationId}
-        onSelectionChange={(key) => {
-          setLocationId(key);
-          setLocationNote(undefined);
-          field.current?.focus();
-        }}
-      />
-      <TagScanField
-        label="Scan or type a tag"
-        help="Enter after each. It is recorded at once, in the location above."
-        inputRef={field}
-        onTags={(tags) => {
-          setLocationNote(undefined);
-          queue.add(tags.map((tag) => ({ tag, locationId })));
-        }}
-        onLocation={(code) => {
-          const found = counted.find((l) => l.code === code);
-          if (found) setLocationId(found.id);
-          setLocationNote(
-            found
-              ? `Now scanning in ${found.name} (${code}).`
-              : `${code} is not a location of this count: still scanning in ${here?.name ?? count.locationPath}.`,
-          );
-        }}
-      />
-      <p className={styles.muted} role="status">
-        {note || 'Nothing scanned yet.'}
-      </p>
+      {isOpen ? (
+        <>
+          {error && <ProblemMessage error={error} action="Could not load the storage locations" />}
+          <SelectField
+            // A location chosen by its label shows as chosen (the field keeps its own choice otherwise).
+            key={locationId ?? ''}
+            label="Where you are"
+            help="The counted location, or one inside it. Scanning a location’s label (LOC: and its code) into the tag field changes it."
+            options={
+              counted.length > 0
+                ? counted.map((l) => ({ id: l.id, label: locationLabel(l, all ?? []) }))
+                : [{ id: count.locationId, label: count.locationPath }]
+            }
+            selectedKey={locationId}
+            onSelectionChange={(key) => {
+              setLocationId(key);
+              setRefused(undefined);
+              setLocationNote(undefined);
+              field.current?.focus();
+            }}
+            placeholder="Choose where you are"
+          />
+          <TagScanField
+            label="Scan or type a tag"
+            help="Enter after each. It is recorded at once, in the location above."
+            inputRef={field}
+            isDisabled={isPaused}
+            error={refused}
+            onScans={onScans}
+          />
+          <p className={styles.muted} role="status">
+            {note || 'Nothing scanned yet.'}
+          </p>
+        </>
+      ) : (
+        <p>The count is closed. What was scanned here and never recorded is not in it.</p>
+      )}
       {queue.problem !== undefined && (
         <>
-          <ProblemMessage error={queue.problem} action={`${queue.waiting} scanned but not recorded`} />
+          <ProblemMessage error={queue.problem} action={`${waiting} scanned but not recorded`} />
+          <ul className={styles.scanned} aria-label="Scanned but not recorded">
+            {queue.waiting.map((s, i) => (
+              // A tag can be scanned twice, so its place in the queue is part of what it is.
+              <li key={`${i}-${s.tag}`} className={styles.scannedItem}>
+                <span className={styles.tag}>{s.tag}</span>
+                <span className={styles.muted}>{nameOf(s.locationId)}</span>
+              </li>
+            ))}
+          </ul>
           <div className={styles.actions}>
-            <Button
-              variant="primary"
-              onPress={() => {
-                queue.retry();
-                field.current?.focus();
-              }}
-            >
-              Try again
-            </Button>
+            {isOpen && (
+              <Button
+                variant="primary"
+                onPress={() => {
+                  queue.retry();
+                  field.current?.focus();
+                }}
+              >
+                Try again
+              </Button>
+            )}
             <Button
               variant="quiet"
               onPress={() => {
@@ -546,7 +630,7 @@ function ScanSection({
                 field.current?.focus();
               }}
             >
-              Drop {queue.waiting === 1 ? 'this scan' : 'these scans'}
+              {queue.failed === 1 ? `Drop ${queue.waiting[0]?.tag ?? 'it'}` : `Drop the first ${queue.failed}`}
             </Button>
           </div>
         </>
@@ -570,7 +654,7 @@ function ScanSection({
         onConfirm={() => leave.proceed?.()}
         onCancel={() => leave.reset?.()}
       >
-        {queue.waiting === 1 ? 'One scan is' : `${queue.waiting} scans are`} not recorded yet.
+        {waiting === 1 ? 'One scan is' : `${waiting} scans are`} not recorded yet.
       </ConfirmDialog>
     </section>
   );

@@ -183,7 +183,7 @@ const columns = (when: (utc: string) => string): DataColumn<InventoryListItem>[]
   {
     id: 'number',
     header: 'Number',
-    width: 9,
+    width: 10.5,
     sortKey: InventorySort.number,
     isRowHeader: true,
     phone: 'title',
@@ -207,7 +207,7 @@ const columns = (when: (utc: string) => string): DataColumn<InventoryListItem>[]
   {
     id: 'discrepancies',
     header: 'Discrepancies',
-    width: 8.5,
+    width: 8,
     align: 'end',
     cell: (c) =>
       c.discrepancyCount === null ? <span className={styles.muted}>—</span> : c.discrepancyCount.toLocaleString(),

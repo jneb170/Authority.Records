@@ -24,13 +24,15 @@ export function nextBatch(
 }
 
 export interface ScanQueue {
-  /** Scans not yet recorded, the one being sent included. */
-  waiting: number;
-  /** Why the queue has stopped, until it is tried again or dropped. */
+  /** The scans not yet recorded, in the order scanned, those being sent included. */
+  waiting: readonly QueuedScan[];
+  /** Why the queue has stopped, until its batch is tried again or dropped. */
   problem: unknown;
+  /** How many scans at the front the server did not take: the batch the problem is about. */
+  failed: number;
   add: (scans: QueuedScan[]) => void;
   retry: () => void;
-  /** Gives up on every scan not recorded. */
+  /** Gives up on the batch that failed, and goes on with the scans behind it. */
   drop: () => void;
 }
 
@@ -41,6 +43,7 @@ export function useScanQueue(
 ): ScanQueue {
   const [queue, setQueue] = useState<QueuedScan[]>([]);
   const [problem, setProblem] = useState<unknown>();
+  const [failed, setFailed] = useState(0);
   const sending = useRef(false);
   const heard = useRef(onRecorded);
   useEffect(() => {
@@ -59,18 +62,20 @@ export function useScanQueue(
       },
       (e: unknown) => {
         sending.current = false;
+        setFailed(count);
         setProblem(e);
       },
     );
   }, [inventoryId, queue, problem]);
   return {
-    waiting: queue.length,
+    waiting: queue,
     problem,
+    failed: problem === undefined ? 0 : failed,
     add: useCallback((scans) => setQueue((q) => [...q, ...scans]), []),
     retry: useCallback(() => setProblem(undefined), []),
     drop: useCallback(() => {
-      setQueue([]);
+      setQueue((q) => q.slice(failed));
       setProblem(undefined);
-    }, []),
+    }, [failed]),
   };
 }
