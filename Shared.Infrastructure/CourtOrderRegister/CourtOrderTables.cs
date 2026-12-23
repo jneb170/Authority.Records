@@ -38,6 +38,9 @@ internal sealed class CourtOrderTable
     /// <summary>The column that counts a record's changes, by which a form tells that its record changed under it.</summary>
     public string? VersionColumn { get; set; }
 
+    /// <summary>Every column of the table.</summary>
+    public IReadOnlyCollection<string> All => _all;
+
     public void AddColumn(string property, string column)
     {
         _all.Add(column);
@@ -248,6 +251,41 @@ internal sealed class CourtOrderTables
         await using var command = Command(
             $"UPDATE {table.Sql} SET {string.Join(", ", columns)} WHERE {Quote(table.KeyColumns[0])} = @p{values.Count}", values.Append(id));
         return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Whole rows by id, each as column and value, as the database gives them.</summary>
+    public async Task<Dictionary<Guid, Dictionary<string, object?>>> WholeAsync(
+        CourtOrderTable table, string by, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var columns = table.All.Order(StringComparer.Ordinal).ToList();
+        return (await SelectAsync(table, by, ids, columns, cancellationToken)).ToDictionary(row => ToGuid(row[0]),
+            row => columns.Select((c, i) => (Column: c, Value: row[table.KeyColumns.Count + i])).ToDictionary(x => x.Column, x => x.Value, StringComparer.Ordinal));
+    }
+
+    /// <summary>Writes one new row, as directly as <see cref="UpdateAsync"/> changes one.</summary>
+    public async Task InsertAsync(CourtOrderTable table, IReadOnlyDictionary<string, object?> values, CancellationToken cancellationToken)
+    {
+        var given = values.Where(v => v.Value is not null).ToList();
+        await using var command = Command(
+            $"INSERT INTO {table.Sql} ({string.Join(", ", given.Select(v => Quote(v.Key)))}) VALUES ({Parameters(given.Count)})", given.Select(v => v.Value));
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException($"A row could not be written to {table.Name}.");
+    }
+
+    /// <summary>The columns of an entity, or of a part it owns that shares its owner's row, as the database stores them. Its key is not among those of a part.</summary>
+    public Dictionary<string, object?> ColumnsOf(CourtOrderTable table, object entity, string? navigation = null, Type? owner = null)
+    {
+        var type = navigation is null ? _db.Model.FindEntityType(entity.GetType())! : _db.Model.FindEntityType(owner!)!.FindNavigation(navigation)!.TargetEntityType;
+        var here = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var property in type.GetProperties().Where(p => !p.IsShadowProperty() && !(navigation is not null && p.IsPrimaryKey())))
+        {
+            var value = property.GetGetter().GetClrValue(entity);
+            values[property.GetColumnName(here)!] = value is not null && property.GetTypeMapping().Converter is { } converter ? converter.ConvertToProvider(value) : value;
+        }
+        if (navigation is null && table.Columns("RowVersion").Count > 0)
+            values[table.Column("RowVersion")] = Guid.NewGuid().ToByteArray();
+        return values;
     }
 
     /// <summary>An id as either database gives it: PostgreSQL its own type, SQLite text.</summary>

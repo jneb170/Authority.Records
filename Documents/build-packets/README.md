@@ -393,10 +393,9 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built, and so is PR 5: 5a, the free-text review, and 5b, Obliterate) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
+| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built, and so are PR 5: 5a, the free-text review, and 5b, Obliterate, and PR 8, Re-identify) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
-| [1.20-pr8](1.20-pr8.md) | 8b: Re-identify, carrying it out (8a, deciding it, is built) | L | Opus `xhigh` |  | 1.20 PR 8a |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |

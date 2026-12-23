@@ -48,8 +48,9 @@ public static class CourtOrderStoreRules
         disposition switch
         {
             CourtOrders.Remove => OfRemove(store),
-            // The person is taken out of a record that stays (D14): what goes, goes as with a removed record, and no whole record does.
-            CourtOrders.Obliterate => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
+            // The person is taken out of a record that stays (D14, D17): what goes, goes as with a removed record, and no whole record does. What a
+            // mistaken identity moves to somebody else goes as well, and is there again under them as a row of its own.
+            CourtOrders.Obliterate or CourtOrders.ReIdentify => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
             CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
             _ => null,
         };

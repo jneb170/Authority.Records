@@ -23,7 +23,10 @@ public interface ICourtOrderExecutor
 public interface ICourtOrderRemoval : IAsyncDisposable
 {
     /// <summary>Finds everything that would go, and everything that stands in the way. Changes nothing.</summary>
-    /// <param name="personNames">For each line of an arrest or a citation, the name records of the person it is about, merged ones included.</param>
+    /// <param name="personNames">
+    /// For each line of an arrest or a citation, the name records of the person it is about, merged ones included; of one that takes a person out of
+    /// its record, of that person.
+    /// </param>
     Task<CourtOrderRemovalPlan> PlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken);
 
     /// <summary>Deletes what the plan found. Refused when the plan had an obstacle.</summary>
@@ -96,6 +99,12 @@ public sealed record CourtOrderSurvivors(
     IReadOnlyCollection<Guid> Narratives)
 {
     public static readonly CourtOrderSurvivors None = new([], [], [], [], [], [], [], []);
+
+    /// <summary>The entries of a person on a record that took another's place there (D17): new rows, that no event tells of.</summary>
+    public IReadOnlyCollection<Guid> NameInvolvements { get; init; } = [];
+
+    /// <summary>An arrest or a citation that stays has another arrestee, so what it reports to the state is checked again (D24).</summary>
+    public bool HasAnotherArrestee { get; init; }
 }
 
 /// <param name="Counts">What each line found and cleared, table by table (D27).</param>

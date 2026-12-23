@@ -63,6 +63,9 @@ internal sealed partial class CourtOrderRemoval
             WithWhatWasAsked = true,
             People = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
                 .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
+                .Concat(_identities.Values.SelectMany(i => i.People.Select(name => new AuditPersonOnRecord(name, i.Record, i.Line.Id))))
+                // One that names no arrest is on a case the order may leave as it is, and its packet's entry lists the defendant beside it.
+                .Concat(_filingsMoved.SelectMany(f => PeopleOf(f.Value).Select(name => new AuditPersonOnRecord(name, f.Key, f.Value))))
                 .Where(p => lines.Contains(p.Key)), cancellationToken),
         }, cancellationToken);
     }

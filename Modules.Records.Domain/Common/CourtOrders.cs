@@ -363,7 +363,10 @@ public static class CourtOrders
         || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
 
     /// <summary>Whether the disposition deletes something for good, so that a line with it has an entry in the carried-out journal (D29).</summary>
-    public static bool TakesAway(string disposition) => disposition is Remove or Obliterate;
+    public static bool TakesAway(string disposition) => disposition is Remove || TakesPersonOut(disposition);
+
+    /// <summary>Whether the record stays and one person is taken out of it (D14, D17), so that the line names the person.</summary>
+    public static bool TakesPersonOut(string disposition) => disposition is Obliterate or ReIdentify;
 
     /// <summary>
     /// Whether a line names the entries it takes off the report (D14, D17): the person can also be on it as a victim or a witness, and stays
