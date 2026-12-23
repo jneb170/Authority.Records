@@ -204,6 +204,43 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             await auditor.GetAsync("/api/v1/interfaces/ledger?from=2026-12-02&to=2026-12-01"), HttpStatusCode.BadRequest)));
     }
 
+    /// <summary>Roadmap 1G.0 PR 12b: a rule is drafted, put live and turned off over HTTP, by who sets connections up, for its own agency only.</summary>
+    [Fact]
+    public async Task A_rule_is_drafted_put_live_and_turned_off_over_HTTP_and_each_change_answers_the_rules()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var rules = $"{Connections}/{(await CreateAsync(admin, $"Bench {Unique()}")).GetProperty("id").GetGuid()}/rules";
+        var body = new { messageTypeKey = "arrest-for-booking", messageTypeVersion = 1, trigger = "Approved", heldBackFields = new[] { "driver-license-number" } };
+
+        var drafted = Assert.Single((await JsonAsync(await admin.PutAsync($"{rules}/draft", body))).GetProperty("rules").EnumerateArray());
+        Assert.Equal(("Draft", 1, "Approved", "driver-license-number"), (drafted.GetProperty("status").GetString(), drafted.GetProperty("number").GetInt32(),
+            drafted.GetProperty("trigger").GetString(), Assert.Single(drafted.GetProperty("heldBackFields").EnumerateArray()).GetString()));
+        Assert.Equal("interface.rule.draft-open", Problem.Code(await Problem.ReadAsync(await admin.PutAsync($"{rules}/draft", body), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("interface.rule.fields", Problem.Code(await Problem.ReadAsync(
+            await admin.PutAsync($"{rules}/draft", body with { heldBackFields = ["last-name"] }), HttpStatusCode.UnprocessableEntity)));
+
+        var rule = $"{rules}/{drafted.GetProperty("id").GetGuid()}";
+        var revision = new { expectedRevision = drafted.GetProperty("revision").GetInt64() };
+        // An auditor reads the rules and changes none; an officer does neither; another agency's connection is not there.
+        Assert.Single((await JsonAsync(await auditor.GetAsync(rules))).GetProperty("rules").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PostAsync($"{rule}/put-live", revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(rules)).StatusCode);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync($"{rule}/put-live", revision), HttpStatusCode.NotFound)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{rule}/put-live", new { })).StatusCode);
+
+        var live = Assert.Single((await JsonAsync(await admin.PostAsync($"{rule}/put-live", revision))).GetProperty("rules").EnumerateArray());
+        Assert.Equal("Live", live.GetProperty("status").GetString());
+        await Problem.ReadAsync(await admin.PostAsync($"{rule}/turn-off", revision), HttpStatusCode.Conflict);
+        var off = await JsonAsync(await admin.PostAsync($"{rule}/turn-off", new { expectedRevision = live.GetProperty("revision").GetInt64() }));
+        Assert.Equal("TurnedOff", Assert.Single(off.GetProperty("rules").EnumerateArray()).GetProperty("status").GetString());
+        Assert.Equal("interface.rule.not-draft", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync($"{rule}/discard", new { expectedRevision = live.GetProperty("revision").GetInt64() + 1 }), HttpStatusCode.UnprocessableEntity)));
+    }
+
     /// <summary>The reasons and outcomes a screen reads are names: a number would mean another reason once one is put in between.</summary>
     [Fact]
     public void What_the_ledger_and_the_dry_run_say_is_said_by_name()
@@ -212,6 +249,8 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
 
         Assert.Equal("\"SealedByOrder\"", JsonSerializer.Serialize(InterfaceWithheldReason.SealedByOrder, options));
         Assert.Equal("\"Withheld\"", JsonSerializer.Serialize(InterfaceLedgerOutcome.Withheld, options));
+        Assert.Equal("\"NotConfirmed\"", JsonSerializer.Serialize(InterfaceLedgerOutcome.NotConfirmed, options));
+        Assert.Equal("\"TurnedOff\"", JsonSerializer.Serialize(InterfaceRuleStatus.TurnedOff, options));
         Assert.Equal("\"Approved\"", JsonSerializer.Serialize(ArrestForBookingTrigger.Approved, options));
     }
 }

@@ -124,6 +124,11 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
         var undisclosed = await ArrestAsync("AR-26-0017", last: "Undisclosed");
         await LogOrderAsync(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, undisclosed);
         await HeldAsync(InterfaceWithheldReason.UnderNondisclosure, undisclosed);
+
+        // By the mark alone, which a restored backup can hold without the order: its own reason, not an agency's restriction.
+        var marked = await ArrestAsync("AR-26-0026", last: "Marked");
+        await MarkAsync(marked, RecordRestrictions.Nondisclosed);
+        await HeldAsync(InterfaceWithheldReason.UnderNondisclosure, marked);
     }
 
     /// <summary>Every mark there is, and one there is not yet: none but a child's own rules lets a marked arrest go to another party.</summary>
@@ -354,27 +359,10 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
         Assert.NotNull((await WhileReadAsync(() => Task.CompletedTask))!.Message);
 
         // The arrest itself changed: what was read is no longer what the decision is about, and the next look has it whole.
-        Assert.Null(await WhileReadAsync(async () =>
-        {
-            await using var db = CreateDb();
-            await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version + 1));
-        }));
+        Assert.True((await WhileReadAsync(() => MoveVersionAsync(arrestId)))!.ChangedMeanwhile);
         var held = (await WhileReadAsync(() => MarkAsync(arrestId, RecordRestrictions.Sealed)))!;
-        Assert.Null(held.Message);
+        Assert.Equal((null, false), (held.Message, held.ChangedMeanwhile));
         Assert.Equal([InterfaceWithheldReason.SealedByOrder], held.Release.Withheld);
-    }
-
-    /// <summary>The agency's name is asked for after the arrest was read and before the facts are: where something can come between.</summary>
-    private sealed class Meanwhile(Func<Task> change) : ICaseAssigneeDirectory
-    {
-        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public async Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
-        {
-            await change();
-            return "Example Police Department";
-        }
     }
 
     [Fact]

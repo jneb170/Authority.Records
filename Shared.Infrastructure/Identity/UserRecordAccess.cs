@@ -49,6 +49,7 @@ public sealed class UserRecordAccess(
             permission => agencyRoles.ScopeOfForUser(agencyId, user.AgencyId, userId, permission, roles.Contains),
             () => organization.ScopesByUnit(agencyId)
                 ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
-                : new ScopeUnits(false, [], []));
+                : new ScopeUnits(false, [], []),
+            () => organization.NondisclosureByPermissionOnly(agencyId));
     }
 }

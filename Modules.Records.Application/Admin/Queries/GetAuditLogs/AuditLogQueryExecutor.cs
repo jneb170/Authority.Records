@@ -801,7 +801,8 @@ internal static class AuditLogQueryExecutor
                 listedLimits.Any(l => l.RecordId == recordId && (l.LimitedTo is not { } only || (lacking & ~only) == 0));
             var seen = granted.ToHashSet();
             seen.UnionWith(hidden.Where(id => Listed(id, lackingOn[id])));
-            // One held for a court order is closed to them whatever part they took in it (1.20, D29).
+            // One held for a court order, or kept to the nondisclosure permission's holders, is closed to them whatever part they
+            // took in it (1.20, D29; 3.3 D15).
             seen.ExceptWith(hidden.Where(id => (lackingOn[id] & access.HiddenWhateverTheirPart) != 0));
             var restrictionsOf = restricted.GroupBy(r => r.RecordId).ToDictionary(g => g.Key, g => g.First().Restrictions);
             // A row about a case, or a filing of one, whose assigned unit's grants cover the reader where its incident's do not

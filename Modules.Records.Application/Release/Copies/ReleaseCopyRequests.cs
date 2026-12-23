@@ -83,6 +83,10 @@ public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCod
 /// or a confirmation not made): it counts as undecided and is undecided again on the next save.
 /// </param>
 /// <param name="PrintedCitation">For a withheld element, the citation the copy prints, as stored with the decision.</param>
+/// <param name="ProtectionPending">
+/// The law withholds the element and the copy's decision does not say so yet (undecided, or withheld under another reason): the next
+/// save of it records that, and the issue refuses until then.
+/// </param>
 public sealed record ReleaseCopyElementDto(
     string Key,
     string Label,
@@ -101,7 +105,8 @@ public sealed record ReleaseCopyElementDto(
     IReadOnlyList<ReleaseClerkSpanDto> ClerkSpans,
     IReadOnlyList<ReleaseMandatorySpanDto> MandatorySpans,
     bool ChangedSinceDecided,
-    string? PrintedCitation = null);
+    string? PrintedCitation = null,
+    bool ProtectionPending = false);
 
 public sealed record ReleaseCopySectionDto(string Title, IReadOnlyList<ReleaseCopyElementDto> Elements);
 
@@ -112,12 +117,13 @@ public sealed record ReleaseRequiredConfirmationDto(string Key, string Label, bo
 /// <summary>A law a victim's pseudonym may rest on in the agency's state (D13), for the workbench's "Record a pseudonym".</summary>
 public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 
-/// <param name="Refusal">Why no copy of this incident can be issued (<c>release.juvenile</c>), or null.</param>
+/// <param name="Refusal">Why no copy of this incident can be issued (one of <see cref="ReleaseRefusals"/>), or null.</param>
 /// <param name="Undecided">How many elements still wait for a decision; issue needs none.</param>
 /// <param name="Warnings">Notes for the clerk, such as Texas's 552.108(c-1) where a person on the report is deceased.</param>
 /// <param name="ProtectedReasonCode">
 /// The code everything withheld for a protected person carries in the agency's state: the copy does not list those items,
-/// it prints <paramref name="ProtectedLine"/> once instead (D17).
+/// it prints <paramref name="ProtectedLine"/> once instead (D17). While the agency prints an order of nondisclosure's items on
+/// that line too (3.3 D26), they carry it here as well.
 /// </param>
 /// <param name="ProtectedLine">The one line the copy prints when anything was withheld for a protected person.</param>
 /// <param name="PseudonymBases">The laws a pseudonym may rest on in the agency's state (Texas: CCP ch. 58's subchapters).</param>
@@ -131,6 +137,11 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// refused, <paramref name="Refusal"/>, which already says to answer without it). Null when the preparer
 /// may not list the incident's files (no <c>records.read</c>, or an incident they may not access), so nothing is said of
 /// how many it holds.
+/// </param>
+/// <param name="RefusalText">What <paramref name="Refusal"/> means, for the preparer.</param>
+/// <param name="WithholdsUnseen">
+/// The law withholds something that the preparer cannot open, so no element is of it: the copy prints
+/// <paramref name="ProtectedLine"/> all the same, and <paramref name="Warnings"/> says so.
 /// </param>
 public sealed record ReleaseCopyDto(
     Guid Id,
@@ -157,7 +168,9 @@ public sealed record ReleaseCopyDto(
     string ProtectedLine = "",
     IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null,
     bool HasRulingStep = false,
-    int? AttachmentCount = null) : IAuditSubjects
+    int? AttachmentCount = null,
+    string? RefusalText = null,
+    bool WithholdsUnseen = false) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -272,11 +285,12 @@ internal static class CopyRules
     /// <summary>
     /// The age confirmations the caller sees and may make: a person on the report's only with <c>records.read</c>, a
     /// linked arrest's or citation's only with that record type's read permission and while its module is on, so nobody
-    /// attests to the age of a person they cannot see (D22). Without it the copy still needs the confirmation (issue
+    /// attests to the age of a person they cannot see (D22); one on a linked record under an order of nondisclosure only when
+    /// the caller may see such records (3.3 D25). Without it the copy still needs the confirmation (issue
     /// checks it), but the caller is told only that a person they cannot read needs one, never which.
     /// </summary>
     public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
-        build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null
+        build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null && !c.IsHidden
                 && (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
                 // A person listed on a linked arrest or citation: that record's reader who can also read people.
                 && (!c.Key.Contains(".involvement.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
@@ -314,9 +328,7 @@ internal static class CopyRules
     public static void EnsureReleasable(ReleaseBuild build)
     {
         if (build.Refusal is { } code)
-            throw new DomainException(code,
-                "This report concerns a juvenile in an offender role, arrested or cited (a deleted arrest or citation counts), " +
-                "and cannot be released to the public.");
+            throw new DomainException(code, ReleaseRefusals.Message(code));
     }
 }
 
@@ -446,6 +458,10 @@ public sealed class GetReleaseCopyHandler(
     private static readonly string[] SectionOrder =
         [IncidentReleaseBuilder.OffenseReport, IncidentReleaseBuilder.Persons, IncidentReleaseBuilder.Arrests, IncidentReleaseBuilder.Narratives];
 
+    /// <summary>For a preparer who cannot open an arrest that an order withholds: what the copy will say, and nothing of what it is (3.3 D25).</summary>
+    public const string UnseenNotice =
+        "The law protects something on this report that you cannot open. It is withheld, and the copy says that information confidential by law was withheld.";
+
     public async Task<ReleaseCopyDto?> Handle(GetReleaseCopyQuery request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
@@ -459,9 +475,19 @@ public sealed class GetReleaseCopyHandler(
             return null;
 
         var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
-        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
-        var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
+        var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
+        var state = settings.State;
+        // An order of nondisclosure's reason is shown as the one the copy prints (3.3 D26), and named only to a preparer who can open
+        // the records under such an order (D25); to anybody else it is a protected person's.
+        var orderCode = ReleaseReasons.NondisclosureFor(state).Code;
+        var namesOrders = build.NamesOrders;
+        ReleaseReason Printed(string code) =>
+            ReleaseCopyReport.PrintedReason(state, code, namesOrders ? settings.NondisclosureCitation : NondisclosureReleaseCitations.Shared);
+        string? LabelOf(string? code, string? label) => code == orderCode && !namesOrders ? Printed(code).Label : label;
         var elements = build.For(copy.Kind);
+        var factsOf = elements.ToDictionary(e => e.Key, e => e.Facts);
+        var decisions = copy.Decisions.Where(d => !factsOf.TryGetValue(d.ElementKey, out var f) || !ReleaseCopy.WithholdingLapsed(d, f, state))
+            .ToDictionary(d => d.ElementKey);
 
         // Victim pseudonyms (roadmap 1.27): what a preparer who may not see a victim's details is shown (WorkbenchScreen).
         var workbench = await WorkbenchScreen.LoadAsync(db, currentUser, build, elements, cancellationToken);
@@ -474,12 +500,16 @@ public sealed class GetReleaseCopyHandler(
                 e.Key, e.Label,
                 e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : workbench.Shown(e),
                 e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
-                decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
+                decision?.Decision, decision?.ReasonCode == orderCode ? Printed(orderCode).Code : decision?.ReasonCode,
+                LabelOf(decision?.ReasonCode, decision?.ReasonLabel), decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
-                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement,
-                    ReleaseCopyReport.Cite(state, s.ReasonCode), ReleaseReasons.Find(state, s.ReasonCode)?.Label)).ToList(),
+                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, Printed(s.ReasonCode).Code, s.Replacement,
+                    Printed(s.ReasonCode).PrintedCitation, LabelOf(s.ReasonCode, ReleaseReasons.Find(state, s.ReasonCode)?.Label))).ToList(),
                 decision is not null && copy.InclusionLapsed(decision, facts),
-                decision is { IsIncluded: false } ? decision.PrintedCitation : null);
+                decision is not { IsIncluded: false } ? null
+                    : decision.ReasonCode == orderCode ? Printed(orderCode).PrintedCitation : decision.PrintedCitation,
+                e.Protection == ReleaseProtection.Withheld
+                    && decision?.ReasonCode != ReleaseReasons.SystemFor(state, e.WithheldUnder).Code);
         }
 
         var sections = elements.GroupBy(e => e.Section)
@@ -492,9 +522,12 @@ public sealed class GetReleaseCopyHandler(
             warnings.Add("A person on this report is deceased: the exception in Gov't Code 552.108(a)(2) does not apply to information " +
                          "that describes or depicts a deceased or incapacitated person other than a peace officer (552.108(c-1)).");
 
+        if (build.WithholdsUnseen)
+            warnings.Add(UnseenNotice);
+
         // Roadmap 1.8, D28: a copy never carries an attachment (images need face, plate and screen redaction that 1.19 does not
         // have), yet a request may cover the files, so the preparer is told how many there are of those they may see.
-        // A report that cannot be released at all (a juvenile offender) already tells the preparer to answer without a copy.
+        // A report that cannot be released at all (a juvenile offender, say) already tells the preparer to answer without a copy.
         var attachmentCount = await AttachmentIndex.CountVisibleAsync(db, currentUser, AttachmentOwnerTypes.Incident, build.IncidentId, cancellationToken);
         if (build.Refusal is null && CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
             warnings.Add(attachmentNotice);
@@ -502,7 +535,7 @@ public sealed class GetReleaseCopyHandler(
         var shown = CopyRules.ConfirmationsShown(build, currentUser);
         var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
             c.Key, c.Label, copy.Confirmations.Any(x => x.Kind == ReleaseCopies.AgeConfirmation && x.Key == c.Key))).ToList();
-        var switchedOff = build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is not null).ToList();
+        var switchedOff = build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is not null && !c.IsHidden).ToList();
         if (shown.Count + switchedOff.Count < build.RequiredAgeConfirmations.Count)
             confirmations.Add(new ReleaseRequiredConfirmationDto("unreadable", "A person you cannot read about", false));
         foreach (var module in switchedOff.Select(c => c.SwitchedOffModule!).DistinctBy(m => m.Key))
@@ -524,7 +557,9 @@ public sealed class GetReleaseCopyHandler(
             ReleaseReasons.ProtectedFor(state).Code, ReleaseCopyReport.ProtectedLine(state),
             VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
             state.HasPublicInformationAct,
-            attachmentCount);
+            attachmentCount,
+            build.Refusal is { } refusal ? ReleaseRefusals.Message(refusal) : null,
+            build.WithholdsUnseen);
     }
 
 }

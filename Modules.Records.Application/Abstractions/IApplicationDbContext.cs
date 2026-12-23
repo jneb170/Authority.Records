@@ -124,6 +124,10 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceRecordSource> InterfaceRecordSources => throw new NotSupportedException("This context has no interface suggestions.");
     /// <summary>What the engine sent to another system and what it held back, with why (1G.0, D33, D38): ids and codes, never content.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceLedgerEntry> InterfaceLedgerEntries => throw new NotSupportedException("This context has no interface ledger.");
+    /// <summary>What a connection is sent, and when (1G.0 PR 12b, D26).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceRule> InterfaceRules => throw new NotSupportedException("This context has no interface rules.");
+    /// <summary>Where each record stands with each connection (1G.0 PR 12b, D21): for the engine alone, never shown of a named record.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSendState> InterfaceSendStates => throw new NotSupportedException("This context has no interface send states.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
     DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");

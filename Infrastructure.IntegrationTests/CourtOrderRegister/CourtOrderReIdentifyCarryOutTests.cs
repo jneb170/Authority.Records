@@ -126,7 +126,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
     private async Task<Guid> SentToTheJailAsync(Guid arrestId, params Guid[] people)
     {
         var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
-        var entry = InterfaceLedgerEntry.Sent(connection, new InterfaceLedgerDestination("Example County Sheriff", null, InterfaceDestinationKind.Jail),
+        var entry = InterfaceLedgerEntry.HandedOver(connection, new InterfaceLedgerDestination("Example County Sheriff", null, InterfaceDestinationKind.Jail),
             "arrest-for-booking", 1, Guid.NewGuid(), RestrictableRecordTypes.Arrest, arrestId, 1, "TX-1", [], ["last-name"], people, DateTime.UtcNow);
         await using var db = CreateDb();
         db.InterfaceConnections.Add(connection);

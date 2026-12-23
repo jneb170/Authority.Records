@@ -358,9 +358,11 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         var other = await ArrestAsync("AR-26-OTHER", "Bystander", "Ollie", new DateTime(1971, 2, 3));
         var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
         var county = new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail);
-        InterfaceLedgerEntry Sent(Guid arrestId, params Guid[] people) => InterfaceLedgerEntry.Sent(connection, county, "arrest-for-booking", 1, Guid.NewGuid(),
+        InterfaceLedgerEntry Sent(Guid arrestId, params Guid[] people) => InterfaceLedgerEntry.HandedOver(connection, county, "arrest-for-booking", 1, Guid.NewGuid(),
             RestrictableRecordTypes.Arrest, arrestId, 3, "TX-1", [], ["last-name"], people, DateTime.UtcNow);
+        // One the other system never answered about counts as well: it may have it.
         InterfaceLedgerEntry aboutIt = Sent(r.ArrestId, r.NameId), aboutAnother = Sent(other.ArrestId, other.NameId);
+        aboutAnother.Answered(InterfaceLedgerOutcome.Sent);
         await using (var db = CreateDb())
         {
             db.InterfaceConnections.Add(connection);

@@ -94,8 +94,8 @@ public sealed class AgencySettingsReaderTests : IDisposable
 
     /// <summary>
     /// The answers kept in a cache for every user of an agency (whether reference reads are recorded, whether units narrow
-    /// what is seen, and the zone that decides an assignment's "today") must not depend on whose request loaded them: a user
-    /// of another jurisdiction (a Super user has none) gets the agency's own setting, and a reset one is the default again.
+    /// what is seen, who sees a record under an order of nondisclosure, and the zone that decides an assignment's "today") must
+    /// not depend on whose request loaded them: a user of another jurisdiction (a Super user has none) gets the agency's own setting, and a reset one is the default again.
     /// </summary>
     [Fact]
     public async Task The_cached_answers_read_the_agencys_own_setting_whoever_asks()
@@ -103,19 +103,22 @@ public sealed class AgencySettingsReaderTests : IDisposable
         var agency = Guid.NewGuid();
         await StoreAsync(OtherRegion, agency,
             (ConfigurationKeys.AuditRecordReferenceReads, "true"), (ConfigurationKeys.OrganizationScope, OrganizationScopes.Units),
-            (ConfigurationKeys.TimeZoneId, "America/Los_Angeles"));
+            (ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly), (ConfigurationKeys.TimeZoneId, "America/Los_Angeles"));
 
         Assert.True(await RecordsReferenceReadsAsync(agency));
+        Assert.True(Organization().NondisclosureByPermissionOnly(agency));
         Assert.True(Organization().ScopesByUnit(agency));
         // 11 PM on the 14th on the Pacific coast, 1 AM on the 15th on Central time, the default.
         Assert.Equal(new DateOnly(2026, 1, 14), Organization().TodayIn(agency));
 
         await ResetAsync(OtherRegion, agency, ConfigurationKeys.AuditRecordReferenceReads);
         await ResetAsync(OtherRegion, agency, ConfigurationKeys.OrganizationScope);
+        await ResetAsync(OtherRegion, agency, ConfigurationKeys.NondisclosureAccess);
         await ResetAsync(OtherRegion, agency, ConfigurationKeys.TimeZoneId);
 
         Assert.False(await RecordsReferenceReadsAsync(agency));
         Assert.False(Organization().ScopesByUnit(agency));
+        Assert.False(Organization().NondisclosureByPermissionOnly(agency));
         Assert.Equal(new DateOnly(2026, 1, 15), Organization().TodayIn(agency));
     }
 

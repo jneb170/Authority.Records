@@ -17,6 +17,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -123,6 +124,40 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         var qualifiedBy = Payload(row).GetProperty("Records")[0].GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Contains(nameof(RecordAccessReason.Author), qualifiedBy);
         Assert.DoesNotContain(Permissions.RestrictedJuvenile, qualifiedBy);
+    }
+
+    /// <summary>
+    /// 3.3 D15: opening a report under an order of nondisclosure is recorded with what let the reader in: the agency's setting, by
+    /// default, or the permission; and where the agency keeps such reports to the permission, its author is refused like anybody else.
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_report_under_an_order_of_nondisclosure_is_recorded_with_the_setting_or_the_permission()
+    {
+        var (incidentId, _) = await IncidentWithSuspectAsync(35);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, incidentId);
+
+        async Task<string?> BasisAsync(Guid user, IReadOnlySet<string> permissions)
+        {
+            ActAs(user, AgencyA);
+            ActWith(permissions);
+            Assert.NotNull(await Send(new GetIncidentByIdQuery(incidentId)));
+            var record = Payload((await RowsAsync(IRestrictedRecordAccessLog.Opened)).Last(r => r.UserId == user)).GetProperty("Records")[0];
+            Assert.Equal(["Nondisclosed"], record.GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
+            return Assert.Single(record.GetProperty("QualifiedBy").EnumerateArray()).GetString();
+        }
+
+        Assert.Equal("NondisclosureAccess=AllReaders", await BasisAsync(Outsider, Officer));
+
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        Assert.Equal(Permissions.RestrictedNondisclosure, await BasisAsync(Holder, RolePermissions.For(RoleNames.Records)));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        Assert.Null(await Send(new GetIncidentByIdQuery(incidentId)));
+        var refused = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
+        Assert.Equal((incidentId, UserA), (refused.AggregateId, refused.UserId));
     }
 
     [Fact]

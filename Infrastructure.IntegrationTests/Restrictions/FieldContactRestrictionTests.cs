@@ -634,6 +634,11 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)(RecordRestrictions.Sensitive | RecordRestrictions.Sealed)));
         // The author sees it still, whatever it carries short of a seal; a sealed one is not theirs to copy.
         Assert.Equal("record.sealed", (await Assert.ThrowsAsync<DomainException>(() => MadeFromAsync(sealedCitation, UserA))).Code);
+
+        // Under an order of nondisclosure it is open to every reader in the agency, and a copy of it would not be under the order.
+        var nondisclosed = await CitationAsync();
+        await RestrictFromPublicAsync(CourtOrders.CitationRecord, nondisclosed);
+        Assert.Equal("record.nondisclosed", (await Assert.ThrowsAsync<DomainException>(() => MadeFromAsync(nondisclosed, UserA))).Code);
         await using (var db = CreateDb())
             Assert.Equal(1, await db.FieldContacts.IgnoreQueryFilters().CountAsync());
     }
@@ -812,6 +817,8 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         }
 
         public DateOnly TodayIn(Guid agencyId) => DateOnly.FromDateTime(DateTime.UtcNow);
+
+        public bool NondisclosureByPermissionOnly(Guid agencyId) => false; // the setting's default
 
         public void Invalidate(Guid agencyId) { }
     }

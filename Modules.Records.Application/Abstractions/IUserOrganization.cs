@@ -58,6 +58,14 @@ public interface IUserOrganization
     /// </summary>
     bool ScopesByUnit(Guid agencyId) => false;
 
+    /// <summary>
+    /// True when the agency's <c>NondisclosureAccess</c> setting is <c>PermissionOnly</c>, so a record under an order of
+    /// nondisclosure is for holders of <c>restricted.nondisclosure</c> alone (roadmap 1.20; 3.3 D15); false at its default,
+    /// <c>AllReaders</c>. Cached with the structure, and dropped when the setting changes. An implementation that does not
+    /// answer closes such a record rather than opening it.
+    /// </summary>
+    bool NondisclosureByPermissionOnly(Guid agencyId) => true;
+
     /// <summary>Forgets the cached structure of <paramref name="agencyId"/>, after a unit or assignment changed.</summary>
     void Invalidate(Guid agencyId);
 }

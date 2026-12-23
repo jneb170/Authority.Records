@@ -36,14 +36,18 @@ public static class RestrictionCategories
         : string.Equals(category, Internal, StringComparison.OrdinalIgnoreCase) ? RecordRestrictions.Internal
         : null;
 
-    /// <summary>The category names a record carries, Juvenile and Sealed included, in a fixed order.</summary>
+    /// <summary>The category names a record carries, those no person applies included, in a fixed order.</summary>
     public static IReadOnlyList<string> Names(RecordRestrictions flags) =>
-        new[] { RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal, RecordRestrictions.HeldForCourtOrder }
+        new[]
+            {
+                RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal,
+                RecordRestrictions.HeldForCourtOrder, RecordRestrictions.Nondisclosed,
+            }
             .Where(c => flags.HasFlag(c)).Select(c => c.ToString()).ToList();
 }
 
 /// <summary>A record's restrictions, the ledger of those people applied and lifted, and its access list.</summary>
-/// <param name="Categories">What the record carries now: Juvenile (computed), Sensitive, Internal, Sealed.</param>
+/// <param name="Categories">What the record carries now: Juvenile (computed), Sensitive, Internal, and a court order's (Sealed, HeldForCourtOrder, Nondisclosed).</param>
 /// <param name="CanRestrict">The reader may mark it and set its list: they hold <c>record.restrict</c> and every category it carries.</param>
 /// <param name="CanLift">The categories applied to it that the reader may lift: none without <c>record.restrict</c>, else those whose permission they hold.</param>
 public sealed record RecordRestrictionsDto(

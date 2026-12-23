@@ -69,6 +69,9 @@ public sealed record InterfaceConnectorDescriptor
     /// <summary>The state a state's connector serves (D6), as <see cref="UsStates"/> codes it; null for any state.</summary>
     public string? State { get; init; }
 
+    /// <summary>Whether an agency of <paramref name="state"/> may use it: any state's, or its own state's (D6).</summary>
+    public bool OfferedIn(StateProfile state) => State is null || State == state.Code;
+
     /// <summary>
     /// True when its traffic crosses to or from a system outside this server by machine (D5). False for the loopback
     /// connector, the simulators and a file a signed-in person uploads.
@@ -261,6 +264,12 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     public bool GoesBeforeApproval { get; init; }
 
     /// <summary>
+    /// For a type we send about a record: what can start it, the usual one first (PR 12b, D26). A rule chooses one. Empty for a type no rule
+    /// sends.
+    /// </summary>
+    public IReadOnlyList<InterfaceTrigger> Triggers { get; init; } = [];
+
+    /// <summary>
     /// The permission that opens what a message of this type carries, besides <c>interface.content</c> (D32: an inbound call's
     /// content takes <c>call.remarks</c>, PR 5a); null for a type that carries nobody's particulars.
     /// </summary>
@@ -310,6 +319,11 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
         return problems;
     }
 }
+
+/// <summary>What starts a message (D26): one entry of a message type's list.</summary>
+/// <param name="Key">Stable key, kept on each rule.</param>
+/// <param name="Name">In plain words, to follow "When".</param>
+public sealed record InterfaceTrigger(string Key, string Name);
 
 /// <summary>What kind of value one of our fields holds, which decides the changes that can make it (PR 4, D37).</summary>
 public enum InterfaceFieldKind
@@ -466,7 +480,7 @@ public static class InterfaceMessageTypes
 /// </summary>
 /// <param name="MessageId">Ours: the same message handed over again carries the same id, and the other side keeps it once.</param>
 /// <param name="RecordKey">The record the message is about (its kind and id), for the order of its messages; empty for none.</param>
-/// <param name="Sequence">The record's version the message was built from (<c>AggregateRoot.Version</c>): rises.</param>
+/// <param name="Sequence">The message's place among the record's messages on the connection, from 1: rises (PR 12b).</param>
 /// <param name="Content">What is sent, in our message type's form. Never logged.</param>
 public sealed record InterfaceDelivery(
     Guid MessageId, InterfaceMessageType MessageType, string RecordKey, long Sequence, ReadOnlyMemory<byte> Content);
@@ -486,30 +500,6 @@ public enum InterfaceOutcomeKind
 
     /// <summary>The other system refused the record itself: not sent again until a person acts.</summary>
     NeedsPerson,
-}
-
-/// <summary>Why a send did not deliver (D27), so the monitor can group failures by cause.</summary>
-public enum InterfaceFailureCause
-{
-    None = 0,
-
-    /// <summary>No answer at all.</summary>
-    NoAnswer,
-
-    /// <summary>An answer, too late.</summary>
-    TimedOut,
-
-    /// <summary>The other system failed (a 5xx).</summary>
-    ServerError,
-
-    /// <summary>The other system refused our credential (401, 403): the connection's problem, not the record's.</summary>
-    CredentialRefused,
-
-    /// <summary>The other system asked us to slow down (429): the connection's problem.</summary>
-    SlowDown,
-
-    /// <summary>The other system refused the record (another 4xx, a validation error): needs a person.</summary>
-    RecordRefused,
 }
 
 /// <summary>

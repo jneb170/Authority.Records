@@ -37,6 +37,7 @@ public sealed class InterfaceReleaseTests
         HeldForCourtOrder = false,
         OrderedAway = false,
         UnderNondisclosure = false,
+        MarkedNondisclosed = false,
         NamesVictimWithPseudonym = false,
         NamesChildVictim = false,
         Approved = true,

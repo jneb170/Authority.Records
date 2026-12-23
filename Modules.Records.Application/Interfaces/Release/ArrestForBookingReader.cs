@@ -21,11 +21,16 @@ public enum ArrestForBookingTrigger
 
 /// <summary>Which arrests an <c>arrest-for-booking</c> message is for: the trigger, and the jail when the agency uses more than one.</summary>
 /// <param name="FacilityId">The booking facility (the agency's own list) the person is taken to; null for any.</param>
-public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null);
+public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null)
+{
+    /// <summary>What a rule says, as this message's conditions.</summary>
+    public static ArrestForBookingConditions Of(InterfaceRule rule) => new(Enum.Parse<ArrestForBookingTrigger>(rule.Trigger), rule.FacilityId);
+}
 
 /// <summary>One arrest as the conditions and the release decision ask about it. Nothing of it is shown.</summary>
+/// <param name="Marks">The restrictions it carried when it was read, which the facts were made from.</param>
 internal sealed record ArrestForBookingState(
-    InterfaceReleaseFacts Facts, long Version, bool HasPerson, int Charges, string? CustodyAnswer, Guid? FacilityId)
+    InterfaceReleaseFacts Facts, RecordRestrictions Marks, long Version, bool HasPerson, int Charges, string? CustodyAnswer, Guid? FacilityId)
 {
     /// <summary>
     /// Whether the arrest is one the message is for (D26): of a person, with a charge, who is being taken to that jail. A person
@@ -52,7 +57,8 @@ internal static class ArrestForBookingReader
         [CourtOrders.Noticed, CourtOrders.NoRecords, CourtOrders.CannotIdentify, CourtOrders.Withdrawn];
 
     /// <summary>The marks that have a fact of their own; any other is a restriction, which goes nowhere (D19).</summary>
-    private const RecordRestrictions MarksWithAFact = RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder;
+    private const RecordRestrictions MarksWithAFact =
+        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
 
     /// <summary>
     /// Whether an order's line takes the record away or closes it: such a record leaves no more, from the day the order names it until
@@ -132,11 +138,13 @@ internal static class ArrestForBookingReader
                     Sealed = marks.HasFlag(RecordRestrictions.Sealed),
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
                     OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
-                    UnderNondisclosure = ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
+                    // By the mark, or from the day an order names it, before the order is carried out.
+                    UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
+                    MarkedNondisclosed = marks.HasFlag(RecordRestrictions.Nondisclosed),
                     // By what an approved report is, not by what waits: a review status that comes later is not approved until somebody decides.
                     Approved = a.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.NotRequired,
                 },
-                a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);
+                marks, a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);
         }).ToList();
     }
 

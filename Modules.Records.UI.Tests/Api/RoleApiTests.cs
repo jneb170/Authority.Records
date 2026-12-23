@@ -98,6 +98,7 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedJuvenile]);
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedInternal]);
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RecordRestrict]);
+        Assert.Equal(["agency"], scopes[Permissions.RestrictedNondisclosure]);
     }
 
     [Fact]

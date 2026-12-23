@@ -434,6 +434,23 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Contains(mayHaveMore, typed.NotIncluded);
     }
 
+    /// <summary>
+    /// The item's report is under an order of nondisclosure (1.20): the papers about evidence are read outside the agency, so they do not
+    /// carry the line that an internal print of the report does.
+    /// </summary>
+    [Fact]
+    public async Task The_papers_about_evidence_of_a_report_under_an_order_of_nondisclosure_tell_nobody_of_the_order()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var asked = await AskAsync(EvidenceDispositionKind.Destroy, Incinerate, held.Item);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, held.Incident);
+
+        AsCommander();
+        foreach (var paper in new[] { await PrintAsync(held), await PrintRequestAsync(asked.Id) })
+            foreach (var word in new[] { "restricting disclosure", "nondisclosure", "Not for release" })
+                Assert.DoesNotContain(word, paper.Header.Marking + Words(paper), StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>An order arrives about an item already on a request, which is changed to rest on it: neither paper shows a change that changed nothing.</summary>
     [Fact]
     public async Task A_change_of_a_request_that_was_only_about_an_order_of_the_register_is_on_neither_paper()
