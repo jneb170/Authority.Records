@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
@@ -133,6 +134,23 @@ public sealed class InterfaceConnectorGuardTests
         Assert.Contains("needs the agreement", refusal.Message);
         refusal = Assert.Throws<InvalidOperationException>(() => new InterfaceConnectorRegistry([twice, new Declared(LoopbackConnector.Declared)]));
         Assert.Contains("loopback", refusal.Message);
+    }
+
+    /// <summary>D19: a maximum that does not fit what the connector sends, or a word about children's records that is not its to give.</summary>
+    [Fact]
+    public void A_connector_whose_maximum_does_not_fit_what_it_sends_is_incomplete()
+    {
+        var declared = LoopbackConnector.Declared;
+        var most = declared.Maximum;
+        Assert.Contains(ArrestForBookingMessage.LastName, most.Fields);
+
+        Assert.Contains((declared with { Maximum = most with { RecordKinds = [] } }).Problems(), p => p.Contains("its maximum does not name"));
+        Assert.Contains((declared with { Maximum = most with { Fields = most.Fields.Where(f => f != ArrestForBookingMessage.LastName).ToList() } }).Problems(),
+            p => p.Contains($"its maximum leaves out {ArrestForBookingMessage.LastName}"));
+        Assert.Contains((declared with { Maximum = most with { Fields = [.. most.Fields, "narrative"] } }).Problems(), p => p.Contains("(narrative) that none of its message types has"));
+        Assert.Contains((declared with { DestinationKind = InterfaceDestinationKind.Jail, KeepsChildrensRecordsApart = true }).Problems(),
+            p => p.Contains("keeps children's records apart"));
+        Assert.Empty((declared with { DestinationKind = InterfaceDestinationKind.OwnSystem, KeepsChildrensRecordsApart = true }).Problems());
     }
 
     [Fact]

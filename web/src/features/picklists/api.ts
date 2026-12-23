@@ -1,6 +1,7 @@
 // The agency's picklists as an administrator keeps them (classic retirement B5; Modules.Records.UI/Api/PicklistAdminApiEndpoints.cs):
 // the picklist types with their names, groups and NCIC tables, one list's items with the inactive ones, adding an item,
-// changing its label and place, switching it off and on, the required setting and loading the NCIC table. Every change
+// changing its label and place, switching it off and on, the required setting, adding the default items it lacks and
+// loading the NCIC table. Every change
 // needs admin.picklists (the NCIC table admin.code-tables); the reads need picklist.read, as the pickers' do.
 //
 // The keys sit under the pickers' ['picklists'] (api/lookups.ts and the record areas' own copies), so a change here
@@ -70,3 +71,7 @@ export const setPicklistRequired = (type: string, isRequired: boolean) =>
 
 export const importNcicTable = (type: string) =>
   unwrap(() => api.POST('/api/v1/admin/picklists/{type}/ncic-import', { params: { path: { type } } }));
+
+/** Adds the default items the list lacks (its missingDefaults), and answers those it added. */
+export const addMissingDefaults = (type: string) =>
+  unwrap(() => api.POST('/api/v1/admin/picklists/{type}/missing-defaults', { params: { path: { type } } }));

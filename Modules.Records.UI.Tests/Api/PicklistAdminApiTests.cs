@@ -125,6 +125,61 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task TheDefaultsAnAgencyLacks_AreNamed_AndAdded_WithNothingItHasChanged()
+    {
+        // Arrest to court, after PR 4: an agency from before the arrest types said how an arrest came about.
+        const string type = PicklistTypes.ArrestType;
+        var agency = Guid.NewGuid();
+        await host.AddPicklistItemAsync(agency, type, "Custodial", "Custodial");
+        var off = await host.AddPicklistItemAsync(agency, type, "Warrant", "Our warrant", active: false);
+        var ownCase = await host.AddPicklistItemAsync(agency, type, "ONVIEW", "On-view arrest");
+        var account = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(account);
+        string[] missing = ["WarrantOtherAgency", "TurnedSelfIn", "Summons", "OtherAgency"];
+
+        Assert.Equal(missing, await MissingAsync(admin));
+        var added = await JsonAsync(await admin.PostAsync($"{Lists}/{type}/missing-defaults"));
+        Assert.Equal(missing, Values(added.GetProperty("added")));
+
+        var items = (await JsonAsync(await admin.GetAsync($"{Lists}/{type}/items"))).EnumerateArray().ToList();
+        Assert.Equal(7, items.Count);
+        Assert.Equal(missing, items.Skip(3).Select(i => i.GetProperty("value").GetString()));
+        Assert.All(items.Skip(3), i => Assert.True(i.GetProperty("isActive").GetBoolean() && i.GetProperty("isSystemDefault").GetBoolean()));
+        Assert.False((await ItemAsync(admin, type, off))!.Value.GetProperty("isActive").GetBoolean());
+        Assert.Equal("On-view arrest", (await ItemAsync(admin, type, ownCase))!.Value.GetProperty("label").GetString());
+        // Each item added is in the agency's trail.
+        Assert.Equal(4, (await host.AuditRowsForAsync(account.UserId)).Count(r => r.RecordType == "Picklist" && r.Category == "Change"));
+
+        // Nothing is left to add, and asking again adds nothing.
+        Assert.Empty(await MissingAsync(admin));
+        Assert.Empty(Values((await JsonAsync(await admin.PostAsync($"{Lists}/{type}/missing-defaults"))).GetProperty("added")));
+        Assert.Equal(7, (await JsonAsync(await admin.GetAsync($"{Lists}/{type}/items"))).GetArrayLength());
+
+        // Another list is refused, and so is an officer.
+        var other = await Problem.ReadAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.Court}/missing-defaults"), HttpStatusCode.BadRequest);
+        Assert.True(other.GetProperty("errors").TryGetProperty("PicklistType", out _), other.GetRawText());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        await Problem.ReadAsync(await officer.PostAsync($"{Lists}/{type}/missing-defaults"), HttpStatusCode.Forbidden);
+
+        static IReadOnlyList<string?> Values(JsonElement items) => [.. items.EnumerateArray().Select(i => i.GetProperty("value").GetString())];
+        static async Task<IReadOnlyList<string?>> MissingAsync(ApiClient client) =>
+            Values((await JsonAsync(await client.GetAsync(Lists))).EnumerateArray()
+                .Single(l => l.GetProperty("type").GetString() == PicklistTypes.ArrestType).GetProperty("missingDefaults"));
+    }
+
+    [Fact]
+    public async Task AnAgencyThatHasNotReadAList_LacksNoDefault_AsTheFirstReadGivesItAll()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        var arrestTypes = (await JsonAsync(await admin.GetAsync(Lists))).EnumerateArray()
+            .Single(l => l.GetProperty("type").GetString() == PicklistTypes.ArrestType);
+
+        Assert.Equal(0, arrestTypes.GetProperty("missingDefaults").GetArrayLength());
+        Assert.Equal(6, (await JsonAsync(await admin.GetAsync($"{Lists}/{PicklistTypes.ArrestType}/items"))).GetArrayLength());
+    }
+
+    [Fact]
     public async Task AnotherAgencysItem_InTheSameJurisdiction_IsNotFound_AndLeftAsItWas()
     {
         // Agencies A and B share the test jurisdiction, and picklist items are kept per agency.

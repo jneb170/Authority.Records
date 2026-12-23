@@ -434,6 +434,7 @@ Modules.Records.Application.Organization.Queries.GetShiftsQuery	Admin,Analyst,Au
 Modules.Records.Application.Organization.Queries.GetUnitMembersQuery	Admin	administration
 Modules.Records.Application.Organization.Queries.GetUserAssignmentsQuery	Admin	administration
 Modules.Records.Application.Picklists.Commands.ActivatePicklistItem.ActivatePicklistItemCommand	Admin,Supervisor	administration
+Modules.Records.Application.Picklists.Commands.AddMissingPicklistDefaults.AddMissingPicklistDefaultsCommand	Admin,Supervisor	administration
 Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes.ConvertLegacyDescriptorCodesCommand	Admin	administration
 Modules.Records.Application.Picklists.Commands.CreatePicklistItem.CreatePicklistItemCommand	Admin,Supervisor	administration
 Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem.DeactivatePicklistItemCommand	Admin,Supervisor	administration
@@ -767,6 +768,8 @@ Modules.Records.Application.Interfaces.Messages.GetInterfaceTrafficQuery	Admin,A
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessageContentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.AcceptSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces

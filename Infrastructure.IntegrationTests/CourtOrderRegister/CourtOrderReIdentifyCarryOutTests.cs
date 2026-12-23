@@ -22,6 +22,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -66,6 +67,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         var filing = await FileAsync(caseId, r.NameId, r.ArrestId);
         await Send(new ExportFilingPacketCommand(filing, 1));
         var ownEntry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, r.ArrestId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var toTheJail = await SentToTheJailAsync(r.ArrestId, r.NameId, r.WitnessId);
         await DeliverOutboxAsync();
         var orderId = await MistakenAsync();
         var lineId = await LineAsync(orderId, r.ArrestId, r.NameId, real);
@@ -99,6 +101,9 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal((filing, real), await db.CaseFilings.Select(f => ValueTuple.Create(f.Id, f.DefendantNameId)).SingleAsync());
         Assert.Equal(0, await db.CaseFilingPackets.CountAsync());
         Assert.Equal(1, await db.CaseFilingExports.CountAsync());
+        // The interface engine's ledger still says that the arrest went to the jail, and no longer that it was theirs.
+        var left = await db.InterfaceLedgerEntries.Include(e => e.People).AsNoTracking().SingleAsync();
+        Assert.Equal((toTheJail, r.ArrestId, r.WitnessId), (left.Id, left.RecordId, Assert.Single(left.People).NameId));
         Assert.Equal(["Taken from the till.", "[redacted] was found behind the shed."], (await db.Narratives.Select(n => n.Content).ToListAsync()).Order(StringComparer.Ordinal));
 
         // Found under whoever it is of, and not under the other; the decisions about details are gone with the need for them.
@@ -115,6 +120,19 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal([], await TracesAsync([r.NameId, ownEntry, "Quillfeather", "Marlowe", "Wexcombe"], [.. OwnRecord, .. OwnPhoto]));
         await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
         await NoEntryPutsThemOnAsync(r.NameId, r.ArrestId, r.IncidentId, caseId, filing);
+    }
+
+    /// <summary>A message about an arrest that the interface engine sent, as its ledger has it (roadmap 1G.0).</summary>
+    private async Task<Guid> SentToTheJailAsync(Guid arrestId, params Guid[] people)
+    {
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        var entry = InterfaceLedgerEntry.Sent(connection, new InterfaceLedgerDestination("Example County Sheriff", null, InterfaceDestinationKind.Jail),
+            "arrest-for-booking", 1, Guid.NewGuid(), RestrictableRecordTypes.Arrest, arrestId, 1, "TX-1", [], ["last-name"], people, DateTime.UtcNow);
+        await using var db = CreateDb();
+        db.InterfaceConnections.Add(connection);
+        db.InterfaceLedgerEntries.Add(entry);
+        await db.SaveChangesAsync();
+        return entry.Id;
     }
 
     /// <summary>The arrest is somebody's nobody knows, until somebody does.</summary>

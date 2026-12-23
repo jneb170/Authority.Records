@@ -6,10 +6,12 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.CourtOrderRegister;
 
@@ -132,7 +134,7 @@ internal sealed record CourtOrderCopy(
 /// <summary>
 /// Finds the copies of a scope's records that left the agency (D30), from every store that says one did: the output log, the
 /// audit trail's exports, the filings and disclosures to the prosecutor with their packets, the issued release copies, the
-/// issued blotters and the reports to the state. Within the caller's agency, deleted records included.
+/// issued blotters, the reports to the state and the interface engine's ledger. Within the caller's agency, deleted records included.
 /// </summary>
 /// <remarks>
 /// It reads for the lines it is given and leaves who may see them to its caller. A copy made of a record the order does not
@@ -187,6 +189,7 @@ internal static class CourtOrderCopies
         await ReleaseCopiesAsync(db, access, lines, events, reach, found, cancellationToken);
         await BlottersAsync(db, access, reach, found, cancellationToken);
         await StateReportsAsync(db, access, events, reach, found, cancellationToken);
+        await InterfaceMessagesAsync(db, access, reach, found, cancellationToken);
         return found.Latest();
     }
 
@@ -584,6 +587,30 @@ internal static class CourtOrderCopies
                 reach.LinesOf(s.SourceId).Concat(events.Where(e => e.Incidents.Contains(s.SourceId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                 StateProgram, s.AcceptedAtUtc, null, s.AcceptedReference, s.AcceptedByUserId, s.AcceptedOn,
                 ofIncident: s.SourceKind == NibrsReportSourceKind.Incident, of: reach.LinesOf(s.SourceId).Any() ? null : s.SourceId);
+    }
+
+    /// <summary>
+    /// The messages the interface engine sent to another system about a record, or that named a person whose name record is on the
+    /// order (roadmap 1G.0, D32, D38). What it held back never left, so it is not a copy.
+    /// </summary>
+    private static async Task InterfaceMessagesAsync(
+        IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
+    {
+        var ids = reach.Ids;
+        var sent = await db.InterfaceLedgerEntries.AsNoTracking()
+            .Where(e => e.AgencyId == access.AgencyId && e.Outcome == InterfaceLedgerOutcome.Sent
+                        && (ids.Contains(e.RecordId) || e.People.Any(p => ids.Contains(p.NameId))))
+            .Select(e => new
+            {
+                e.Id, e.RecordId, e.Party, e.MessageTypeKey, e.MessageTypeVersion, e.MessageId, e.AtUtc,
+                People = e.People.Select(p => p.NameId).ToList(),
+            })
+            .ToListAsync(cancellationToken);
+        foreach (var e in sent)
+            found.Add(CourtOrders.InterfaceMessageCopy, e.Id, 0, reach.LinesOf(e.RecordId).Concat(e.People.SelectMany(p => reach.LinesOf(p))),
+                e.Party, e.AtUtc, InterfaceMessageTypes.Find(e.MessageTypeKey, e.MessageTypeVersion)?.Name ?? e.MessageTypeKey,
+                // Our id of it, which the other system was given with the message.
+                e.MessageId is { } message ? Text($"Message {message:D}") : null, null);
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
