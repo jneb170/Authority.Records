@@ -6,11 +6,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.Involvements.Queries.GetReportVehicles;
@@ -21,11 +24,14 @@ using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemReports;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
@@ -109,9 +115,9 @@ public sealed class VictimVehicleTests : FieldContactHarness
         }).ToList(),
     };
 
-    private async Task<Guid> OnReportAsync(Guid incident, Guid vehicle, ReportVehicleFactsInput? facts = null) =>
-        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, incident, vehicle,
-            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, facts));
+    private async Task<Guid> OnReportAsync(
+        Guid report, Guid vehicle, ReportVehicleFactsInput? facts = null, string role = "SuspectVehicle", string type = InvolvementOwnerTypes.Incident) =>
+        await Send(new LinkVehicleInvolvementCommand(type, report, vehicle, await RoleAsync(PicklistTypes.VehicleInvolvementRole, role), null, facts));
 
     private async Task<ReportVehiclesDto> VehiclesAsync(Guid incident) => (await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!;
 
@@ -215,11 +221,12 @@ public sealed class VictimVehicleTests : FieldContactHarness
         Assert.Null(Assert.Single((await VehiclesAsync(held.Incident)).Vehicles).PlateId);
     }
 
-    private async Task<Guid> VehicleWithAsync(string? plate, string? vin) => (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+    private async Task<Guid> VehicleWithAsync(string? plate, string? vin, Guid? notTheSameAs = null) => (await Send(new CreateVehicleCommand(new VehicleDetailsInput
     {
         VinState = vin is null ? VehicleVinStates.Unknown : VehicleVinStates.Known, Vin = vin, ModelYear = 2015, MakeCode = "FORD", Model = "Focus",
         PrimaryColorCode = "BLU", VehicleTypeCode = VehicleTypes.Automobile,
-    }, plate is null ? null : new VehiclePlateInput(plate, "TX", false, 2027, false, "PC", null, null, null, null)))).Id;
+    }, plate is null ? null : new VehiclePlateInput(plate, "TX", false, 2027, false, "PC", null, null, null, null),
+        ReviewedMatchVehicleIds: notTheSameAs is { } other ? [other] : null, NotDuplicateReason: notTheSameAs is null ? null : "Another car"))).Id;
 
     [Fact]
     public async Task Nobody_is_told_of_the_contact_by_the_vehicle_or_its_plate_when_the_victim_is_not_on_it()
@@ -257,7 +264,8 @@ public sealed class VictimVehicleTests : FieldContactHarness
 
     // ---- What ties a vehicle to a victim ----
 
-    public static TheoryData<string> Ties => ["link", "removed link", "driver", "owner", "contact", "property owner", "duplicate name", "same vin"];
+    public static TheoryData<string> Ties => ["link", "removed link", "driver", "owner", "contact", "property owner", "duplicate name", "merged name",
+        "citation plate", "citation link", "role", "role on a linked arrest", "same vin"];
 
     [Theory]
     [MemberData(nameof(Ties))]
@@ -291,6 +299,36 @@ public sealed class VictimVehicleTests : FieldContactHarness
                 var duplicate = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20));
                 await Send(new LinkVehiclePersonCommand(held.Vehicle, duplicate, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
                 break;
+            case "merged name":
+                // Its own name, so that what ties it is the merge and not a duplicate's name.
+                var merged = await CreateNameAsync("Formername", "Alma");
+                await Send(new LinkVehiclePersonCommand(held.Vehicle, merged, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+                await using (var db = CreateDb())
+                    await db.Names.Where(n => n.Id == merged).ExecuteUpdateAsync(s => s.SetProperty(n => n.MergedIntoNameId, held.Victim));
+                break;
+            case "citation plate" or "citation link":
+                await using (var db = CreateDb())
+                {
+                    var issued = TestAgencyTime.Now.Date.AddDays(-3);
+                    var citation = new Citation(JurisdictionId, AgencyA, "Speeding", issued, "CT-26-VV1");
+                    citation.UpdateDetails("Speeding", issued, null, "CT-26-VV1", held.Victim, new UserModificationContext(UserA));
+                    db.Citations.Add(citation);
+                    if (tie == "citation plate")
+                        db.CitationVehicles.Add(new CitationVehicle(JurisdictionId, AgencyA, citation.Id, "ABC 1234", null, null, 2003, "HOND", "4D", "SIL", false, false));
+                    else
+                        db.CitationVehicleLinks.Add(CitationVehicleLink.ByUser(
+                            JurisdictionId, AgencyA, citation.Id, new CitationVehicleValues(null, null, "HOND", 2003), held.Vehicle, UserA));
+                    await db.SaveChangesAsync();
+                }
+                break;
+            case "role":
+                await OnReportAsync(held.Incident, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);
+                break;
+            case "role on a linked arrest":
+                var arrest = await ArrestAsync(held.Other);
+                await Send(new LinkArrestToIncidentCommand(arrest, held.Incident));
+                await OnReportAsync(arrest, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle, type: InvolvementOwnerTypes.Arrest);
+                break;
             case "same vin":
                 // Another record of the same vehicle, which the VIN tells.
                 await Send(new LinkVehiclePersonCommand(held.Vehicle, held.Victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
@@ -312,7 +350,8 @@ public sealed class VictimVehicleTests : FieldContactHarness
 
         AsReader();
         var vehicles = (await VehiclesAsync(held.Incident)).Vehicles;
-        var theirs = Assert.Single(vehicles, v => v.VehicleWithheld);
+        Assert.Equal(tie == "role" ? 2 : 1, vehicles.Count(v => v.VehicleWithheld));
+        var theirs = vehicles.First(v => v.VehicleWithheld);
         Assert.Equal((null, 0L, null, null, null, VehicleVinStates.Unknown), (theirs.VehicleId, theirs.VehicleRecordNumber, theirs.Vin, theirs.PlateId, theirs.PlateNumber, theirs.VinState));
         Assert.Equal((2003, "Accord"), (theirs.ModelYear!.Value, theirs.Model));
         Assert.Equal(((Guid?)ordinary, "QRS4567"), vehicles.Where(v => !v.VehicleWithheld).Select(v => (v.VehicleId, v.PlateNumber)).Single());
@@ -341,6 +380,60 @@ public sealed class VictimVehicleTests : FieldContactHarness
         var view = await ViewAsync(seen.Id);
         Assert.Equal((false, $"Plate: {plate}"), (view.Vehicles[0].VehicleWithheld, view.Narrative));
         Assert.NotNull(view.Vehicles[0].PlateNumber);
+    }
+
+    [Fact]
+    public async Task A_placeholder_in_two_vehicle_records_does_not_make_the_one_the_other()
+    {
+        var held = await CaseAsync();
+        var theirs = await VehicleWithAsync("TEMP", null);
+        await Send(new LinkVehiclePersonCommand(theirs, held.Victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+        await OnReportAsync(held.Incident, theirs);
+        var suspects = await VehicleWithAsync("TEMP", null, notTheSameAs: theirs);
+        await OnReportAsync(held.Incident, suspects);
+
+        AsReader();
+        var vehicles = (await VehiclesAsync(held.Incident)).Vehicles;
+        Assert.Equal([((Guid?)null, null), (suspects, "TEMP")], vehicles.OrderBy(v => v.VehicleNumber).Select(v => (v.VehicleId, v.PlateNumber)));
+    }
+
+    [Theory]
+    [InlineData("2003", "Call 972-555-2003 about a 2003 Honda", "Call 972-555-2003 about a 2003 Honda")]
+    [InlineData("TX 1234567", "Engraved TX1234567 on the door", "Engraved [Withheld] on the door")]
+    [InlineData("AB12", "Engraved AB-12 on the door", "Engraved [Withheld] on the door")]
+    public async Task An_owner_applied_number_is_withheld_from_text_unless_it_could_be_any_other_number(string number, string written, string shown)
+    {
+        var held = await CaseAsync();
+        await using (var db = CreateDb())
+            await db.Vehicles.Where(v => v.Id == held.Vehicle).ExecuteUpdateAsync(s => s.SetProperty(v => v.OwnerAppliedNumber, PropertyNumbers.Normalize(number)));
+        await Send(new LinkVehiclePersonCommand(held.Vehicle, held.Victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+        await OnReportAsync(held.Incident, held.Vehicle, new ReportVehicleFactsInput { Remarks = written });
+
+        AsReader();
+        Assert.Equal((true, shown), (await VehiclesAsync(held.Incident)).Vehicles.Select(v => (v.VehicleWithheld, v.Remarks)).Single());
+    }
+
+    [Fact]
+    public async Task A_vehicle_listed_as_the_victims_stays_so_for_whoever_is_not_shown_it()
+    {
+        var held = await CaseAsync();
+        var entry = await OnReportAsync(held.Incident, held.Vehicle, new ReportVehicleFactsInput { Remarks = $"Parked: {Plate}" }, VehicleInvolvementRoles.VictimVehicle);
+        var suspects = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        var same = await RoleAsync(PicklistTypes.VehicleInvolvementRole, VehicleInvolvementRoles.VictimVehicle);
+        UpdateInvolvementCommand Move(Guid role, DateTime? on = null) => new(MasterIndexTypes.Vehicle, entry, role, on);
+
+        AsReader();
+        foreach (var taken in new IBaseRequest[] { Move(suspects), new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, entry) })
+            Assert.Equal(PseudonymScreens.VehicleRoleHeldCode, (await Assert.ThrowsAsync<DomainException>(() =>
+                taken is UpdateInvolvementCommand move ? Send(move) : Send((UnlinkInvolvementCommand)taken))).Code);
+        await Send(Move(same, TestAgencyTime.Now.Date));
+        Assert.Equal((true, $"Parked: {PseudonymText.Withheld}"), (await VehiclesAsync(held.Incident)).Vehicles.Select(v => (v.VehicleWithheld, v.Remarks)).Single());
+
+        // Entered in the wrong role: whoever may see the name puts it right, and it is anybody's again.
+        AsHolder();
+        await Send(Move(suspects));
+        AsReader();
+        Assert.Equal((false, Plate), (await VehiclesAsync(held.Incident)).Vehicles.Select(v => (v.VehicleWithheld, v.PlateNumber)).Single());
     }
 
     [Fact]
@@ -558,6 +651,39 @@ public sealed class VictimVehicleTests : FieldContactHarness
         Assert.Equal((held.Incident, held.Incident, held.Incident), await SourcesAsync());
         AsReader();
         Assert.Equal((null, null, null), await SourcesAsync());
+    }
+
+    [Fact]
+    public async Task Property_found_by_its_owner_says_nothing_of_a_report_that_shows_the_owner_by_a_pseudonym()
+    {
+        var held = await CaseAsync();
+        var (vehicles, _) = await PropertyAsync(held.Incident, held.Vehicle, held.Victim);
+        var elsewhere = await CreateIncidentAsync();
+        async Task<Guid> BicycleAsync(Guid incident, Guid owner)
+        {
+            var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+            {
+                PropertyDescriptionCode = "04", IsIdentifiable = false, SerialNumberState = PropertySerialStates.Unknown, Description = "Red bicycle",
+            }))).Id;
+            await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item,
+                await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = 200, OwnerNameId = owner }));
+            return item;
+        }
+        var protectedBicycle = await BicycleAsync(held.Incident, held.Victim);
+        var otherBicycle = await BicycleAsync(elsewhere, held.Victim);
+        var others = await BicycleAsync(held.Incident, held.Other);
+        async Task<List<Guid>> OwnedByAsync(Guid owner)
+        {
+            var page = await Send(new GetPropertyItemsPageQuery(OwnerNameId: owner));
+            Assert.Equal(page.Items.Count, page.TotalCount);
+            return page.Items.Select(i => i.Id).Order().ToList();
+        }
+
+        AsReader();
+        Assert.Equal([otherBicycle], await OwnedByAsync(held.Victim));
+        Assert.Equal([others], await OwnedByAsync(held.Other));
+        AsHolder();
+        Assert.Equal(new[] { vehicles, protectedBicycle, otherBicycle }.Order(), await OwnedByAsync(held.Victim));
     }
 
     // ---- Prints ----

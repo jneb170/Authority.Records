@@ -25,7 +25,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
+import { textWithheldHint, vehicleRoleHeldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
@@ -229,6 +229,7 @@ function EntryCard({
   // A vehicle that leads back to a victim whose name the user may not see (1.27) comes without its record: its facts can
   // still be saved, which keeps the plate the user was not shown, and its copy refreshed.
   const withheld = entry.vehicleWithheld ?? false;
+  const roleHeld = isRoleHeld(entry);
   const date = calendarDate(entry.involvedOn);
 
   const act = async (what: 'refresh' | 'unlink') => {
@@ -289,7 +290,7 @@ function EntryCard({
               Refresh the report&apos;s copy
             </Button>
           )}
-          {rules.canUnlink && (
+          {rules.canUnlink && !roleHeld && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('unlink')}>
               <Trash2 aria-hidden="true" />
               Take off the report
@@ -961,6 +962,12 @@ function FactsDialog({
   );
 }
 
+/**
+ * A victim's vehicle shown without its record: the role says whose it is, so the server keeps it there for a user who may
+ * not see the victim's name (ScreenPseudonyms.EnsureMayTakeRoleAwayAsync).
+ */
+const isRoleHeld = (entry: ReportVehicle) => (entry.vehicleWithheld ?? false) && entry.roleValue === 'VictimVehicle';
+
 /** Change the entry's role or date. A role change moves the entry to a new one, with its facts and vehicle number. */
 function RoleDialog({
   entry,
@@ -1013,7 +1020,11 @@ function RoleDialog({
     <FormDialog isOpen title={`Change the role or date of vehicle ${entry.vehicleNumber}`} onCancel={onCancel}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && <ProblemMessage error={problem} action="Could not change the role or date" />}
-        <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        {isRoleHeld(entry) ? (
+          <TextField label="Role on this report" value={entry.roleLabel} isReadOnly description={vehicleRoleHeldHint} />
+        ) : (
+          <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        )}
         <TextField label="Date" type="date" value={date} onChange={setDate} error={errors.date} />
         <DialogActions sending={sending} label="Save" onCancel={onCancel} />
       </form>

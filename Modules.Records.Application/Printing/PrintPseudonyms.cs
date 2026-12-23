@@ -210,7 +210,14 @@ internal sealed class PrintPseudonyms
                      names.GetValueOrDefault(p) is { } facts ? facts.OtherDatesOfBirth.Append(facts.DateOfBirth ?? default).Where(d => d != default).Select(d => d.Date).ToHashSet() : []))
                      .ToList(), cancellationToken))
             recordsOf.TryAdd(duplicate, person);
-        var vehiclesOf = await VictimVehicles.OfAsync(db, recordsOf, cancellationToken);
+        // The reports each of them is a victim on: one may list a vehicle as its victim's.
+        var victimOn = pseudonyms.SelectMany(x => involvements.Where(i => i.Id == x.InvolvementId).Select(i => i.NameId).Append(x.NameId)
+            .Select(name => (Incident: x.OwnerId, Person: Person(name)))).Distinct().ToList();
+        var onArrests = arrests.Where(a => a.PrimaryIncidentId is not null).Select(a => (Incident: a.PrimaryIncidentId!.Value, Arrest: a.Id))
+            .Concat(arrestLinks.Select(l => (Incident: l.IncidentId, Arrest: l.ArrestId))).Distinct()
+            .Join(victimOn, a => a.Incident, v => v.Incident, (a, v) => (InvolvementOwnerTypes.Arrest, a.Arrest, v.Person));
+        var vehiclesOf = await VictimVehicles.OfAsync(
+            db, recordsOf, [.. victimOn.Select(v => (InvolvementOwnerTypes.Incident, v.Incident, v.Person)), .. onArrests], cancellationToken);
 
         // The pseudonym itself is shown only on an output about an incident the caller can see, as the screens show it.
         var visible = (await db.Incidents.AsNoTracking().WhereVisibleTo(access)

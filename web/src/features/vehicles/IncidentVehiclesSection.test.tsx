@@ -263,6 +263,23 @@ describe('IncidentVehiclesSection', () => {
     });
   });
 
+  it('keeps a protected victim’s vehicle in that role for a user it is withheld from, and lets them change the date', async () => {
+    const u = userEvent.setup();
+    const victims = { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null };
+    answer = {
+      vehicles: [{ ...victims, roleValue: 'VictimVehicle', roleLabel: 'Victim Vehicle' } as ReportVehicle],
+      propertyVehicles: [],
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Change role or date' }));
+    expect(screen.queryByRole('button', { name: 'Take off the report' })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    const role = within(dialog).getByRole('textbox', { name: 'Role on this report' });
+    expect(role).toHaveValue('Victim Vehicle');
+    expect(role).toHaveAttribute('readonly');
+    expect(within(dialog).getByLabelText('Date')).toBeEnabled();
+  });
+
   it('takes a vehicle off the report only once the user confirms', async () => {
     const u = userEvent.setup();
     unlinkVehicle.mockResolvedValue(undefined);

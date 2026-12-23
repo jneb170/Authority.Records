@@ -1,6 +1,9 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Release.Pseudonyms;
@@ -34,10 +37,32 @@ internal sealed partial class ScreenPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, Guid? vehicleId, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
         CancellationToken cancellationToken, string? vin = null)
     {
-        var hiding = new HashSet<(string, Guid)>();
+        var screens = await HidingScreensAsync(db, user, reports, cancellationToken);
+        if (screens.Count == 0)
+            return new HashSet<(string, Guid)>();
+        var (plates, vins) = vehicleId is { } id ? await VictimVehicles.NumbersOfAsync(db, id, cancellationToken) : (new HashSet<string>(), new HashSet<string>());
+        return screens.Where(s => s.Screen.MatchesVehicle(vehicleId, vin: vin)
+                || plates.Any(p => s.Screen.MatchesVehicle(null, plate: p)) || vins.Any(v => s.Screen.MatchesVehicle(null, vin: v)))
+            .Select(s => s.Report).ToHashSet();
+    }
+
+    /// <summary>
+    /// Those of <paramref name="reports"/> on which the person <paramref name="nameId"/> names is a victim shown to this caller by a pseudonym,
+    /// so that a list of what those reports say of the person leaves them out and says nothing. Nothing is recorded, as for
+    /// <see cref="ReportsHidingVehicleAsync"/>.
+    /// </summary>
+    public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingPersonAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
+        CancellationToken cancellationToken) =>
+        (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
+
+    /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>
+    private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> HidingScreensAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
+    {
         var asked = reports.Distinct().ToList();
         if (asked.Count == 0)
-            return hiding;
+            return [];
         var arrests = await PrintPseudonyms.IncidentsOfArrestsAsync(
             db, asked.Where(r => r.OwnerType == InvolvementOwnerTypes.Arrest).Select(r => r.OwnerId), cancellationToken);
         var incidentsOf = new Dictionary<(string, Guid), IReadOnlyList<Guid?>>();
@@ -46,18 +71,21 @@ internal sealed partial class ScreenPseudonyms
                 ? arrests[report.OwnerId].Cast<Guid?>().ToList()
                 : await IncidentsOfAsync(db, report.OwnerType, report.OwnerId, cancellationToken);
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
-        if (screens.IsEmpty)
-            return hiding;
-        var (plates, vins) = vehicleId is { } id ? await VictimVehicles.NumbersOfAsync(db, id, cancellationToken) : (new HashSet<string>(), new HashSet<string>());
-        foreach (var (report, incidents) in incidentsOf)
-        {
-            var screen = screens.For(incidents);
-            if (screen.SeesTrueName)
-                continue;
-            if (screen.MatchesVehicle(vehicleId, vin: vin) || plates.Any(p => screen.MatchesVehicle(null, plate: p)) || vins.Any(v => screen.MatchesVehicle(null, vin: v)))
-                hiding.Add(report);
-        }
-        return hiding;
+        return screens.IsEmpty ? [] : incidentsOf.Select(r => (Report: r.Key, Screen: screens.For(r.Value))).Where(r => !r.Screen.SeesTrueName).ToList();
+    }
+
+    /// <summary>
+    /// Refuses to move a vehicle out of the role Victim Vehicle, or to take it off the report in that role, for a caller who was shown it
+    /// withheld: the role may be all that hides it, and its plate would then stand in the report's text for them to read.
+    /// </summary>
+    public static async Task EnsureMayTakeRoleAwayAsync(
+        IApplicationDbContext db, ICurrentUserContext user, VehicleInvolvement entry, CancellationToken cancellationToken)
+    {
+        if (!await db.PicklistItems.AsNoTracking().AnyAsync(p => p.Id == entry.RoleId && p.Value == VehicleInvolvementRoles.VictimVehicle, cancellationToken))
+            return;
+        var incidents = await IncidentsOfAsync(db, entry.OwnerType, entry.OwnerId, cancellationToken);
+        if (await HidesVehicleAsync(db, user, incidents, entry.VehicleId, entry.Snapshot?.PlateNumber, entry.Snapshot?.Vin, cancellationToken))
+            throw new DomainException(PseudonymScreens.VehicleRoleHeldCode, PseudonymScreens.VehicleRoleHeldMessage);
     }
 
     /// <summary>

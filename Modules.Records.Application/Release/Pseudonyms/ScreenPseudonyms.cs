@@ -62,6 +62,12 @@ public static class PseudonymScreens
     public const string VehicleWithheldMessage =
         "This vehicle leads back to a victim who has a pseudonym. Only a user who may see the victim's name can change its record or plate here.";
 
+    /// <summary>The code of a refusal to take away the role that hides a victim's vehicle (<see cref="VehicleRoleHeldMessage"/>).</summary>
+    public const string VehicleRoleHeldCode = "involvement.vehicle.pseudonym";
+
+    public const string VehicleRoleHeldMessage =
+        "This is listed as the vehicle of a victim who has a pseudonym. Only a user who may see the victim's name can change its role or take it off the report.";
+
     /// <summary>Whether the agency's internal screens show victim pseudonyms in place of the names.</summary>
     public static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.PseudonymOnScreens) == On;

@@ -14,7 +14,9 @@ namespace Modules.Records.Application.Printing;
 /// <remarks>
 /// A vehicle is the victim's when they are linked to it in the vehicle index in any role (a link removed as entered in error
 /// included: its agency still reads the name there), are its driver or owner on a report, the owner of it as property on one, were in it
-/// on a field contact, or were cited in it; under any name record that stands for them, a duplicate nobody has merged included. So one they share with someone else, the suspect included, is theirs too. Read to decide, whatever the caller can
+/// on a field contact, or were cited in it; under any name record that stands for them, a duplicate nobody has merged included. So is one that
+/// the report they have the pseudonym on, or an arrest linked to it, lists in the role Victim Vehicle, whoever else it names with it. So one they
+/// share with someone else, the suspect included, is theirs too. Read to decide, whatever the caller can
 /// see, and never shown.
 /// </remarks>
 /// <param name="Ids">The vehicle records.</param>
@@ -39,12 +41,22 @@ internal sealed record VictimVehicles(
         "PAPER", "PAPERTAG", "PAPERPLATE", "DEALER",
     };
 
-    /// <summary>A plate typed on a contact or a citation, which no record vouches for, in normal form; null when it says there was none.</summary>
+    /// <summary>A plate in normal form; null when what was typed says there was none, in a vehicle record as on a contact or a citation.</summary>
     private static string? SeenPlate(string? plate) =>
         VehicleNumbers.NormalizePlate(plate) is { Length: >= VehicleNumbers.MinimumPlateMatchLength } number && !NoPlate.Contains(number) ? number : null;
 
+    /// <summary>
+    /// An owner-applied number no other number in a text is taken for: six characters, or four with a letter and a digit among them. A
+    /// shorter one ("1234", "2003") is also a house number, the end of a phone or a year.
+    /// </summary>
+    private static bool IsDistinctive(string number)
+    {
+        var characters = number.Where(char.IsLetterOrDigit).ToList();
+        return characters.Count >= 6 || (characters.Count >= 4 && characters.Any(char.IsDigit) && characters.Any(char.IsLetter));
+    }
+
     /// <summary>The numbers to withhold from free text.</summary>
-    public IEnumerable<ProtectedTerm> Terms => Plates.Concat(Vins).Concat(OwnerAppliedNumbers)
+    public IEnumerable<ProtectedTerm> Terms => Plates.Concat(Vins).Concat(OwnerAppliedNumbers.Where(IsDistinctive))
         .Select(number => new ProtectedTerm(number, IsPhone: false, Replacement: null, IsVehicleNumber: true));
 
     /// <summary>What a victim's name record says they are called, and when they were born.</summary>
@@ -76,8 +88,10 @@ internal sealed record VictimVehicles(
     }
 
     /// <summary>The vehicles of each victim in <paramref name="personOf"/>, which gives the person each name record stands for.</summary>
+    /// <param name="victimOn">The reports each of those persons is a protected victim on: the incident, and the arrests linked to it.</param>
     public static async Task<IReadOnlyDictionary<Guid, VictimVehicles>> OfAsync(
-        IApplicationDbContext db, IReadOnlyDictionary<Guid, Guid> personOf, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyDictionary<Guid, Guid> personOf, IReadOnlyList<(string OwnerType, Guid OwnerId, Guid Person)> victimOn,
+        CancellationToken cancellationToken)
     {
         if (personOf.Count == 0)
             return new Dictionary<Guid, VictimVehicles>();
@@ -108,6 +122,18 @@ internal sealed record VictimVehicles(
             Tie(seen.DriverNameId, seen.VehicleId);
             Tie(seen.OwnerNameId, seen.VehicleId);
         }
+
+        // Listed as a victim's on the report itself, which need not say who drove or owns it. Only as it is listed now: an entry in the
+        // wrong role is put right by moving it, which whoever is not shown the vehicle may not do (EnsureMayTakeRoleAwayAsync).
+        var reports = victimOn.Select(r => r.OwnerId).Distinct().ToList();
+        var victimRoles = db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == access.AgencyId && p.PicklistType == PicklistTypes.VehicleInvolvementRole && p.Value == VehicleInvolvementRoles.VictimVehicle)
+            .Select(p => p.Id);
+        foreach (var listed in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
+                     .Where(i => !i.IsDeleted && reports.Contains(i.OwnerId) && victimRoles.Contains(i.RoleId))
+                     .Select(i => new { i.OwnerType, i.OwnerId, i.VehicleId }).ToListAsync(cancellationToken))
+            foreach (var victim in victimOn.Where(r => r.OwnerType == listed.OwnerType && r.OwnerId == listed.OwnerId))
+                ties.Add((victim.Person, listed.VehicleId));
 
         // The vehicle as property on a report (stolen, recovered): its item names the record (1.9 D24).
         var owned = await db.PropertyInvolvements.AsNoTracking().ReadToDecide(access)
@@ -203,13 +229,13 @@ internal sealed record VictimVehicles(
         }
         foreach (var p in await db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId))
                      .Select(p => new { p.VehicleId, p.Number }).ToListAsync(cancellationToken))
-            Add(p.VehicleId, NumberKind.Plate, VehicleNumbers.NormalizePlate(p.Number));
+            Add(p.VehicleId, NumberKind.Plate, SeenPlate(p.Number));
         foreach (var i in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
                      .Where(i => vehicleIds.Contains(i.VehicleId) && i.Snapshot != null)
                      .Select(i => new { i.VehicleId, i.Snapshot!.PlateNumber, i.Snapshot.Vin, i.Snapshot.OwnerAppliedNumber })
                      .ToListAsync(cancellationToken))
         {
-            Add(i.VehicleId, NumberKind.Plate, VehicleNumbers.NormalizePlate(i.PlateNumber));
+            Add(i.VehicleId, NumberKind.Plate, SeenPlate(i.PlateNumber));
             Add(i.VehicleId, NumberKind.Vin, VehicleNumbers.NormalizeVin(i.Vin));
             Add(i.VehicleId, NumberKind.OwnerApplied, i.OwnerAppliedNumber);
         }
