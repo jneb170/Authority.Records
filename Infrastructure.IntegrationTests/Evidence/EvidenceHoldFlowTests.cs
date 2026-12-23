@@ -68,7 +68,15 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
         services.AddSingleton<IAuditWriter>(_audit);
         services.AddSingleton<IUserDirectory>(new Directory(_directory, _roles)); // an act can name another person
         services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead, _atSave));
+        services.AddTransient<IApplicationDbContext>(sp =>
+            _ownContexts ? ActivatorUtilities.CreateInstance<SqliteTestAppDbContext>(sp) : sp.GetRequiredService<AppDbContext>());
     }
+
+    /// <summary>
+    /// Each handler has a context of its own, as in the app: for a test of facts read more than once by one request, which a context shared with
+    /// the first read would answer from what it holds.
+    /// </summary>
+    private bool _ownContexts;
 
     /// <summary>The agency's users as its directory lists them, and whether each is still active; none unless a test puts one here.</summary>
     private readonly Dictionary<Guid, bool> _directory = [];

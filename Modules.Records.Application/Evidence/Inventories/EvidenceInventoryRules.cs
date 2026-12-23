@@ -192,11 +192,11 @@ internal static class EvidenceInventoryRules
         var ids = lines.Where(l => l.EvidenceItemId is not null).Select(l => l.EvidenceItemId!.Value).ToList();
         var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
             .Where(i => ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath })
+            .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath, i.DisposedKind })
             .ToDictionaryAsync(i => i.Id, cancellationToken);
         EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is { } id && seen.TryGetValue(id, out var item)
             ? new EvidenceInventoryItemDto(id, item.CategoryCode, line.ItemStatus!.Value, line.ItemLocationId, line.ItemLocationPath,
-                item.Status, item.LocationId, item.LocationPath)
+                item.Status, item.LocationId, item.LocationPath, item.DisposedKind)
             : null;
         return lines.Select(l => new EvidenceInventoryLineDto(l.Sequence, l.TagNumber, l.Result,
             l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList();

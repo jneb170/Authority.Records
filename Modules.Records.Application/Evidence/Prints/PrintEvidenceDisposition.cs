@@ -100,8 +100,9 @@ public sealed class PrintEvidenceDispositionHandler(
     }
 
     /// <summary>
-    /// The request as the caller is shown it, with the acts that carried it out, as they were at one moment. An act recorded between the reads would
-    /// be on the paper as done and not done, so they are read again.
+    /// The request as the caller is shown it, with the acts that carried it out, as they were at one moment. An act recorded between the reads, or
+    /// confirmed by its witness, would be on the paper as done and not done, so they are read again when the request changed meanwhile, or when what it
+    /// says was carried out is not what stands on the chains.
     /// </summary>
     private async Task<(EvidenceDispositionDto Request, IReadOnlyDictionary<Guid, EvidenceItem> Items, IReadOnlyList<EvidenceCustodyEvent> Acts,
         IReadOnlyList<EvidenceCustodyEvent> Answers)> ReadAsync(Guid agencyId, Guid requestId, CancellationToken cancellationToken)
@@ -109,6 +110,7 @@ public sealed class PrintEvidenceDispositionHandler(
         const int attempts = 3;
         for (var attempt = 1; ; attempt++)
         {
+            var version = await VersionAsync();
             var request = await sender.Send(new GetEvidenceDispositionQuery(requestId), cancellationToken)
                 ?? throw new InvalidOperationException(EvidenceDispositionAccess.NotFoundMessage);
             // An item the caller only signs for, as its case officer, they do not see as an item: its chain and what it is are not theirs.
@@ -124,9 +126,12 @@ public sealed class PrintEvidenceDispositionHandler(
                 .ToListAsync(cancellationToken);
             var standing = acts.Where(a => !answers.Any(c => c.CorrectsEventId == a.Id)).Select(a => a.Id).ToHashSet();
             var said = request.Items.Where(i => items.ContainsKey(i.ItemId) && i.Outcome is not null).Select(i => i.Outcome!.CustodyEventId).ToHashSet();
-            if (attempt == attempts || standing.SetEquals(said))
+            if (attempt == attempts || (standing.SetEquals(said) && version == await VersionAsync()))
                 return (request, items, acts.OrderBy(a => a.OccurredAtUtc).ThenBy(a => a.RecordedAtUtc).ThenBy(a => items[a.EvidenceItemId].TagNumber, StringComparer.Ordinal).ToList(), answers);
         }
+
+        async Task<string> VersionAsync() => Convert.ToHexString(await db.EvidenceDispositionRequests.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.Id == requestId).Select(r => r.RowVersion).FirstOrDefaultAsync(cancellationToken) ?? []);
     }
 
     /// <summary>
@@ -191,6 +196,7 @@ public sealed class PrintEvidenceDispositionHandler(
         var left = new List<string>
         {
             "Items of the request that are not in the printing person's sight",
+            "The description of an item as it was typed on its report",
             "Any order or other basis of the request that this paper does not name, and any change of the request that was only about one",
             "Holds on the items, and any other disposition request they were on",
         };

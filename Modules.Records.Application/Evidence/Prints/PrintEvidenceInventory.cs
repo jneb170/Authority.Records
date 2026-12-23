@@ -161,7 +161,7 @@ internal sealed class EvidenceDiscrepancyDocument(
                 l.Item is { } item ? Word(PicklistTypes.EvidenceCategory, item.CategoryCode) : NotShown,
                 l.Item is { } then ? Place(then.StatusThen, then.LocationPathThen) : NotShown,
                 .. scanned ? [Scanned(l), By(l.RecordedAtUtc, l.RecordedByName)] : Array.Empty<string?>(),
-                l.Item is { } now ? Place(now.StatusNow, now.LocationPathNow) : NotShown,
+                l.Item is { } now ? Place(now.StatusNow, now.LocationPathNow, now.DisposedKindNow) : NotShown,
             ]).ToList(), empty, Widths: scanned ? [1.6f, 1.5f, 2.3f, 2, 2.2f, 2.3f] : [1.8f, 1.8f, 3.4f, 3.4f]);
     }
 
@@ -174,11 +174,13 @@ internal sealed class EvidenceDiscrepancyDocument(
 
     private static string? Scanned(EvidenceInventoryLineDto line) => line.ScannedLocationPath is { } path ? EvidencePrintRules.OneLine(path) : null;
 
-    private static string Place(EvidenceStatus status, string? location)
+    /// <param name="disposedKind">Of an item in storage: that its destruction is recorded and waits for its witness.</param>
+    private static string Place(EvidenceStatus status, string? location, string? disposedKind = null)
     {
         var at = location is null ? null : EvidencePrintRules.OneLine(location);
         return status switch
         {
+            EvidenceStatus.InStorage when disposedKind is not null => $"Recorded as destroyed from {at ?? "storage"}, {NotConfirmedYet}",
             EvidenceStatus.InStorage => at ?? "In storage",
             EvidenceStatus.Submitted => at is null ? "Submitted, not yet accepted into storage" : $"{at} (submitted, not yet accepted into storage)",
             EvidenceStatus.InTransit => "Handed over, not yet received",

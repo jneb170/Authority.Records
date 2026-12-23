@@ -14111,6 +14111,12 @@
           "categoryCode": {
             "type": "string"
           },
+          "disposedKindNow": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -14156,7 +14162,8 @@
           "locationPathThen",
           "statusNow",
           "locationIdNow",
-          "locationPathNow"
+          "locationPathNow",
+          "disposedKindNow"
         ],
         "type": "object"
       },

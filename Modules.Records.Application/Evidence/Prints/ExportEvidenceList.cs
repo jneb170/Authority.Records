@@ -64,8 +64,7 @@ public sealed class ExportEvidenceListHandler(ISender sender, IApplicationDbCont
         EvidenceStatus.Submitted => i.LocationPath is { } drop ? $"{drop}, waiting to be accepted"
             : i.PendingReceiverUserId is not null ? "Handed to a custodian to accept"
             : i.HolderUserName is { } back ? $"Sent back to {back}" : "Submitted",
-        // A destruction its witness has not confirmed: nobody should look for the item on its shelf.
-        EvidenceStatus.InStorage when i.DisposedKind is not null => $"Recorded as destroyed from {i.LocationPath ?? "storage"}, not confirmed by the witness yet",
+        EvidenceStatus.InStorage when i.DisposedKind is not null => $"Recorded as destroyed from {i.LocationPath ?? "storage"}, {EvidencePaper.NotConfirmedYet}",
         EvidenceStatus.InStorage => i.LocationPath ?? "In storage",
         EvidenceStatus.InTransit => $"On its way from {i.HolderUserName ?? "someone"}",
         EvidenceStatus.CheckedOut => i.HolderPartyCode is { } party ? $"Out to {words(PicklistTypes.EvidenceExternalParty, party)}" : $"Checked out to {i.HolderUserName ?? "someone"}",

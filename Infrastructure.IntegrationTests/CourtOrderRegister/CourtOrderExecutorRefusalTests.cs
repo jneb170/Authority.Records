@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -7,6 +8,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -315,6 +317,29 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Equal(item, (await db.EvidenceItems.IgnoreQueryFilters().SingleAsync()).Id);
         // The other report still lists the item; the arrest's own entry went with it.
         Assert.Equal(takenInOn, (await db.PropertyInvolvements.IgnoreQueryFilters().SingleAsync()).OwnerId);
+    }
+
+    /// <summary>The court's package leaves the custody of evidence out, as its cover says, though the clerk's own print of the incident names the tag (1.11 PR 7b-2).</summary>
+    [Fact]
+    public async Task A_return_package_does_not_name_the_evidence_that_the_incidents_own_print_does()
+    {
+        var incident = await CreateIncidentAsync();
+        await WithoutTextAsync(incident);
+        var item = await EvidenceAsync(incident, (InvolvementOwnerTypes.Incident, incident));
+        await DisposedAsync(item);
+        string tag;
+        await using (var db = CreateDb())
+            tag = (await db.EvidenceItems.IgnoreQueryFilters().SingleAsync(i => i.Id == item)).TagNumber;
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, incident));
+
+        static RecordReport Checked(RecordReport report)
+        {
+            Assert.Contains(report.Sections, s => s.Code == PrintSections.Property && s.Blocks.OfType<ReportTable>().Any(t => t.Rows.Count > 0));
+            return report;
+        }
+        static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.SelectMany(s => s.Blocks).Select(b => (object)b).Append(report.NotIncluded).Append(report.AlsoNames));
+        Assert.Contains($"{tag}, disposed of", Text(Checked(await Send(new PrintIncidentReportCommand(incident)))));
+        Assert.DoesNotContain(tag, Text(Checked(await Send(new PrintCourtOrderReturnPackageCommand(orderId)))), StringComparison.Ordinal);
     }
 
     [Fact]

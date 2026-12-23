@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
@@ -129,6 +130,53 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Contains("SET ASIDE", acts[0][2]);
         Assert.Contains("Witness: Someone, who confirmed it ", acts[1][2]);
         Assert.DoesNotContain("NOT CONFIRM", acts[1][2], StringComparison.Ordinal);
+    }
+
+    /// <summary>The witness confirms it as the paper's facts are read: in the middle of the request, and between the acts on it and what answered them.</summary>
+    [Theory]
+    [InlineData("FROM \"EvidenceDispositionOutcomes\"")]
+    [InlineData("\"DispositionRequestId\" = ")]
+    public async Task A_disposition_record_does_not_say_both_that_a_destruction_waits_for_its_witness_and_that_they_confirmed_it(string read)
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var request = await ApprovedAsync(held);
+        await DestroyAsync(request, held);
+
+        AsCommander();
+        _ownContexts = true;
+        _atRead.Once(read, async () =>
+        {
+            await ConfirmsAsync(held);
+            AsCommander();
+        });
+        var paper = await PrintRequestAsync(request);
+        Assert.True(_atRead.Ran);
+        Assert.StartsWith("Carried out\nEntry ", RowsOf(paper, "items").Single()[5], StringComparison.Ordinal);
+        Assert.Contains("who confirmed it ", RowsOf(paper, "carried-out").Single()[2]);
+        Assert.DoesNotContain("NOT CONFIRM", Words(paper), StringComparison.Ordinal);
+    }
+
+    /// <summary>What is burned and not confirmed yet is not to be looked for on its shelf: neither a count's report nor the incident's says that it is there.</summary>
+    [Fact]
+    public async Task The_other_papers_do_not_say_that_an_item_whose_destruction_waits_for_its_witness_is_in_storage()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        await DestroyAsync(await ApprovedAsync(held), held);
+        AsCustodian();
+        var count = await Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Inventory, await LocationAsync("MAIN-GEN")));
+        await Send(new CompleteEvidenceInventoryCommand(count.Id));
+
+        AsCommander();
+        var shelf = (await ItemAsync(held)).LocationPath;
+        Assert.Equal([held.Tag, "General evidence", shelf, $"Recorded as destroyed from {shelf}, not confirmed by the witness yet"],
+            RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single());
+        async Task<string?> OnTheIncidentAsync() => RowsOf(await Send(new PrintIncidentReportCommand(held.Incident)), PrintSections.Property).Single()[^1];
+        Assert.Equal($"{held.Tag}, recorded as destroyed, not confirmed by the witness yet", await OnTheIncidentAsync());
+
+        await ConfirmsAsync(held);
+        AsCommander();
+        Assert.Equal("No longer in custody", RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single()[^1]);
+        Assert.Equal($"{held.Tag}, disposed of", await OnTheIncidentAsync());
     }
 
     [Fact]
@@ -308,6 +356,41 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.StartsWith(before[0]!, FieldOf(paper, "Asked for"), StringComparison.Ordinal);
             Assert.Contains(Incinerate.Reason!, before[^1], StringComparison.Ordinal);
         });
+
+        // Two changes about the order in a row, the second back to what was told before the first, are on neither paper; then one that is.
+        var better = Incinerate with { CourtOrderId = order, OrderDirectsDisposition = true, Reason = "Said better now." };
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 3, better with { OrderDirectsDisposition = false }));
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 4, better));
+        Assert.Equal(6, (await Send(new ChangeDispositionRequestCommand(asked.Id, 5, better with { DestructionMethodCode = "Smelting" }))).TermsVersion);
+        await BothAsync((paper, section) =>
+        {
+            Assert.Equal("Smelting", FieldOf(paper, "Method"));
+            // The first asked for first.
+            Assert.Equal([$"Reason: {Incinerate.Reason}\nMethod: Incineration", "Reason: Said better now.\nMethod: Incineration"],
+                paper.Sections.Single(s => s.Code == section).Blocks.OfType<ReportTable>().Single(t => t.Headers[0] == "Asked for before").Rows.Select(r => r[^1]));
+        });
+    }
+
+    /// <summary>The name of whom it goes back to was put right between the request and a change that was only about an order: the first asking is not told with the later name.</summary>
+    [Fact]
+    public async Task Terms_told_as_first_asked_for_name_whom_it_goes_back_to_as_they_were_named_then()
+    {
+        var coat = await ShelvedItemAsync(await RoomAsync());
+        AsCommander();
+        var asked = await AskAsync(Return, GiveBack with { RecipientNameId = await CreateNameAsync("Brooks", "Hannah") }, coat.Item);
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, coat.Incident, CourtOrders.Remove);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        var named = (await Send(new GetEvidenceDispositionQuery(asked.Id)))!.Terms.RecipientNameId;
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 1, GiveBack with { RecipientNameId = named, CourtOrderId = order, OrderDirectsDisposition = true }));
+        await using (var db = CreateDb())
+            await db.Set<EvidenceDispositionTermsVersion>().Where(t => t.EvidenceDispositionRequestId == asked.Id && t.Version == 2)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RecipientName, "Brooks-Lane, Hannah"));
+
+        AsCommander();
+        var paper = await PrintRequestAsync(asked.Id);
+        Assert.Null(FieldOf(paper, "Terms changed"));
+        Assert.Equal("Brooks, Hannah", FieldOf(paper, "Back to"));
     }
 
     [Fact]

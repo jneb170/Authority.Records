@@ -45,6 +45,12 @@ internal abstract class EvidencePaper(
         _ => "Disposed of",
     };
 
+    /// <summary>
+    /// What is said of an item still in storage whose destruction is recorded and waits for its witness, after "Recorded as destroyed": nobody
+    /// should look for it on its shelf, nor take it for disposed of.
+    /// </summary>
+    internal const string NotConfirmedYet = "not confirmed by the witness yet";
+
     // ---- Custody ----
 
     protected string? Endpoint(EvidenceEndpoint? at) =>

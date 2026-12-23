@@ -241,7 +241,7 @@ internal static class EvidencePrintRules
     /// <summary>
     /// <paramref name="requests"/> without the changes that were only about an order of the court order register, which a paper that leaves the agency
     /// tells nobody of: a change that shows nothing changed would tell its reader that there may be one. The terms such a change left as they were
-    /// are said to have been set when they were first, by whoever did.
+    /// are said as they were first set, by whoever set them, a recipient's name as it was then included.
     /// </summary>
     /// <param name="stored">The same requests with every version of their terms, read after them.</param>
     public static async Task<IReadOnlyList<EvidenceDispositionDto>> WithoutOrderChangesAsync(IApplicationDbContext db, Guid jurisdictionId,
@@ -254,12 +254,18 @@ internal static class EvidencePrintRules
         {
             var versions = stored.Single(r => r.Id == request.Id).TermsVersions.ToDictionary(t => t.Version, t => t.Terms);
             var told = new List<EvidenceDispositionTermsDto>();
+            // Each is compared with the one just before it, told or not: an order named and then taken off again is two changes about an order.
+            EvidenceDispositionTerms? before = null;
             foreach (var terms in request.EarlierTerms.Append(request.Terms).OrderBy(t => t.Version))
-                if (told.LastOrDefault() is { } last && IsOnlyAboutAnOrder(versions[last.Version], versions[terms.Version]))
-                    told[^1] = terms with { RecordedAtUtc = last.RecordedAtUtc, RecordedByUserId = last.RecordedByUserId, RecordedByName = last.RecordedByName, RelinkReason = last.RelinkReason };
-                else
+            {
+                var after = versions[terms.Version];
+                if (before is null || !IsOnlyAboutAnOrder(before, after))
                     told.Add(terms);
-            return request with { EarlierTerms = told[..^1], Terms = told[^1] };
+                before = after;
+            }
+            // Newest first, as the request gives them.
+            told.Reverse();
+            return request with { Terms = told[0], EarlierTerms = told[1..] };
         }).ToList();
 
         bool IsOnlyAboutAnOrder(EvidenceDispositionTerms before, EvidenceDispositionTerms after) =>

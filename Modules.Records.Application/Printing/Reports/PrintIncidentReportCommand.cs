@@ -1,6 +1,7 @@
 using Modules.Records.Application.Incidents;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -298,7 +299,7 @@ internal sealed class IncidentReportBuilder(
                             SerialText(x),
                             x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
                             ValueText(x),
-                            .. inEvidence ? [string.Join("\n", evidence[x.ItemNumber].Select(e => $"{e.TagNumber}, {EvidencePaper.StatusWord(e.Status).ToLowerInvariant()}"))]
+                            .. inEvidence ? [string.Join("\n", evidence[x.ItemNumber].Select(EvidenceCell))]
                                 : Array.Empty<string?>()]).ToList(),
                         "No property on this report."),
                     // Said whenever the column is there: an item with no tag beside it may be in evidence and out of the printing person's sight.
@@ -427,6 +428,12 @@ internal sealed class IncidentReportBuilder(
 
     /// <summary>What the property section says beside the evidence tags (roadmap 1.11).</summary>
     internal const string EvidenceNote = "Evidence: the tag, and where it stood when this was printed, of each item taken into evidence on this report that the printing person may see.";
+
+    /// <summary>An item's tag and where it stands: one whose destruction still waits for its witness is not said to be in storage.</summary>
+    private static string EvidenceCell(EvidenceItemListItemDto item) =>
+        item is { Status: EvidenceStatus.InStorage, DisposedKind: not null }
+            ? $"{item.TagNumber}, recorded as destroyed, {EvidencePaper.NotConfirmedYet}"
+            : $"{item.TagNumber}, {EvidencePaper.StatusWord(item.Status).ToLowerInvariant()}";
 
     /// <summary>
     /// The evidence taken in on the incident that the printer may see, by the item's number on the report (roadmap 1.11), as the incident page's

@@ -51,6 +51,9 @@ public sealed record EvidenceInventoryTotalsDto(
 /// The item a line's tag is on, to a reader who may see that item: where the system had it when the line was recorded, and where it
 /// is now, so a discrepancy already resolved by a custody act shows as such.
 /// </summary>
+/// <param name="DisposedKindNow">
+/// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
+/// </param>
 public sealed record EvidenceInventoryItemDto(
     Guid Id,
     string CategoryCode,
@@ -59,7 +62,8 @@ public sealed record EvidenceInventoryItemDto(
     string? LocationPathThen,
     EvidenceStatus StatusNow,
     Guid? LocationIdNow,
-    string? LocationPathNow);
+    string? LocationPathNow,
+    string? DisposedKindNow);
 
 /// <summary>What a count says of one tag: its last line.</summary>
 /// <param name="ScannedLocationId">Where it was scanned; null when no scan found it.</param>
