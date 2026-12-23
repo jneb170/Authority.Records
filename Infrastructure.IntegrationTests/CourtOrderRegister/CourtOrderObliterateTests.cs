@@ -460,6 +460,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await using (var unmoved = CreateDb()) // as an entry that the merge did not move
             await unmoved.Database.ExecuteSqlAsync($"UPDATE \"NameInvolvements\" SET \"NameId\" = {second} WHERE \"Id\" = {entry}");
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness, entry);
+        await ReadTextsAsync(orderId); // why the records were merged, since the merge loses what it says of the report
 
         await CarryOutAsync(orderId);
 

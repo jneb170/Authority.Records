@@ -230,11 +230,18 @@ internal sealed partial class CourtOrderRemoval(
 
         var own = new List<(Guid Id, Guid Line, Guid? To)>();
         foreach (var filing in filings.Where(f => f.ArrestId is null))
-            foreach (var line in linesOn[filing.IncidentId].Where(l => personNames[l].Contains(filing.DefendantNameId)).Take(1))
-                if (personNames[line].Any(n => others.Contains((filing.IncidentId, n))))
-                    Refuse(line, "A filing that stays may be the person's for this record or for another of theirs. Say on the filing which one it is for.");
-                else
-                    own.Add((filing.Id, line, SubstituteOn(line)));
+        {
+            var theirs = linesOn[filing.IncidentId].Where(l => personNames[l].Contains(filing.DefendantNameId)).ToList();
+            if (theirs.Count == 0)
+                continue;
+            if (personNames[theirs[0]].Any(n => others.Contains((filing.IncidentId, n))))
+                Refuse(theirs[0], "A filing that stays may be the person's for this record or for another of theirs. Say on the filing which one it is for.");
+            else if (theirs.Select(SubstituteOn).Distinct().Count() > 1)
+                Refuse(theirs[0], "A filing may be for this record or for another on this order, and the person's place on the two does not go to the same person. "
+                                  + "Say on the filing which one it is for.");
+            else
+                own.Add((filing.Id, theirs[0], SubstituteOn(theirs[0])));
+        }
         await GiveFilingsAsync(own, cancellationToken);
 
         var rest = filings.Where(f => !_taken.Has("CaseFilings", f.Id) && !_filingsMoved.ContainsKey(f.Id)).ToDictionary(f => f.Id, f => f.IncidentId);

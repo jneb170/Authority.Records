@@ -608,6 +608,33 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
     }
 
+    /// <summary>The person was arrested and cited on one report, somebody else takes their place on the arrest alone, and a filing does not say which of the two it is for.</summary>
+    [Fact]
+    public async Task A_filing_that_can_be_for_either_of_two_records_is_given_to_nobody_on_a_guess()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var citation = await CitationAsync(r.NameId, "CT-26-1", r.IncidentNumber);
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, await RealAsync());
+        var onCitation = await LineAsync(orderId, citation, r.NameId, type: CourtOrders.CitationRecord);
+        await ConfirmAsync(orderId);
+
+        Assert.Contains("the person's place on the two does not go to the same person", await RefusedForAsync(orderId), StringComparison.Ordinal);
+
+        // With the same person on both there is nothing to choose.
+        await Send(new ChangeCourtOrderScopeLineCommand(orderId, null, onCitation, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.GivenFalsely,
+            SubstituteNameId: (await GetAsync(orderId)).ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord).SubstituteNameId));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal((await db.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId, (await db.CaseFilings.SingleAsync()).DefendantNameId);
+    }
+
     /// <summary>
     /// The person has two name records that nobody merged. The arrest is under the one and has an entry under the other; the arrest's line takes the other off it, and
     /// the report's line the one: they would be out of the report with their arrest still on it.
@@ -678,6 +705,10 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal([without], await db.ReleaseCopyFiles.IgnoreQueryFilters().Select(f => f.CopyId).ToListAsync());
         Assert.Equal((ReleaseCopies.Issued, ReleaseCopies.Discarded), (await db.ReleaseCopies.Where(c => c.Id == issued).Select(c => c.Status).SingleAsync(),
             await db.ReleaseCopies.Where(c => c.Id == draft).Select(c => c.Status).SingleAsync()));
+        // What was decided on each about the arrest goes, with the digest of a name that can be guessed; what was decided about the rest of the report stays.
+        var decided = await db.ReleaseCopies.AsNoTracking().Where(c => c.Id == issued).SelectMany(c => c.Decisions).Select(d => d.ElementKey).ToListAsync();
+        Assert.NotEmpty(decided);
+        Assert.Empty(await db.ReleaseCopies.SelectMany(c => c.Decisions).Where(d => d.ElementKey.Contains(r.ArrestId.ToString())).AsNoTracking().ToListAsync());
         Assert.Equal((1, 0), (await db.IssuedPublicOutputs.CountAsync(), await db.IssuedPublicOutputFiles.CountAsync()));
         Assert.Contains((await CopiesAsync(orderId)).Copies, c => c.Kind == CourtOrders.ReleasedCopy);
     }

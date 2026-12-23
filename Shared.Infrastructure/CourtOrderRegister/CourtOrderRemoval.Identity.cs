@@ -461,7 +461,7 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// The release copies of a report that carried the arrest or the citation, as they were made: the file of one that was issued goes and its row stays,
-    /// what was decided on one about the person goes, and one that is being prepared is discarded.
+    /// what was decided on one of the arrest or the citation goes (it keeps a digest of what the copy said, their name among it), and one that is being prepared is discarded.
     /// </summary>
     private async Task TakeCopiesOfIdentitiesAsync(CancellationToken cancellationToken)
     {
@@ -480,7 +480,7 @@ internal sealed partial class CourtOrderRemoval
                      }).ToListAsync(cancellationToken))
         {
             var line = about[copy.Decisions[0].Id].Line.Id;
-            foreach (var decision in copy.Decisions.Where(d => CourtOrderGather.IsAbout(d.ElementKey, about[d.Id].People)))
+            foreach (var decision in copy.Decisions)
                 _taken.Add(decisions.Name, decision.Id, line);
             if (copy.Status == ReleaseCopies.Draft)
                 Edit("ReleaseCopies", copy.Id, line, Discarding());

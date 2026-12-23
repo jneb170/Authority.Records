@@ -88,6 +88,9 @@ internal static class CourtOrderEvidence
         var people = line.PersonNameId is { } person ? (await CourtOrderInvolvements.PersonAsync(db, db.Access, person, cancellationToken)).ToList() : [];
         var incidents = await db.IncidentArrestLinks.Where(l => l.ArrestId == id).Select(l => l.IncidentId)
             .Concat(db.IncidentCitationLinks.Where(l => l.CitationId == id).Select(l => l.IncidentId)).ToListAsync(cancellationToken);
+        // The report the arrest was made on is one of them also when the two were unlinked since.
+        incidents.AddRange(await db.Arrests.ReadToDecide(db.Access).Where(a => a.Id == id && a.PrimaryIncidentId != null).Select(a => a.PrimaryIncidentId!.Value)
+            .ToListAsync(cancellationToken));
         return db.CaseFilings.Where(f => f.ArrestId == id || (people.Contains(f.DefendantNameId) && incidents.Contains(f.IncidentId)));
     }
 
