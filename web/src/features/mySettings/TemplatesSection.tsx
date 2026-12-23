@@ -92,6 +92,9 @@ export function TemplatesSection() {
       'Could not change your list',
     );
 
+  // One change at a time: a press that would be dropped is not offered.
+  const isOtherBusy = (t: MyNarrativeTemplate) => busy !== undefined && busy !== t.id;
+
   const own = data?.templates.filter((t) => t.from === 'User') ?? [];
   const given = data?.templates.filter((t) => t.from !== 'User') ?? [];
   const hiddenCount = given.filter((t) => t.hidden).length;
@@ -151,7 +154,7 @@ export function TemplatesSection() {
                     </Button>
                   )}
                   {data.canSave && (
-                    <Button onPress={() => setDeleting(t)} isPending={busy === t.id}>
+                    <Button onPress={() => setDeleting(t)} isPending={busy === t.id} isDisabled={isOtherBusy(t)}>
                       <Trash2 aria-hidden="true" />
                       Delete <span className="sr-only">{t.name}</span>
                     </Button>
@@ -189,7 +192,7 @@ export function TemplatesSection() {
                     headingLevel={3}
                   >
                     {data.canSave && (
-                      <Button onPress={() => void hide(t)} isPending={busy === t.id}>
+                      <Button onPress={() => void hide(t)} isPending={busy === t.id} isDisabled={isOtherBusy(t)}>
                         {t.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
                         {t.hidden ? 'Show' : 'Hide'} <span className="sr-only">{t.name}</span>
                       </Button>

@@ -57,6 +57,15 @@ public sealed class DepartedNarrativeTemplateTests
     }
 
     [Fact]
+    public async Task Those_of_an_active_administrator_of_no_agency_are_theirs()
+    {
+        var f = Fakes([RoleNames.Admin], active: true, agencies: []);
+        Assert.Null((await Read(f)).Count);
+        Assert.Equal("narrative-template.still-writes", (await Assert.ThrowsAsync<DomainException>(() => Delete(f))).Code);
+        Assert.Empty(f.Users.Calls);
+    }
+
+    [Fact]
     public async Task Somebody_the_administrator_does_not_manage_is_not_found()
     {
         var f = Fakes([RoleNames.Officer], active: false, manageable: false);

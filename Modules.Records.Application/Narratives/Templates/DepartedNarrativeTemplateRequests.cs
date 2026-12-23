@@ -87,9 +87,12 @@ internal static class Departed
         return await store.FindAsync(userId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
     }
 
-    /// <summary>Their account is open, and a role of theirs lets them write records in one of their agencies: then they reach their own templates.</summary>
+    /// <summary>
+    /// Their account is open, and a role of theirs lets them write records in one of their agencies: then they reach their own
+    /// templates. An account of no agency (a jurisdiction administrator's) holds its roles' defaults, as at sign-in.
+    /// </summary>
     public static bool StillWrites(UserRoleAccount account, IAgencyRolePermissions roles) =>
-        account.IsActive && account.Agencies.Any(agency => roles.GrantedBy(agency, account.IsInRole).Contains(Permissions.RecordsWrite));
+        account.IsActive && account.Agencies.DefaultIfEmpty(Guid.Empty).Any(agency => roles.GrantedBy(agency, account.IsInRole).Contains(Permissions.RecordsWrite));
 }
 
 public sealed class GetUserNarrativeTemplatesHandler(

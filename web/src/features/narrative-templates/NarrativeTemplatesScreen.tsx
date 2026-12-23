@@ -40,7 +40,7 @@ export function NarrativeTemplatesScreen() {
   const queryClient = useQueryClient();
   const canManage = hasPermission(user, Permissions.adminPicklists);
   const { data, error } = useQuery({ ...narrativeTemplatesQuery, enabled: canManage });
-  const { data: roles } = useQuery({ ...templateRolesQuery, enabled: canManage });
+  const { data: roles, error: rolesError } = useQuery({ ...templateRolesQuery, enabled: canManage });
   const [open, setOpen] = useState<Open>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
@@ -89,6 +89,9 @@ export function NarrativeTemplatesScreen() {
       t.hidden ? `"${t.name}" is offered in the agency again.` : `"${t.name}" is hidden from the agency's writers.`,
     );
 
+  // One change at a time: a press that would be dropped is not offered.
+  const isOtherBusy = (t: NarrativeTemplate) => busy !== undefined && busy !== t.id;
+
   const nameOf = (role: string) => roles?.find((r) => r.role === role)?.name ?? role;
   const hiddenFor = (t: NarrativeTemplate) =>
     t.hiddenForRoles.length > 0 && (
@@ -100,7 +103,7 @@ export function NarrativeTemplatesScreen() {
         <Pencil aria-hidden="true" />
         Change <span className="sr-only">{t.name}</span>
       </Button>
-      <Button onPress={() => void toggle(t)} isPending={busy === t.id}>
+      <Button onPress={() => void toggle(t)} isPending={busy === t.id} isDisabled={isOtherBusy(t)}>
         {t.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
         {t.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{t.name}</span>
       </Button>
@@ -142,6 +145,9 @@ export function NarrativeTemplatesScreen() {
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not change the template" onDismiss={() => setProblem(undefined)} />
+      )}
+      {canManage && !roles && rolesError && (
+        <ProblemMessage error={rolesError} action="Could not load the roles a template can be for or be hidden from" />
       )}
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage narrative templates.</p>
@@ -220,7 +226,7 @@ export function NarrativeTemplatesScreen() {
                     headingLevel={3}
                     notes={!t.hidden && hiddenFor(t)}
                   >
-                    <Button onPress={() => void hide(t)} isPending={busy === t.id}>
+                    <Button onPress={() => void hide(t)} isPending={busy === t.id} isDisabled={isOtherBusy(t)}>
                       {t.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
                       {t.hidden ? 'Show' : 'Hide'} <span className="sr-only">{t.name}</span>
                     </Button>

@@ -185,6 +185,13 @@ describe('the narrative templates screen', () => {
     );
   });
 
+  it('says so when the roles cannot be read', async () => {
+    mock.roles.mockRejectedValue(new Error('offline'));
+    show();
+    expect(await screen.findByText('Could not load the roles a template can be for or be hidden from')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hide by role/ })).not.toBeInTheDocument();
+  });
+
   it('shows a template written with markup as text, never as markup', async () => {
     mock.list.mockResolvedValue([template({ name: '<b>Bold</b>', text: '<img src=x onerror="alert(1)"> [prompt]' })]);
     const { container } = show();

@@ -149,6 +149,17 @@ describe('my narrative templates', () => {
     await waitFor(() => expect(mock.hide).toHaveBeenLastCalledWith('o1', false));
   });
 
+  it('offers no delete while another change is on its way, which would drop it', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mock.hide.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    show();
+    await user.click(await screen.findByText(/Templates you are given/));
+    await press('Hide Burglary');
+    expect(screen.getByRole('button', { name: 'Delete My theft' })).toBeDisabled();
+    finish(undefined);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete My theft' })).toBeEnabled());
+  });
+
   it('keeps mine to read and delete where the agency allows none', async () => {
     mock.read.mockResolvedValue(mine({ ownAllowed: false }));
     show();
