@@ -6,7 +6,7 @@ using Modules.Records.Domain.Evidence;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Roadmap 1.11, D14: a save that starts a hold on an item, gives it another class or custody reason, or finds it after it was missing, sets
+/// Roadmap 1.11, D14: a save that starts a hold on an item, gives it another class, custody reason or seizure basis, or finds it after it was missing, sets
 /// aside what was signed off and approved about it on the open disposition request it is on, in the same save
 /// (<see cref="EvidenceDispositionRequest.SetAside"/>).
 /// </summary>
@@ -22,7 +22,7 @@ internal static class EvidenceDispositionMarks
     {
         var changed = db.ChangeTracker.Entries<EvidenceItem>()
             .Where(e => e.State == EntityState.Modified
-                && (Changed(e.Property(i => i.RetentionClass)) || Changed(e.Property(i => i.CustodyReason))
+                && (Changed(e.Property(i => i.RetentionClass)) || Changed(e.Property(i => i.CustodyReason)) || Changed(e.Property(i => i.SeizureBasis))
                     || (e.Property(i => i.Status).OriginalValue == EvidenceStatus.Missing && e.Entity.Status != EvidenceStatus.Missing)))
             .Select(e => e.Entity.Id)
             .ToHashSet();

@@ -117,7 +117,8 @@ public sealed class CustodyDigestTests
         Assert.NotEqual(stamp.Digest, CustodyDigest.Stamp(other, submitted, item).Digest);
         Assert.StartsWith(AuditCanonical.CustodyEventLabel, Encoding.UTF8.GetString(CustodyDigest.Canonical(submitted, item, 1)[4..]));
         Assert.StartsWith(AuditCanonical.CustodyEventLabelV2, Encoding.UTF8.GetString(CustodyDigest.Canonical(submitted, item, 2)[4..]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => CustodyDigest.Canonical(submitted, item, 3));
+        Assert.StartsWith(AuditCanonical.CustodyEventLabelV3, Encoding.UTF8.GetString(CustodyDigest.Canonical(submitted, item, 3)[4..]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CustodyDigest.Canonical(submitted, item, CustodyDigest.CurrentVersion + 1));
 
         // In a change row's payload, beside what the event's row already says, and read back as written.
         var payload = CustodyDigest.WithStamp("""{"CustodyEventId":"00000000-0000-0000-0000-000000000001","Sequence":1}""", stamp);
@@ -158,6 +159,32 @@ public sealed class CustodyDigestTests
     public void Version_2_gives_its_known_answers()
     {
         var (item, submitted, accepted, _) = Fixed();
+        var (other, taken, retained, destroyed) = FixedDisposals();
+
+        Assert.Equal(("2028-02-29", "Incineration"), (FieldValue(CustodyDigest.Canonical(retained, other, 2), "ReviewOn"), FieldValue(CustodyDigest.Canonical(destroyed, other, 2), "DestructionMethodCode")));
+        Assert.Equal(
+            [KnownSubmitted2, KnownAccepted2, KnownTaken2, KnownRetained2, KnownDestroyed2],
+            new[] { (submitted, item), (accepted, item), (taken, other), (retained, other), (destroyed, other) }.Select(e => FixedKey.Mac(CustodyDigest.Canonical(e.Item1, e.Item2, 2))));
+    }
+
+    /// <summary>Version 3: the same acts, the destruction with what whoever did it attested.</summary>
+    [Fact]
+    public void Version_3_gives_its_known_answers()
+    {
+        var (item, submitted, accepted, _) = Fixed();
+        var (other, taken, retained, destroyed) = FixedDisposals(EvidenceAttestation.NotClaimed, EvidenceAttestation.NoObjectionReceived);
+
+        Assert.Equal("NoObjectionReceived,NotClaimed", FieldValue(CustodyDigest.Canonical(destroyed, other, 3), "Attestations"));
+        Assert.Null(FieldValue(CustodyDigest.Canonical(retained, other, 3), "Attestations"));
+        Assert.Equal(
+            [KnownSubmitted3, KnownAccepted3, KnownTaken3, KnownRetained3, KnownDestroyed3],
+            new[] { (submitted, item), (accepted, item), (taken, other), (retained, other), (destroyed, other) }.Select(e => FixedKey.Mac(CustodyDigest.Canonical(e.Item1, e.Item2, 3))));
+    }
+
+    /// <summary>An item taken in, kept, then destroyed before a witness, every id, time and value fixed.</summary>
+    private static (EvidenceItem Item, EvidenceCustodyEvent Taken, EvidenceCustodyEvent Retained, EvidenceCustodyEvent Destroyed) FixedDisposals(
+        params EvidenceAttestation[] attested)
+    {
         var (other, taken) = FixedSubmission("EV-2026-000004", new Guid("abababab-cdcd-4efe-8a0a-bcbcbcbcbc04"),
             new PropertyItemDetails { PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.None },
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, EvidenceRetentionClasses.General, null, null),
@@ -170,13 +197,9 @@ public sealed class CustodyDigestTests
             new EvidenceAct(custodian, Start.AddMinutes(20)));
         Fix(retained, new Guid("e1e1e1e1-0000-4000-8000-000000000004"), other.Id);
         var destroyed = other.CarryOut(request, EvidenceDispositionKind.Destroy, new EvidenceDispositionTerms("Case over.", DestructionMethodCode: "Incineration"), null,
-            new EvidencePerson(new Guid("0b0b0b0b-0c0c-4d0d-8e0e-0f0f0f0f0f0f"), "Officer Wade", null), new EvidenceAct(custodian, Start.AddMinutes(30)));
+            new EvidencePerson(new Guid("0b0b0b0b-0c0c-4d0d-8e0e-0f0f0f0f0f0f"), "Officer Wade", null), new EvidenceAct(custodian, Start.AddMinutes(30)), attested);
         Fix(destroyed, new Guid("e1e1e1e1-0000-4000-8000-000000000005"), other.Id);
-
-        Assert.Equal(("2028-02-29", "Incineration"), (FieldValue(CustodyDigest.Canonical(retained, other, 2), "ReviewOn"), FieldValue(CustodyDigest.Canonical(destroyed, other, 2), "DestructionMethodCode")));
-        Assert.Equal(
-            [KnownSubmitted2, KnownAccepted2, KnownTaken2, KnownRetained2, KnownDestroyed2],
-            new[] { (submitted, item), (accepted, item), (taken, other), (retained, other), (destroyed, other) }.Select(e => CustodyDigest.Stamp(FixedKey, e.Item1, e.Item2).Digest));
+        return (other, taken, retained, destroyed);
     }
 
     private static readonly AuditIntegrityKey FixedKey = new(new Guid("0d1c2b3a-4958-4677-8695-a4b3c2d1e0f9"),
@@ -193,6 +216,12 @@ public sealed class CustodyDigestTests
     private const string KnownTaken2 = "0b7e9315b1492145c3e1d1ea7130e1a453c8bbcc33c4110f5ed38327c6c1231c";
     private const string KnownRetained2 = "5b1f5923031db6d05e3097ee9aaa3e2ac8af244641a335c7eae3cf4df92b4417";
     private const string KnownDestroyed2 = "8dd572bd610d3a726ba2621402612694d299d831a1b2e41324c30e4a48cc3964";
+
+    private const string KnownSubmitted3 = "d725a257e71d744f5bd3c3a8971bdd8af8bd2d327f1b842b26325520f504e3c1";
+    private const string KnownAccepted3 = "a526c5b41d3dff6ede179b698478519f6ad3a27747dbb526f9bfc559b3508786";
+    private const string KnownTaken3 = "bd7e60995c3f0c46b4661bc05bbfade2d3f032771ead18e6df31973c89a15f78";
+    private const string KnownRetained3 = "9a6768c63faab7b47f126c3fea217d4e2189ac3cdac083617a9193cc57f9c10d";
+    private const string KnownDestroyed3 = "f317d5734a71be39a169db78ef231c111e777275efc51e430afc7f5e21b9b966";
 
     private static readonly Guid FixedJurisdiction = new("11111111-2222-4333-8444-555555555555");
     private static readonly Guid FixedAgency = new("66666666-7777-4888-8999-aaaaaaaaaaaa");
