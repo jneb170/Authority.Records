@@ -203,7 +203,7 @@ internal static class InterfaceMessageReading
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reason)))[..ReasonKeyLength].ToLowerInvariant();
 
     /// <summary>One of the agency's connections, as the monitor needs it.</summary>
-    public sealed record Connection(Guid Id, string Name, InterfaceConnectionStatus Status)
+    public sealed record Connection(Guid Id, string Name, InterfaceConnectionStatus Status, string ConnectorKey)
     {
         /// <summary>It is in set-up or test: what it receives is a test (D4).</summary>
         public bool Testing => Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
@@ -224,7 +224,7 @@ internal static class InterfaceMessageReading
     public static async Task<IReadOnlyDictionary<Guid, Connection>> ConnectionsAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         await db.InterfaceConnections.AsNoTracking().Where(c => c.AgencyId == agencyId)
-            .Select(c => new Connection(c.Id, c.Name, c.Status))
+            .Select(c => new Connection(c.Id, c.Name, c.Status, c.ConnectorKey))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
     /// <summary>

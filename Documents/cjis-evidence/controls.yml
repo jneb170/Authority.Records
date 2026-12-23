@@ -230,7 +230,8 @@ controls:
     status: partly
     stops_at: >-
       Everything between a browser or another system and the host is sent over TLS. A browser's plain HTTP is only
-      redirected; another system's, whose call carries a key, is refused and recorded in its agency's audit log. No
+      redirected; another system's, whose call carries a key, is refused and recorded in its agency's audit log. What the
+      interface engine sends to another system goes over TLS only, to an address the platform operator approved. No
       boundary device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key
       set, typed addresses go to Google.
     closed_by: [1.6I PR 6, 1.6 PR 8a, unplanned]
@@ -239,6 +240,8 @@ controls:
       - code: deploy/aws/Caddyfile#@systems
       - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
       - test: SystemsMessageTests.A_systems_call_is_never_redirected_and_plain_http_only_from_the_machine_itself
+      - test: SignedHttpsClientTests.Nothing_goes_unsigned_or_unencrypted
+      - test: ApprovedAddressTests.A_name_that_leads_elsewhere_is_not_called_at_all
 
   - id: "AC-5"
     title: Duties are separated, and the access authorizations support it
@@ -817,9 +820,9 @@ controls:
       Released copies and public outputs are logged with who asked and what left. The interface engine writes the
       recipient with its ORI, the record and the fields in its ledger and in the audit trail before a message leaves, and
       what was held back. What was sent is kept encrypted for the agency's period and opened under a permission of its own,
-      with an audit row. No connector to a real system is built (1G.0 PR 13 is the first). The application is
-      connected to no state system, and validating the requestor is the agency's.
-    closed_by: [1G.0 PR 13, 1G.1, O15]
+      with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
+      is connected to no state system, and validating the requestor is the agency's.
+    closed_by: [1G.1, O15]
     evidence:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
       - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
@@ -1412,12 +1415,15 @@ controls:
     status: partly
     stops_at: >-
       An outside system's key ends after at most 365 days, whatever the agency sets, and the Interfaces pages say so
-      from a month before a live one does. Nothing makes a password expire, and a password found on the banned list
+      from a month before a live one does. The secret that a connection signs what it sends with ends in the same way.
+      Nothing makes a password expire, and a password found on the banned list
       later is not looked for.
     closed_by: [1.5 PR 6b]
     evidence:
       - test: InterfaceKeyTests.No_key_lives_past_a_year_and_a_shorter_life_is_the_agencys_choice
       - test: InterfaceKeyFlowTests.The_agency_is_told_a_month_before_its_live_key_ends_and_after_it_has
+      - test: InterfaceSigningSecretTests.It_signs_until_the_agencys_days_are_over_a_year_at_most
+      - test: InterfaceSendingFlowTests.A_secret_that_ends_soon_is_told_of_on_the_connections_list
     verify: >-
       The quoted first clause names no authenticator type, so whether every password must change yearly has to be
       confirmed in the policy PDF (the digest's note under IA-5).
@@ -2643,11 +2649,12 @@ controls:
     hands: [hosting]
     status: partly
     stops_at: >-
-      The host's firewall opens the web ports and SSH and nothing else inbound. Outbound traffic is not limited, and
-      nothing planned limits it.
+      The host's firewall opens the web ports and SSH and nothing else inbound. The interface engine calls no address but
+      those the platform operator approved. No device limits outbound traffic, and nothing planned does.
     closed_by: [1.6I PR 6, unplanned]
     evidence:
       - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
+      - test: ApprovedAddressTests.With_no_range_named_only_a_public_address_is_called
 
   - id: "SC-7(8)"
     title: Outbound traffic goes through an authenticated proxy
@@ -2672,7 +2679,8 @@ controls:
     hands: [application, hosting, provider]
     status: partly
     stops_at: >-
-      Browsers and other systems reach the host over TLS only. The hop from the proxy to the application is plain HTTP
+      Browsers and other systems reach the host over TLS only, and the interface engine calls another system over TLS only,
+      with a certificate the host trusts for its name. The hop from the proxy to the application is plain HTTP
       on the same host, and the provider's terms on metadata are not on file.
     closed_by: [1.6 PR 4c, 1.6 PR 8a, O5]
     evidence:
@@ -2680,6 +2688,7 @@ controls:
       - code: deploy/aws/Caddyfile#@systems
       - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
       - test: SystemsApiTests.A_key_is_taken_over_https_only
+      - test: ApprovedAddressTests.A_certificate_this_host_does_not_trust_or_one_for_another_name_ends_the_call_before_anything_is_said
 
   - id: "SC-8(1)"
     title: Encryption in transit

@@ -756,6 +756,25 @@ Name auto-linking, the Google Maps key and the region's own values and locks (ro
 administrator, an Admin with no home agency. An installation from before that version, or with one agency, may have none:
 add one as the Super user (`Documents/aws-deployment-guide.md`, "First region administrator").
 
+### Let an interface connection call out over HTTPS
+
+An interface that signs what it sends (roadmap 1G.0 PR 13a; `jail-https` is the first) calls only an address the operator
+approved, and no screen sets it. The agency gives the connection's id, the last part of its page's address, and the other
+party gives the address in writing. In `deploy/aws/app.env` on the host:
+
+```
+Interfaces__ApprovedAddresses__<connection id>__Url=https://jail.example.gov/arrests
+Interfaces__ApprovedAddresses__<connection id>__Networks__0=203.0.113.0/24
+```
+
+- The id is written without its dashes in a variable's name (`3f2a…`, 32 digits); the server reads it either way.
+- `Url` is `https`, whole, with no user, query or fragment. `Networks__0`, `__1` and so on are the ranges its name may lead to.
+  Name them for a system on a private network or a VPN; with none named, only a public address is called. A link-local or cloud
+  metadata address is never called, whatever is named.
+- Restart the app for a change to take effect. The connection's page then shows the address, or what is wrong with it.
+- No secret goes here: the agency stores the signing secret on the connection's page, and it is encrypted in the database.
+- Nothing real is called while `Interfaces__LiveTraffic` is off, as it is on the demo host. Turning it on is the owner's decision.
+
 ### Restore an agency's role to its default
 
 Under D37 (`Documents/specs/1.3-permissions-remaining.md`) nobody gives a role a permission they

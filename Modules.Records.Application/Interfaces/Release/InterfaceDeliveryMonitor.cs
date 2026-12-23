@@ -1,12 +1,14 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -42,9 +44,10 @@ public sealed record InterfaceSendFailureDto(
 /// <param name="Late">Of them, those that should have gone and did not, though the connection is live and the other system answers.</param>
 /// <param name="LastSentUtc">When a record last arrived.</param>
 /// <param name="SendAgainRefusal">Why nothing can be sent again on it now; null when it can.</param>
+/// <param name="Needs">What the connection lacks to send at all (PR 13): an approved address, a signing secret that is not over. Whether or not anything waits, for every reader.</param>
 public sealed record InterfaceDeliveryDto(
     Guid ConnectionId, string ConnectionName, InterfaceConnectionStatus Status, InterfaceSendProblemDto? Problem, int? Waiting, int Late,
-    IReadOnlyList<InterfaceSendFailureDto> Failures, DateTime? LastSentUtc, string? SendAgainRefusal);
+    IReadOnlyList<InterfaceSendFailureDto> Failures, DateTime? LastSentUtc, string? SendAgainRefusal, IReadOnlyList<string> Needs);
 
 /// <summary>What the monitor shows of sending.</summary>
 /// <param name="CourtOrdersLeftOut">
@@ -182,7 +185,8 @@ internal static class InterfaceSendReading
     }
 }
 
-public sealed class GetInterfaceDeliveriesHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class GetInterfaceDeliveriesHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host, TimeProvider clock)
     : IRequestHandler<GetInterfaceDeliveriesQuery, InterfaceDeliveriesDto>
 {
     public async Task<InterfaceDeliveriesDto> Handle(GetInterfaceDeliveriesQuery request, CancellationToken cancellationToken)
@@ -213,6 +217,12 @@ public sealed class GetInterfaceDeliveriesHandler(IApplicationDbContext db, ITen
             .ToLookup(f => f.ConnectionId, f => new InterfaceSendFailureDto(
                 f.LastCause, InterfaceKindLabels.Of(f.LastCause), f.LastReason, InterfaceMessageReading.ReasonKeyOf(f.LastReason ?? string.Empty), f.Records, f.First!.Value, f.Last!.Value));
 
+        var needs = new Dictionary<Guid, IReadOnlyList<string>>();
+        foreach (var c in connections.Where(c => ruled.Contains(c.Id)))
+            if (registry.Find(c.ConnectorKey) is { } connector)
+                needs[c.Id] = (await InterfaceSending.ReadAsync(
+                    db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, c.Id, agencyId, now, cancellationToken)).Needs;
+
         return new InterfaceDeliveriesDto(
             connections.Where(c => ruled.Contains(c.Id) || waiting.ContainsKey(c.Id) || failures.Contains(c.Id))
                 .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.Id)
@@ -227,7 +237,8 @@ public sealed class GetInterfaceDeliveriesHandler(IApplicationDbContext db, ITen
                         c.Status == InterfaceConnectionStatus.Live ? late.GetValueOrDefault(c.Id) : 0,
                         failures[c.Id].OrderByDescending(f => f.LastUtc).ThenBy(f => f.ReasonKey, StringComparer.Ordinal).ToList(),
                         sent.GetValueOrDefault(c.Id),
-                        InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id)));
+                        InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id)),
+                        needs.GetValueOrDefault(c.Id) ?? []);
                 }).ToList(),
             leavesOut, MayListRecords: !leavesOut);
     }

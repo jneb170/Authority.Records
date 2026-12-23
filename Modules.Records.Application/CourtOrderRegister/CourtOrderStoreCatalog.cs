@@ -555,6 +555,7 @@ public static class CourtOrderStoreCatalog
         new("InterfaceRules", CourtOrderStoreClass.NoPersonData),
         // Whether a connection's other system answers (1G.0 PR 12b, D27): counts, a cause and dates.
         new("InterfaceConnectionHealth", CourtOrderStoreClass.NoPersonData),
+        new("InterfaceSigningSecrets", CourtOrderStoreClass.NoPersonData),
         // Where a record stands with a connection (1G.0 PR 12b, D21): ids, dates and a keyed digest of what was sent. It goes with the record.
         Row("InterfaceSendStates", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
         // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with

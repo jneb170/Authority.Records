@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,7 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
 {
     private readonly InterfaceHostOptions _host = new();
+    private readonly TestFieldKeys _keys = new();
     private readonly MovableClock _clock = new(new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.Zero));
 
     /// <summary>A connector to another party's real system, as PR 6's jail connector will be: it needs the agreement.</summary>
@@ -34,6 +36,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         DestinationKind = InterfaceDestinationKind.Jail,
         ReachesRealSystem = true,
         NeedsAgreement = true,
+        SignsRequests = true,
     };
 
     /// <summary>A state's connector, for another state than the agency's (D6).</summary>
@@ -52,6 +55,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         services.AddSingleton<TimeProvider>(_clock);
         services.AddSingleton<IOptions<InterfaceHostOptions>>(Options.Create(_host));
         services.AddInterfaceConnectors();
+        services.AddSingleton<IFieldProtector>(_keys.Protector);
         services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(RealJail));
         services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(OklahomaOnly));
         services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(OklahomaJail));
@@ -73,7 +77,17 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     {
         var connection = await CreateAsync(connector);
         await Send(new StartTestingInterfaceConnectionCommand(connection.Id, connection.Version));
+        if (connector is "test-jail" or "test-oklahoma-jail")
+            await MayCallAsync(connection.Id);
         return await Send(new GetInterfaceConnectionQuery(connection.Id));
+    }
+
+    /// <summary>The address and the secret that a connection which calls out needs before it goes live (PR 13).</summary>
+    private async Task MayCallAsync(Guid connectionId)
+    {
+        _host.Approve(connectionId);
+        await using var db = CreateDb();
+        await SendingSetUp.StoreSecretAsync(db, _keys.Protector, connectionId, UserA, _clock.GetUtcNow().UtcDateTime);
     }
 
     private static InterfaceAgreementInput Agreement(DateOnly? signed = null, DateOnly? review = null) => new(
@@ -85,7 +99,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     {
         var connectors = await Send(new GetInterfaceConnectorsQuery());
 
-        Assert.Equal([LoopbackConnector.ConnectorKey, TestFileConnector.ConnectorKey, CadFileImportConnector.ConnectorKey, CadHttpsConnector.ConnectorKey, "test-jail"],
+        Assert.Equal([LoopbackConnector.ConnectorKey, TestFileConnector.ConnectorKey, CadFileImportConnector.ConnectorKey, CadHttpsConnector.ConnectorKey, JailHttpsConnector.ConnectorKey, "test-jail"],
             connectors.Select(c => c.Key));
         var loopback = connectors[0];
         Assert.True(loopback.CanGoLive);
@@ -94,7 +108,8 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         Assert.True(connectors[2].CanGoLive); // the agency uploads its own file: nothing reaches another system (D3)
         Assert.False(connectors[3].CanGoLive); // a real system, while the host allows no real traffic (D5)
         Assert.False(connectors[4].CanGoLive);
-        Assert.Equal([true, false, false, true, false], connectors.Select(c => c.TakesKeys)); // whose set-up has a step for a key
+        Assert.Equal([true, false, false, true, false, false], connectors.Select(c => c.TakesKeys)); // whose set-up has a step for a key
+        Assert.Equal([false, false, false, false, true, true], connectors.Select(c => c.SignsRequests)); // and whose has one for a signing secret
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
         Assert.Contains("test-oklahoma", (await Send(new GetInterfaceConnectorsQuery())).Select(c => c.Key));

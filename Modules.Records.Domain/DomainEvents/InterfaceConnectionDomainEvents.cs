@@ -42,3 +42,10 @@ public sealed record InterfaceKeyMadeDomainEvent(
 public sealed record InterfaceKeyStoppedDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, Guid KeyId, string KeyIdentifier, InterfaceKeyMode Mode, InterfaceKeyStop Why,
     DateTime StopsUtc, int WorksForHours) : DomainEvent;
+
+/// <summary>
+/// The secret a connection's messages are signed with was stored, or another put in its place (PR 13, D30; CJIS IA-5): that it was, and how long it
+/// lasts, never anything of it.
+/// </summary>
+public sealed record InterfaceSigningSecretStoredDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, bool Replaces, DateTime EndsUtc) : DomainEvent;

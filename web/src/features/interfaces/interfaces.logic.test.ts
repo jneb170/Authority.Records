@@ -51,6 +51,12 @@ describe('the words', () => {
       'Its key has stopped',
     ]);
     expect(needsAPerson(traffic({ keyEndsUtc: '2120-01-01T00:00:00' }), false, 'Live')).toEqual(['Its key stops soon']);
+    expect(needsAPerson(traffic({ secretEndsUtc: '2020-01-01T00:00:00' }), false, 'Live')).toEqual([
+      'Its signing secret has expired',
+    ]);
+    expect(needsAPerson(traffic({ secretEndsUtc: '2120-01-01T00:00:00' }), false, 'Live')).toEqual([
+      'Its signing secret expires soon',
+    ]);
     // A retired connection's messages are never applied: only its codes can still be answered.
     expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1 }), false, 'Retired')).toEqual([
       '1 code to answer',
@@ -72,7 +78,7 @@ describe('the set-up steps', () => {
 
   it('leaves out what a connector has no use for', () => {
     const noKeys = aConnection({ connector: { ...loopback, takesKeys: false } });
-    expect(keys(noKeys, undefined, traffic(), undefined, dateOf)).toEqual([
+    expect(keys(noKeys, undefined, traffic(), undefined, undefined, dateOf)).toEqual([
       ['name', true],
       ['test', false],
       ['live', false],
@@ -86,6 +92,7 @@ describe('the set-up steps', () => {
         undefined,
         traffic(),
         { takesKeys: true, canMake: [], keys: held },
+        undefined,
         dateOf,
       ).find((s) => s.key === 'key');
     const live = aKey({ mode: 'Live', lastFour: '77aa', state: 'WaitingForConnection' });
@@ -106,7 +113,7 @@ describe('the set-up steps', () => {
     expect(step('Live', { ...live, state: 'WorkingUntilReplaced' })).toMatchObject({ isDone: false });
     // Not read yet: neither done nor to do.
     expect(
-      setUpSteps(aConnection(), undefined, traffic(), undefined, dateOf).find((s) => s.key === 'key'),
+      setUpSteps(aConnection(), undefined, traffic(), undefined, undefined, dateOf).find((s) => s.key === 'key'),
     ).toMatchObject({
       isUnknown: true,
     });
@@ -115,13 +122,13 @@ describe('the set-up steps', () => {
   it('says why no key can be made where the server allows no real traffic', () => {
     const connection = aCadConnection({ connector: { ...cadHttps, canGoLive: false } });
     const none = { takesKeys: true, canMake: [], keys: [] };
-    const step = setUpSteps(connection, undefined, traffic(), none, dateOf).find((s) => s.key === 'key');
+    const step = setUpSteps(connection, undefined, traffic(), none, undefined, dateOf).find((s) => s.key === 'key');
     expect(step).toMatchObject({ isDone: false });
     expect(step?.details.join()).toMatch(/allows no real traffic/);
   });
 
   it('says what each step still needs, and never calls a step done before it is known', () => {
-    const steps = setUpSteps(aCadConnection(), undefined, undefined, undefined, dateOf);
+    const steps = setUpSteps(aCadConnection(), undefined, undefined, undefined, undefined, dateOf);
     expect(steps.map((s) => [s.key, s.isDone])).toEqual([
       ['name', true],
       ['agreement', false],
@@ -142,14 +149,27 @@ describe('the set-up steps', () => {
       beforeLive: [],
       status: 'Test',
     });
-    const all = keys(ready, [mapping()], traffic(), undefined, dateOf);
+    const all = keys(ready, [mapping()], traffic(), undefined, undefined, dateOf);
     expect(all.filter(([, done]) => !done)).toEqual([['live', false]]);
-    const overdue = keys({ ...ready, agreementReviewIsDue: true }, [mapping()], traffic(), undefined, dateOf);
+    const overdue = keys(
+      { ...ready, agreementReviewIsDue: true },
+      [mapping()],
+      traffic(),
+      undefined,
+      undefined,
+      dateOf,
+    );
     expect(overdue).toContainEqual(['agreement', false]);
-    expect(keys(ready, [mapping()], traffic({ codesToAnswer: 1 }), undefined, dateOf)).toContainEqual(['codes', false]);
-    expect(keys(ready, [mapping({ status: 'Draft' })], traffic(), undefined, dateOf)).toContainEqual(['fields', false]);
+    expect(keys(ready, [mapping()], traffic({ codesToAnswer: 1 }), undefined, undefined, dateOf)).toContainEqual([
+      'codes',
+      false,
+    ]);
+    expect(keys(ready, [mapping({ status: 'Draft' })], traffic(), undefined, undefined, dateOf)).toContainEqual([
+      'fields',
+      false,
+    ]);
     // A version of the message type that is not this release's does not count.
-    expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), undefined, dateOf)).toContainEqual([
+    expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), undefined, undefined, dateOf)).toContainEqual([
       'fields',
       false,
     ]);
@@ -157,7 +177,7 @@ describe('the set-up steps', () => {
 
   it('never calls a connection ready to test when its connector is not available', () => {
     const gone = aConnection({ connector: null, connectorAvailable: false });
-    expect(setUpSteps(gone, undefined, traffic(), undefined, dateOf)[1]?.details).toEqual([
+    expect(setUpSteps(gone, undefined, traffic(), undefined, undefined, dateOf)[1]?.details).toEqual([
       'Its connector is not available to your agency, so it cannot be tested',
     ]);
   });

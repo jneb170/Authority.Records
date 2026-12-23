@@ -123,6 +123,8 @@ public static class InterfaceApiEndpoints
         connections.MapInterfaceMappingApi();
         // The keys a connection's system calls in with (PR 3).
         connections.MapInterfaceKeyApi();
+        // How a connection calls the other system (PR 13).
+        connections.MapInterfaceSendingApi();
         // Files uploaded to a connection, and what became of them (PR 5a).
         interfaces.MapInterfaceFileApi(connections);
         // What became of the messages, "process again" and the alert (PR 9).

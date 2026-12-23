@@ -11,6 +11,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -74,7 +75,8 @@ public sealed class OutboundDeliveryWorkerOptions
 /// </para>
 /// <para>
 /// It sends nothing for a connection that is paused, in test or retired, whose connector is not offered in the agency's state (D6) or reaches a
-/// real system while real traffic is off (D5), or whose agency is inactive or has the module off: what is due waits. Nor for any connection until
+/// real system while real traffic is off (D5), that lacks an approved address or a signing secret its connector needs (PR 13), or whose agency is inactive or has the
+/// module off: what is due waits. Nor for any connection until
 /// the check for records that a restored backup brought back has ended well (1.20, D29): such a record looks like any other. No content, no name and no
 /// record number reaches a log line, and an error met while a message is open is logged by its type alone. The worker writes no record (D24):
 /// the pass runs inside <see cref="InterfaceEngineWork"/>.
@@ -189,7 +191,7 @@ public sealed class OutboundDeliveryWorker(
         {
             using var scope = ScopeOf(connection);
             using var system = SystemAccess.Begin();
-            if (!await MaySendAsync(scope.ServiceProvider, connection, cancellationToken))
+            if (await MaySendAsync(scope.ServiceProvider, connection, cancellationToken) is null)
                 return 0;
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             if (await HealthAsync(db.InterfaceConnectionHealth.AsNoTracking(), connection, cancellationToken) is { HasProblem: true } health)
@@ -235,15 +237,23 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>
     /// Whether the connection may be sent anything now (D5, D6, D34): its agency active with the module on, its connector in this release and
-    /// offered in the agency's state, one that sends, and no real system while the host's switch is off.
+    /// offered in the agency's state, one that sends, no real system while the host's switch is off, and with the address and the secret its connector needs. What
+    /// the connector is told of the connection when it may; null when it may not. Asked before a record is looked at: the ledger's line is written before the
+    /// message is handed over, and would tell of one that could not leave.
     /// </summary>
-    private async Task<bool> MaySendAsync(IServiceProvider scope, Served connection, CancellationToken cancellationToken)
+    private async Task<InterfaceSendContext?> MaySendAsync(IServiceProvider scope, Served connection, CancellationToken cancellationToken)
     {
         if (await scope.GetRequiredService<IAgencyDirectory>().FindAsync(connection.AgencyId, cancellationToken) is not { IsActive: true }
             || !scope.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
-            return false;
-        var settings = await AgencySettings.ReadAsync(scope.GetRequiredService<AppDbContext>(), connection.AgencyId, cancellationToken);
-        return SenderOf(connection.ConnectorKey, settings) is { } sender && (!sender.Descriptor.ReachesRealSystem || host.CurrentValue.LiveTraffic);
+            return null;
+        var db = scope.GetRequiredService<AppDbContext>();
+        var settings = await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken);
+        if (SenderOf(connection.ConnectorKey, settings) is not { } sender || (sender.Descriptor.ReachesRealSystem && !host.CurrentValue.LiveTraffic))
+            return null;
+        var setUp = await InterfaceSending.ReadAsync(
+            db.InterfaceSigningSecrets.IgnoreQueryFilters().Where(s => s.JurisdictionId == connection.JurisdictionId), scope.GetRequiredService<IFieldProtector>(),
+            host.CurrentValue, sender.Descriptor, connection.Id, connection.AgencyId, Now, cancellationToken);
+        return setUp.Needs.Count == 0 ? setUp.Context(connection.Id, connection.AgencyId, _options.SendTimeout) : null;
     }
 
     private IInterfaceSender? SenderOf(string connectorKey, AgencySettings settings) =>
@@ -262,6 +272,7 @@ public sealed class OutboundDeliveryWorker(
         InterfaceSendState? state;
         InterfaceConnection? connection;
         InterfaceRule? rule;
+        InterfaceSendContext? sending;
         int tries;
         Guid tryId;
         try
@@ -272,7 +283,7 @@ public sealed class OutboundDeliveryWorker(
             connection = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking()
                 .SingleOrDefaultAsync(c => c.Id == served.Id && c.JurisdictionId == served.JurisdictionId && c.AgencyId == served.AgencyId, cancellationToken);
             // Paused, or something switched off, since the pass began: it waits.
-            if (connection?.Status != InterfaceConnectionStatus.Live || !await MaySendAsync(scope.ServiceProvider, served, cancellationToken))
+            if (connection?.Status != InterfaceConnectionStatus.Live || (sending = await MaySendAsync(scope.ServiceProvider, served, cancellationToken)) is null)
                 return Look.Nothing;
             tries = (await InterfaceSettings.ReadAsync(db, served.AgencyId, cancellationToken)).SendTries;
             var claimed = state.Claim(tries, Now);
@@ -341,7 +352,7 @@ public sealed class OutboundDeliveryWorker(
 
             var outcome = await SendAsync(connector,
                 new InterfaceDelivery(handOver.MessageId, message.Type, $"{state.RecordType}:{state.RecordId:N}", handOver.Sequence, message.Content),
-                connection, stateId, cancellationToken);
+                sending, stateId, cancellationToken);
             return await AnswerAsync(served, stateId, tryId, handOver.MessageId, outcome, message.RecordVersion, tries);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -393,15 +404,14 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>Hands one message over. Whatever the connector does, there is an outcome, unless the host is stopping.</summary>
     private async Task<InterfaceDeliveryOutcome> SendAsync(
-        IInterfaceSender connector, InterfaceDelivery delivery, InterfaceConnection connection, Guid stateId, CancellationToken cancellationToken)
+        IInterfaceSender connector, InterfaceDelivery delivery, InterfaceSendContext context, Guid stateId, CancellationToken cancellationToken)
     {
         using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         giveUp.CancelAfter(_options.SendTimeout);
         try
         {
             // Waited for no longer than that, even where a connector does not heed its token.
-            return await connector.SendAsync(delivery, new InterfaceSendContext(connection.Id, connection.AgencyId, _options.SendTimeout), giveUp.Token)
-                .WaitAsync(giveUp.Token);
+            return await connector.SendAsync(delivery, context, giveUp.Token).WaitAsync(giveUp.Token);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested && giveUp.IsCancellationRequested)
         {
@@ -410,7 +420,7 @@ public sealed class OutboundDeliveryWorker(
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("Send state {StateId} on interface connection {ConnectionId}: the connector {Connector} failed with {ErrorType}.",
-                stateId, connection.Id, connector.Descriptor.Key, ex.GetType().FullName);
+                stateId, context.ConnectionId, connector.Descriptor.Key, ex.GetType().FullName);
             return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.OurError, OurErrorReason);
         }
     }
@@ -430,7 +440,7 @@ public sealed class OutboundDeliveryWorker(
                 await SettleAsync(served, stateId, tryId, (s, now) => s.Refused(outcome.Reason!, now), messageId, InterfaceLedgerOutcome.Refused, outcome);
                 return Look.Ended;
             default:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.TryFailed(outcome.Cause, outcome.Reason!, tries, WaitAfter(s.Tries + 1), now), outcome: outcome);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.TryFailed(outcome.Cause, outcome.Reason!, tries, WaitAfter(s.Tries + 1, outcome), now), outcome: outcome);
                 return Look.Failed;
         }
     }
@@ -521,7 +531,7 @@ public sealed class OutboundDeliveryWorker(
         {
             if (health is null)
                 db.InterfaceConnectionHealth.Add(health = InterfaceConnectionHealth.Of(served.Id, served.JurisdictionId, served.AgencyId));
-            health.Failed(outcome.Cause, WaitAfter, Now);
+            health.Failed(outcome.Cause, failures => WaitAfter(failures, outcome), Now);
         }
         return health is { HasProblem: true } == had ? null : !had;
     }
@@ -557,6 +567,14 @@ public sealed class OutboundDeliveryWorker(
     /// <summary>The engine's growing wait (D27), and up to a fifth more, so records that failed together do not all come back together.</summary>
     private static TimeSpan WaitAfter(int failedTries) =>
         InterfaceMessage.WaitAfter(failedTries) * (1 + RandomNumberGenerator.GetInt32(0, 201) / 1000d);
+
+    /// <summary>As long as the other system asked for (PR 13), where that is longer: up to the engine's longest wait, so that one wrong answer does not stop a connection for days.</summary>
+    private static TimeSpan WaitAfter(int failedTries, InterfaceDeliveryOutcome outcome)
+    {
+        var wait = WaitAfter(failedTries);
+        var asked = outcome.RetryAfter is { } said && said < InterfaceMessage.LongestWait ? said : outcome.RetryAfter is null ? TimeSpan.Zero : InterfaceMessage.LongestWait;
+        return asked > wait ? asked : wait;
+    }
 
     /// <summary>True once the host has started (after migrations and the start-up steps); false if it is stopping first.</summary>
     private async Task<bool> WaitForStartAsync(CancellationToken stoppingToken)

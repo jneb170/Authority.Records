@@ -635,6 +635,10 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyStopped", Truncate(
                     $"Interface connection \"{Scrubbed(stopped.ConnectionName, tokenizer)}\": {stopped.Mode.ToString().ToLowerInvariant()} key {stopped.KeyIdentifier} {InterfaceConnection.DescribeStop(stopped.Why, stopped.WorksForHours)}.",
                     AuditMessageMaxLength));
+            case InterfaceSigningSecretStoredDomainEvent secret:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "SigningSecretStored", Truncate(
+                    $"Interface connection \"{Scrubbed(secret.ConnectionName, tokenizer)}\": signing secret {(secret.Replaces ? "replaced" : "stored")}.",
+                    AuditMessageMaxLength));
         }
 
         // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source

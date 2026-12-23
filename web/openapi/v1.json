@@ -20429,6 +20429,35 @@
         ],
         "type": "object"
       },
+      "InterfaceCheckDto": {
+        "properties": {
+          "answered": {
+            "type": "boolean"
+          },
+          "cause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceFailureCause"
+              }
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answered",
+          "cause",
+          "reason"
+        ],
+        "type": "object"
+      },
       "InterfaceCodeDto": {
         "properties": {
           "label": {
@@ -20480,6 +20509,13 @@
               "string"
             ]
           },
+          "secretEndsUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "testMode": {
             "type": "boolean"
           },
@@ -20502,7 +20538,8 @@
           "held",
           "failed",
           "codesToAnswer",
-          "keyEndsUtc"
+          "keyEndsUtc",
+          "secretEndsUtc"
         ],
         "type": "object"
       },
@@ -20715,6 +20752,9 @@
           "reachesRealSystem": {
             "type": "boolean"
           },
+          "signsRequests": {
+            "type": "boolean"
+          },
           "state": {
             "type": [
               "null",
@@ -20747,7 +20787,8 @@
           "canGoLive",
           "carries",
           "mapped",
-          "takesKeys"
+          "takesKeys",
+          "signsRequests"
         ],
         "type": "object"
       },
@@ -20965,6 +21006,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "problem": {
             "oneOf": [
               {
@@ -21001,7 +21048,8 @@
           "late",
           "failures",
           "lastSentUtc",
-          "sendAgainRefusal"
+          "sendAgainRefusal",
+          "needs"
         ],
         "type": "object"
       },
@@ -22912,6 +22960,69 @@
           "sinceUtc",
           "failuresInRow",
           "nextTryUtc"
+        ],
+        "type": "object"
+      },
+      "InterfaceSendingDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callsOut": {
+            "type": "boolean"
+          },
+          "checkRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secretEndsUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secretStoredBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secretStoredUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signs": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "callsOut",
+          "signs",
+          "address",
+          "hasSecret",
+          "secretStoredUtc",
+          "secretStoredBy",
+          "secretEndsUtc",
+          "needs",
+          "checkRefusal"
         ],
         "type": "object"
       },
@@ -46497,6 +46608,20 @@
         "required": [
           "code",
           "label"
+        ],
+        "type": "object"
+      },
+      "StoreInterfaceSigningSecretRequest": {
+        "properties": {
+          "secret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "secret"
         ],
         "type": "object"
       },
@@ -70121,6 +70246,38 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/check": {
+      "post": {
+        "description": "Needs interface.configure. Sends a signed message that names no record and waits up to ten seconds. answered true: it is there and takes our signature, and records that waited for it go now. Otherwise cause and reason say what was wrong; that starts no alert. Refused (422, interface.check) where checkRefusal says so.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Ask the other system whether it answers",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/crosswalks": {
       "get": {
         "description": "Needs interface.read. One per code list of ours its mapped message types use: our codes, the answers a connection may give, and each value of theirs with its answer. unmatchedOnly=true keeps the values with no answer. A value with no answer came from a message: without interface.content it is counted, with valueHidden and no value. Always recorded in the audit log.",
@@ -71628,6 +71785,80 @@
           }
         },
         "summary": "Send one record again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/sending": {
+      "get": {
+        "description": "Needs interface.read. address is the one the platform operator approved for the connection in the server's own configuration; null where there is none, and for a simulator, which is inside the server (callsOut false). Never the signing secret: whether one is stored, by whom, and when it is over. needs says what is missing before anything can be sent; checkRefusal why the connection cannot be checked now.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSendingDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How a connection calls the other system",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/sending/secret": {
+      "put": {
+        "description": "Needs interface.keys. The other party gives the secret: 32 to 256 letters, digits and signs, with no space. It takes the place of the one before it at once, lasts the agency's days before a key must be replaced, and is in no answer. Refused (422) for a connection that signs nothing (interface.secret.connector), one to a real system while this server allows no real traffic (interface.live-traffic-off), and a secret that could be guessed (interface.secret.length, .characters, .weak).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreInterfaceSigningSecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSendingDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Store the secret a connection signs with",
         "tags": [
           "Interfaces"
         ]

@@ -103,7 +103,7 @@ public sealed class ProcessInterfaceMessageGroupAgainHandler(IApplicationDbConte
         // Read to be changed before anything else is, so whatever happens to it from here on (a pause) is a conflict.
         var row = await db.InterfaceConnections.FirstOrDefaultAsync(c => c.Id == request.ConnectionId && c.AgencyId == agencyId, cancellationToken)
                   ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
-        var connection = InterfaceMessagesAgain.Receiving(new InterfaceMessageReading.Connection(row.Id, row.Name, row.Status));
+        var connection = InterfaceMessagesAgain.Receiving(new InterfaceMessageReading.Connection(row.Id, row.Name, row.Status, row.ConnectorKey));
         var testing = connection.Testing;
         var cause = request.HeldCause ?? InterfaceHeldCause.None;
         var group = db.InterfaceMessages.Where(m =>

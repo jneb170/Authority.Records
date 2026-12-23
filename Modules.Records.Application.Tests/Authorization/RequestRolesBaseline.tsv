@@ -759,6 +759,9 @@ Modules.Records.Application.Interfaces.Keys.GetInterfaceKeysQuery	Admin,Auditor,
 Modules.Records.Application.Interfaces.Keys.MakeInterfaceKeyCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Keys.ReplaceInterfaceKeyCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Keys.RevokeInterfaceKeyCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Sending.GetInterfaceSendingQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Sending.StoreInterfaceSigningSecretCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Sending.CheckInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceBatchQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceFileConnectionsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceTestBatchQuery	Admin	interfaces
