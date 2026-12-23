@@ -388,29 +388,13 @@ public sealed class GetEvidenceInventoryHandler(IApplicationDbContext db, ITenan
         var pages = asked.Select(l => l.Sequence).Chunk(request.PageSize).ToList();
         var page = Math.Clamp(request.PageNumber, 1, Math.Max(1, pages.Count));
         List<int> sequences = [.. pages.ElementAtOrDefault(page - 1) ?? []];
-        var lines = (await db.EvidenceInventoryLines.AsNoTracking()
-                .Where(l => l.EvidenceInventoryId == count.Id && sequences.Contains(l.Sequence))
-                .ToListAsync(cancellationToken))
-            .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
-            .ToList();
-
-        // D24: only an item the reader may see is shown as more than its tag.
-        var ids = lines.Where(l => l.EvidenceItemId is not null).Select(l => l.EvidenceItemId!.Value).ToList();
-        var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
-            .Where(i => ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath })
-            .ToDictionaryAsync(i => i.Id, cancellationToken);
-        EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is { } id && seen.TryGetValue(id, out var item)
-            ? new EvidenceInventoryItemDto(id, item.CategoryCode, line.ItemStatus!.Value, line.ItemLocationId, line.ItemLocationPath,
-                item.Status, item.LocationId, item.LocationPath)
-            : null;
+        var lines = await EvidenceInventoryRules.LinesAsync(db, agencyId, count.Id, sequences, cancellationToken);
 
         return new EvidenceInventoryDto(count.Id, count.RecordNumber, count.Kind, count.Status, count.LocationId, count.LocationPath,
             count.OpenedByUserId, count.OpenedByName, count.OpenedAtUtc, count.ConductorUserId, count.ConductorName,
             count.WitnessUserId, count.WitnessName, count.CompletedAtUtc, count.CancelledAtUtc, count.ClosedByName, count.CancelReason,
             count.ExpectedCount, EvidenceInventoryRules.Totals(last), request.Show,
-            new PagedResult<EvidenceInventoryLineDto>(lines.Select(l => new EvidenceInventoryLineDto(l.Sequence, l.TagNumber, l.Result,
-                l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList(), pages.Sum(p => p.Length), page, request.PageSize));
+            new PagedResult<EvidenceInventoryLineDto>(lines, pages.Sum(p => p.Length), page, request.PageSize));
     }
 }
 
