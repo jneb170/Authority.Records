@@ -98,13 +98,8 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
     {
         var r = await SharedReportAsync();
         await WithoutEntriesAsync(r);
-        var orderId = await LogAsync(Today.AddDays(-5));
-        foreach (var arrest in new[] { r.ArrestId, r.OtherArrestId })
-            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, Instruction: "Adviser: remove it."));
-        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId);
-        await ConfirmAsync(orderId);
-        BackUp();
-        await CarryOutAsync(orderId);
+        BackUp(); // before the order was entered, which says whom it was about
+        await CarryOutAsync(await OfTwoPeopleAsync(r));
         await RestoreAsync();
 
         for (var time = 0; time < 2; time++)
@@ -116,6 +111,72 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
             Assert.Equal(2, await db.Arrests.IgnoreQueryFilters().CountAsync());
             Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
         }
+    }
+
+    /// <summary>An order that removes the arrests of two people, and takes one of them out of the report.</summary>
+    private async Task<Guid> OfTwoPeopleAsync(SharedReport r)
+    {
+        var orderId = await LogAsync(Today.AddDays(-5));
+        foreach (var arrest in new[] { r.ArrestId, r.OtherArrestId })
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId);
+        await ConfirmAsync(orderId);
+        return orderId;
+    }
+
+    /// <summary>The backup has the order as it was confirmed: its line says whom it takes out of the report.</summary>
+    [Fact]
+    public async Task Of_two_people_whose_arrests_are_back_the_order_in_the_backup_says_who_was_taken_out()
+    {
+        var r = await SharedReportAsync();
+        await WithoutEntriesAsync(r);
+        var orderId = await OfTwoPeopleAsync(r);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(3, RemovedAgain: 3, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
+        await using var db = CreateDb();
+        Assert.True(await db.Incidents.AnyAsync(i => i.Id == r.IncidentId && i.Offenders.Any(o => o.NameId == r.OtherId)));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+    }
+
+    /// <summary>
+    /// Their offender row was taken off the report after the backup and entered again, as another row: the journal names that one, and the backup has
+    /// the first. The order's line says whose it is; without the order nobody can tell, and somebody is told so.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_offender_row_the_journal_does_not_name_is_theirs_by_the_order_in_the_backup(bool hasOrder)
+    {
+        var r = await SharedReportAsync();
+        await using (var db = CreateDb())
+        {
+            await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.IndexEntryId == r.PersonId).ExecuteDeleteAsync();
+            await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).ExecuteDeleteAsync();
+        }
+        if (!hasOrder)
+            BackUp();
+        var orderId = await OrderedAsync(r);
+        if (hasOrder)
+            BackUp();
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentOffenders\" WHERE \"NameId\" = {r.PersonId}");
+        await PlantAsync("IncidentOffenders", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("NameId", r.PersonId), ("Age", "36"), ("Sex", "M"), ("Race", "W"));
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+
+        await using var after = CreateDb();
+        Assert.Equal(!hasOrder, await after.Incidents.AnyAsync(i => i.Id == r.IncidentId && i.Offenders.Any(o => o.NameId == r.PersonId)));
+        Assert.Equal(!hasOrder, Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredRecordsRemoved).Message
+            .Contains("somebody has to read it", StringComparison.Ordinal));
+        if (hasOrder)
+            Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
     }
 
     /// <summary>The arrest says who the person was, and something stands in its way: the report is not done without it.</summary>

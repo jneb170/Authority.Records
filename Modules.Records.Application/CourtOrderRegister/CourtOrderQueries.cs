@@ -454,7 +454,7 @@ public sealed class GetCourtOrderKindsHandler(IApplicationDbContext db, ITenantP
 }
 
 public sealed class GetCourtOrderCandidatesHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrderCandidatesQuery, CourtOrderCandidatesDto?>
 {
     public const string InScope = "InScope";
@@ -479,8 +479,15 @@ public sealed class GetCourtOrderCandidatesHandler(
         // index for the order's subject, and its reasons say what the index holds about the person on each record
         // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
         // Without it every candidate is counted (D8), and so, too, the record of a line that names a person, which the
-        // order page hides from such a reader.
-        bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId));
+        // order page hides from such a reader. A report with a victim whose name is kept from the caller is counted as well, unless the order
+        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either.
+        var withheld = await CourtOrderInvolvements.WithheldAsync(
+            db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), cancellationToken);
+        bool IsDecisionShown(CourtOrderCandidate c) =>
+            order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is null)
+            || order.SetAsides.Any(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId);
+        bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
+                                             && (!withheld.Contains(c.RecordId) || IsDecisionShown(c));
         var shownAll = found.Candidates.Where(Shown).ToList();
         var hidden = found.Candidates.Where(c => !Shown(c)).ToList();
         // The person's other records are listed apart: no scope line can carry them (PR 3b).
@@ -524,14 +531,14 @@ public sealed class GetCourtOrderCandidatesHandler(
         {
             // A deleted record the caller may not see in the ordinary way is shown by its number (D8); its date is withheld
             // (D30), and so are the reasons that would give it or its person's date of birth back.
-            var withheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
+            var isDateWithheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
             var line = order.ScopeLines.FirstOrDefault(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId);
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
             bool? concerns = removing ? concernsOthers.Contains(c.RecordId) : null;
             return new CourtOrderCandidateDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
-                withheld ? null : c.On,
-                withheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
+                isDateWithheld ? null : c.On,
+                isDateWithheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
                 Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)),
                 CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly),

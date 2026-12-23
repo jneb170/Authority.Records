@@ -516,7 +516,8 @@ public sealed class CourtOrderRestoreCheck(
         var plan = await removal.PlanAsync(
             await CourtOrderRepeat.PersonNamesAsync(
                 db, access,
-                of.Lines.Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId, l.TakesPersonOut ? [] : null)).ToList(), cancellationToken),
+                of.Lines.Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId, l.TakesPersonOut ? order?.StillToTakeOut(l.Id) ?? [] : null)).ToList(),
+                cancellationToken),
             cancellationToken);
         if (plan.Obstacles.Count > 0)
             return (plan.Obstacles, false);

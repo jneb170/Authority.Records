@@ -46,6 +46,9 @@ internal sealed partial class CourtOrderRemoval
 
         /// <summary>Lines that describe an offender the report does not list: the person, or somebody else. Nothing says which.</summary>
         public int OfNobodyListed { get; set; }
+
+        /// <summary>Offenders and victims the report lists without a name record, while it lists the person as none: any of them can be the person.</summary>
+        public int OfNobodyNamed { get; set; }
     }
 
     /// <returns>Who each line is about, with those that only the journal's rows say.</returns>
@@ -60,7 +63,7 @@ internal sealed partial class CourtOrderRemoval
             }
             // Again, the order's own word may not be there: the entries the journal names say who the person was, and nothing else of the
             // report is touched when none of them is back.
-            var people = order.Again ? await JournaledPeopleAsync(line, cancellationToken) : personNames[line.Id].ToHashSet();
+            var people = order.Again ? await JournaledPeopleAsync(line, personNames[line.Id], cancellationToken) : personNames[line.Id].ToHashSet();
             if (people.Count == 0)
             {
                 if (!order.Again)
@@ -86,11 +89,17 @@ internal sealed partial class CourtOrderRemoval
             await _walk.FollowAsync(_taken, found.Rows.Select(r => (r.Table, r.Id, report.Line)), null, Follows, cancellationToken);
             foreach (var (table, id, set) in found.Edits.Where(e => !_taken.Has(e.Table, e.Id)))
                 Edit(table, id, report.Line, set);
-            if (report.WasOffender && order.Again)
-                TextsToRead += found.OfNobodyListed;
-            else if (report.WasOffender && found.OfNobodyListed > 0)
-                Refuse(report.Line, "The report's crime data for the state describes an offender it does not list, who may be this person or somebody else. "
-                                    + "List that offender on the report, or clear the description.");
+            if (order.Again)
+                TextsToRead += found.OfNobodyListed + found.OfNobodyNamed;
+            else
+            {
+                if (found.OfNobodyListed > 0)
+                    Refuse(report.Line, "The report's crime data for the state describes an offender it does not list, who may be this person or somebody else. "
+                                        + "List that offender on the report, or clear the description.");
+                if (found.OfNobodyNamed > 0)
+                    Refuse(report.Line, "The report's crime data for the state lists somebody and does not say who it is: this person, or somebody else. "
+                                        + "Link that entry to their name record, or list this person there as an entry of their own.");
+            }
             if (!_incidents.TryGetValue(report.Incident, out var lines))
                 _incidents[report.Incident] = lines = [];
             lines.Add(report.Line); // its report to the state is cut, and checked again
@@ -105,8 +114,15 @@ internal sealed partial class CourtOrderRemoval
         return personNames;
     }
 
-    /// <summary>Who the journal's rows of a line are of, for those that are back.</summary>
-    private async Task<IReadOnlySet<Guid>> JournaledPeopleAsync(CourtOrderSubjectLine line, CancellationToken cancellationToken)
+    /// <summary>
+    /// Who a line took out of its record: whom the journal's rows are of, for those that are back. A row that was taken off the report and entered
+    /// again after the backup was made is there as another one, which the journal does not name: then it is whom the order itself says, where the
+    /// backup has it.
+    /// </summary>
+    /// <param name="registered">
+    /// Whom the order's own line names, with every record that stands for them; empty when the backup has no such order, or the line was done already.
+    /// </param>
+    private async Task<IReadOnlySet<Guid>> JournaledPeopleAsync(CourtOrderSubjectLine line, IEnumerable<Guid> registered, CancellationToken cancellationToken)
     {
         var names = new HashSet<Guid>();
         foreach (var (table, column) in new[] { ("NameInvolvements", "NameId"), ("IncidentOffenders", "NameId"), ("CaseFilings", "DefendantNameId") })
@@ -116,12 +132,21 @@ internal sealed partial class CourtOrderRemoval
                 if (row[^1] is { } name)
                     names.Add(CourtOrderTables.ToGuid(name));
         }
+        if (names.Count == 0)
+            names.UnionWith(registered);
         // Who had no entry of their own was on the report by an arrest or a citation, which the order took too.
-        if (line.IsNamedByOthers)
-            names.UnionWith((await ConcernedAsync(line.RecordId, null, cancellationToken)).Where(c => _taken.Has(TableOf(c.RecordType), c.RecordId)).Select(c => c.Name));
+        var isByOthers = names.Count == 0 && line.IsNamedByOthers;
+        if (names.Count == 0 && line.RecordType == CourtOrders.IncidentRecord)
+        {
+            var others = (await ConcernedAsync(line.RecordId, null, cancellationToken)).Where(c => !IsLeft(c)).Select(c => c.Name).ToList();
+            if (isByOthers)
+                names.UnionWith(others);
+            else if (others.Count > 0)
+                TextsToRead++; // the report can be as it was with them on it, and nothing says who they are: somebody is told
+        }
         var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(order.AgencyId), names, cancellationToken);
         // Those can be of others too, whom the order took nothing else of: nobody is taken off a report on a guess.
-        if (line.IsNamedByOthers && people.Select(p => p.Min()).Distinct().Count() > 1)
+        if (isByOthers && people.Select(p => p.Min()).Distinct().Count() > 1)
         {
             Refuse(line.Id, "The order removed records of more than one person on this report, and nothing says which of them it took out of it.");
             return new HashSet<Guid>();
@@ -288,23 +313,29 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task FindSegmentsAsync(ClearedReport report, OfPerson found, CancellationToken cancellationToken)
     {
-        async Task<List<(Guid Id, Guid? Name, int Number, string? Relationships)>> RowsAsync(string name, params string[] also)
+        async Task<List<(Guid Id, Guid? Name, int Number, string? Relationships, string? Type)>> RowsAsync(string name, params string[] also)
         {
             var table = _tables[name];
             return (await _tables.SelectAsync(table, table.Column("IncidentId"), [report.Incident],
                     [table.Column("NameId"), table.Column("SequenceNumber"), .. also.Select(table.Column)], cancellationToken))
                 .Select(r => (CourtOrderTables.ToGuid(r[0]), r[1] is null ? (Guid?)null : CourtOrderTables.ToGuid(r[1]),
-                    Convert.ToInt32(r[2], CultureInfo.InvariantCulture), also.Length > 0 ? r[3] as string : null)).ToList();
+                    Convert.ToInt32(r[2], CultureInfo.InvariantCulture), r.ElementAtOrDefault(3) as string, r.ElementAtOrDefault(4) as string)).ToList();
         }
 
+        // Again, the journal names the row, which the backup can hold as it was before somebody said whose it is.
         var offenders = await RowsAsync("IncidentOffenders");
-        var gone = offenders.Where(o => o.Name is { } name && report.People.Contains(name)).ToList();
+        var gone = offenders.Where(o => (o.Name is { } name && report.People.Contains(name)) || _taken.Has("IncidentOffenders", o.Id)).ToList();
         found.Rows.AddRange(gone.Select(o => ("IncidentOffenders", o.Id)));
         var numbers = gone.Select(o => o.Number).ToHashSet();
+        // One that names nobody is the person's when none that does is, or somebody else's. The report's unknown offender is nobody's.
+        if (report.WasOffender && gone.Count == 0)
+            found.OfNobodyNamed += offenders.Count(o => o.Name is null && o.Number != IncidentOffender.UnknownSequenceNumber);
 
-        var victims = await RowsAsync("IncidentVictims", "Relationships");
+        var victims = await RowsAsync("IncidentVictims", "Relationships", "VictimType");
         var victimsGone = report.VictimGoes ? victims.Where(v => v.Name is { } name && report.People.Contains(name)).ToList() : [];
         found.Rows.AddRange(victimsGone.Select(v => ("IncidentVictims", v.Id)));
+        if (report.VictimGoes && victimsGone.Count == 0)
+            found.OfNobodyNamed += victims.Count(v => v.Name is null && NibrsCodes.PersonVictimTypes.Contains(v.Type ?? string.Empty));
         foreach (var victim in victims.Except(victimsGone))
         {
             var relationships = NibrsCodeRules.Split(victim.Relationships).Select(NibrsRelationship.Parse).ToList();
@@ -330,14 +361,15 @@ internal sealed partial class CourtOrderRemoval
             else if (numbers.Contains(number))
                 found.Edits.Add((texas.Name, id, new Dictionary<string, object?>(offender.ToDictionary(c => c, _ => (object?)null)) { ["OffenderSuspectedOfUsing"] = string.Empty }));
             // One the report says is unknown is nobody's. A number that no row has can be of an offender taken off it before, this one or another.
-            else if (number != IncidentOffender.UnknownSequenceNumber && !offenders.Exists(o => o.Number == number))
+            else if (report.WasOffender && number != IncidentOffender.UnknownSequenceNumber && !offenders.Exists(o => o.Number == number))
                 found.OfNobodyListed++;
         }
     }
 
     /// <summary>
     /// The copies made of the report while the person was on it: the file of each release copy issued, whose own row stays and says that it left,
-    /// and what was decided on one about the person; a copy not issued, which is discarded; and the blotters that carried the report.
+    /// and what was decided on one about the person; a copy not issued, which is discarded; and the report's rows of the blotters that carried it
+    /// (their contents and what was decided on them: <see cref="TakeBlottersAsync"/>).
     /// </summary>
     private async Task FindCopiesAsync(ClearedReport report, OfPerson found, CancellationToken cancellationToken)
     {

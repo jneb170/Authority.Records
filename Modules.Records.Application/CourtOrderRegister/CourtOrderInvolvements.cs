@@ -20,22 +20,21 @@ public static class CourtOrderInvolvements
     /// the report before, or ended when the person's role was changed, is history of it. As an offender it goes with the order whatever the list
     /// says, and stands for the person who is on the report now as a witness alone; any other is named only for one who is on the report no
     /// other way. An empty list says that none of the person's entries goes: whom only an arrest, a citation or the crime data makes an offender
-    /// on the report has none to name.
+    /// on the report has none to name. For a case nothing is named: the person only has to be on it.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> ToTakeOffAsync(
-        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, string disposition, string recordType, Guid incidentId,
+        IApplicationDbContext db, RecordAccess access, string disposition, string recordType, Guid recordId,
         Guid? personNameId, IReadOnlyList<Guid>? given, CancellationToken cancellationToken)
     {
-        if (!CourtOrders.NeedsInvolvements(disposition, recordType) || personNameId is not { } person)
+        if (disposition != CourtOrders.Obliterate || personNameId is not { } person)
             return [];
-        // Before anything of the person is read, and the same whoever is named: a guess at a hidden victim is never confirmed (1.27).
-        if ((await WithheldAsync(db, user, [incidentId], cancellationToken)).Count > 0)
-            throw new DomainException(CourtOrders.InvolvementCode,
-                "A victim on this report has a pseudonym. Only a user who may see the victim's name can take a person out of it.");
         var names = await PersonAsync(db, access, person, cancellationToken);
-        var all = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
-            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && x.OwnerId == incidentId && names.Contains(x.NameId))
-            .Select(x => new { x.Id, x.RoleId, IsLive = x.UnlinkedAtUtc == null && !x.IsDeleted }).ToListAsync(cancellationToken);
+        if (recordType == CourtOrders.CaseRecord)
+            await RequireOnCaseAsync(db, access, recordId, names, cancellationToken);
+        if (!CourtOrders.NeedsInvolvements(disposition, recordType))
+            return [];
+        var incidentId = recordId;
+        var all = await EntriesAsync(db, access, incidentId, names, cancellationToken);
         var offenderRoles = await OffenderRolesAsync(db, all.Select(x => x.RoleId).Distinct().ToList(), cancellationToken);
         var live = all.Where(x => x.IsLive).Select(x => x.Id).ToList();
         var asOffender = all.Where(x => x.IsLive && offenderRoles.Contains(x.RoleId)).Select(x => x.Id).ToList();
@@ -65,15 +64,54 @@ public static class CourtOrderInvolvements
     }
 
     /// <summary>
-    /// Of <paramref name="incidentIds"/>, the reports with a victim whose name is kept from the caller (1.27). A line that takes a person out of one
-    /// says who is on it, so it is nothing for them to write, read or confirm.
+    /// Of the incidents and the cases among <paramref name="records"/>, those with a victim whose name is kept from the caller (1.27); a case shows its
+    /// report's people. What an order does with one follows from who is on it, and a line that takes a person out of it says who: neither is the
+    /// caller's to decide or to read.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> WithheldAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
+        CancellationToken cancellationToken)
     {
-        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentIds.Cast<Guid?>(), cancellationToken);
-        return incidentIds.Where(id => !screens.For(id).SeesTrueName).ToHashSet();
+        var byType = records.ToLookup(r => r.RecordType, r => r.RecordId);
+        var incidentOf = byType[CourtOrders.IncidentRecord].Distinct().ToDictionary(id => id, id => id);
+        foreach (var (caseId, incidentId) in await IncidentsOfAsync(db, access, byType[CourtOrders.CaseRecord].Distinct().ToList(), cancellationToken))
+            incidentOf[caseId] = incidentId;
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentOf.Values.Cast<Guid?>(), cancellationToken);
+        return incidentOf.Where(i => !screens.For(i.Value).SeesTrueName).Select(i => i.Key).ToHashSet();
     }
+
+    /// <summary>
+    /// A case lists nobody itself, so a line on one that names the wrong person would take nothing out of it and say so to nobody. The person has a
+    /// filing in it, or is on its report as far as the caller can open that: for what they cannot open, the answer is the same.
+    /// </summary>
+    private static async Task RequireOnCaseAsync(
+        IApplicationDbContext db, RecordAccess access, Guid caseId, IReadOnlySet<Guid> names, CancellationToken cancellationToken)
+    {
+        if (await db.CaseFilings.AsNoTracking().AnyAsync(f => f.CaseId == caseId && names.Contains(f.DefendantNameId), cancellationToken))
+            return;
+        var incidentId = (await IncidentsOfAsync(db, access, [caseId], cancellationToken)).GetValueOrDefault(caseId);
+        if ((await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.IncidentRecord, [incidentId], cancellationToken)).Contains(incidentId)
+            && ((await EntriesAsync(db, access, incidentId, names, cancellationToken)).Count > 0
+                || await IsConcernedAsync(db, access, incidentId, names, cancellationToken)))
+            return;
+        throw new DomainException(CourtOrders.InvolvementCode, "The person named is not on this case or its report, as far as you can open them.");
+    }
+
+    /// <summary>The report of each of <paramref name="caseIds"/>.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, Guid>> IncidentsOfAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> caseIds, CancellationToken cancellationToken) =>
+        caseIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.IncidentId }).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+
+    /// <summary>The person's entries on a report, those that ended among them.</summary>
+    private static async Task<List<(Guid Id, Guid RoleId, bool IsLive)>> EntriesAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlySet<Guid> names, CancellationToken cancellationToken) =>
+        (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && x.OwnerId == incidentId && names.Contains(x.NameId))
+            .Select(x => new { x.Id, x.RoleId, IsLive = x.UnlinkedAtUtc == null && !x.IsDeleted }).ToListAsync(cancellationToken))
+        .Select(x => (x.Id, x.RoleId, x.IsLive)).ToList();
 
     /// <summary>
     /// Whether the report is about the person though no entry says so: arrested or cited on it, or an offender in its crime data. Of the arrests and

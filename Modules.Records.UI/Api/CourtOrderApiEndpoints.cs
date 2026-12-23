@@ -75,7 +75,8 @@ public static class CourtOrderApiEndpoints
         orders.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<CourtOrderDto>()
             .WithSummary("One court order: as received, its matters, its scope, what was set aside, and where it stands")
             .WithDescription("Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order "
-                + "(its type's read, the record in your reach, and the read of name records where a line names a person) has "
+                + "(its type's read, the record in your reach, and the read of name records where a line names a person), or that names a "
+                + "person on an incident or a case with a victim whose name a pseudonym keeps from you, has "
                 + "readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
@@ -123,7 +124,8 @@ public static class CourtOrderApiEndpoints
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
-                + "Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown "
+                + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case with a victim "
+                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
@@ -144,7 +146,9 @@ public static class CourtOrderApiEndpoints
                 + "person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line "
                 + "lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the "
                 + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
-                + "the person's own (422 court-order.involvement). Taking out someone the name index does not match to the "
+                + "the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or "
+                + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case with "
+                + "a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the "
                 + "order's subject needs the instruction too. retainClosed says whether a retained record is closed. A record set aside before is taken "
                 + "out of the set-asides. Read the order for its new version.");
 

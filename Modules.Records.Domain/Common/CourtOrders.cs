@@ -206,6 +206,9 @@ public static class CourtOrders
     /// <summary>The refusal of a line whose entries to take off a report are missing or not the person's.</summary>
     public const string InvolvementCode = "court-order.involvement";
 
+    /// <summary>A report with a victim whose name is kept from the caller (1.27) is not theirs to decide on.</summary>
+    public const string PseudonymCode = "court-order.pseudonym";
+
     // ---- Lengths ----
 
     public const int KindCodeMaxLength = 40;

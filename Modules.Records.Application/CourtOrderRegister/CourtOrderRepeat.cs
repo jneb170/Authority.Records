@@ -75,6 +75,13 @@ public sealed class CourtOrderRepeat
             db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == _order.Id).ToListAsync(cancellationToken));
     }
 
+    /// <summary>
+    /// Whom the order's own line takes out of its record; none for another line, or for one that an earlier part did: whoever is on the record since
+    /// was put there since.
+    /// </summary>
+    public IReadOnlyList<Guid> StillToTakeOut(Guid lineId) =>
+        CourtOrderRemovedRecord.Of(_order.ScopeLines.Where(l => l.JournalEntryId is null)).FirstOrDefault(l => l.LineId == lineId)?.TakenOut ?? [];
+
     /// <summary>Whether the order is carried out: nothing of it is left to do.</summary>
     public bool IsFinished => _order.CarriedOutAtUtc is not null;
 

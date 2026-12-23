@@ -40,7 +40,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// The blotters that carried a removed record (A2). Issued: its file goes, its row for the record went by the catalog's key,
     /// and the content it was made from loses the record, also where another row only asked its person's age (that key names the
-    /// record, and prints nothing). Prepared and not issued: discarded whole.
+    /// record, and prints nothing). Prepared and not issued: discarded whole. Whose age was asked because they were on a report they
+    /// are taken out of is a person of that report: the question goes from another's arrest on it, and the answer from the blotter.
     /// </summary>
     private async Task TakeBlottersAsync(CancellationToken cancellationToken)
     {
@@ -62,27 +63,36 @@ internal sealed partial class CourtOrderRemoval
                      .Select(f => new { f.Id, f.IssuedOutputId }).ToListAsync(cancellationToken))
             _taken.Add("IssuedPublicOutputFiles", f.Id, issued[f.IssuedOutputId]);
 
+        var askedOn = await ArrestsLeftOnClearedAsync(cancellationToken);
+        bool IsAsked(BlotterRowContent row, BlotterHeldPerson person) =>
+            askedOn[row.RecordId].Any(report => CourtOrderGather.IsAbout(person.Key, report.People));
+
         var prepared = _tables["PreparedPublicOutputs"];
-        var holding = (await _tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null, records.Keys, cancellationToken))
-            .GroupBy(x => x.Id).ToDictionary(g => g.Key, g => records[g.First().Names]);
+        var holding = (await _tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null,
+                records.Keys.Concat(askedOn.Select(a => a.Key)).ToHashSet(), cancellationToken))
+            .GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.Select(x => x.Names).ToList());
         var ids = holding.Keys.ToList();
         var discarded = new List<(string, Guid, Guid)>();
         foreach (var output in await db.PreparedPublicOutputs.IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken))
         {
-            var line = holding[output.Id];
+            var on = holding[output.Id];
+            var carried = on.Exists(records.ContainsKey);
+            var content = output.Status == PublicOutputs.Issued || !carried ? PublicOutputContent.Deserialize<BlotterContent>(output.ContentJson) : null;
+            if (!carried && !content!.Rows.Any(r => r.HeldPeople.Any(p => IsAsked(r, p))))
+                continue; // it only has another's arrest, and asks nothing about the person
+            var line = carried ? records[on.First(records.ContainsKey)] : askedOn[on[0]].First().Line;
             if (output.Status != PublicOutputs.Issued)
             {
                 discarded.Add(("PreparedPublicOutputs", output.Id, line));
                 continue;
             }
-            var content = PublicOutputContent.Deserialize<BlotterContent>(output.ContentJson);
-            var gone = content.Rows.Where(r => records.ContainsKey(r.RecordId)).ToList();
+            var gone = content!.Rows.Where(r => records.ContainsKey(r.RecordId)).ToList();
             var numbers = gone.Where(r => removed.ContainsKey(r.RecordId)).SelectMany(r => new[] { r.Printed.Number, r.Reference }).OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
             var left = content with
             {
                 Rows = content.Rows.Except(gone)
-                    .Select(r => r with { HeldPeople = r.HeldPeople.Where(p => !CourtOrderGather.IsAbout(p.Key, records.Keys)).ToList() })
+                    .Select(r => r with { HeldPeople = r.HeldPeople.Where(p => !CourtOrderGather.IsAbout(p.Key, records.Keys) && !IsAsked(r, p)).ToList() })
                     .Select(r => r.Printed.LinkedIncident is { } incident && numbers.Contains(incident)
                         ? r with { Printed = r.Printed with { LinkedIncident = null } }
                         : r).ToList(),
@@ -90,8 +100,21 @@ internal sealed partial class CourtOrderRemoval
             var column = prepared.Column(nameof(PreparedPublicOutput.ContentJson));
             _edits.Add(new CourtOrderEdit(prepared.Name, output.Id, line, [column],
                 new Dictionary<string, object?> { [column] = PublicOutputContent.Serialize(left) }));
+            // What was answered about them, unless another report on the blotter still asks it.
+            var people = _reportsCleared.Values.Where(r => !r.IsStillOn && (on.Contains(r.Incident) || on.Exists(id => askedOn[id].Contains(r)))).SelectMany(r => r.People).ToList();
+            foreach (var decision in output.Decisions.Where(d => CourtOrderGather.IsAbout(d.Key, people) && !left.Rows.Any(r => r.HeldPeople.Any(p => p.Key == d.Key))))
+                _taken.Add("PreparedPublicOutputDecisions", decision.Id, line);
         }
         await _walk.FollowAsync(_taken, discarded, null, Follows, cancellationToken);
+    }
+
+    /// <summary>The arrests that stay on the reports a person is out of altogether, each with those reports: a blotter asks for one what its reports ask.</summary>
+    private async Task<ILookup<Guid, ClearedReport>> ArrestsLeftOnClearedAsync(CancellationToken cancellationToken)
+    {
+        var incidents = _reportsCleared.Values.Where(r => !r.IsStillOn).Select(r => r.Incident).ToList();
+        return (await db.IncidentArrestLinks.IgnoreQueryFilters().AsNoTracking().Where(l => incidents.Contains(l.IncidentId))
+                .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
+            .Where(l => !_taken.Has("Arrests", l.ArrestId)).ToLookup(l => l.ArrestId, l => _reportsCleared[l.IncidentId]);
     }
 
     /// <summary>
