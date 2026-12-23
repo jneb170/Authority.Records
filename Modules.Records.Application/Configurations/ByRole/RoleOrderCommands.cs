@@ -35,9 +35,6 @@ public sealed class SetRoleOrderValidator : AbstractValidator<SetRoleOrderComman
                 context.AddFailure($"\"{wrong[0]}\" is not a role's key.");
             else if (RoleOrder.Problem(string.Join(",", keys)) is { } problem)
                 context.AddFailure(problem);
-            // The column holds 500 characters, some seventeen custom roles beside the standard ones.
-            else if (string.Join(",", keys).Length > ConfigurationKeys.MaxValueLength)
-                context.AddFailure("That is more roles than an order can name. Leave out those at the end: roles left out rank last.");
         });
     }
 }
@@ -55,6 +52,16 @@ public sealed class SetRoleOrderHandler(
         if (RoleOrder.Unknown(value, roles, agencyId) is { Count: > 0 } unknown)
             throw new ValidationException([new ValidationFailure(nameof(SetRoleOrderCommand.Roles),
                 $"{string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a role" : "are not roles")} of this agency.")]);
+        // The column holds 500 characters, some seventeen custom roles beside the default ones. A page sends every role, so those at
+        // the end that rank there unnamed are left out for it.
+        if (value.Length > ConfigurationKeys.MaxValueLength)
+        {
+            var (standard, _) = await GetRoleSettingsHandler.StandardOrderAsync(db, roles, agencyId, cancellationToken);
+            value = RoleOrder.Shortened(value, standard, ConfigurationKeys.MaxValueLength)
+                ?? throw new ValidationException([new ValidationFailure(nameof(SetRoleOrderCommand.Roles),
+                    "That is more roles than an order can name. Leave the lowest of them in their standard order: the default roles as they are "
+                    + "listed, then your own as they were made.")]);
+        }
 
         // The order it has already is no change.
         if ((await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).StoredValue(definition.Key) == value)

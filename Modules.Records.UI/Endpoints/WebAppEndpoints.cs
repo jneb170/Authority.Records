@@ -21,6 +21,12 @@ public static class WebAppEndpoints
     public const string BasePath = "/app";
 
     /// <summary>
+    /// Where signing in lands when no page was asked for (roadmap 3.11 PR 11): the React app sends the person on from here to their
+    /// starting screen, which is its home (<c>/app/</c>) unless they, their role or their agency chose another.
+    /// </summary>
+    public const string StartPath = BasePath + "/start";
+
+    /// <summary>
     /// <c>/app/index.html</c> asked for by name is a static asset (<c>:nonfile</c> leaves it to <c>MapStaticAssets</c>),
     /// which would be cacheable. It gets the same <c>no-store</c> as the fallback. Call before the static files.
     /// </summary>

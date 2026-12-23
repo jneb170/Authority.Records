@@ -8,6 +8,7 @@
 @using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants
 @using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions
 @using Modules.Records.Application.Roles.Queries.GetAgencyRoles
+@using Modules.Records.Application.Configurations.ByRole
 @using Modules.Records.Application.Roles
 
 <AppPageTitle Title="Roles" />
@@ -18,6 +19,10 @@
         <div class="page-header-sub">
             What each role can see and do@(AgencyContext.ActiveAgencyName is { } agency ? $" in {agency}" : "").
             A change applies at once to everyone in the role and is written to the audit log. Assign roles to people on the Users page.
+        </div>
+        <div class="page-header-sub">
+            Where the people of a role start after signing in, and which role counts for somebody with several, is on
+            <a href="/app/admin/roles/settings">Settings by role</a>.
         </div>
     </div>
 </div>
@@ -66,6 +71,15 @@ else if (_roles.Count > 0 && Selected is { } role)
                     <span class="d-block small text-muted">@DefaultSummary(role)</span>
                 </div>
                 <div class="card-body">
+                    @foreach (var setting in Unopened(role))
+                    {
+                        @* Roadmap 3.11 PR 11: a value of the role's that its permissions, as saved, no longer open. *@
+                        <div class="alert alert-warning" role="note">
+                            <strong>@setting.Title:</strong> this role is given "@setting.Choice", which its permissions don't open. It is passed
+                            over for anyone whose other roles don't open it either. Give the role the permission, or change the value on
+                            <a href="/app/admin/roles/settings">Settings by role</a>.
+                        </div>
+                    }
                     @foreach (var group in PermissionCatalog.AgencyPermissions.GroupBy(p => p.Area))
                     {
                         <fieldset class="mb-3">
@@ -156,6 +170,10 @@ else if (_roles.Count > 0 && Selected is { } role)
     private IReadOnlyList<AgencyRoleDto> _roles = [];
     private string? _selected;
 
+    // What the agency gave each role of the settings a role may hold (roadmap 3.11): null where it could not be read, which
+    // leaves the page as it is without it.
+    private RoleSettingsDto? _settings;
+
     // Edits per role, kept while switching between roles until saved or discarded.
     private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.Ordinal);
 
@@ -173,6 +191,7 @@ else if (_roles.Count > 0 && Selected is { } role)
         try
         {
             _roles = await Mediator.Send(new GetAgencyRolesQuery());
+            await ReadSettingsAsync();
             _selected ??= _roles.FirstOrDefault()?.Name;
         }
         catch (Exception ex)
@@ -184,6 +203,26 @@ else if (_roles.Count > 0 && Selected is { } role)
             _loading = false;
         }
     }
+
+    private async Task ReadSettingsAsync()
+    {
+        try
+        {
+            _settings = await Mediator.Send(new GetRoleSettingsQuery());
+        }
+        catch (Exception)
+        {
+            // Only a hint comes from here: the permissions are shown and saved without it.
+            _settings = null;
+        }
+    }
+
+    /// <summary>The settings whose value the role was given names a screen the role alone does not open, with that value as people read it.</summary>
+    private IEnumerable<(string Title, string Choice)> Unopened(AgencyRoleDto role) =>
+        from setting in _settings?.Settings ?? []
+        let given = setting.Roles.FirstOrDefault(r => r.Role == role.Name)
+        where given is { CanOpen: false }
+        select (setting.Title, setting.Choices.FirstOrDefault(c => c.Code == given.OwnValue)?.Label ?? given.OwnValue!);
 
     private void Select(string role) => _selected = role;
 
@@ -271,6 +310,7 @@ else if (_roles.Count > 0 && Selected is { } role)
             _pending.Remove(role.Name);
             _reset.Remove(role.Name);
             _roles = await Mediator.Send(new GetAgencyRolesQuery());
+            await ReadSettingsAsync();
             var saved = _roles.First(r => r.Name == role.Name);
             _success = saved.IsCustomized
                 ? $"Saved. Everyone in the {role.Name} role now has these permissions."

@@ -106,8 +106,8 @@ public static class MyWorkApiEndpoints
                 + "HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys "
                 + "of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density "
                 + "(auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device "
-                + "comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in; "
-                + "one you can't open is passed over, whoever chose it, and no page reads it yet. canSave is false for the shared demo account, which keeps none.");
+                + "comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in or changing agency; "
+                + "one you can't open is passed over, whoever chose it. canSave is false for the shared demo account, which keeps none.");
 
         me.MapPut("/settings", (SetMySettingsRequest body, ISender sender, CancellationToken ct) => sender.Send(body.ToCommand(), ct))
             .Produces<MySettingsDto>()

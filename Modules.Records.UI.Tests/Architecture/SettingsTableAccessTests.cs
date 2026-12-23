@@ -112,6 +112,7 @@ public sealed partial class SettingsTableAccessTests
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
         ["Modules.Records.Application/Configurations/ByRole/RoleSettingCommands.cs"] = "The writer: sets and resets a role's value.",
+        ["Modules.Records.UI/Demo/DemoRoles.cs"] = "Demo seed: asks whether the demo agency ever gave the records clerks a value, before the writer gives one.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",

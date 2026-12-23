@@ -6,7 +6,7 @@
 //   DEMO_BASE_URL=https://authorityrecords.dev EXPECTED_REVISION=<sha> node scripts/demo-browser/check-deploy.js
 //
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
-// live demo" signs a visitor in and its landing page, the React home, renders, the React incident
+// live demo" signs a visitor in and its landing page, the React home or the starting screen the demo gives visitors, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
 // number as the heading, the simulated dispatch system's calls have arrived and the review queue opens, a Blazor page renders on the server with Blazor's script, and the hub the
 // classic pages' circuits use answers a connection and a WebSocket handshake. Any
@@ -93,8 +93,10 @@ async function checkVisitorFlow() {
       // master than the one deployed) lands on the classic home instead (removed in classic retirement
       // A1b), which is not checked here; the next steps check the React list and incident either way.
       if (landing.startsWith('/app/'))
-        await t.page.getByRole('heading', { level: 1, name: 'Home' }).waitFor({ timeout: 20000 }).catch(() => {
-          throw new Error(`landed on ${landing}, but the React home did not render (is the front end built?)`);
+        // Home, or the starting screen the demo agency gives its visitors (roadmap 3.11 PR 11): a setting somebody changed
+        // must not roll back a build that works.
+        await t.page.getByRole('heading', { level: 1 }).filter({ hasNotText: /not found|sign in|went wrong/i }).first().waitFor({ timeout: 20000 }).catch(() => {
+          throw new Error(`landed on ${landing}, but the React app did not render (is the front end built?)`);
         });
     });
 
