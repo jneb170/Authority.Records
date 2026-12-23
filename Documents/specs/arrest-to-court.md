@@ -262,7 +262,7 @@ since the arrest: no due time, color or law.
 export takes both. In a state with neither, a saved address that filters by one still filters and can be cleared.
 
 **A new arrest** asks where the person went, and the jail or the hospital or agency (`custodyAnswers`, which tests on both
-sides hold to the server's list through `custodyAnswers.json`). It is saved by itself after the arrest is created, whether or not the type and charges could be. If it could not
+sides hold to the server's list through `custodyAnswers.json`; CI skips the server's on a PR that changes only `web/`). It is saved by itself after the arrest is created, whether or not the type and charges could be. If it could not
 be saved, the arrest opens with the custody form filled in and the reason. The rest is recorded on the arrest.
 
 **A new filing** starts "Custody now" as "In custody" while the record says the agency holds the person. When it says they were

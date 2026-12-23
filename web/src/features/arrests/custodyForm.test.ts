@@ -124,6 +124,11 @@ describe('a change of the answer', () => {
     expect(back.placeName).toBe('Medical City');
     expect(withAnswer(blank, back, 'OtherAgency').placeName).toBe('Allen Police Department');
     expect(toRequest(blank, agency, zone).placeName).toBe('Allen Police Department');
+    // Each name that a save would leave out is said, though none is recorded.
+    expect(clearedBy(blank, hospital)).toEqual([]);
+    expect(clearedBy(blank, agency)).toEqual(['Hospital']);
+    expect(clearedBy(blank, withAnswer(blank, agency, 'Jail'))).toEqual(['Hospital', 'Agency']);
+    expect(clearedBy(blank, back)).toEqual(['Agency']);
   });
 
   it('is nothing to save when it is changed back', () => {

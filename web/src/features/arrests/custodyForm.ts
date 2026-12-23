@@ -197,13 +197,17 @@ const holds = (typed: TypedCustody, key: FieldKey): boolean =>
 /** What is typed, or was recorded, that a save would now leave out, by its name: the server refuses a part not asked. */
 export function clearedBy(record: ArrestCustodyRecord, typed: TypedCustody): string[] {
   const asked = askedOf(record, typed);
-  // Named as the record named them: a hospital's "Hospital" when the person is now said to be in jail.
-  const labels = custodyLabels(record.answer ?? typed.answer);
-  // The place recorded goes with its answer, also where the new one asks for a place of its own.
-  const placeGoes = Boolean(record.placeName) && record.answer !== typed.answer;
-  return allKeys
-    .filter((key) => (!asked.has(key) && holds(typed, key)) || (key === 'placeName' && placeGoes))
-    .map((key) => labels[key].replace(/\?$/, ''));
+  const labels = custodyLabels(typed.answer);
+  // A place goes with its answer, recorded or only typed, also where the new one asks for a place of its own. Each is named as
+  // its answer named it: a hospital's "Hospital" when the person is now said to be in jail.
+  const named = Object.entries({ ...typed.otherPlaces, [typed.placeOf]: typed.placeName })
+    .filter(([, name]) => name.trim())
+    .map(([answer]) => answer);
+  if (record.answer && record.placeName) named.push(record.answer);
+  const places = new Set(named.filter((answer) => answer !== typed.answer).map(placeLabel));
+  return allKeys.flatMap((key) =>
+    key === 'placeName' ? [...places] : !asked.has(key) && holds(typed, key) ? [labels[key].replace(/\?$/, '')] : [],
+  );
 }
 
 /** Anything a save would change. */

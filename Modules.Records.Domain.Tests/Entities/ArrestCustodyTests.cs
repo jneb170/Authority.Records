@@ -184,7 +184,7 @@ public sealed class ArrestCustodyTests
 
     /// <summary>
     /// The new-arrest form lists the answers itself (<c>custodyForm.ts</c>), since it has no arrest to read them from. Its tests and this one
-    /// read the same file, so neither list can change alone.
+    /// read the same file. CI skips this one on a PR that changes only <c>web/</c>, so such a PR runs it locally (test-affected.py picks it).
     /// </summary>
     [Fact]
     public void The_screens_tests_have_the_answers_and_what_each_asks()
