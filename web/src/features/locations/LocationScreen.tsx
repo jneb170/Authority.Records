@@ -395,7 +395,9 @@ function LocationEditor({
       )}
       {!canEdit && <StatusMessage kind="info">You can read this location but not edit it.</StatusMessage>}
       {canEdit && !isStreetAddress && (
-        <StatusMessage kind="info">This location is not a street address, so it cannot be edited here yet.</StatusMessage>
+        <StatusMessage kind="info">
+          This location is not a street address, so it cannot be edited here yet.
+        </StatusMessage>
       )}
       {outdated && (
         <StatusMessage
