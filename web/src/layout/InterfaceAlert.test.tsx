@@ -131,12 +131,16 @@ it('shows nothing when no connection has a problem', async () => {
 it('says what is wrong with sending, alone or beside what came in', async () => {
   const { problemText } = await import('./InterfaceAlert');
   const quiet = { held: 0, failed: 0, notProcessed: 0 };
-  expect(problemText(problem({ ...quiet, sendProblem: 'TimedOut' }))).toBe('It is not answering, so nothing can be sent to it now.');
+  expect(problemText(problem({ ...quiet, sendProblem: 'TimedOut' }))).toBe(
+    'It is not answering, so nothing can be sent to it now.',
+  );
   expect(problemText(problem({ ...quiet, sendProblem: 'CredentialRefused', notSent: 1 }))).toBe(
     'It refuses our credential, so nothing can be sent to it now. 1 record could not be sent.',
   );
-  expect(problemText(problem({ held: 1, sendLate: 2 }))).toBe('1 message is held. 2 records should have been sent by now.');
-  expect(problemText(problem({ ...quiet, sendProblem: 'NoAnswer', sendNeeds: ['its signing secret has expired'] }))).toBe(
-    'Nothing can be sent now: its signing secret has expired.',
+  expect(problemText(problem({ held: 1, sendLate: 2 }))).toBe(
+    '1 message is held. 2 records should have been sent by now.',
   );
+  expect(
+    problemText(problem({ ...quiet, sendProblem: 'NoAnswer', sendNeeds: ['its signing secret has expired'] })),
+  ).toBe('Nothing can be sent now: its signing secret has expired.');
 });
