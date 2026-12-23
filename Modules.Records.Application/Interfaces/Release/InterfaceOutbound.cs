@@ -16,7 +16,8 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="Release">The decision, with every reason when it withholds.</param>
 /// <param name="Message">The message, when it may go; otherwise null.</param>
 /// <param name="RecordVersion">The record's version the decision was made on.</param>
-public sealed record InterfacePrepared(InterfaceRelease Release, InterfaceOutboundMessage? Message, long RecordVersion);
+/// <param name="Marks">The restrictions the decision was made on.</param>
+public sealed record InterfacePrepared(InterfaceRelease Release, InterfaceOutboundMessage? Message, long RecordVersion, RecordRestrictions Marks);
 
 /// <summary>
 /// The one way from a record to an outbound message (roadmap 1G.0 PR 12a, D18): read the record, ask the release decision, build.
@@ -52,11 +53,24 @@ public static class InterfaceOutbound
 
         var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
         if (!release.Sends)
-            return new InterfacePrepared(release, null, state.Version);
+            return new InterfacePrepared(release, null, state.Version, state.Marks);
         // Gone between the two reads, or changed under them: the next look has it whole.
         if (source is null || source.Version != state.Version)
             return null;
-        return new InterfacePrepared(release, ArrestForBookingMessage.Build(release, source), state.Version);
+        return new InterfacePrepared(release, ArrestForBookingMessage.Build(release, source), state.Version, state.Marks);
+    }
+
+    /// <summary>
+    /// Whether what <paramref name="prepared"/> was decided on still stands, asked as late as it can be, just before the message is handed over: the
+    /// connection is live, and the record carries the marks the decision saw. A no is not a decision to hold it back: the record is looked at again.
+    /// </summary>
+    public static async Task<bool> StillStandsAsync(
+        IApplicationDbContext db, InterfaceConnection connection, InterfacePrepared prepared, CancellationToken cancellationToken)
+    {
+        using var system = SystemAccess.Begin();
+        return await db.InterfaceConnections.AsNoTracking().AnyAsync(c => c.Id == connection.Id && c.Status == InterfaceConnectionStatus.Live, cancellationToken)
+            && await db.RestrictedRecords.AsNoTracking().Where(r => r.RecordId == prepared.Release.RecordId).Select(r => r.Restrictions)
+                .FirstOrDefaultAsync(cancellationToken) == (int)prepared.Marks;
     }
 
     /// <summary>
@@ -125,8 +139,10 @@ public static class InterfaceLedger
             return null;
 
         // Whoever is not shown a line about an order must not find the same line twice where one came between: it would tell them (3.3, D21).
-        const string held = nameof(InterfaceWithheldReason.HeldForCourtOrder), nondisclosure = nameof(InterfaceWithheldReason.UnderNondisclosure);
-        var withoutHeld = lines.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(held));
+        // A line of a sealed record that something left of before is such a line too, once the seal is lifted (D23).
+        const string held = nameof(InterfaceWithheldReason.HeldForCourtOrder), nondisclosure = nameof(InterfaceWithheldReason.UnderNondisclosure),
+            byOrder = nameof(InterfaceWithheldReason.SealedByOrder);
+        var withoutHeld = lines.Where(e => e.ReasonNames == null || (!e.ReasonNames.Contains(held) && !(e.SentBefore && e.ReasonNames.Contains(byOrder))));
         entry.Repeats(
             await SameAsLastAsync(withoutHeld),
             await SameAsLastAsync(withoutHeld.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(nondisclosure))));
@@ -137,6 +153,21 @@ public static class InterfaceLedger
             await among.OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.RecordVersion).ThenByDescending(e => e.Id)
                 .FirstOrDefaultAsync(cancellationToken) is { } last && last.SaysTheSameAs(entry);
     }
+
+    /// <summary>
+    /// Whether the ledger tells of this hand-over already: a message that is handed over again, never answered, is the one its line tells of
+    /// while it is the same try going on. Not once a look at the record ended in between (it was held back, or the tries ran out), the destination has
+    /// changed, or the record carries another mark: what leaves then, leaves anew, and has a line, a date and audit rows of its own.
+    /// </summary>
+    /// <param name="lookEndedUtc">When the last look at the record ended; null when none has.</param>
+    public static async Task<bool> TellsOfAsync(
+        IApplicationDbContext db, InterfaceConnection connection, InterfaceConnectorDescriptor connector, InterfacePrepared prepared, Guid messageId,
+        DateTime? lookEndedUtc, CancellationToken cancellationToken) =>
+        await Lines(db, connection, prepared.Release).Where(e => e.MessageId == messageId)
+            .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(cancellationToken) is { } last
+        && (lookEndedUtc is not { } ended || last.AtUtc > ended)
+        && new InterfaceLedgerDestination(last.Party, last.PartyOri, last.DestinationKind) == DestinationOf(connection, connector)
+        && !await db.RestrictedRecords.AsNoTracking().AnyAsync(r => r.RecordId == prepared.Release.RecordId && r.ChangedAtUtc > last.AtUtc, cancellationToken);
 
     /// <summary>
     /// Adds the line and the audit rows of a message that is about to be handed over (D33; CJIS CA-3 d): saved before it is, so nothing leaves
@@ -171,11 +202,9 @@ public static class InterfaceLedger
         });
         db.AuditLogReadModels.Add(Row(SentAction, $"{message.Type.Name} was sent to {to} through the connection \"{connection.Name}\"."));
 
-        var marks = (RecordRestrictions)(await db.RestrictedRecords.AsNoTracking().Where(r => r.RecordId == release.RecordId)
-            .Select(r => (int?)r.Restrictions).FirstOrDefaultAsync(cancellationToken) ?? 0);
-        if (marks != RecordRestrictions.None)
+        if (prepared.Marks != RecordRestrictions.None)
             db.AuditLogReadModels.Add(Row(IRestrictedRecordAccessLog.Opened,
-                $"A restricted {RestrictableRecordTypes.Noun(release.RecordType)} ({string.Join(", ", RestrictionCategories.Names(marks))}) was sent to {to} "
+                $"A restricted {RestrictableRecordTypes.Noun(release.RecordType)} ({string.Join(", ", RestrictionCategories.Names(prepared.Marks))}) was sent to {to} "
                 + $"through the connection \"{connection.Name}\"."));
         return entry;
 

@@ -117,8 +117,9 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
     public bool SentBefore { get; private set; }
 
     /// <summary>
-    /// The last line that a reader who carries no court order out is shown says the same as this one: only a line held for an order came
-    /// between, and two equal lines in a row would tell them so. This one is not shown to them either (PR 12b).
+    /// The last line that a reader who carries no court order out is shown says the same as this one: only a line held for an order, or of a
+    /// sealed record that something left of before, came between, and two equal lines in a row would tell them so. This one is not shown to them
+    /// either (PR 12b).
     /// </summary>
     public bool RepeatsWithoutHeld { get; private set; }
 

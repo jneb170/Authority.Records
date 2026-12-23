@@ -13,6 +13,7 @@ using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Interfaces;
@@ -70,7 +71,8 @@ public sealed class OutboundDeliveryWorkerOptions
 /// </para>
 /// <para>
 /// It sends nothing for a connection that is paused, in test or retired, whose connector is not offered in the agency's state (D6) or reaches a
-/// real system while real traffic is off (D5), or whose agency is inactive or has the module off: what is due waits. No content, no name and no
+/// real system while real traffic is off (D5), or whose agency is inactive or has the module off: what is due waits. Nor for any connection until
+/// the check for records that a restored backup brought back has ended well (1.20, D29): such a record looks like any other. No content, no name and no
 /// record number reaches a log line, and an error met while a message is open is logged by its type alone. The worker writes no record (D24):
 /// the pass runs inside <see cref="InterfaceEngineWork"/>.
 /// </para>
@@ -80,6 +82,7 @@ public sealed class OutboundDeliveryWorker(
     IHostApplicationLifetime lifetime,
     IOptions<OutboundDeliveryWorkerOptions> options,
     IOptionsMonitor<InterfaceHostOptions> host,
+    CourtOrderRestoreStatus restored,
     TimeProvider time,
     ILogger<OutboundDeliveryWorker> logger) : BackgroundService
 {
@@ -96,6 +99,8 @@ public sealed class OutboundDeliveryWorker(
     private static readonly TimeSpan LastSave = TimeSpan.FromSeconds(5);
 
     private readonly OutboundDeliveryWorkerOptions _options = options.Value;
+
+    private bool _waitsForRestoreCheck;
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -122,6 +127,8 @@ public sealed class OutboundDeliveryWorker(
     /// <summary>Looks at the records that are due and quiet now, at most a batch of each connection. Returns how many looks ended.</summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
+        if (!MayTrustTheRecords())
+            return 0;
         List<Served> connections;
         try
         {
@@ -145,6 +152,26 @@ public sealed class OutboundDeliveryWorker(
             new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, _options.ConnectionsAtOnce), CancellationToken = cancellationToken },
             async (connection, ct) => Interlocked.Add(ref ended, await ServeAsync(connection, ct)));
         return ended;
+    }
+
+    /// <summary>
+    /// Whether the last check after a restore (1.20 PR 4c) ended and could read every entry of the journal. A record that a court ordered destroyed
+    /// and an old backup brought back has no mark and no order: only that check knows of it, and what has been sent cannot be taken back.
+    /// </summary>
+    private bool MayTrustTheRecords()
+    {
+        var trusted = !restored.Failed && restored.Last is { Damaged: 0 };
+        if (_waitsForRestoreCheck == trusted)
+        {
+            _waitsForRestoreCheck = !trusted;
+            if (trusted)
+                logger.LogInformation("The check after a restore ended well. Records are sent to other systems again.");
+            else
+                logger.LogWarning(
+                    "Nothing is sent to other systems: the check for records that a restored backup brought back has not ended, or the journal has a damaged entry "
+                    + "(runbook, \"After a restore\"). What is due waits.");
+        }
+        return trusted;
     }
 
     /// <summary>One connection's part of a pass: the records longest due, a few at a time, until one could not be delivered.</summary>
@@ -230,8 +257,9 @@ public sealed class OutboundDeliveryWorker(
                 return Look.Nothing;
             connection = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking()
                 .SingleOrDefaultAsync(c => c.Id == served.Id && c.JurisdictionId == served.JurisdictionId && c.AgencyId == served.AgencyId, cancellationToken);
-            if (connection?.Status != InterfaceConnectionStatus.Live)
-                return Look.Nothing; // Paused since the pass began: it waits.
+            // Paused, or something switched off, since the pass began: it waits.
+            if (connection?.Status != InterfaceConnectionStatus.Live || !await MaySendAsync(scope.ServiceProvider, served, cancellationToken))
+                return Look.Nothing;
             tries = (await InterfaceSettings.ReadAsync(db, served.AgencyId, cancellationToken)).SendTries;
             var claimed = state.Claim(tries, Now);
             await db.SaveChangesAsync(cancellationToken);
@@ -277,8 +305,16 @@ public sealed class OutboundDeliveryWorker(
             if (state.EndIfNothingNew(digest, Now))
                 return await SaveLookAsync();
 
+            // Asked once more: a mark put on the record, or the connection paused, since the decision. Nothing of the look is saved.
+            if (!await InterfaceOutbound.StillStandsAsync(db, connection, prepared, cancellationToken))
+            {
+                await SettleAsync(served, stateId, tryId, (s, _) => s.GiveBack());
+                return Look.Nothing;
+            }
+
             var handOver = state.HandOver(digest);
-            if (handOver.IsNew)
+            if (handOver.IsNew || !await InterfaceLedger.TellsOfAsync(
+                    db, connection, connector.Descriptor, prepared, handOver.MessageId, state.OutcomeUtc, cancellationToken))
                 await InterfaceLedger.AddHandedOverAsync(db, connection, connector.Descriptor, prepared, handOver.MessageId, Now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -393,8 +429,10 @@ public sealed class OutboundDeliveryWorker(
                     return;
                 if (state.TryId == tryId)
                     end(state, Now);
+                // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
                 if (answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()
-                        .SingleOrDefaultAsync(e => e.RecordId == state.RecordId && e.ConnectionId == served.Id && e.MessageId == messageId, timeout.Token) is { } line)
+                        .Where(e => e.RecordId == state.RecordId && e.ConnectionId == served.Id && e.MessageId == messageId)
+                        .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(timeout.Token) is { } line)
                     line.Answered(said);
                 await db.SaveChangesAsync(timeout.Token);
                 return;

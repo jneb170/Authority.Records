@@ -15,6 +15,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -124,6 +125,39 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
 
         await CarryOutAsync(orderId);
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
+
+    /// <summary>Roadmap 1G.0 PR 12b: the interface engine sends by itself, so a copy can leave between the list of copies and the plan.</summary>
+    [Fact]
+    public async Task A_message_that_left_after_the_copies_were_listed_refuses_the_order_and_is_listed_the_next_time()
+    {
+        var r = await WithoutTextArrestAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            await db.SaveChangesAsync();
+        }
+        InterfaceLedgerEntry Left() => InterfaceLedgerEntry.HandedOver(connection, new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail),
+            "arrest-for-booking", 1, Guid.NewGuid(), RestrictableRecordTypes.Arrest, r.ArrestId, 3, "TX-1", [], ["last-name"], [r.NameId], DateTime.UtcNow);
+        Executor.BeforePlan = async db =>
+        {
+            db.InterfaceLedgerEntries.Add(Left());
+            await db.SaveChangesAsync();
+        };
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+
+        Executor.BeforePlan = null;
+        await using (var db = CreateDb())
+        {
+            db.InterfaceLedgerEntries.Add(Left());
+            await db.SaveChangesAsync();
+        }
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.Single(await after.CourtOrderCopiesLeft.IgnoreQueryFilters().Where(c => c.Kind == CourtOrders.InterfaceMessageCopy).ToListAsync());
+        Assert.Empty(await after.InterfaceLedgerEntries.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]

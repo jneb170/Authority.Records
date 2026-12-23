@@ -13,6 +13,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
 
@@ -31,6 +32,12 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
 
     protected readonly InterfaceHostOptions Host = new();
     protected readonly ToldSender Teller = new();
+
+    /// <summary>What the check after a restore found: nothing, unless a test says otherwise.</summary>
+    protected readonly CourtOrderRestoreStatus Restored = new();
+
+    protected static readonly CourtOrderRestoreReport NothingCameBack = new(0, 0, 0, 0, 0);
+
     private readonly SwitchedModules _modules = new();
 
     /// <summary>One at a time, as SQLite's one connection needs. The PostgreSQL tests run it as the host does.</summary>
@@ -39,6 +46,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
+        Restored.Set(NothingCameBack);
         services.AddSingleton<IAgencyModules>(_modules);
         services.AddSingleton<IInterfaceConnector>(Teller);
         var jail = LoopbackConnector.Declared with { Key = SendingJail, Name = "A jail that is sent to", DestinationKind = InterfaceDestinationKind.Jail };
@@ -87,7 +95,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     }
 
     protected OutboundDeliveryWorker Deliverer(OutboundDeliveryWorkerOptions? options = null) => new(
-        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
+        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Restored, Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
 
     /// <summary>One pass of the delivery worker, <paramref name="after"/> the last thing that happened (a record's 30 quiet seconds, unless said).</summary>
     protected Task<int> DeliverAsync(TimeSpan? after = null, OutboundDeliveryWorkerOptions? options = null)
@@ -114,6 +122,15 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     {
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IPublisher>().Publish(new RecordContentChangedDomainEvent<Arrest>(arrestId));
+    }
+
+    /// <summary>Leaves the arrest with just these marks, as a mark set or lifted does.</summary>
+    protected async Task SetMarksAsync(Guid arrestId, RecordRestrictions marks)
+    {
+        await MarkAsync(arrestId, marks);
+        await using var db = CreateDb();
+        (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleAsync(r => r.RecordId == arrestId)).Set(marks, Now);
+        await db.SaveChangesAsync();
     }
 
     protected async Task<InterfaceSendState?> StateAsync(InterfaceConnection connection, Guid recordId)

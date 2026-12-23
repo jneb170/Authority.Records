@@ -532,6 +532,10 @@ of before the deploy back); the nightly reset is not (an empty database has noth
    | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. The other records of the same order are hidden with them. Find out who wrote it. If the entry cannot be put right, an order that is still confirmed can be carried out again by hand, unless the system had already begun to finish it: that one waits for the entry |
    | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
 
+   **Nothing is sent to other systems meanwhile** (roadmap 1G.0 PR 12b-1). Until a check has ended, or while an entry of the journal
+   is damaged, records that a rule would send wait, for every agency; the log says "Nothing is sent to other systems". They go once
+   the next check ends well.
+
    **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not
    understand (written by a newer image, before a rollback) hides its records until the newer image runs again.
 

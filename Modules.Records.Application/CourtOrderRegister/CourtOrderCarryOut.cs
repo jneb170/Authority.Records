@@ -77,6 +77,10 @@ public sealed class CarryOutCourtOrderHandler(
             copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
             plan = await removal.PlanAsync(
                 await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken), cancellationToken);
+            // A copy that left between the two reads would be deleted and never listed: the interface engine sends with nobody at a screen (1G.0,
+            // D21). One that leaves after the plan is found when the removal is checked.
+            if ((await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken)).Count != copies.Count)
+                throw new DomainException("court-order.busy", "A copy of a record on this order left the agency at the same moment. Nothing was deleted. Try again.");
         }
         // Outside system mode: what the caller is told is what they may open.
         await RefuseAsync(db, access, lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles), "The order was not carried out, and nothing was deleted.", cancellationToken);

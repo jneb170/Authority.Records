@@ -573,6 +573,136 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         }
     }
 
+    /// <summary>
+    /// D33: a message that was never answered and leaves again after its record was held back leaves anew. The other system keeps it once, by its
+    /// id; the ledger and the audit trail say of both times that it left, or a list of copies would have the first date for the second.
+    /// </summary>
+    [Fact]
+    public async Task An_unanswered_message_that_leaves_again_after_a_hold_has_a_line_and_an_audit_row_of_its_own()
+    {
+        var connection = await SendingAsync(Told);
+        var arrest = await ArrestAsync("AR-26-0331");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "No answer."));
+        await DeliverAsync();
+        await HoldAsync();
+        await LiftAsync();
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered(null, alreadyHad: true));
+        await DeliverAsync();
+        await HoldAsync();
+
+        Assert.Equal(2, Teller.Handed.Count);
+        Assert.Single(Teller.Handed.Select(h => h.MessageId).Distinct());
+        var lines = await LedgerAsync();
+        Assert.Equal([(NotConfirmed, false), (Withheld, true), (Sent, false), (Withheld, true)], lines.OrderBy(e => e.AtUtc).Select(e => (e.Outcome, e.SentBefore)));
+        Assert.Equal(2, (await AuditRowsAsync(InterfaceLedger.SentAction)).Count);
+
+        async Task HoldAsync()
+        {
+            await SetMarksAsync(arrest, RecordRestrictions.Sensitive);
+            await SayItChangedAsync(arrest);
+            await DeliverAsync();
+        }
+
+        async Task LiftAsync()
+        {
+            await SetMarksAsync(arrest, RecordRestrictions.None);
+            await SayItChangedAsync(arrest);
+        }
+    }
+
+    [Fact]
+    public async Task An_unanswered_message_that_goes_to_another_party_or_with_a_new_mark_has_a_line_of_its_own()
+    {
+        var connection = await SendingAsync(Told);
+        await ArrestAsync("AR-26-0332");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "No answer."));
+        await DeliverAsync();
+        await DeliverAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal((2, "Test bench"), (Teller.Handed.Count, Assert.Single(await LedgerAsync()).Party));
+
+        await ChangeAsync(connection, c => c.Rename("Another county's jail", UserA, Now));
+        await DeliverAsync(TimeSpan.FromMinutes(3));
+        Assert.Equal(["Test bench", "Another county's jail"], (await LedgerAsync()).Select(e => e.Party));
+
+        // The agency's own system may be sent a child's record: that the mark came since the first time is in the audit trail.
+        var own = await SendingAsync(SendingApart);
+        var child = await ArrestAsync("AR-26-0333", new DateTime(2011, 6, 1), last: "Child");
+        await SetMarksAsync(child, RecordRestrictions.None);
+        Loopback.Script(own.Id, new LoopbackStep(LoopbackAnswer.NoAnswer), new LoopbackStep(LoopbackAnswer.NoAnswer));
+        await DeliverAsync();
+        Assert.Empty(await AuditRowsAsync(IRestrictedRecordAccessLog.Opened));
+        Time.Advance(TimeSpan.FromSeconds(1));
+        await SetMarksAsync(child, RecordRestrictions.Juvenile);
+        await DeliverAsync(TimeSpan.FromMinutes(2));
+        await DeliverAsync(TimeSpan.FromMinutes(4));
+        Assert.Single(await AuditRowsAsync(IRestrictedRecordAccessLog.Opened));
+        Assert.Equal([NotConfirmed, Sent], (await LedgerAsync()).Where(e => e.RecordId == child && e.ConnectionId == own.Id).Select(e => e.Outcome));
+    }
+
+    [Fact]
+    public async Task What_was_decided_no_longer_stands_once_the_record_is_marked_or_the_connection_is_paused()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0334");
+        var prepared = (await PrepareAsync(connection, arrest))!;
+        Assert.True(await StandsAsync());
+        await SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder);
+        Assert.False(await StandsAsync());
+        await SetMarksAsync(arrest, RecordRestrictions.None);
+        Assert.True(await StandsAsync());
+        await ChangeAsync(connection, c => c.Pause(UserA, Now));
+        Assert.False(await StandsAsync());
+
+        async Task<bool> StandsAsync()
+        {
+            await using var db = CreateDb();
+            return await InterfaceOutbound.StillStandsAsync(db, connection, prepared, CancellationToken.None);
+        }
+    }
+
+    /// <summary>1.20, D29: a record that an old backup brought back looks like any other, and only the check after a restore knows of it.</summary>
+    [Fact]
+    public async Task Nothing_is_sent_until_the_check_after_a_restore_has_ended_well()
+    {
+        var connection = await SendingAsync();
+        await ArrestAsync("AR-26-0335");
+        Restored.SetFailed();
+        Assert.Equal(0, await DeliverAsync());
+        Restored.Set(NothingCameBack with { Entries = 2, Damaged = 1 });
+        Assert.Equal(0, await DeliverAsync());
+        Assert.Empty(ArrivedAt(connection));
+        Assert.Empty(await LedgerAsync());
+
+        // What came back and was hidden carries a mark, which the decision sees.
+        Restored.Set(NothingCameBack with { Entries = 2, Unresolved = 1, Held = 1 });
+        Assert.Equal(1, await DeliverAsync());
+        Assert.Single(ArrivedAt(connection));
+    }
+
+    [Fact]
+    public async Task Once_a_seal_is_lifted_the_ledger_does_not_tell_that_there_was_one()
+    {
+        await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0336");
+        await DeliverAsync();
+        foreach (var mark in new[] { RecordRestrictions.Sensitive, RecordRestrictions.Sensitive | RecordRestrictions.Sealed, RecordRestrictions.Sensitive })
+        {
+            await SetMarksAsync(arrest, mark);
+            await SayItChangedAsync(arrest);
+            await DeliverAsync();
+        }
+
+        ActWith(new HashSet<string>(Permissions.Agency));
+        Assert.Equal(4, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
+        foreach (var without in new string[][] { [Permissions.CourtOrderCarryOut], [Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead] })
+        {
+            ActWith(Permissions.Agency.Except(without).ToHashSet());
+            var page = await Send(new GetInterfaceLedgerPageQuery());
+            Assert.Equal([InterfaceLedgerOutcome.Withheld, InterfaceLedgerOutcome.Sent], page.Items.Select(i => i.Outcome));
+            Assert.Equal([InterfaceWithheldReason.RestrictedByAgency], page.Items[0].Reasons.Select(r => r.Reason));
+        }
+    }
+
     [Fact]
     public async Task A_sealed_record_that_was_sent_before_is_the_custodians_line_alone()
     {
