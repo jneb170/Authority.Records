@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Infrastructure.IntegrationTests.Configurations;
 using MediatR;
@@ -39,6 +40,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     protected static readonly CourtOrderRestoreReport NothingCameBack = new(0, 0, 0, 0, 0);
 
     private readonly SwitchedModules _modules = new();
+    private readonly ConcurrentDictionary<Guid, InterfaceSendContext> _given = new();
 
     /// <summary>What a test has happen once in the middle of a look: after the record was read and before it is decided on, and after the decision.</summary>
     protected Func<Task>? AfterReading, AfterDeciding;
@@ -50,18 +52,20 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     {
         base.ConfigureServices(services);
         Restored.Set(NothingCameBack);
+        services.AddSingleton<IOptions<InterfaceHostOptions>>(Options.Create(Host));
+        services.AddSingleton<IOptionsMonitor<InterfaceHostOptions>>(new FixedMonitor(Host));
         services.AddSingleton<IAgencyModules>(_modules);
         services.AddSingleton<ICaseAssigneeDirectory>(new Meanwhile(() => OnceAsync(ref AfterReading)));
         services.AddSingleton<IFieldProtector>(new DigestsAfter(() => OnceAsync(ref AfterDeciding), () => FieldKeys.Protector));
         services.AddSingleton<IInterfaceConnector>(Teller);
         var jail = LoopbackConnector.Declared with { Key = SendingJail, Name = "A jail that is sent to", DestinationKind = InterfaceDestinationKind.Jail };
         Add(jail);
-        Add(jail with { Key = RealJail, Name = "A jail beyond this server", Transport = InterfaceTransport.HttpsOut, ReachesRealSystem = true, NeedsAgreement = true });
+        Add(jail with { Key = RealJail, Name = "A jail beyond this server", Transport = InterfaceTransport.HttpsOut, ReachesRealSystem = true, NeedsAgreement = true, SignsRequests = true });
         Add(LoopbackConnector.Declared with { Key = SendingApart, Name = "A system that is sent children's records", KeepsChildrensRecordsApart = true });
         Add(jail with { Key = OtherStatesJail, Name = "Another state's jail", State = "OK" });
 
         void Add(InterfaceConnectorDescriptor descriptor) =>
-            services.AddSingleton<IInterfaceConnector>(sp => new ThroughTheLoopback(descriptor, sp.GetRequiredService<LoopbackConnector>()));
+            services.AddSingleton<IInterfaceConnector>(sp => new ThroughTheLoopback(descriptor, sp.GetRequiredService<LoopbackConnector>(), _given));
     }
 
     /// <summary>Done by a person, elsewhere: inside the engine's own work a save would be refused (D24).</summary>
@@ -109,8 +113,23 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
         string connectorKey = SendingJail, ArrestForBookingTrigger trigger = ArrestForBookingTrigger.Recorded, Guid? facility = null, params string[] heldBack)
     {
         var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: connectorKey);
+        if (connectorKey == RealJail)
+            await MayCallAsync(connection);
         await RuleAsync(connection, trigger, facility, heldBack);
         return connection;
+    }
+
+    /// <summary>Gives the connection the address and the secret that calling out takes (PR 13).</summary>
+    protected async Task MayCallAsync(InterfaceConnection connection)
+    {
+        Host.Approve(connection.Id);
+        await StoreSecretAsync(connection);
+    }
+
+    protected async Task StoreSecretAsync(InterfaceConnection connection)
+    {
+        await using var db = CreateDb();
+        await SendingSetUp.StoreSecretAsync(db, FieldKeys.Protector, connection.Id, UserA, Now);
     }
 
     protected async Task<InterfaceRule> RuleAsync(
@@ -126,7 +145,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     }
 
     protected OutboundDeliveryWorker Deliverer(OutboundDeliveryWorkerOptions? options = null) => new(
-        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Restored, Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
+        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Restored, Provider.GetRequiredService<InterfaceDeliveryWatch>(), Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
 
     /// <summary>One pass of the delivery worker, <paramref name="after"/> the last thing that happened (a record's 30 quiet seconds, unless said).</summary>
     protected Task<int> DeliverAsync(TimeSpan? after = null, OutboundDeliveryWorkerOptions? options = null)
@@ -134,6 +153,9 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
         Time.Advance(after ?? TimeSpan.FromSeconds(31));
         return AsTheHost(() => Deliverer(options).RunOnceAsync(CancellationToken.None));
     }
+
+    /// <summary>What the engine last told the connector of the connection, with a message on it.</summary>
+    protected InterfaceSendContext? GivenTo(Guid connectionId) => _given.GetValueOrDefault(connectionId);
 
     /// <summary>What the other side of <paramref name="connection"/> holds, as text, in the order it came.</summary>
     protected IReadOnlyList<string> ArrivedAt(InterfaceConnection connection) =>
@@ -184,12 +206,15 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     }
 
     /// <summary>Declares what it is told and hands each message to the loopback: nothing leaves the test.</summary>
-    private sealed class ThroughTheLoopback(InterfaceConnectorDescriptor descriptor, LoopbackConnector loopback) : IInterfaceSender
+    private sealed class ThroughTheLoopback(InterfaceConnectorDescriptor descriptor, LoopbackConnector loopback, ConcurrentDictionary<Guid, InterfaceSendContext> given) : IInterfaceSender
     {
         public InterfaceConnectorDescriptor Descriptor => descriptor;
 
-        public Task<InterfaceDeliveryOutcome> SendAsync(InterfaceDelivery delivery, InterfaceSendContext context, CancellationToken cancellationToken) =>
-            loopback.SendAsync(delivery, context, cancellationToken);
+        public Task<InterfaceDeliveryOutcome> SendAsync(InterfaceDelivery delivery, InterfaceSendContext context, CancellationToken cancellationToken)
+        {
+            given[context.ConnectionId] = context;
+            return loopback.SendAsync(delivery, context, cancellationToken);
+        }
     }
 
     /// <summary>Does what a test says with each message, and keeps their ids.</summary>
@@ -240,12 +265,5 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
 
         public Task<bool> NeedsNewKeyAsync(ReadOnlyMemory<byte> protectedValue, CancellationToken cancellationToken = default) =>
             keys().NeedsNewKeyAsync(protectedValue, cancellationToken);
-    }
-
-    private sealed class FixedMonitor(InterfaceHostOptions value) : IOptionsMonitor<InterfaceHostOptions>
-    {
-        public InterfaceHostOptions CurrentValue => value;
-        public InterfaceHostOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<InterfaceHostOptions, string?> listener) => null;
     }
 }

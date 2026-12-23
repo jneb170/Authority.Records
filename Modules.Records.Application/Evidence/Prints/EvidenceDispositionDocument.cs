@@ -22,10 +22,11 @@ internal sealed record EvidenceDispositionRecipient(string Name, bool IsJuvenile
 /// <param name="Recipients">Whom each version of the terms names, by version; none for one they are not shown.</param>
 /// <param name="Reports">How the reports they may see are named, by id.</param>
 /// <param name="WithheldVehicles">The items whose description was copied from a vehicle record, whose identifiers they may not see.</param>
+/// <param name="VictimVehicles">The items that are a vehicle that leads back to a victim with a pseudonym, whose numbers no paper gives.</param>
 internal sealed record EvidenceDispositionContent(
     EvidenceDispositionDto Request, IReadOnlyDictionary<Guid, EvidenceItem> Items, IReadOnlyList<EvidenceCustodyEvent> Acts, IReadOnlyList<EvidenceCustodyEvent> Answers,
     EvidenceChainRelease? Release, bool ToJuvenile, IReadOnlyDictionary<int, EvidenceDispositionRecipient> Recipients, IReadOnlyDictionary<Guid, string> Reports,
-    IReadOnlySet<Guid> WithheldVehicles)
+    IReadOnlySet<Guid> WithheldVehicles, IReadOnlySet<Guid> VictimVehicles)
 {
     /// <summary>The entry that set an act aside: a destruction its witness never confirmed.</summary>
     public EvidenceCustodyEvent? SetAsideBy(EvidenceCustodyEvent act) => Answers.FirstOrDefault(a => a.CorrectsEventId == act.Id);
@@ -181,6 +182,11 @@ internal sealed class EvidenceDispositionDocument(
         }
         if (Together(" ", Line(copy.Make), Line(copy.Model)) is { } make)
             yield return make;
+        if (content.VictimVehicles.Contains(item.Id))
+        {
+            yield return $"Vehicle numbers: {PseudonymSubstitution.WithheldCell}";
+            yield break;
+        }
         yield return $"Serial number: {Line(Serial(copy))}";
         if (Line(copy.OwnerAppliedNumber is null ? null : copy.OwnerAppliedNumberAsMarked ?? copy.OwnerAppliedNumber) is { } applied)
             yield return $"Owner-applied number: {applied}";

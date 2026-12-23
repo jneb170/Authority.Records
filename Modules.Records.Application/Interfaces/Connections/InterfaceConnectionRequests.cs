@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -26,6 +27,7 @@ public sealed record InterfaceMessageTypeDto(string Key, int Version, InterfaceD
 /// connector that reaches a real system while this server allows no real traffic (D5): such a connection stays in test.
 /// <paramref name="Mapped"/> is true when its messages go through a mapping the agency makes, which set-up then includes.
 /// <paramref name="TakesKeys"/> is true when the other system calls in with a key the agency gives it (D25).
+/// <paramref name="SignsRequests"/> is true when what it sends is signed with a secret the other party gives the agency (D30).
 /// </summary>
 public sealed record InterfaceConnectorDto(
     string Key,
@@ -43,7 +45,8 @@ public sealed record InterfaceConnectorDto(
     bool CanGoLive,
     string Carries,
     bool Mapped,
-    bool TakesKeys);
+    bool TakesKeys,
+    bool SignsRequests);
 
 /// <summary>One of the agency's connections, as the list shows it.</summary>
 public sealed record InterfaceConnectionSummaryDto(
@@ -307,28 +310,29 @@ internal static class InterfaceConnectionRules
         return new InterfaceConnectorDto(d.Key, d.Name, d.Description, d.SystemKind, d.Direction,
             d.MessageTypes.Select(t => new InterfaceMessageTypeDto(t.Key, t.Version, t.Direction, t.Name, t.Description)).ToList(),
             d.Transport, d.DestinationKind, InterfaceKindLabels.Of(d.DestinationKind), d.State, d.ReachesRealSystem, d.NeedsAgreement,
-            CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description, d.Mapped, d.TakesKeys);
+            CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description, d.Mapped, d.TakesKeys, d.SignsRequests);
     }
 
     /// <summary>
     /// What about the connection itself still stands between it and going live (or going live again), in plain words:
-    /// its status, its connector, the host's switch, its agreement and the agreement's review. Not who may do it: the
+    /// its status, its connector, the host's switch, its agreement and the agreement's review, and what sending on it needs
+    /// (<paramref name="sendingNeeds"/>, <see cref="InterfaceSendingSetUp.Needs"/>). Not who may do it: the
     /// second-person rule (<c>secondPersonRequired</c>) depends on the caller, and an activation from live is refused by
     /// its status.
     /// </summary>
     public static IReadOnlyList<string> BeforeLive(
-        InterfaceConnection connection, IInterfaceConnector? connector, bool liveTraffic, DateOnly agencyToday)
+        InterfaceConnection connection, IInterfaceConnector? connector, bool liveTraffic, DateOnly agencyToday, IReadOnlyList<string> sendingNeeds)
     {
         var before = new List<string>();
         if (connection.Status == InterfaceConnectionStatus.Retired)
             return ["it is retired"];
         if (connector is null)
-            return ["its connector is not available to the agency"];
+            return [InterfaceSending.ConnectorNotAvailable];
         if (connection.Status == InterfaceConnectionStatus.Setup)
             before.Add("start testing it");
         var d = connector.Descriptor;
         if (d.ReachesRealSystem && !liveTraffic)
-            before.Add("this server must allow real traffic");
+            before.Add(InterfaceSending.TrafficNeeded);
         if (d.NeedsAgreement)
         {
             if (connection.Agreement.Missing(d.DestinationKind) is { Count: > 0 } missing)
@@ -336,6 +340,7 @@ internal static class InterfaceConnectionRules
             else if (connection.AgreementReviewDue < agencyToday)
                 before.Add("record the agreement's review");
         }
+        before.AddRange(sendingNeeds);
         return before;
     }
 }
@@ -377,7 +382,7 @@ public sealed class GetInterfaceConnectionsHandler(
 }
 
 public sealed class GetInterfaceConnectionHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IOptions<InterfaceHostOptions> host,
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host,
     TimeProvider clock)
     : IRequestHandler<GetInterfaceConnectionQuery, InterfaceConnectionDto>
 {
@@ -405,7 +410,9 @@ public sealed class GetInterfaceConnectionHandler(
             connector is { Descriptor.NeedsAgreement: true } ? a.Missing(connector.Descriptor.DestinationKind) : [],
             InterfaceConnectionRules.ReviewIsDue(connection, today),
             connector is null ? [] : await InterfaceConnectionRules.OutstandingStepsAsync(db, connector, connection, cancellationToken),
-            InterfaceConnectionRules.BeforeLive(connection, connector, liveTraffic, today),
+            InterfaceConnectionRules.BeforeLive(connection, connector, liveTraffic, today,
+                connector is null || connection.Status == InterfaceConnectionStatus.Retired ? [] : (await InterfaceSending.ReadAsync(
+                    db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs),
             InterfaceConnectionRules.SecondPersonRequired(settings),
             connection.Version);
     }
@@ -507,7 +514,7 @@ public sealed class StartTestingInterfaceConnectionHandler(
 }
 
 public sealed class ActivateInterfaceConnectionHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IOptions<InterfaceHostOptions> host,
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host,
     TimeProvider clock)
     : IRequestHandler<ActivateInterfaceConnectionCommand, long>
 {
@@ -525,7 +532,11 @@ public sealed class ActivateInterfaceConnectionHandler(
             SecondPersonRequired: InterfaceConnectionRules.SecondPersonRequired(settings),
             tenant.GetUserId(),
             InterfaceConnectionRules.AgencyToday(settings, clock),
-            clock.GetUtcNow().UtcDateTime));
+            clock.GetUtcNow().UtcDateTime)
+        {
+            SendingNeeds = (await InterfaceSending.ReadAsync(
+                db.InterfaceSigningSecrets, protector, host.Value, connector, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs,
+        });
         await db.SaveChangesAsync(cancellationToken);
         await InterfaceSendAgain.TryNowAsync(db, connection.Id, clock.GetUtcNow().UtcDateTime, cancellationToken);
         return connection.Version;
@@ -553,6 +564,9 @@ public sealed class RetireInterfaceConnectionHandler(IApplicationDbContext db, I
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
         connection.Retire(tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        // Its secret signs nothing again, and is kept nowhere (PR 13; CJIS IA-5).
+        if (await db.InterfaceSigningSecrets.FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId, cancellationToken) is { } secret)
+            db.InterfaceSigningSecrets.Remove(secret);
         await db.SaveChangesAsync(cancellationToken);
         return connection.Version;
     }

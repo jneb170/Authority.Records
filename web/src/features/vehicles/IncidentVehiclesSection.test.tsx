@@ -210,6 +210,103 @@ describe('IncidentVehiclesSection', () => {
     expect(screen.getByRole('button', { name: 'Take off the report' })).toBeInTheDocument();
   });
 
+  it('identifies no vehicle that leads back to a protected victim, and a save keeps the plate it did not show', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          vehicleWithheld: true,
+          vehicleId: null,
+          vehicleRecordNumber: 0,
+          vinState: 'Unknown',
+          vin: null,
+          plateId: null,
+          plateNumber: null,
+          plateStateCode: null,
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [
+        {
+          involvementId: 'inv-p',
+          propertyItemId: null,
+          vehicleId: null,
+          vehicleWithheld: true,
+          itemNumber: 3,
+          roleId: 'r',
+          roleValue: 'Stolen',
+          roleLabel: 'Stolen',
+          isValueUnknown: false,
+        },
+      ],
+    };
+    const { container } = show();
+    const card = (await screen.findByRole('heading', { name: 'Vehicle 2: 2003 Honda Accord' })).closest('li');
+    if (!card) throw new Error('No entry card');
+    expect(within(card).getAllByText('Withheld')).toHaveLength(2);
+    expect(within(card).queryByText('None seen')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('Its record is withheld from you.')).toBeInTheDocument();
+    // What it looks like can still be brought up to date, as the property section offers.
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(screen.getByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: 'Plate seen' })).toHaveValue('Withheld');
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
+  it('still says the plate came withheld once a later read shows it, so the save does not take it off the report', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null } as ReportVehicle,
+      ],
+      propertyVehicles: null,
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    // What tied it to the victim is gone; the first save, which fails, reads the vehicles again.
+    answer = { vehicles: [entry as ReportVehicle], propertyVehicles: null };
+    answers.saveVehicleFacts = () => Promise.reject(new Error('Offline'));
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    await screen.findByText('1HGCM82633A004352');
+    answers.saveVehicleFacts = undefined;
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(2));
+    expect(callsOf('saveVehicleFacts')[1]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
+  it('keeps a protected victim’s vehicle in that role for a user it is withheld from, and lets them change the date', async () => {
+    const u = userEvent.setup();
+    const victims = { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null };
+    answer = {
+      vehicles: [{ ...victims, roleValue: 'VictimVehicle', roleLabel: 'Victim Vehicle' } as ReportVehicle],
+      propertyVehicles: [],
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Change role or date' }));
+    expect(screen.queryByRole('button', { name: 'Take off the report' })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    const role = within(dialog).getByRole('textbox', { name: 'Role on this report' });
+    expect(role).toHaveValue('Victim Vehicle');
+    expect(role).toHaveAttribute('readonly');
+    expect(within(dialog).getByLabelText('Date')).toBeEnabled();
+  });
+
   it('takes a vehicle off the report only once the user confirms', async () => {
     const u = userEvent.setup();
     unlinkVehicle.mockResolvedValue(undefined);

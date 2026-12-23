@@ -6,6 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
+import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import type { FieldContact } from './api';
 import { contact, contactOptions } from './testData';
 
@@ -182,6 +183,28 @@ describe('what a contact says', () => {
       />,
     );
     expect(screen.getByRole('listitem')).toHaveTextContent(/^ABC123 TX$/);
+  });
+
+  it('says that a protected victim’s vehicle is withheld, with what it looks like and no link', () => {
+    show(
+      <ContactVehicles
+        mayOpen
+        contact={contact({
+          vehicles: [
+            {
+              lineId: 'v1',
+              vehicleWithheld: true,
+              vehicleHidden: true,
+              snapshot: { modelYear: 2003, make: 'Honda', model: 'Accord' },
+            },
+          ] as never,
+        })}
+      />,
+    );
+    const line = screen.getByRole('listitem');
+    expect(line).toHaveTextContent('2003 Honda Accord');
+    expect(line).toHaveTextContent(vehicleWithheldHint);
+    expect(within(line).queryByRole('link')).toBeNull();
   });
 
   it('says a stop’s basis is the linked citation’s, and nobody else’s is', () => {

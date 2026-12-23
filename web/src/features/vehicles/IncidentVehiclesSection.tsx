@@ -25,7 +25,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { textWithheldHint } from '../../components/PseudonymNote';
+import { textWithheldHint, vehicleRoleHeldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
@@ -226,6 +226,10 @@ function EntryCard({
   // happening to a vehicle on the reader's own report, so this is a safeguard): its facts and copy need the vehicle
   // (VehicleReportRules.FindVehicleAsync), so they are not offered.
   const visible = entry.vehicleRecordNumber !== 0;
+  // A vehicle that leads back to a victim whose name the user may not see (1.27) comes without its record: its facts can
+  // still be saved, which keeps the plate the user was not shown, and its copy refreshed.
+  const withheld = entry.vehicleWithheld ?? false;
+  const roleHeld = isRoleHeld(entry);
   const date = calendarDate(entry.involvedOn);
 
   const act = async (what: 'refresh' | 'unlink') => {
@@ -251,7 +255,7 @@ function EntryCard({
     <li className={styles.entry}>
       <div className={styles.entryHead}>
         <h3 className={styles.entryTitle}>
-          {entry.vehicleRecordNumber ? (
+          {entry.vehicleId && visible ? (
             <Link to="/vehicles/$vehicleId" params={{ vehicleId: entry.vehicleId }}>
               {title}
             </Link>
@@ -268,7 +272,7 @@ function EntryCard({
       <CopyFacts entry={entry} zone={zone} clock={clock} />
       {(rules.canEditFacts || rules.canLink || rules.canRefresh || rules.canUnlink) && (
         <div className={styles.formActions}>
-          {rules.canEditFacts && visible && (
+          {rules.canEditFacts && (visible || withheld) && (
             <Button isDisabled={busy} onPress={() => setEditing('facts')}>
               <Pencil aria-hidden="true" />
               Edit the facts of vehicle {entry.vehicleNumber} as {entry.roleLabel}
@@ -280,13 +284,13 @@ function EntryCard({
               Change role or date
             </Button>
           )}
-          {rules.canRefresh && visible && (
+          {rules.canRefresh && (visible || withheld) && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('refresh')}>
               <RefreshCw aria-hidden="true" />
               Refresh the report&apos;s copy
             </Button>
           )}
-          {rules.canUnlink && (
+          {rules.canUnlink && !roleHeld && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('unlink')}>
               <Trash2 aria-hidden="true" />
               Take off the report
@@ -397,11 +401,20 @@ function CopyFacts({ entry, zone, clock }: { entry: ReportVehicle; zone: string;
   return (
     <dl className={styles.facts}>
       <Fact label="Plate seen" mono>
-        {entry.plateNumber ? plateText(entry.plateNumber, entry.plateStateCode) : 'None seen'}
+        {entry.vehicleWithheld
+          ? 'Withheld'
+          : entry.plateNumber
+            ? plateText(entry.plateNumber, entry.plateStateCode)
+            : 'None seen'}
       </Fact>
       <Fact label="VIN" mono>
-        {entry.vinState === VinStates.known && entry.vin ? entry.vin : 'Unknown'}
+        {entry.vehicleWithheld ? 'Withheld' : entry.vinState === VinStates.known && entry.vin ? entry.vin : 'Unknown'}
       </Fact>
+      {entry.vehicleWithheld && (
+        <Fact label="Why withheld" wide>
+          {vehicleWithheldHint}
+        </Fact>
+      )}
       {warnings && (
         <Fact label="VIN check" wide>
           {warnings}
@@ -482,14 +495,22 @@ function PropertyVehicles({ entries }: { entries: ReportPropertyVehicle[] | null
       <ul className={styles.entryList}>
         {entries.map((p) => (
           <li key={p.involvementId} className={styles.entryRow}>
-            <Link to="/property/$propertyId" params={{ propertyId: p.propertyItemId }}>
-              Item {p.itemNumber}
-            </Link>
+            {p.propertyItemId ? (
+              <Link to="/property/$propertyId" params={{ propertyId: p.propertyItemId }}>
+                Item {p.itemNumber}
+              </Link>
+            ) : (
+              <span>Item {p.itemNumber}</span>
+            )}
             <span className={styles.badge}>{p.roleLabel}</span>
             {p.involvedOn && <span className={styles.muted}>{calendarDate(p.involvedOn)}</span>}
-            <Link to="/vehicles/$vehicleId" params={{ vehicleId: p.vehicleId }}>
-              The vehicle
-            </Link>
+            {p.vehicleId ? (
+              <Link to="/vehicles/$vehicleId" params={{ vehicleId: p.vehicleId }}>
+                The vehicle
+              </Link>
+            ) : (
+              <span className={styles.muted}>Its record is withheld from you.</span>
+            )}
           </li>
         ))}
       </ul>
@@ -528,13 +549,16 @@ export function factsSnapshot(entry: ReportVehicle): string {
     entry.driverWithheld ?? false,
     entry.ownerWithheld ?? false,
     entry.textWithheld ?? false,
+    entry.vehicleWithheld ?? false,
   ]);
 }
 
-function toFacts(v: FactsValues): ReportVehicleFacts {
+/** @param plateWithheld The entry came without its plate, which the save keeps. */
+function toFacts(v: FactsValues, plateWithheld = false): ReportVehicleFacts {
   return {
     plateId: v.plate && v.plate !== noPlate ? v.plate : null,
     noPlateSeen: v.plate === noPlate,
+    plateWithheld,
     driverNameId: v.driver,
     ownerNameId: v.owner,
     damage: v.damage.trim() || null,
@@ -624,7 +648,9 @@ function FactsFields({
   onChange: (change: Partial<FactsValues>) => void;
   /** On a link, "the current plate" is offered as the default (the server takes it when there is exactly one). */
   linking: boolean;
-  withheld?: { driver?: string | null | undefined; owner?: string | null | undefined; text: boolean } | undefined;
+  withheld?:
+    | { driver?: string | null | undefined; owner?: string | null | undefined; text: boolean; vehicle: boolean }
+    | undefined;
   /** False on a closed report, which keeps the plate seen it was closed with: the plate is shown, not offered. */
   canChangePlate?: boolean;
 }) {
@@ -643,7 +669,15 @@ function FactsFields({
   ];
   return (
     <>
-      {canChangePlate ? (
+      {withheld?.vehicle ? (
+        <TextField
+          id={`${formId}-plate`}
+          label="Plate seen"
+          value="Withheld"
+          isReadOnly
+          description={vehicleWithheldHint}
+        />
+      ) : canChangePlate ? (
         <SelectField
           id={`${formId}-plate`}
           label="Plate seen"
@@ -859,7 +893,8 @@ function FactsDialog({
   onSaved: () => Promise<void>;
 }) {
   const [facts, setFacts] = useState<FactsValues>({
-    plate: entry.plateId ?? (entry.plateNumber ? '' : noPlate),
+    // Withheld, the plate is sent as nothing at all, and the server keeps the one recorded.
+    plate: entry.plateId ?? (entry.plateNumber || entry.vehicleWithheld ? '' : noPlate),
     driver: entry.driverNameId ?? null,
     owner: entry.ownerNameId ?? null,
     damage: entry.damage ?? '',
@@ -875,7 +910,13 @@ function FactsDialog({
   // once it is withdrawn, rather than saving the screened facts over the recorded ones, and the report's own save
   // meanwhile does not refuse it.
   const queryClient = useQueryClient();
-  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  // Whether the plate came withheld is the opened entry's too: `facts` holds none then, and a later read that shows the plate would
+  // have the save take it off the report.
+  const [opened] = useState(() => ({
+    facts: factsSnapshot(entry),
+    version: entry.incidentVersion ?? null,
+    vehicleWithheld: entry.vehicleWithheld ?? false,
+  }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
@@ -889,7 +930,7 @@ function FactsDialog({
       await saveVehicleFacts(
         incidentId,
         entry.involvementId,
-        toFacts(facts),
+        toFacts(facts, opened.vehicleWithheld),
         now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
       );
       await onSaved();
@@ -909,7 +950,7 @@ function FactsDialog({
         {problem !== undefined && <ProblemMessage error={problem} action="Could not save the facts" />}
         <FactsFields
           formId={`incident-vehicle-facts-${entry.involvementId}`}
-          vehicleId={entry.vehicleRecordNumber ? entry.vehicleId : undefined}
+          vehicleId={entry.vehicleRecordNumber ? (entry.vehicleId ?? undefined) : undefined}
           values={facts}
           onChange={(change) => setFacts((f) => ({ ...f, ...change }))}
           linking={false}
@@ -918,6 +959,7 @@ function FactsDialog({
             driver: entry.driverWithheld ? (entry.driverPseudonym ?? null) : undefined,
             owner: entry.ownerWithheld ? (entry.ownerPseudonym ?? null) : undefined,
             text: entry.textWithheld ?? false,
+            vehicle: opened.vehicleWithheld,
           }}
         />
         <DialogActions sending={sending} label="Save facts" onCancel={onCancel} />
@@ -925,6 +967,12 @@ function FactsDialog({
     </FormDialog>
   );
 }
+
+/**
+ * A victim's vehicle shown without its record: the role says whose it is, so the server keeps it there for a user who may
+ * not see the victim's name (ScreenPseudonyms.EnsureMayTakeRoleAwayAsync).
+ */
+const isRoleHeld = (entry: ReportVehicle) => (entry.vehicleWithheld ?? false) && entry.roleValue === 'VictimVehicle';
 
 /** Change the entry's role or date. A role change moves the entry to a new one, with its facts and vehicle number. */
 function RoleDialog({
@@ -978,7 +1026,11 @@ function RoleDialog({
     <FormDialog isOpen title={`Change the role or date of vehicle ${entry.vehicleNumber}`} onCancel={onCancel}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && <ProblemMessage error={problem} action="Could not change the role or date" />}
-        <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        {isRoleHeld(entry) ? (
+          <TextField label="Role on this report" value={entry.roleLabel} isReadOnly description={vehicleRoleHeldHint} />
+        ) : (
+          <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        )}
         <TextField label="Date" type="date" value={date} onChange={setDate} error={errors.date} />
         <DialogActions sending={sending} label="Save" onCancel={onCancel} />
       </form>
@@ -989,7 +1041,7 @@ function RoleDialog({
 /**
  * A stolen or recovered vehicle (D24): the property item naming the vehicle, kept to the agency (api.ts says why), put on
  * the report in a stolen or recovered role with its value. An item this report already lists for the vehicle is used again (a recovery of the vehicle
- * stolen on this report); otherwise one is made. The two steps are the property requests; if the second is refused,
+ * stolen on this report), by the server where the vehicle is withheld from the user (1.27); otherwise one is made. The two steps are the property requests; if the second is refused,
  * the item made stays in the index, and the message says so.
  */
 function PropertyVehicleDialog({

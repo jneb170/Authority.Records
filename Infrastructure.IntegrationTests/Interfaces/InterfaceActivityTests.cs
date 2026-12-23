@@ -35,7 +35,7 @@ public sealed class InterfaceActivityTests : InterfaceMessageHarness
         Assert.Equal((false, 2, 1, 1, 0, 0),
             (activity.TestMode, activity.Today, activity.Waiting, activity.Held, activity.Failed, activity.CodesToAnswer));
         Assert.Equal(Now, activity.LastMessageUtc);
-        Assert.Equal(new InterfaceConnectionActivityDto(quiet.Id, false, 90, null, 0, 0, 0, 0, 0, null), await ActivityAsync(quiet));
+        Assert.Equal(new InterfaceConnectionActivityDto(quiet.Id, false, 90, null, 0, 0, 0, 0, 0, null, null), await ActivityAsync(quiet));
     }
 
     /// <summary>Only what waits, is held or failed is counted as that; the rest is done with, and counts for today only.</summary>

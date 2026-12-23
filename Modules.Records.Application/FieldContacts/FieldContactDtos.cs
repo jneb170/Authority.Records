@@ -87,6 +87,12 @@ public sealed record FieldContactVehicleEntry
     public string? PlateStateCode { get; init; }
     public string? Description { get; init; }
 
+    /// <summary>
+    /// In a change, the line came withheld (<see cref="FieldContactVehicleDto.VehicleWithheld"/>): a save that sends neither
+    /// record nor plate keeps both, even if nothing hides them any more by then.
+    /// </summary>
+    public bool VehicleWithheld { get; init; }
+
     public override string ToString() => nameof(FieldContactVehicleEntry);
 }
 
@@ -326,6 +332,13 @@ public sealed record FieldContactVehicleDto
 
     /// <summary>The vehicle is linked to a vehicle record the reader may not see.</summary>
     public bool VehicleHidden { get; init; }
+
+    /// <summary>
+    /// The vehicle leads back to a victim shown here by a pseudonym (the owner's ruling of 23 December 2026), so its record, plate,
+    /// VIN and owner-applied number are left out. While any is, a change links no other vehicle record, and this line is sent
+    /// back without them to keep them.
+    /// </summary>
+    public bool VehicleWithheld { get; init; }
 
     /// <summary>The plate seen, and its state (postal code).</summary>
     public string? PlateNumber { get; init; }

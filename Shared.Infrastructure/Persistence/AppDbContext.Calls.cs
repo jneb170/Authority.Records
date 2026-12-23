@@ -22,4 +22,5 @@ public partial class AppDbContext
     public DbSet<InterfaceSendState> InterfaceSendStates => Set<InterfaceSendState>();
     public DbSet<InterfaceConnectionHealth> InterfaceConnectionHealth => Set<InterfaceConnectionHealth>();
     public DbSet<InterfaceSentContent> InterfaceSentContents => Set<InterfaceSentContent>();
+    public DbSet<InterfaceSigningSecret> InterfaceSigningSecrets => Set<InterfaceSigningSecret>();
 }

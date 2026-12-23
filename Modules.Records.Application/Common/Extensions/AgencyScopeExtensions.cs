@@ -884,6 +884,33 @@ internal static class AgencyScopeExtensions
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
+    /// The active agency's vehicle involvements, unlinked ones included, read only to decide a protection (roadmap 1.27): a vehicle a
+    /// report ties to a protected victim is theirs whatever the caller can read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no vehicle of theirs.</exception>
+    public static IQueryable<VehicleInvolvement> ReadToDecide(this IQueryable<VehicleInvolvement> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The active agency's property entries on its reports, unlinked ones included, read only to decide a protection (roadmap 1.27): a
+    /// vehicle listed as a protected victim's property is theirs whatever the caller can read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no vehicle of theirs.</exception>
+    public static IQueryable<PropertyInvolvement> ReadToDecide(this IQueryable<PropertyInvolvement> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The jurisdiction's vehicles (a shared index), deleted ones included, read only to decide a protection (roadmap 1.27: a protected
+    /// victim's vehicle). <paramref name="access"/> is taken for symmetry, as for names.
+    /// </summary>
+    public static IQueryable<Vehicle> ReadToDecide(this IQueryable<Vehicle> query, RecordAccess access)
+        => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+
+    /// <summary>
     /// The jurisdiction's locations (a shared index), deleted ones included, read only to decide a protection (roadmap
     /// 1.19: a protected person's recorded address). <paramref name="access"/> is taken for symmetry, as for names.
     /// </summary>

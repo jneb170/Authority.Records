@@ -19,6 +19,7 @@ import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
@@ -437,6 +438,11 @@ function WhatItIs({ item, when }: { item: EvidenceItem; when: (utc: string) => s
         {copy.caliber && <Fact label="Caliber">{copy.caliber}</Fact>}
         {copy.color && <Fact label="Color">{copy.color}</Fact>}
         {copy.size && <Fact label="Size">{copy.size}</Fact>}
+        {copy.victimVehicleWithheld && (
+          <Fact label="Serial as marked" wide>
+            Withheld. {vehicleWithheldHint}
+          </Fact>
+        )}
         {copy.vehicleDetailsWithheld && (
           <Fact label="Vehicle details" wide>
             Withheld: your role cannot read vehicle records.

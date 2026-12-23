@@ -305,6 +305,7 @@ function RecordStop({
                 vehicleId: vehicle.vehicleId || null,
                 plateNumber: plate || null,
                 plateStateCode: plate ? vehicle.state.trim().toUpperCase() || null : null,
+                vehicleWithheld: false,
                 description: vehicle.description.trim() || null,
               },
             }

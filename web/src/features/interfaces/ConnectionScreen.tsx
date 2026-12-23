@@ -4,7 +4,7 @@
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
 // connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
-// key that is about to end is told here. Its messages, and their counts by day (PR 9), open from the counts.
+// key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -47,11 +47,13 @@ import {
   callForService,
   destinationLabels,
   inTestMode,
-  keyHasEnded,
+  hasEnded,
   otherSystem,
   reviewIsComing,
   takesFiles,
 } from './labels';
+import { sendingQuery, signs } from './sending';
+import { SendingSection } from './SendingSection';
 import { setUpSteps, type StepKey } from './steps';
 import styles from './interfaces.module.css';
 
@@ -111,6 +113,10 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const mappings = useQuery({ ...mappingsQuery(connection.id), enabled: mapped });
   const takesKeys = connection.connector?.takesKeys === true;
   const keys = useQuery({ ...connectionKeysQuery(connection.id), enabled: takesKeys });
+  const sending = useQuery({
+    ...sendingQuery(connection.id),
+    enabled: signs(connection) && connection.status !== 'Retired',
+  });
   // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
   const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
@@ -134,6 +140,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const other = otherSystem(connection);
   const traffic = activity.data?.find((a) => a.connectionId === connection.id);
   const keyEndsUtc = traffic?.keyEndsUtc;
+  const secretEndsUtc = traffic?.secretEndsUtc;
   const dateOf = (utc: string) => toLocalInput(utcInstant(utc), settings.timeZoneId).slice(0, 10);
   const readAgain = () => void queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(connection.id) });
 
@@ -251,14 +258,25 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
       {keyEndsUtc && (
         <StatusMessage
           kind="warning"
-          title={`${keyHasEnded(keyEndsUtc) ? 'Its live key stopped' : 'Its live key stops'} on ${formatDate(dateOf(keyEndsUtc))}`}
+          title={`${hasEnded(keyEndsUtc) ? 'Its live key stopped' : 'Its live key stops'} on ${formatDate(dateOf(keyEndsUtc))}`}
         >
           <p>
-            {keyHasEnded(keyEndsUtc) ? 'Nothing' : 'From then on nothing'} {other} sends is let in. Make a new key and
-            give it to them.{' '}
+            {hasEnded(keyEndsUtc) ? 'Nothing' : 'From then on nothing'} {other} sends is let in. Make a new key and give
+            it to them.{' '}
             <Link to="/admin/interfaces/connections/$connectionId/keys" params={{ connectionId: connection.id }}>
               See its keys
             </Link>
+          </p>
+        </StatusMessage>
+      )}
+      {secretEndsUtc && (
+        <StatusMessage
+          kind="warning"
+          title={`Its signing secret ${hasEnded(secretEndsUtc) ? 'expired' : 'expires'} on ${formatDate(dateOf(secretEndsUtc))}`}
+        >
+          <p>
+            {hasEnded(secretEndsUtc) ? 'Nothing' : 'From then on nothing'} is sent to {other}. Ask them for a new one
+            and store it below.
           </p>
         </StatusMessage>
       )}
@@ -279,7 +297,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
 
       {!retired && (
         <SetUp
-          steps={setUpSteps(connection, mappings.data, traffic, keys.data, dateOf)}
+          steps={setUpSteps(connection, mappings.data, traffic, keys.data, sending.data, dateOf)}
           problems={[
             { error: mappings.error, action: 'Could not load the field matching' },
             { error: keys.error, action: 'Could not load its keys' },
@@ -319,6 +337,8 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
           }
         />
       )}
+
+      {!retired && signs(connection) && <SendingSection connection={connection} dateOf={dateOf} />}
 
       {retired && mapped && connection.connector?.messageTypes.some((t) => t.key === callForService) && (
         <p className={styles.note}>

@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import { anEvent, anItem, aRequestRow, locations, people, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -137,6 +138,21 @@ describe('EvidenceScreen', () => {
     expect(within(events[1] as HTMLElement).getByText(/Accepted on paper during the outage/)).toBeInTheDocument();
     expect(within(events[1] as HTMLElement).getByText('Seal intact')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says that the numbers of a protected victim’s vehicle are withheld', async () => {
+    answers.set('GET /api/v1/evidence/{id}', {
+      ...item,
+      propertyItemId: null,
+      intakeCopy: {
+        ...item.intakeCopy,
+        victimVehicleWithheld: true,
+        serialNumberState: 'Unknown',
+        serialNumberAsMarked: null,
+      },
+    });
+    show();
+    expect(await screen.findByText(`Withheld. ${vehicleWithheldHint}`)).toBeInTheDocument();
   });
 
   it('marks an event a correction re-routed as corrected, still counting, and the correction names it', async () => {
