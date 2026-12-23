@@ -166,7 +166,8 @@ public sealed record EvidenceDispositionTermsDto(
 /// </param>
 /// <param name="CallerMayRecordProsecutor">
 /// It still needs the prosecutor's sign-off, and the caller may record it: they hold <c>evidence.custody</c>, and neither asked for the item's
-/// disposition nor approved it.
+/// disposition nor approved it. Of a destruction that waits for its witness, nor did they record it or watch it: their sign-off would have its
+/// confirmation refused.
 /// </param>
 /// <param name="CallerMayDecide">
 /// The caller may approve or deny it: it has no approval that counts, and they see all of the request, hold the permission and had no part in
@@ -239,7 +240,10 @@ public sealed record EvidenceDispositionSignOffDto(
 
 /// <summary>A decision on an item.</summary>
 /// <param name="RequestNumber">The number of the request it was made on.</param>
-/// <param name="Stands">It still counts; an approval is set aside as a sign-off is (<see cref="EvidenceDispositionSignOffDto"/>).</param>
+/// <param name="Stands">
+/// It still counts; an approval is set aside as a sign-off is (<see cref="EvidenceDispositionSignOffDto"/>), and no longer counts either once
+/// whoever gave it has had another part in the item, say by moving it.
+/// </param>
 public sealed record EvidenceDispositionDecisionDto(
     Guid RequestId,
     long RequestNumber,
@@ -336,8 +340,9 @@ public sealed class GetEvidenceDispositionHandler(
                 seesWords ? verdict?.NotBefore : null, seesWords ? verdict?.ProsecutorAttests : null, seesWords && verdict is not null ? verdict.Attestations.Order().ToList() : [],
                 isOpen && access.OwnCases.ContainsKey(item.Id),
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
-                isOpen && !awaitsWitness && carriesOut && Needed(item.Id).Contains(EvidenceSignOffKind.Prosecutor)
-                    && !disposition.AskedBy(item.Id).Contains(me) && !disposition.HasApproved(item.Id, me),
+                isOpen && carriesOut && Needed(item.Id).Contains(EvidenceSignOffKind.Prosecutor)
+                    && !disposition.AskedBy(item.Id).Contains(me) && !disposition.HasApproved(item.Id, me)
+                    && !(awaitsWitness && outcomes.GetValueOrDefault(item.Id) is { } pending && (pending.CarriedOutByUserId == me || pending.WitnessUserId == me)),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
                     && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
                 isOpen && !awaitsWitness && carriesOut && !access.PartUnseen && !recipientGone
@@ -348,7 +353,9 @@ public sealed class GetEvidenceDispositionHandler(
                     seesWords ? s.ProsecutorName : null, seesWords ? s.ProsecutorOffice : null, s.SignedOn, seesWords ? s.DocumentReference : null, seesWords ? s.AttestsGround : null,
                     s.RecordedByUserId, s.RecordedByName, s.RecordedAtUtc)).ToList(),
                 disposition.Decisions.Where(d => d.EvidenceItemId == item.Id).OrderBy(d => d.DecidedAtUtc).Select(d => new EvidenceDispositionDecisionDto(
-                    disposition.Id, disposition.RecordNumber, disposition.Kind, d.TermsVersion, disposition.Stands(d), d.Approved,
+                    disposition.Id, disposition.RecordNumber, disposition.Kind, d.TermsVersion,
+                    // While the item is open, as the rules ask: not by someone who has had another part in it since.
+                    disposition.Stands(d) && !(isOpen && d.Approved && disposition.WhyNotDecider(item.Id, d.DecidedByUserId, checks.People[item.Id]) is not null), d.Approved,
                     seesWords ? d.Note : null, d.DecidedByUserId, d.DecidedByName, d.DecidedAtUtc)).ToList(),
                 denials[item.Id].ToList());
         }

@@ -127,6 +127,53 @@ public sealed partial class EvidenceHoldFlowTests
         await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Found, [held.Item], LocationId: shelf));
     }
 
+    [Fact]
+    public async Task An_approval_by_someone_who_then_moves_the_item_is_shown_as_no_longer_counting()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var request = await ApprovedAsync(held);
+        AsCustodian();
+        var before = (await ReadAsync(request)).Items.Single();
+        Assert.Equal((true, true), (before.CallerMayCarryOut, before.Decisions.Single().Stands));
+
+        As(Approver, RoleNames.EvidenceTechnician);
+        var elsewhere = await LocationAsync("MAIN-DRUG");
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, [held.Item], LocationId: elsewhere));
+
+        AsCustodian();
+        var after = (await ReadAsync(request)).Items.Single();
+        Assert.Equal((false, false), (after.CallerMayCarryOut, after.Decisions.Single().Stands));
+        AsApprover(Approver2);
+        Assert.True((await ReadAsync(request)).Items.Single().CallerMayDecide);
+    }
+
+    [Fact]
+    public async Task A_sign_off_asked_for_while_a_destruction_waits_is_recorded_by_whoever_neither_destroyed_nor_watched_it()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        await SetAsync(ConfigurationKeys.EvidenceDispositionSignOffs, "None");
+        await DueAsync(ConfigurationKeys.EvidenceDispositionSignOffsPending);
+        AsCustodian(Custodian2);
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate, [held.Item]));
+        AsApprover();
+        await ApproveAsync(asked.Id, held);
+        await DestroyAsync(asked.Id, held); // by the custodian, before the officer
+        await SetAsync(ConfigurationKeys.EvidenceDispositionSignOffs, nameof(EvidenceSignOffKind.Prosecutor));
+
+        foreach (var (who, may) in new[] { (Custodian2, false), (Approver, false), (Custodian, false), (Reader, false), (Detective, true) })
+        {
+            As(who, RoleNames.EvidenceTechnician);
+            var shown = (await ReadAsync(asked.Id)).Items.Single();
+            Assert.Equal((who, may), (who, shown.CallerMayRecordProsecutor));
+            Assert.Equal([EvidenceSignOffKind.Prosecutor], shown.SignOffsNeeded);
+        }
+        Assert.Equal(EvidenceDispositionCodes.SignOffRequired, await CodeAsync(() => ConfirmsAsync(held)));
+        As(Detective, RoleNames.EvidenceTechnician);
+        await Send(new RecordProsecutorSignOffCommand(asked.Id, 1, [held.Item], Reyes with { SignedOn = Today() }));
+        await ConfirmsAsync(held);
+        Assert.Equal(EvidenceDispositionStatus.Completed, (await ReadAsync(asked.Id)).Status);
+    }
+
     // ---- What it leaves ----
 
     [Fact]

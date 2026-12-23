@@ -127,7 +127,10 @@ describe('ItemHolds', () => {
 
   it('says from an item’s page that lifting a report’s hold lets go of every item on the report', async () => {
     const u = userEvent.setup();
-    answers.set('GET /api/v1/evidence/{id}/holds', { holds: [aHold({ onUnseenReport: true })], retention });
+    answers.set('GET /api/v1/evidence/{id}/holds', {
+      holds: [aHold({ ownerType: 'Incident', ownerId: 'i1' })],
+      retention,
+    });
     show(<ItemHolds item={anItem()} settings={settings} />);
     await u.click(await screen.findByRole('button', { name: 'Lift the hold: Legal hold' }));
     expect(screen.getByText(/It holds a whole report: every item of evidence on that report/)).toBeInTheDocument();

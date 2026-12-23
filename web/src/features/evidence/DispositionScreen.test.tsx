@@ -396,6 +396,31 @@ describe('DispositionScreen', () => {
     expect(confirm).toBeChecked();
   });
 
+  it('offers a sign-off asked for since of a destruction that waits for its witness, and no approval of what lacks one', async () => {
+    session.userId = 'cora';
+    session.permissions = [...custodian, ...approver];
+    const outcome = {
+      custodyEventId: 'e',
+      awaitsWitness: true,
+      carriedOutAtUtc: '2026-12-22T15:00:00Z',
+      carriedOutByName: 'Terry Technician',
+      carriedOutByUserId: 'tech',
+      termsVersion: 1,
+      witnessConfirmedAtUtc: null,
+      witnessName: 'Ivy Investigator',
+      witnessUserId: 'inv',
+    };
+    const { unmount } = show(
+      aRequest({ status: 'Approved', items: [aRequestItem({ outcome, callerMayRecordProsecutor: true })] }),
+    );
+    expect(await steps()).toEqual(['Record the prosecutor’s sign-off']);
+    unmount();
+    // Denied it may be, whatever stands in its way.
+    session.permissions = approver;
+    show(aRequest({ items: [aRequestItem({ signOffsNeeded: ['Prosecutor'], callerMayDecide: true })] }));
+    expect(await steps()).toEqual(['Deny', 'Cancel the request']);
+  });
+
   it('says that the people to choose a witness from could not be read', async () => {
     const u = userEvent.setup();
     answers.set('GET /api/v1/evidence/people', new Error('offline'));
@@ -405,7 +430,7 @@ describe('DispositionScreen', () => {
     expect(await screen.findByText(/Could not load the people to choose from/)).toBeInTheDocument();
   });
 
-  it('closes an open step when the request changes under it, and says that nothing was sent', async () => {
+  it('closes an open step when the request changes under it, and says to look whether it was recorded', async () => {
     const u = userEvent.setup();
     session.userId = 'chief';
     session.permissions = approver;
@@ -419,11 +444,11 @@ describe('DispositionScreen', () => {
     await u.click(screen.getByRole('button', { name: 'Approve' }));
     answers.set(`GET ${path}`, aRequest({ termsVersion: 2, items: [item] }));
     await u.click(screen.getByRole('button', { name: 'Approve it' }));
-    expect(await screen.findByText(/The request changed while you were filling in “Approve”/)).toBeInTheDocument();
+    expect(await screen.findByText(/The request changed while “Approve” was open/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
   });
 
-  it('tells who watched that it waits for them, and how a destruction whose approval was set aside goes on', async () => {
+  it('tells who watched that it waits for them, or that it can no longer be confirmed, never both', async () => {
     session.userId = 'inv';
     const outcome = {
       custodyEventId: 'e',
@@ -436,15 +461,21 @@ describe('DispositionScreen', () => {
       witnessName: 'Ivy Investigator',
       witnessUserId: 'inv',
     };
-    show(
-      aRequest({
-        status: 'Approved',
-        items: [aRequestItem({ outcome, signOffsNeeded: [], blockers: ['evidence.disposition.not-approved'] })],
-      }),
-    );
+    const waiting = { outcome, signOffsNeeded: [] };
+    const { unmount } = show(aRequest({ status: 'Approved', items: [aRequestItem(waiting)] }));
     // Nothing on it is changed or cancelled while the destruction waits.
     expect(await steps()).toEqual([]);
     expect(screen.getByText(/You are named as the witness of a destruction here/)).toBeInTheDocument();
+    expect(screen.queryByText('A destruction can no longer be confirmed')).not.toBeInTheDocument();
+    unmount();
+    show(
+      aRequest({
+        status: 'Approved',
+        items: [aRequestItem({ ...waiting, blockers: ['evidence.disposition.not-approved'] })],
+      }),
+    );
+    expect(await steps()).toEqual([]);
+    expect(screen.queryByText(/You are named as the witness of a destruction here/)).not.toBeInTheDocument();
     expect(screen.getByText('A destruction can no longer be confirmed')).toBeInTheDocument();
     expect(screen.getByText(/it counts once Ivy Investigator confirms it as witness/)).toBeInTheDocument();
   });

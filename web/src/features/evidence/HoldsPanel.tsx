@@ -629,7 +629,7 @@ function LiftForm({ hold, onDone, onCancel }: { hold: Hold; onDone: () => Promis
       formId={formId}
       title={`Lift the hold: ${holdReasonLabels[hold.reason]}`}
       intro={`${
-        hold.ownerType || hold.onUnseenReport
+        hold.ownerType
           ? 'It holds a whole report: every item of evidence on that report is let go of, not one alone. '
           : ''
       }The hold and its end stay on file. Whoever lifts it does not decide what becomes of the evidence.`}

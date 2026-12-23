@@ -38,16 +38,22 @@ export function offeredSteps(d: Disposition, user: CurrentUser): OfferedStep[] {
   const offer = (step: Step, items: DispositionItem[]) => {
     if (items.length > 0) steps.push({ step, items });
   };
+  // Sign-offs are given on a destruction that waits for its witness too: where the rules came to ask for one since, or its approval was
+  // set aside, nothing goes on without them.
   offer(
     'signOffAsCaseOfficer',
-    open.filter((i) => i.callerMaySignAsCaseOfficer),
+    d.items.filter((i) => i.callerMaySignAsCaseOfficer),
   );
   offer(
     'recordProsecutor',
-    open.filter((i) => i.callerMayRecordProsecutor),
+    d.items.filter((i) => i.callerMayRecordProsecutor),
   );
   const mayDecide = open.filter((i) => i.callerMayDecide);
-  offer('approve', mayDecide);
+  // An item may be denied whatever stands in its way, and approved only once nothing does.
+  offer(
+    'approve',
+    mayDecide.filter((i) => i.signOffsNeeded.length === 0 && i.blockers.length === 0),
+  );
   offer('deny', mayDecide);
   offer(
     'carryOut',
@@ -73,14 +79,8 @@ export function whyNoDecision(d: Disposition, user: CurrentUser): string | undef
     : 'You had a part in these items (putting them on the request, their custody, a sign-off, or the end of a hold on them), so someone else approves or denies this.';
 }
 
-/** Whether an item needs the prosecutor's sign-off that this custodian may not record, having asked for its disposal or approved it. */
+/** Whether an item needs the prosecutor's sign-off that this custodian may not record, for the part they had in its disposal. */
 export const leavesProsecutorToOthers = (d: Disposition, user: CurrentUser) =>
   isOpen(d) &&
   hasPermission(user, Permissions.evidenceCustody) &&
-  d.items.some(
-    (i) =>
-      i.state === 'Open' &&
-      !i.outcome?.awaitsWitness &&
-      i.signOffsNeeded.includes('Prosecutor') &&
-      !i.callerMayRecordProsecutor,
-  );
+  d.items.some((i) => i.state === 'Open' && i.signOffsNeeded.includes('Prosecutor') && !i.callerMayRecordProsecutor);

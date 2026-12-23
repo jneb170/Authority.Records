@@ -148,8 +148,8 @@ export function DispositionSteps({
         <>
           {overtaken && (
             <StatusMessage kind="warning" dismissible onDismiss={() => setOpen(undefined)}>
-              The request changed while you were filling in “{stepLabel(open.step, request.kind)}”. Nothing was sent.
-              Read it again first.
+              The request changed while “{stepLabel(open.step, request.kind)}” was open, so it closed. Look below
+              whether it was recorded before you do it again.
             </StatusMessage>
           )}
           <div ref={toolbar} className={styles.actions}>

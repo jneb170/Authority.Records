@@ -82,7 +82,13 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
   const setAside = request.items.some(
     (i) => i.outcome?.awaitsWitness && i.blockers.includes('evidence.disposition.not-approved'),
   );
-  const mine = request.items.some((i) => i.outcome?.awaitsWitness && i.outcome.witnessUserId === user.userId);
+  // One whose approval was set aside cannot be confirmed: that is said instead.
+  const mine = request.items.some(
+    (i) =>
+      i.outcome?.awaitsWitness &&
+      i.outcome.witnessUserId === user.userId &&
+      !i.blockers.includes('evidence.disposition.not-approved'),
+  );
 
   useEffect(() => {
     document.title = `Disposition request ${request.recordNumber} — Authority Records`;
@@ -154,8 +160,8 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
               {noDecision && <p>{noDecision}</p>}
               {leavesProsecutorToOthers(request, user) && (
                 <p>
-                  You asked for this, put an item on it or approved it, so another custodian records the prosecutor’s
-                  sign-off.
+                  You asked for this, put an item on it, approved it, or recorded or watched a destruction, so another
+                  custodian records the prosecutor’s sign-off.
                 </p>
               )}
             </section>

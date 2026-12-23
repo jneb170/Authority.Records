@@ -153,8 +153,9 @@ function RequestForm({ settings, tag }: { settings: AgencySettings; tag: string 
           selectedKey={kind || null}
           onSelectionChange={(next) => {
             values.set('kind')(next);
-            // Each kind has its own ways to tell the owner.
+            // Each kind has its own ways to tell the owner, and that an order directs one thing does not say that it directs another.
             values.set('ownerNotice')('');
+            values.set('directs')('');
           }}
           placeholder="Choose one"
           error={form.errors.kind}

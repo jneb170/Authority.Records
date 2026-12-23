@@ -577,7 +577,6 @@ public sealed partial class EvidenceHoldFlowTests
         var (knife, coat) = (await OldItemAsync(drop), await OldItemAsync(drop));
         var asked = await AskAsync(knife);
         AsCommander();
-        AsCommander();
         await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate, AddTags: [coat.Tag]));
         await BothSignAsync(asked.Id, knife, coat);
 

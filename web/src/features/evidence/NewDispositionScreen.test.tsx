@@ -172,7 +172,7 @@ describe('NewDispositionScreen', () => {
     });
   });
 
-  it('asks again whether the order directs this when another order is chosen', async () => {
+  it('asks again whether the order directs this when another order, or another kind, is chosen', async () => {
     const u = userEvent.setup();
     session.permissions = [...session.permissions, 'court-order.read'];
     const anOrder = (id: string, number: string) => ({ id, number, kindLabel: 'Release', statusLabel: 'Active' });
@@ -184,6 +184,10 @@ describe('NewDispositionScreen', () => {
     await u.click(screen.getByRole('radio', { name: 'Yes' }));
     expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked();
     await choose(u, /Order of the register/, '296-2, Release (active)');
+    expect(screen.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+    // Nor does an order that directs one thing direct another.
+    await u.click(screen.getByRole('radio', { name: 'Yes' }));
+    await choose(u, /What should become of it/, 'Return to its owner');
     expect(screen.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
   });
 
