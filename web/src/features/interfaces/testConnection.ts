@@ -1,6 +1,7 @@
 // The interface screens' test data: three connectors of this release, a connection and a key, as the API answers them.
 import type { Connection, ConnectionActivity, Connector, MappingVersion } from './api';
 import type { ConnectionKey } from './connectionKeys';
+import type { Sending } from './sending';
 
 export const loopback: Connector = {
   key: 'loopback-practice',
@@ -17,6 +18,7 @@ export const loopback: Connector = {
   canGoLive: true,
   mapped: false,
   takesKeys: true,
+  signsRequests: false,
   state: null,
   messageTypes: [{ key: 'loopback-note', version: 1, name: 'Practice note', description: 'A note', direction: 'Both' }],
 };
@@ -47,6 +49,53 @@ export const cadHttps: Connector = {
   transport: 'HttpsIn',
   takesKeys: true,
 };
+
+/** The simulated jail: we call it, signed, inside this server. */
+export const countyJail: Connector = {
+  ...loopback,
+  key: 'county-jail',
+  name: 'County Jail (simulated)',
+  description: 'An invented jail that runs inside this server.',
+  direction: 'Outbound',
+  systemKind: 'Jail',
+  carries: 'An arrest for booking',
+  destinationKind: 'Jail',
+  destinationKindLabel: 'Jail',
+  takesKeys: false,
+  signsRequests: true,
+  messageTypes: [
+    {
+      key: 'arrest-for-booking',
+      version: 1,
+      name: 'Arrest for booking',
+      description: 'An arrest',
+      direction: 'Outbound',
+    },
+  ],
+};
+
+/** A real jail's system, on a server that allows real traffic. */
+export const jailHttps: Connector = {
+  ...countyJail,
+  key: 'jail-https',
+  name: 'Jail system over HTTPS',
+  transport: 'HttpsOut',
+  needsAgreement: true,
+  reachesRealSystem: true,
+};
+
+export const aSending = (change: Partial<Sending> = {}): Sending => ({
+  callsOut: false,
+  signs: true,
+  address: null,
+  hasSecret: true,
+  secretStoredUtc: '2026-12-01T15:00:00',
+  secretStoredBy: 'Ada Admin',
+  secretEndsUtc: '2120-12-01T15:00:00',
+  needs: [],
+  checkRefusal: null,
+  ...change,
+});
 
 export const noAgreement: Connection['agreement'] = {
   otherParty: null,
@@ -110,6 +159,7 @@ export const traffic = (change: Partial<ConnectionActivity> = {}): ConnectionAct
   failed: 0,
   codesToAnswer: 0,
   keyEndsUtc: null,
+  secretEndsUtc: null,
   ...change,
 });
 

@@ -33,7 +33,7 @@ public abstract class InterfaceKeyHarness : InterfaceMessageHarness
     protected static readonly InterfaceConnectorDescriptor SendsOnly = LoopbackConnector.Declared with
     {
         Key = "test-sends-only", Name = "Test jail", Direction = InterfaceDirection.Outbound, Transport = InterfaceTransport.HttpsOut,
-        DestinationKind = InterfaceDestinationKind.Jail, ReachesRealSystem = true, NeedsAgreement = true,
+        DestinationKind = InterfaceDestinationKind.Jail, ReachesRealSystem = true, NeedsAgreement = true, SignsRequests = true,
         MessageTypes = [.. LoopbackConnector.Declared.MessageTypes.Where(t => t.Direction == InterfaceDirection.Outbound)],
     };
 

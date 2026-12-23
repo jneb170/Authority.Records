@@ -61,7 +61,8 @@ public abstract class InterfaceConnectorContract
 
     protected IInterfaceSender Sender => _sender ??= CreateSender(Logs.Factory);
 
-    protected static InterfaceSendContext Context(Guid connectionId) => new(connectionId, Guid.NewGuid(), TimeSpan.FromSeconds(30));
+    /// <summary>What the engine tells the connector; one that signs is given its secret, one that calls out its address.</summary>
+    protected virtual InterfaceSendContext Context(Guid connectionId) => new(connectionId, Guid.NewGuid(), TimeSpan.FromSeconds(30));
 
     protected InterfaceDelivery Delivery(long sequence = 1, Guid? messageId = null) => new(
         messageId ?? Guid.NewGuid(),

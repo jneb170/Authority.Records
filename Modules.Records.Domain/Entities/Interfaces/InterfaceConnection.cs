@@ -98,7 +98,11 @@ public sealed record InterfaceActivation(
     bool SecondPersonRequired,
     Guid ByUserId,
     DateOnly AgencyToday,
-    DateTime AtUtc);
+    DateTime AtUtc)
+{
+    /// <summary>What sending on it still needs (PR 13): an address the platform operator approved and a signing secret, where its connector asks for them. In plain words.</summary>
+    public IReadOnlyList<string> SendingNeeds { get; init; } = [];
+}
 
 /// <summary>
 /// One agency's set-up of one connector (roadmap 1G.0, D1 and D2; <c>Documents/specs/1G.0-interface-engine.md</c>). It is
@@ -271,6 +275,8 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
                 throw new DomainException("interface.agreement-review-due",
                     "The agreement this connection runs under was due for review. Record the review before it goes live.");
         }
+        if (activation.SendingNeeds.Count > 0)
+            throw new DomainException("interface.sending.not-ready", $"Nothing can be sent on this connection yet: {Join(activation.SendingNeeds)}.");
         if (activation.SecondPersonRequired && LastEditedByUserId == activation.ByUserId)
             throw new DomainException("interface.second-person",
                 "Your agency requires a second person to put a change live, and you made the last change to this connection.");
@@ -427,6 +433,7 @@ public static class InterfaceConnectionChangeKinds
     public const string StatusChanged = "StatusChanged";
     public const string KeyMade = "KeyMade";
     public const string KeyStopped = "KeyStopped";
+    public const string SecretStored = "SecretStored";
     public const int MaxLength = 32;
 }
 
