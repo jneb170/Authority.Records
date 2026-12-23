@@ -2,7 +2,8 @@
 // release and the consulate, with the clocks that run from the arrest. Most of it is known hours after the report and from
 // the jail, so the section saves by itself, without the arrest's lock, also on a closed or approved arrest and while the
 // arrest is being edited (Documents/specs/arrest-to-court.md, D12), as the numbers beside it do (ArrestTracking.tsx).
-// Which questions an answer has, the limits and their law come with the read, so no state's rule is here.
+// Which questions an answer has, the limits and their law come with the read, so no state's rule is here. What only a
+// juvenile's record has (post-MVP item 6) is in JuvenileCustody.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Clock, Pencil } from 'lucide-react';
@@ -29,7 +30,7 @@ import {
   type ArrestCustodyRecord,
 } from './api';
 import { arrestedAtChoices } from './arrestForm';
-import { anyRuns, clockLines, type ArrestClock, type ClockLine } from './custodyClocks';
+import { anyRuns, clockLines, type ArrestClock, type ClockContext, type ClockLine } from './custodyClocks';
 import {
   asksWhich,
   askedOf,
@@ -39,9 +40,12 @@ import {
   custodyLabels,
   custodyLimits,
   happenedTwice,
+  juvenileAnswersHelp,
   noJails,
+  recordedTime,
   refusedFields,
   saysMore,
+  standingKeys,
   timeKeys,
   toRequest,
   typedFrom,
@@ -53,6 +57,7 @@ import {
   type UnsavedCustody,
   type WhichTime,
 } from './custodyForm';
+import { JuvenileFacts, JuvenileField, JuvenileFields, StandingFacts, officeFrom, readParts } from './JuvenileCustody';
 import { PicklistSelect, unlistedLabel } from './PicklistField';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
@@ -99,7 +104,14 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved, onSaved 
           The custody record is saved.
         </StatusMessage>
       )}
-      {data && <Clocks clocks={data.clocks} readAt={dataUpdatedAt} timeDisplayFormat={settings.timeDisplayFormat} />}
+      {data && (
+        <Clocks
+          clocks={[...data.clocks, ...(data.juvenile?.clocks ?? [])]}
+          context={{ officeFrom: officeFrom(data) }}
+          readAt={dataUpdatedAt}
+          timeDisplayFormat={settings.timeDisplayFormat}
+        />
+      )}
       {data && !open && (
         <>
           {data.warning && <StatusMessage kind="warning">{data.warning}</StatusMessage>}
@@ -143,6 +155,8 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved, onSaved 
   );
 }
 
+const magistrateKeys = ['magistrateAt', 'magistrateName', 'probableCauseAt'] as const;
+
 const noFinding =
   'A magistrate saw the person, but no finding of probable cause is recorded, so the limit to release them still runs.';
 
@@ -171,10 +185,12 @@ function ConsularNotice({
 /** The clocks, counted on by the minute with the browser's own clock (custodyClocks.ts says why the server is not asked). */
 function Clocks({
   clocks,
+  context,
   readAt,
   timeDisplayFormat,
 }: {
   clocks: ArrestClock[];
+  context: ClockContext;
   /** When the clocks were read, by the browser's clock. */
   readAt: number;
   timeDisplayFormat: string;
@@ -188,7 +204,7 @@ function Clocks({
     const timer = window.setInterval(() => setNow(Date.now()), 20_000);
     return () => window.clearInterval(timer);
   }, [runs]);
-  const lines = clockLines(clocks, now, timeDisplayFormat);
+  const lines = clockLines(clocks, now, timeDisplayFormat, context);
   if (lines.length === 0) return null;
   return (
     <ul className={styles.clocks} aria-label="Time limits">
@@ -216,19 +232,29 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
   const typed = typedFrom(record);
   const asked = askedOf(record, typed);
   const labels = custodyLabels(typed.answer);
-  const ids = [record.facilityId, record.releaseMethodId, record.countryId]
+  const ids = [
+    record.facilityId,
+    record.releaseMethodId,
+    record.countryId,
+    record.juvenile?.facilityId,
+    record.juvenile?.processingOfficeId,
+  ]
     .filter((x): x is string => Boolean(x))
     .sort();
   const picked = useQuery(picklistLabelsQuery(ids));
   const item = (id: string | null) =>
     id ? (picked.data ? (picked.data[id] ?? unlistedLabel) : picked.isError ? 'Not available' : '…') : null;
-  const time = (key: TimeKey) => {
-    const at = record[key];
-    return at && formatWallClock(at.at, at.zone, timeDisplayFormat);
-  };
+  const clockTime = (at: { at: string; zone: string } | null) =>
+    at && formatWallClock(at.at, at.zone, timeDisplayFormat);
+  const time = (key: TimeKey) => clockTime(recordedTime(record, key));
+  const read = readParts(record, item, clockTime);
   const facts: [FieldKey, string | null, always?: boolean][] = [
     ['facilityId', item(record.facilityId), true],
     ['placeName', record.placeName, true],
+    ['juvenileFacilityId', read('juvenileFacilityId'), true],
+    ['releasedToName', read('releasedToName'), true],
+    ['releasedToRelation', read('releasedToRelation'), true],
+    ['returnPromised', read('returnPromised'), true],
     ['bookedAt', time('bookedAt'), true],
     ['medicalReleaseAt', time('medicalReleaseAt'), typed.answer === 'Hospital'],
     ['magistrateAt', time('magistrateAt'), true],
@@ -243,15 +269,19 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
     ['consulateToldAt', time('consulateToldAt'), true],
   ];
   return (
-    <dl className={styles.facts}>
-      <dt>{labels.answer}</dt>
-      <dd>{record.answers.find((a) => a.code === record.answer)?.label ?? 'Not recorded'}</dd>
-      {facts
-        .filter(([key, value, always]) => asked.has(key) && (value || always))
-        .map(([key, value]) => (
-          <Fact key={key} label={labels[key].replace(/\?$/, '')} value={value ?? 'Not recorded'} />
-        ))}
-    </dl>
+    <>
+      <dl className={styles.facts}>
+        <dt>{labels.answer}</dt>
+        <dd>{record.answers.find((a) => a.code === record.answer)?.label ?? 'Not recorded'}</dd>
+        {facts
+          .filter(([key, value, always]) => asked.has(key) && (value || always))
+          .map(([key, value]) => (
+            <Fact key={key} label={labels[key].replace(/\?$/, '')} value={value ?? 'Not recorded'} />
+          ))}
+      </dl>
+      {record.answer && <JuvenileFacts record={record} read={read} />}
+      <StandingFacts record={record} read={read} />
+    </>
   );
 }
 
@@ -263,25 +293,41 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
 );
 
 /** Help for the times whose meaning decides a clock, or is easily mistaken. */
-const timeHelp = (key: TimeKey, answer: string): string | undefined =>
-  ({
-    bookedAt: undefined,
-    medicalReleaseAt:
-      answer === 'Hospital'
-        ? 'When the hospital let the person go. If they then went to jail, change where they went to the jail and keep this time.'
-        : 'Only for a person taken to a hospital before a magistrate saw them: when the hospital let them go.',
-    magistrateAt:
-      'When the person was taken before a magistrate. Seeing one does not by itself say that probable cause was found.',
-    probableCauseAt:
-      'When a magistrate found probable cause: on the papers, or when the person was seen. For a person wanted on a warrant it is when the warrant was given, which is before the arrest. No other time here can be.',
-    releasedAt:
-      answer === 'OtherAgency'
-        ? 'When the other agency took the person.'
-        : 'When the person left custody. A move to another jail is not a release: change the jail instead.',
-    consularRightsAt: 'When the person was told that their consulate can be told of the arrest.',
-    consulateToldAt:
-      'When the consulate was told: because the person asked, or because their country is one that always is.',
-  })[key];
+const timeHelp = (key: TimeKey, answer: string, juvenile: boolean): string | undefined =>
+  (
+    ({
+      bookedAt: undefined,
+      medicalReleaseAt:
+        answer === 'Hospital'
+          ? `When the hospital let the person go. If they then went to ${juvenile ? 'juvenile detention' : 'jail'}, change where they went and keep this time.`
+          : juvenile
+            ? 'Only for a juvenile taken to a hospital first: when the hospital let them go.'
+            : 'Only for a person taken to a hospital before a magistrate saw them: when the hospital let them go.',
+      magistrateAt:
+        'When the person was taken before a magistrate. Seeing one does not by itself say that probable cause was found.',
+      probableCauseAt:
+        'When a magistrate found probable cause: on the papers, or when the person was seen. For a person wanted on a warrant it is when the warrant was given, which is before the arrest. No other time here can be.',
+      releasedAt:
+        releasedHelp[answer] ??
+        'When the person left custody. A move to another jail is not a release: change the jail instead.',
+      consularRightsAt: 'When the person was told that their consulate can be told of the arrest.',
+      consulateToldAt:
+        'When the consulate was told: because the person asked, or because their country is one that always is.',
+      processingInAt: 'The hours the juvenile may be kept at the office count from here.',
+      processingOutAt: 'Left empty, the time they were released or handed over is taken.',
+      parentToldAt:
+        'When a parent, a guardian or the adult the juvenile lives with was told. Releasing the juvenile to one of them tells them too.',
+      courtOfficeToldAt: 'When the office or official that the juvenile court names was told.',
+      statementWarnedAt: 'Only when the juvenile gave a statement: when a magistrate gave them the warnings before it.',
+      caseHandledAt: 'When the case was referred, filed or handled as said beside it.',
+    }) satisfies Record<TimeKey, string | undefined>
+  )[key];
+const releasedHelp: Partial<Record<string, string>> = {
+  OtherAgency: 'When the other agency took the person.',
+  JuvenileFacility: 'When the facility took the juvenile.',
+  ReleasedToAdult: 'When the juvenile left with the adult named here.',
+  School: 'When the juvenile was left at the school.',
+};
 
 function CustodyForm({
   arrestId,
@@ -304,12 +350,16 @@ function CustodyForm({
   const [base, setBase] = useState(newest);
   const [typed, setTyped] = useState<TypedCustody>(() => ({
     ...typedFrom(newest),
-    ...(startWith && {
-      answer: startWith.answer,
-      facilityId: startWith.facilityId,
-      placeName: startWith.placeName,
-      placeOf: startWith.answer,
-    }),
+    // An answer the arrest does not have (a jail, for one who proved to be a juvenile) is not offered again: its refusal says why.
+    ...(startWith &&
+      newest.answers.some((a) => a.code === startWith.answer) && {
+        answer: startWith.answer,
+        facilityId: startWith.facilityId,
+        processingOfficeId: startWith.processingOfficeId,
+        juvenileFacilityId: startWith.juvenileFacilityId,
+        placeName: startWith.placeName,
+        placeOf: startWith.answer,
+      }),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [other, setOther] = useState<string[]>([]);
@@ -324,6 +374,7 @@ function CustodyForm({
   const labels = custodyLabels(typed.answer);
   const asked = askedOf(base, typed);
   const cleared = clearedBy(base, typed);
+  const juvenile = base.juvenile?.applies ?? false;
   const changed = saysMore(base, typed, zone);
   const done = useRef(false);
   const blocker = useUnsavedGuard(changed, {
@@ -433,7 +484,7 @@ function CustodyForm({
         <DateTimeField
           id={fieldId(formId, key)}
           label={labels[key]}
-          help={timeHelp(key, typed.answer)}
+          help={timeHelp(key, typed.answer, juvenile)}
           value={typed.times[key]}
           onChange={(value) => setTime(key, value)}
           timeZone={zone}
@@ -456,6 +507,16 @@ function CustodyForm({
       </div>
     );
 
+  const own = {
+    formId,
+    record: base,
+    typed,
+    asked,
+    errors,
+    isReadOnly: conflict,
+    onChange: (key: Parameters<typeof set>[0], value: string) => set(key)(value),
+    timeField,
+  };
   const showsConsulate =
     typed.foreignNational === 'yes' &&
     asked.has('foreignNational') &&
@@ -497,6 +558,7 @@ function CustodyForm({
           label={labels.answer}
           isRequired
           options={[{ id: '', label: 'Not recorded' }, ...base.answers.map((a) => ({ id: a.code, label: a.label }))]}
+          help={juvenile ? juvenileAnswersHelp : undefined}
           selectedKey={typed.answer}
           onSelectionChange={setAnswer}
           error={errors.answer}
@@ -505,7 +567,7 @@ function CustodyForm({
         {cleared.length > 0 && !conflict && (
           <StatusMessage kind="warning">
             {typed.answer
-              ? `Saving clears what this answer does not ask for: ${cleared.join(', ')}.`
+              ? `${typed.clearJuvenile ? 'Saving clears' : 'Saving clears what this answer does not ask for'}: ${cleared.join(', ')}.`
               : `Saving clears the whole custody record: ${[labels.answer, ...cleared].join(', ')}.`}
           </StatusMessage>
         )}
@@ -538,66 +600,93 @@ function CustodyForm({
                   error={errors.placeName}
                 />
               )}
+              <JuvenileField {...own} name="juvenileFacilityId" />
+              <JuvenileField {...own} name="releasedToName" />
+              <JuvenileField {...own} name="releasedToRelation" />
+              <JuvenileField {...own} name="returnPromised" />
               {timeField('bookedAt')}
               {timeField('medicalReleaseAt')}
             </div>
-            {asked.has('magistrateAt') && (
+            {magistrateKeys.some((key) => asked.has(key)) && (
               <div className={styles.custodyFields} role="group" aria-label="Magistrate">
                 {timeField('magistrateAt')}
                 {timeField('probableCauseAt')}
-                <TextField
-                  id={fieldId(formId, 'magistrateName')}
-                  label={labels.magistrateName}
-                  placeholder="Name"
-                  maxLength={custodyLimits.magistrateName}
-                  autoCapitalize="words"
-                  spellCheck={false}
-                  value={typed.magistrateName}
-                  onChange={set('magistrateName')}
-                  isReadOnly={conflict}
-                  error={errors.magistrateName}
-                />
-                {typed.times.magistrateAt && !typed.times.probableCauseAt && !conflict && (
-                  <div className={styles.wide}>
-                    {releaseStillRuns(base, true, false) && !typed.times.releasedAt && (
-                      <p className={styles.custodyNote}>
-                        While no finding of probable cause is recorded, the limit to release the person still runs.
-                      </p>
-                    )}
-                    <Button
-                      variant="quiet"
-                      onPress={() => {
-                        setTyped((t) => {
-                          const next = withTime(base, t, 'probableCauseAt', t.times.magistrateAt);
-                          const which = t.choices.magistrateAt;
-                          return which ? { ...next, choices: { ...next.choices, probableCauseAt: which } } : next;
-                        });
-                        drop('probableCauseAt', choiceKey('probableCauseAt'));
-                        // The button goes with the question it answers.
-                        document.getElementById(fieldId(formId, 'probableCauseAt'))?.focus();
-                      }}
-                    >
-                      Probable cause was found then too
-                    </Button>
-                  </div>
+                {asked.has('magistrateName') && (
+                  <TextField
+                    id={fieldId(formId, 'magistrateName')}
+                    label={labels.magistrateName}
+                    placeholder="Name"
+                    maxLength={custodyLimits.name}
+                    autoCapitalize="words"
+                    spellCheck={false}
+                    value={typed.magistrateName}
+                    onChange={set('magistrateName')}
+                    isReadOnly={conflict}
+                    error={errors.magistrateName}
+                  />
+                )}
+                {asked.has('probableCauseAt') &&
+                  typed.times.magistrateAt &&
+                  !typed.times.probableCauseAt &&
+                  !conflict && (
+                    <div className={styles.wide}>
+                      {releaseStillRuns(base, true, false) && !typed.times.releasedAt && (
+                        <p className={styles.custodyNote}>
+                          While no finding of probable cause is recorded, the limit to release the person still runs.
+                        </p>
+                      )}
+                      <Button
+                        variant="quiet"
+                        onPress={() => {
+                          setTyped((t) => {
+                            const next = withTime(base, t, 'probableCauseAt', t.times.magistrateAt);
+                            const which = t.choices.magistrateAt;
+                            return which ? { ...next, choices: { ...next.choices, probableCauseAt: which } } : next;
+                          });
+                          drop('probableCauseAt', choiceKey('probableCauseAt'));
+                          // The button goes with the question it answers.
+                          document.getElementById(fieldId(formId, 'probableCauseAt'))?.focus();
+                        }}
+                      >
+                        Probable cause was found then too
+                      </Button>
+                    </div>
+                  )}
+              </div>
+            )}
+            {(asked.has('releasedAt') || asked.has('releaseMethodId')) && (
+              <div className={styles.custodyFields} role="group" aria-label="Release">
+                {timeField('releasedAt')}
+                {asked.has('releaseMethodId') && (
+                  <PicklistSelect
+                    id={fieldId(formId, 'releaseMethodId')}
+                    label={labels.releaseMethodId}
+                    picklist={ArrestPicklists.custodyReleaseMethod}
+                    value={typed.releaseMethodId}
+                    onChange={set('releaseMethodId')}
+                    isReadOnly={conflict}
+                    loadedId={base.releaseMethodId ?? ''}
+                    error={errors.releaseMethodId}
+                  />
                 )}
               </div>
             )}
-            <div className={styles.custodyFields} role="group" aria-label="Release">
-              {timeField('releasedAt')}
-              {asked.has('releaseMethodId') && (
-                <PicklistSelect
-                  id={fieldId(formId, 'releaseMethodId')}
-                  label={labels.releaseMethodId}
-                  picklist={ArrestPicklists.custodyReleaseMethod}
-                  value={typed.releaseMethodId}
-                  onChange={set('releaseMethodId')}
-                  isReadOnly={conflict}
-                  loadedId={base.releaseMethodId ?? ''}
-                  error={errors.releaseMethodId}
+            <JuvenileFields {...own} />
+            {standingKeys(base).length > 0 &&
+              (base.juvenile?.victimWithheldIn.length ? (
+                <p className={styles.custodyNote}>
+                  What is recorded as a juvenile&rsquo;s names a victim who has a pseudonym, so only a user who may see
+                  the victim&rsquo;s name can clear it.
+                </p>
+              ) : (
+                <CheckboxField
+                  id={fieldId(formId, 'clearJuvenile')}
+                  label="Clear what is recorded as a juvenile’s"
+                  isSelected={typed.clearJuvenile}
+                  onChange={set('clearJuvenile')}
+                  isDisabled={conflict}
                 />
-              )}
-            </div>
+              ))}
             <CheckboxField
               id={fieldId(formId, 'affidavitWritten')}
               label={labels.affidavitWritten}

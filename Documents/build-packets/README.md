@@ -493,8 +493,8 @@ so PR 7 is no longer a PR. Ten build PRs: the 8 packet is 8b's.
 ### Arrest to court (post-MVP item 5)
 
 Spec `Documents/specs/arrest-to-court.md`. Not a core item. All four PRs are built (charge lines and tracking numbers; the
-custody record and the arrest types), so no packet is left. Item 6 builds on it: `Documents/specs/juvenile-custody.md` (PR 1, the server,
-is built; PR 2, the screens, needs no packet: its spec's "What PR 2 gets" says what is there).
+custody record and the arrest types), so no packet is left. Item 6 builds on it: `Documents/specs/juvenile-custody.md` (both
+PRs are built, the server and the screens).
 
 ### 1.23 Field-usable layout on tablets and phones
 

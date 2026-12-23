@@ -203,14 +203,14 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 The year of history (demo sprint S-c): 130 incidents 30 to 410 days back, with their NIBRS offenses, 23 arrests of 16 more names and finished
 cases (all approved, closed or suspended, none in a queue), written in the background by `DemoSeeder.SeedHistoryAsync` after
 the app answers: about four minutes on a four-core session, `Demo history seeded in N s` at Information level. Its record numbers
-come after the seeded weeks' (incidents from `10014`, arrests from `10004`, names from `10014`), so the weeks' numbers below hold; a
+come after the seeded weeks' (incidents from `10014`, arrests from `10005`, names from `10015`), so the weeks' numbers below hold; a
 record you create in the first minutes takes a number before or between the history's. It is on locally (`DEMO_HISTORY=0` skips it),
 off when `CI` is set, off in tests (`Demo:History:Enabled`), and only on a database seeded by that start (`--fresh`, the nightly reset).
 Its first NIBRS month stays the seeded weeks', so no month of it is owed to the state.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
-arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
+arrests `10000-10003` and the juvenile's, `10004` (Tyler Whitlock, at the processing office; the newest person too, `10014`), citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/arrests/{n}` (and `/incidents/{i}/arrests/{n}`) redirect to the React arrest (`/app/arrests/by-number/{n}`, B11; `?autoModify=true` opens it in Modify); `/arrests/{n}/relationships`, `/names/{n}/relationships` and
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident

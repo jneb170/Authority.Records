@@ -1,12 +1,13 @@
 // The custody record as it is typed (arrest to court PR 4): which questions each answer has, what a change of the answer
 // takes away, and the save, which always sends the whole record (Documents/specs/arrest-to-court.md, D11). What an answer
 // asks comes with the read; the rules (a time in the future, before the arrest) are the server's, refused by field.
+// A juvenile's own parts (post-MVP item 6, Documents/specs/juvenile-custody.md) come in `juvenile` and go back whole.
 import type { AgencySettings } from '../../api/agency';
 import type { ApiProblem } from '../../api/problems';
 import type { components } from '../../api/schema.gen';
 import { yesNoText, yesNoValue } from '../../components/ChoiceField';
 import { resolveLocal, toLocalInput, utcInstant } from '../../time/zonedTime';
-import type { ArrestCustodyRecord, SaveArrestCustody } from './api';
+import type { ArrestCustodyRecord, JuvenileCustody, SaveArrestCustody } from './api';
 import { AmbiguousChoice } from './arrestForm';
 import { toWallInput } from './wallClock';
 
@@ -22,10 +23,26 @@ export const custodyAnswers = [
   { code: 'OtherAgency', label: 'Turned over to another agency', asks: 'place' },
 ] as const;
 
+/** Where a juvenile can have gone, for the same form: never to jail (ArrestCustodyAnswers.ForJuvenile). */
+export const juvenileCustodyAnswers = [
+  { code: 'ProcessingOffice', label: 'At the juvenile processing office', asks: 'processingOffice' },
+  { code: 'ReleasedToAdult', label: 'Released to a parent or other adult', asks: undefined },
+  { code: 'JuvenileFacility', label: 'Taken to juvenile detention or intake', asks: 'juvenileFacility' },
+  { code: 'School', label: 'Taken to school', asks: 'place' },
+  { code: 'CitedAndReleased', label: 'Cited and released', asks: undefined },
+  { code: 'Hospital', label: 'Held at a hospital', asks: 'place' },
+  { code: 'OtherAgency', label: 'Turned over to another agency', asks: 'place' },
+] as const;
+
+/** What the answers' help says where the juvenile's are offered. */
+export const juvenileAnswersHelp = 'These are the answers for a juvenile’s arrest. Jail is not one of them.';
+
 /** What the new-arrest form asks, and could not save: the record's form starts from it, with why. */
 export interface UnsavedCustody {
   answer: string;
   facilityId: string;
+  processingOfficeId: string;
+  juvenileFacilityId: string;
   placeName: string;
   problem: unknown;
 }
@@ -33,7 +50,14 @@ export interface UnsavedCustody {
 /** BookingFacility has no default items: each agency names its own jails. */
 export const noJails = 'No jails are listed yet. An administrator adds them to the Booking Facility picklist.';
 
-export const custodyLimits = { place: 200, magistrateName: 100 } as const;
+/** Nor have the two lists of a juvenile's places: the juvenile court or board designates the offices. */
+export const noProcessingOffices =
+  'No juvenile processing offices are listed yet. An administrator adds them to the Juvenile Processing Office picklist.';
+export const noJuvenileFacilities =
+  'No juvenile facilities are listed yet. An administrator adds them to the Juvenile Facility picklist.';
+
+/** ArrestCustody's lengths: a name on it is at most 100, whoever's it is. */
+export const custodyLimits = { place: 200, name: 100, parentNote: 500 } as const;
 
 export const timeKeys = [
   'bookedAt',
@@ -43,10 +67,31 @@ export const timeKeys = [
   'releasedAt',
   'consularRightsAt',
   'consulateToldAt',
+  'processingInAt',
+  'processingOutAt',
+  'parentToldAt',
+  'courtOfficeToldAt',
+  'statementWarnedAt',
+  'caseHandledAt',
 ] as const;
 export type TimeKey = (typeof timeKeys)[number];
+type JuvenileTimeKey = Extract<TimeKey, keyof JuvenileCustody>;
+/** The texts and choices of a juvenile's own part, as they are typed; `juvenileFacilityId` is its `facilityId`. */
+type JuvenileTextKey =
+  | 'juvenileFacilityId'
+  | 'releasedToName'
+  | 'releasedToRelation'
+  | 'returnPromised'
+  | 'processingOfficeId'
+  | 'parentName'
+  | 'parentRelation'
+  | 'parentNote'
+  | 'statementWarnedBy'
+  | 'caseHandling';
+export type JuvenileKey = JuvenileTimeKey | JuvenileTextKey;
 export type FieldKey =
   | TimeKey
+  | JuvenileTextKey
   | 'answer'
   | 'facilityId'
   | 'placeName'
@@ -62,6 +107,10 @@ const codes: Record<FieldKey, string> = {
   answer: 'answer',
   facilityId: 'facility',
   placeName: 'place',
+  juvenileFacilityId: 'juvenile-facility',
+  releasedToName: 'released-to-name',
+  releasedToRelation: 'released-to-relation',
+  returnPromised: 'return-promised',
   bookedAt: 'booked-at',
   medicalReleaseAt: 'medical-release-at',
   magistrateAt: 'magistrate-at',
@@ -69,6 +118,18 @@ const codes: Record<FieldKey, string> = {
   magistrateName: 'magistrate-name',
   releasedAt: 'released-at',
   releaseMethodId: 'release-method',
+  processingOfficeId: 'processing-office',
+  processingInAt: 'processing-in-at',
+  processingOutAt: 'processing-out-at',
+  parentName: 'parent-name',
+  parentRelation: 'parent-relation',
+  parentToldAt: 'parent-told-at',
+  parentNote: 'parent-note',
+  courtOfficeToldAt: 'court-office-told-at',
+  caseHandling: 'case-handling',
+  caseHandledAt: 'case-handled-at',
+  statementWarnedAt: 'statement-warned-at',
+  statementWarnedBy: 'statement-warned-by',
   affidavitWritten: 'affidavit',
   foreignNational: 'foreign-national',
   countryId: 'country',
@@ -79,7 +140,7 @@ const allKeys = Object.keys(codes) as FieldKey[];
 const consular: readonly FieldKey[] = ['countryId', 'consularRightsAt', 'consulateToldAt'];
 
 export const placeLabel = (answer: string) =>
-  answer === 'Hospital' ? 'Hospital' : answer === 'OtherAgency' ? 'Agency' : 'Hospital or agency';
+  ({ Hospital: 'Hospital', OtherAgency: 'Agency', School: 'School' })[answer] ?? 'Hospital or agency';
 
 /** What each field is called, on the form, in the summary and in the record as read: the server's words, which a refusal has too. */
 export const custodyLabels = (answer: string): Record<FieldKey, string> => ({
@@ -91,8 +152,24 @@ export const custodyLabels = (answer: string): Record<FieldKey, string> => ({
   magistrateAt: 'Seen by a magistrate',
   probableCauseAt: 'Probable cause found',
   magistrateName: 'Magistrate',
-  releasedAt: 'Released at',
+  releasedAt: answer === 'JuvenileFacility' ? 'Handed over at' : 'Released at',
   releaseMethodId: 'How released',
+  juvenileFacilityId: 'Juvenile facility',
+  releasedToName: 'Released to',
+  releasedToRelation: 'Who that is',
+  returnPromised: 'Promised to bring the juvenile to court?',
+  processingOfficeId: 'Juvenile processing office',
+  processingInAt: 'Brought to the processing office',
+  processingOutAt: 'Left the processing office',
+  parentName: 'Parent or guardian',
+  parentRelation: 'Relation to the juvenile',
+  parentToldAt: 'Parent or guardian told',
+  parentNote: 'How they were told, or what was tried',
+  courtOfficeToldAt: 'Juvenile court’s office told',
+  caseHandling: 'What became of the case',
+  caseHandledAt: 'Case handled at',
+  statementWarnedAt: 'Warned by a magistrate before a statement',
+  statementWarnedBy: 'Magistrate who gave the warnings',
   affidavitWritten: 'Probable cause affidavit written',
   foreignNational: 'Foreign national?',
   countryId: 'Country',
@@ -115,15 +192,53 @@ export interface TypedCustody {
   /** 'yes', 'no' or '' while not answered. */
   foreignNational: string;
   countryId: string;
+  juvenileFacilityId: string;
+  releasedToName: string;
+  releasedToRelation: string;
+  /** 'yes', 'no' or '' while not answered. */
+  returnPromised: string;
+  processingOfficeId: string;
+  parentName: string;
+  parentRelation: string;
+  parentNote: string;
+  statementWarnedBy: string;
+  caseHandling: string;
+  /** Take away what stands from when the arrest was a juvenile's: asked only where it no longer is. */
+  clearJuvenile: boolean;
   /** On the clock of the record's zone, as a date-and-time field gives them. */
   times: Record<TimeKey, string>;
   /** Which of the two, for a time that happened twice. */
   choices: Partial<Record<TimeKey, WhichTime | undefined>>;
 }
 
+/**
+ * The juvenile's parts that the form asks for. What stands from before on an arrest that is no juvenile's any more is shown
+ * beside the form (`standing`) and not asked: a save leaves it as it is.
+ */
+const juvenileOf = (record: ArrestCustodyRecord) => (record.juvenile?.applies ? record.juvenile : undefined);
+export const standing = (record: ArrestCustodyRecord) => (record.juvenile?.applies ? undefined : record.juvenile);
+
+const juvenileTimes: readonly TimeKey[] = [
+  'processingInAt',
+  'processingOutAt',
+  'parentToldAt',
+  'courtOfficeToldAt',
+  'statementWarnedAt',
+  'caseHandledAt',
+] satisfies JuvenileTimeKey[];
+const isJuvenileTime = (key: TimeKey): key is JuvenileTimeKey => juvenileTimes.includes(key);
+
+/** A time as it is recorded, wherever in the record it is. */
+export const recordedTime = (record: ArrestCustodyRecord, key: TimeKey) =>
+  isJuvenileTime(key) ? (juvenileOf(record)?.[key] ?? null) : record[key];
+
+/** A field whose text names a victim with a pseudonym and is shown with their details replaced: it goes back as shown. */
+export const victimWithheld = (record: ArrestCustodyRecord, key: FieldKey) =>
+  record.juvenile?.victimWithheldIn.includes(codes[key]) ?? false;
+
 /** Which of the two times a stored one is; undefined for a time that happened once. */
 function storedChoice(record: ArrestCustodyRecord, key: TimeKey): WhichTime | undefined {
-  const stored = record[key];
+  const stored = recordedTime(record, key);
   const read = stored && resolveLocal(toWallInput(stored.at), record.timeZoneId);
   if (!read || read.kind !== 'ambiguous') return undefined;
   return utcInstant(stored.atUtc) >= read.later.instant ? 'later' : 'earlier';
@@ -135,6 +250,7 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
     const which = storedChoice(record, key);
     if (which) choices[key] = which;
   }
+  const juvenile = juvenileOf(record);
   return {
     answer: record.answer ?? '',
     facilityId: record.facilityId ?? '',
@@ -146,7 +262,21 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
     affidavitWritten: record.affidavitWritten,
     foreignNational: yesNoText(record.foreignNational),
     countryId: record.countryId ?? '',
-    times: Object.fromEntries(timeKeys.map((key) => [key, toWallInput(record[key]?.at)])) as Record<TimeKey, string>,
+    juvenileFacilityId: juvenile?.facilityId ?? '',
+    releasedToName: juvenile?.releasedToName ?? '',
+    releasedToRelation: juvenile?.releasedToRelation ?? '',
+    returnPromised: yesNoText(juvenile?.returnPromised ?? null),
+    processingOfficeId: juvenile?.processingOfficeId ?? '',
+    parentName: juvenile?.parentName ?? '',
+    parentRelation: juvenile?.parentRelation ?? '',
+    parentNote: juvenile?.parentNote ?? '',
+    statementWarnedBy: juvenile?.statementWarnedBy ?? '',
+    caseHandling: juvenile?.caseHandling ?? '',
+    clearJuvenile: false,
+    times: Object.fromEntries(timeKeys.map((key) => [key, toWallInput(recordedTime(record, key)?.at)])) as Record<
+      TimeKey,
+      string
+    >,
     choices,
   };
 }
@@ -169,7 +299,7 @@ export function withAnswer(record: ArrestCustodyRecord, typed: TypedCustody, ans
 
 /** A time typed: the answer for a time that happened twice belongs to the time it was given for, never to another. */
 export function withTime(record: ArrestCustodyRecord, typed: TypedCustody, key: TimeKey, value: string): TypedCustody {
-  const which = value === toWallInput(record[key]?.at) ? storedChoice(record, key) : undefined;
+  const which = value === toWallInput(recordedTime(record, key)?.at) ? storedChoice(record, key) : undefined;
   return {
     ...typed,
     times: { ...typed.times, [key]: value },
@@ -205,10 +335,39 @@ export function clearedBy(record: ArrestCustodyRecord, typed: TypedCustody): str
     .map(([answer]) => answer);
   if (record.answer && record.placeName) named.push(record.answer);
   const places = new Set(named.filter((answer) => answer !== typed.answer).map(placeLabel));
+  const stood = standingCleared(record, typed);
   return allKeys.flatMap((key) =>
-    key === 'placeName' ? [...places] : !asked.has(key) && holds(typed, key) ? [labels[key].replace(/\?$/, '')] : [],
+    key === 'placeName'
+      ? [...places]
+      : (!asked.has(key) && holds(typed, key)) || stood.includes(key)
+        ? [labels[key].replace(/\?$/, '')]
+        : [],
   );
 }
+
+/** The juvenile's parts recorded under one answer, which go with it. */
+const underAnswer: Partial<Record<FieldKey, string>> = {
+  juvenileFacilityId: 'JuvenileFacility',
+  releasedToName: 'ReleasedToAdult',
+  releasedToRelation: 'ReleasedToAdult',
+  returnPromised: 'ReleasedToAdult',
+};
+
+/** What is recorded of a juvenile's on an arrest that is no juvenile's any more. */
+export function standingKeys(record: ArrestCustodyRecord): JuvenileKey[] {
+  const juvenile = standing(record);
+  if (!juvenile) return [];
+  const { facilityId, ...rest } = juvenile;
+  const recorded = { ...rest, juvenileFacilityId: facilityId };
+  return allKeys.filter((key): key is JuvenileKey => key in recorded && recorded[key as JuvenileKey] !== null);
+}
+
+/** What a save would take away of it: all of it when asked to, or with the whole record; else what goes with its answer. */
+const standingCleared = (record: ArrestCustodyRecord, typed: TypedCustody): FieldKey[] =>
+  standingKeys(record).filter(
+    (key) =>
+      typed.clearJuvenile || !typed.answer || (underAnswer[key] !== undefined && underAnswer[key] !== typed.answer),
+  );
 
 /** Anything a save would change. */
 export const saysMore = (record: ArrestCustodyRecord, typed: TypedCustody, zone: string) =>
@@ -256,7 +415,7 @@ export function toRequest(record: ArrestCustodyRecord, typed: TypedCustody, zone
   const time = (key: TimeKey): components['schemas']['CustodyTimeRequest'] | null => {
     const value = typed.times[key];
     if (!asked.has(key) || !value) return null;
-    const stored = record[key];
+    const stored = recordedTime(record, key);
     if (stored && value === toWallInput(stored.at) && typed.choices[key] === storedChoice(record, key))
       return { at: stored.at, choice: null };
     const which = resolveLocal(value, zone)?.kind === 'ambiguous' ? typed.choices[key] : undefined;
@@ -283,14 +442,46 @@ export function toRequest(record: ArrestCustodyRecord, typed: TypedCustody, zone
     consularRightsAt: time('consularRightsAt'),
     consulateToldAt: time('consulateToldAt'),
     entryTimeZoneId: zone,
+    // Left out, what is recorded of a juvenile's stays; sent, it is the whole of it, so an empty one takes it all away.
+    juvenile: !typed.answer
+      ? null
+      : juvenileOf(record)
+        ? {
+            processingOfficeId: text('processingOfficeId', typed.processingOfficeId),
+            processingInAt: time('processingInAt'),
+            processingOutAt: time('processingOutAt'),
+            parentName: text('parentName', typed.parentName),
+            parentRelation: text('parentRelation', typed.parentRelation),
+            parentToldAt: time('parentToldAt'),
+            parentNote: text('parentNote', typed.parentNote),
+            courtOfficeToldAt: time('courtOfficeToldAt'),
+            statementWarnedAt: time('statementWarnedAt'),
+            statementWarnedBy: text('statementWarnedBy', typed.statementWarnedBy),
+            releasedToName: text('releasedToName', typed.releasedToName),
+            releasedToRelation: text('releasedToRelation', typed.releasedToRelation),
+            returnPromised: asked.has('returnPromised') ? yesNoValue(typed.returnPromised) : null,
+            facilityId: text('juvenileFacilityId', typed.juvenileFacilityId),
+            caseHandling: text('caseHandling', typed.caseHandling),
+            caseHandledAt: time('caseHandledAt'),
+          }
+        : typed.clearJuvenile
+          ? {}
+          : null,
   };
+}
+
+/** The field a 400 names by its property: `BookedAt`, or `Juvenile.ParentName` for one of a juvenile's own. */
+function fieldOf(property: string): FieldKey | undefined {
+  const [first = '', second] = property.toLowerCase().split('.');
+  const name = first !== 'juvenile' ? first : second === 'facilityid' ? 'juvenilefacilityid' : second;
+  return allKeys.find((k) => k.toLowerCase() === name);
 }
 
 const prefix = 'arrest.custody.';
 
 /**
- * The fields a refused save names: a 422 by its code (`arrest.custody.booked-at`), a 400 by the property of a time the
- * clocks skipped or repeated (`BookedAt`). `twice` holds the times refused that happened twice, to be asked for even
+ * The fields a refused save names: a 422 by its code (`arrest.custody.booked-at`), a 400 by its property, a time the
+ * clocks skipped or repeated (`BookedAt`) among them. `twice` holds the times refused that happened twice, to be asked for even
  * where this page read that the agency does not ask. Undefined when the refusal is about no field here.
  */
 export function refusedFields(
@@ -306,7 +497,7 @@ export function refusedFields(
   const other: string[] = [];
   const twice: TimeKey[] = [];
   for (const [property, messages] of Object.entries(problem.problem.errors ?? {})) {
-    const key = allKeys.find((k) => k.toLowerCase() === property.split('.')[0]?.toLowerCase());
+    const key = fieldOf(property);
     if (!key) other.push(messages.join(' '));
     else if (key in typed.times && happenedTwice(typed, key as TimeKey, zone)) {
       twice.push(key as TimeKey);

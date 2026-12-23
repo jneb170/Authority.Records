@@ -15,6 +15,8 @@ export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
 export type ArrestTrackingNumbers = components['schemas']['ArrestTrackingDto'];
 export type ArrestCustodyRecord = components['schemas']['ArrestCustodyDto'];
 export type SaveArrestCustody = components['schemas']['ArrestCustodyRequest'];
+/** A juvenile's own parts of the custody record (post-MVP item 6). */
+export type JuvenileCustody = components['schemas']['JuvenileCustodyDto'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
 export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
@@ -32,6 +34,8 @@ export interface ArrestListParams {
   magistrateDue?: boolean | undefined;
   /** Held past the magistrate's limit or a release limit. */
   pastCustodyLimit?: boolean | undefined;
+  /** A juvenile's arrest with a time that is close or gone (post-MVP item 6). */
+  juvenileDue?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -51,6 +55,8 @@ export const ArrestSort = {
 export const ArrestPicklists = {
   arrestType: 'ArrestType',
   bookingFacility: 'BookingFacility',
+  juvenileProcessingOffice: 'JuvenileProcessingOffice',
+  juvenileFacility: 'JuvenileFacility',
   custodyReleaseMethod: 'CustodyReleaseMethod',
   country: 'Country',
   sex: 'Sex',
@@ -117,6 +123,7 @@ export const arrestListQuery = (params: ArrestListParams) =>
             trackingMissing: params.trackingMissing || undefined,
             magistrateDue: params.magistrateDue || undefined,
             pastCustodyLimit: params.pastCustodyLimit || undefined,
+            juvenileDue: params.juvenileDue || undefined,
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -323,6 +330,7 @@ export const exportArrestList = (params: ArrestListParams) => () =>
       trackingMissing: params.trackingMissing || undefined,
       magistrateDue: params.magistrateDue || undefined,
       pastCustodyLimit: params.pastCustodyLimit || undefined,
+      juvenileDue: params.juvenileDue || undefined,
       sort: params.sort,
       descending: params.desc,
     },

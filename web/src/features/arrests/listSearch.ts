@@ -34,6 +34,7 @@ export const arrestListSearch = z.object({
   trackingMissing: z.boolean().optional().catch(undefined),
   magistrateDue: z.boolean().optional().catch(undefined),
   pastCustodyLimit: z.boolean().optional().catch(undefined),
+  juvenileDue: z.boolean().optional().catch(undefined),
   sort: z
     .enum(Object.values(ArrestSort) as [string, ...string[]])
     .optional()
