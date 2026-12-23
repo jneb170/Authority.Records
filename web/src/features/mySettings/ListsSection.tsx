@@ -144,18 +144,28 @@ export function ListsSection({ mine }: { mine: MySettings }) {
 function ListDialog({ item, onClose, onSaved }: { item: MyList; onClose: () => void; onSaved: () => void }) {
   const { name, list, columns } = item;
   const standard = list.filters?.[0];
-  const [hidden, setHidden] = useState(item.hidden);
-  const [filter, setFilter] = useState(item.start?.id ?? standard?.id);
-  const save = useSaveMySettings({ onSaved });
+  // As the dialog opened, to save only what is changed in it.
+  const [was] = useState({ hidden: item.hidden, filter: item.start?.id ?? standard?.id });
+  const [hidden, setHidden] = useState(was.hidden);
+  const [filter, setFilter] = useState(was.filter);
+  const save = useSaveMySettings();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
     // In the list's order, and with any left out before that they are no longer shown.
-    const out = list.columns.filter((c) => hidden.has(c.id)).map((c) => c.id);
-    save.mutate(
-      changesTo(list, out.length > 0 ? out.join(',') : null, filter === standard?.id ? null : (filter ?? null)),
+    const valueOf = (out: ReadonlySet<string>) =>
+      list.columns
+        .filter((c) => out.has(c.id))
+        .map((c) => c.id)
+        .join(',') || null;
+    // The one left as it was is not sent: another device may have changed it since.
+    const changes = changesTo(list, valueOf(hidden), filter === standard?.id ? null : (filter ?? null)).filter(
+      ({ key, value }) => (key === list.columnsKey ? value !== valueOf(was.hidden) : filter !== was.filter),
     );
+    if (changes.length === 0) return onSaved();
+    // Heard only while this dialog is open: one cancelled meanwhile must not close the next.
+    save.mutate(changes, { onSuccess: onSaved });
   };
 
   return (

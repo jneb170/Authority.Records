@@ -17,6 +17,8 @@ export function StartingFilterNote({ list: id, params }: { list: RecordListId; p
   const without = (prev: Record<string, unknown>) => ({
     ...prev,
     ...Object.fromEntries(Object.keys(start.search).map((key) => [key, undefined])),
+    // On the deleted list too, "every current report" is the current ones.
+    deleted: undefined,
     page: undefined,
     everything: true,
   });

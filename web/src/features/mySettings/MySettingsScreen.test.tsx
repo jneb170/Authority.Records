@@ -450,10 +450,27 @@ describe('the lists', () => {
     await user.click(dialog.getByRole('checkbox', { name: 'Lock' }));
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mock.save).toHaveBeenCalled());
-    expect(mock.save.mock.calls[0]?.[0]).toEqual([
-      { key: 'IncidentListColumns', value: 'arrests,lock' },
-      { key: 'IncidentListFilter', value: null },
-    ]);
+    // The filter was not changed here, so it is not sent: another device may have changed it since.
+    expect(mock.save.mock.calls[0]?.[0]).toEqual([{ key: 'IncidentListColumns', value: 'arrests,lock' }]);
+  });
+
+  it('leaves another list’s dialog open when the save of a cancelled one lands', async () => {
+    mock.permissions = ['incident.read', 'name.read'];
+    let land: (saved: ReturnType<typeof mySettingsOf>) => void = () => {};
+    mock.save.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    show();
+    await user.click((await row('Incidents')).getByRole('button', { name: 'Change the Incidents list' }));
+    const first = within(await screen.findByRole('dialog', { name: 'Your Incidents list' }));
+    await user.click(first.getByRole('checkbox', { name: 'Lock' }));
+    await user.click(first.getByRole('button', { name: 'Save' }));
+    await user.click(first.getByRole('button', { name: 'Cancel' }));
+    await user.click((await row('Names')).getByRole('button', { name: 'Change the Names list' }));
+    const second = within(await screen.findByRole('dialog', { name: 'Your Names list' }));
+    await user.click(second.getByRole('checkbox', { name: 'Photo' }));
+    land(mySettingsOf({ IncidentListColumns: 'lock' }));
+    expect(await screen.findByText('Without Lock')).toBeInTheDocument();
+    expect(second.getByRole('checkbox', { name: 'Photo' })).not.toBeChecked();
+    expect(screen.getByRole('dialog', { name: 'Your Names list' })).toBeInTheDocument();
   });
 
   it('goes back to the standard list by taking both of the user’s own away', async () => {

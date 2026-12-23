@@ -46,7 +46,11 @@ const created = {
 };
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  Link: ({ children, search }: { children: ReactNode; search?: object }) => (
+    <a href="/app/x" data-search={JSON.stringify(search)}>
+      {children}
+    </a>
+  ),
   useBlocker: (options: { shouldBlockFn: () => boolean }) => {
     blocker = options;
     return { status: 'idle' };
@@ -382,6 +386,11 @@ describe('a new arrest', () => {
     const create = screen.getByRole('button', { name: /^Create the arrest/ });
     await userEvent.click(create);
     expect(await screen.findByText('We could not tell whether the arrest was created')).toBeInTheDocument();
+    // Whatever filter the user's list starts with.
+    expect(screen.getByRole('link', { name: 'Look for it in the arrests list' })).toHaveAttribute(
+      'data-search',
+      '{"everything":true}',
+    );
     expect(create).toBeDisabled();
     // Leaving no longer claims that nothing was created.
     expect(blocker?.shouldBlockFn()).toBe(false);

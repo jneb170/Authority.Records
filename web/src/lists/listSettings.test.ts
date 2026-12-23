@@ -1,6 +1,6 @@
 // What a list starts with (roadmap 3.11 PR 9b): the person's filter goes into a bare address, and only there; what was asked for in
 // the address or typed stays, and so does a filter they took off.
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { isRedirect } from '@tanstack/react-router';
 import { mySettingsQuery } from '../api/mySettings';
 import { mySettingsOf, type Said } from '../test/mySettings';
@@ -71,6 +71,20 @@ describe('opening a list', () => {
       openList(client, { pathname: '/incidents', search: {}, state: {} as never }, 'incidents'),
     ).resolves.toBeUndefined();
     vi.restoreAllMocks();
+  });
+
+  it('does not wait for the browser to be online again', async () => {
+    const client = new QueryClient();
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    onlineManager.setOnline(false);
+    try {
+      await expect(
+        openList(client, { pathname: '/incidents', search: {}, state: {} as never }, 'incidents'),
+      ).resolves.toBeUndefined();
+    } finally {
+      onlineManager.setOnline(true);
+      vi.restoreAllMocks();
+    }
   });
 });
 
