@@ -69,8 +69,9 @@ public static class FieldContactApiEndpoints
             .WithSummary("Export the field contact list as CSV (records.export and fieldcontact.read)")
             .WithDescription("Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may "
                 + "see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident is written by "
-                + "it, and their address withheld, whoever exports. Rows for a person under the agency's adult criminal age are withheld and "
-                + "counted in a note. A filter matching more contacts than the agency's ExportMaxRows is a 422 refused, and the refusal is "
+                + "it, and their address withheld, whoever exports. The row of a contact restricted as a juvenile's, or whose person was under the "
+                + "agency's adult criminal age then, is withheld and counted in a note. A filter matching more contacts than the agency's "
+                + "ExportMaxRows is a 422 refused, and the refusal is "
                 + "logged. The file ends with the agency's marking and the output number it is logged under.");
         contacts.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<FieldContactDto>()
             .WithSummary("One field contact, with everyone and everything on it")

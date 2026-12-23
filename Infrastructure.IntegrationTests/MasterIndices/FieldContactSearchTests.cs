@@ -11,6 +11,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -360,6 +361,61 @@ public sealed class FieldContactSearchTests : FieldContactHarness
         var section = (await Send(new GetFieldContactsForNameQuery(victim)))!;
         Assert.Equal(("Pseudovictim, Alma", false), (Assert.Single(section.Contacts.Items).Person!.Name, section.Withheld));
         Assert.Contains(Subject(AuditSubjects.VictimPseudonym, pseudonym), LastRow(nameof(GetFieldContactsForNameQuery)).Subjects);
+    }
+
+    [Fact]
+    public async Task A_vehicle_does_not_lead_to_a_contact_that_hides_someone_a_row_would_not_name()
+    {
+        var (contact, _, _, other, _) = await VictimAsync(victimFirst: false);
+        var stored = await StoredAsync(contact);
+        var vehicle = stored.Vehicles.Single().VehicleId!.Value;
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        foreach (var query in new SearchFieldContactsQuery[] { new(PlatePattern: "ABC1234"), new(VehicleId: vehicle), new(NameId: other, PlatePattern: "ABC1234") })
+            Assert.Equal(0, (await SearchAsync(query)).TotalCount);
+        Assert.Equal(0, (await Send(new GetFieldContactsForVehicleQuery(vehicle)))!.TotalCount);
+        // Found by its place, the row names the first person, and says nothing of the other, hidden or not.
+        NamesOnly(Assert.Single((await SearchAsync(new(LocationId: stored.LocationId))).Items), FieldContactPersonRole.Companion, "Sample, Jordan", "Pseudovictim", "Alma", "A.B.");
+
+        ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
+        Assert.Equal([contact], await FoundAsync(new(PlatePattern: "ABC1234")));
+    }
+
+    /// <summary>
+    /// A right to true names on one's own reports covers a deleted one only for a reader of deleted reports. The contact is shown
+    /// by that rule, so it has to be left out by it too, or the vehicle would lead to it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_right_to_true_names_on_own_reports_stops_at_a_deleted_one(bool victimFirst)
+    {
+        var (contact, incident, victim, _, _) = await VictimAsync(victimFirst, draftReport: true);
+        var vehicle = (await StoredAsync(contact)).Vehicles.Single().VehicleId!.Value;
+        SearchFieldContactsQuery[] queries = [new(NameId: victim), new(DateOfBirth: new DateOnly(1990, 5, 20)), new(PlatePattern: "ABC1234"), new(VehicleId: vehicle)];
+        void AsItsAuthor(params string[] more)
+        {
+            As(Supervisor); // who wrote the report
+            ActWith(With(RoleNames.Officer, [Permissions.RecordsPseudonym, .. more]),
+                new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        }
+
+        AsItsAuthor();
+        foreach (var query in queries)
+            Assert.Equal([contact], await FoundAsync(query));
+
+        As(Supervisor);
+        await Send(new SoftDeleteIncidentCommand(incident));
+        AsItsAuthor();
+        foreach (var query in queries)
+            Assert.Equal(0, (await SearchAsync(query)).TotalCount);
+        var onVictim = (await Send(new GetFieldContactsForNameQuery(victim)))!;
+        Assert.Equal((0, true), (onVictim.Contacts.TotalCount, onVictim.Withheld));
+        Assert.Equal(0, (await Send(new GetFieldContactsForVehicleQuery(vehicle)))!.TotalCount);
+
+        AsItsAuthor(Permissions.IncidentDelete);
+        foreach (var query in queries)
+            Assert.Equal([contact], await FoundAsync(query));
     }
 
     /// <summary>

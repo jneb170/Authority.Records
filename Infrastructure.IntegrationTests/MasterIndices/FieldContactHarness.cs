@@ -245,11 +245,13 @@ public abstract class FieldContactHarness : MasterIndexHarness
     /// The officer's contact with a victim who has the pseudonym A.B. on a linked incident, first on it and named in each text,
     /// and someone else, with a vehicle.
     /// </summary>
-    protected async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync()
+    /// <param name="victimFirst">False puts the other person first on it, whom a list's row then names.</param>
+    /// <param name="draftReport">True leaves the incident a draft, which can still be deleted.</param>
+    protected async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync(bool victimFirst = true, bool draftReport = false)
     {
         As(Supervisor);
         ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
-        var incident = await CreateIncidentAsync();
+        var incident = await CreateIncidentAsync(open: !draftReport);
         var victim = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20), phone: "9725550144");
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
@@ -257,9 +259,13 @@ public abstract class FieldContactHarness : MasterIndexHarness
 
         As(Officer);
         var other = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));
-        var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Alma Pseudovictim pointed him out",
+        FieldContactPersonEntry[] people =
+        [
             Named(victim) with { DescriptionAtTime = "Alma Pseudovictim, red coat" },
-            Named(other, FieldContactPersonRole.Companion) with { DescriptionAtTime = "Husband of Alma Pseudovictim" }) with
+            Named(other, FieldContactPersonRole.Companion) with { DescriptionAtTime = "Husband of Alma Pseudovictim" },
+        ];
+        var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Alma Pseudovictim pointed him out",
+            victimFirst ? people : [people[1], people[0]]) with
         {
             Narrative = "Spoke with Alma Pseudovictim about it", LocationDetail = "Porch",
             Vehicles = [new FieldContactVehicleEntry { VehicleId = await VehicleAsync(), Description = "Alma Pseudovictim drives it" }],
