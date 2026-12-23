@@ -662,7 +662,7 @@ describe('EvidenceScreen', () => {
     show();
     expect(await screen.findByRole('button', { name: 'I saw it destroyed' })).toBeInTheDocument();
     expect(screen.getByText(/Confirm it only if you saw it destroyed/)).toBeInTheDocument();
-    expect(screen.getByText('How: Incineration')).toBeInTheDocument();
+    expect(await screen.findByText('How: Incineration')).toBeInTheDocument();
     expect(screen.getByText(/^Confirmed: No written objection/)).toBeInTheDocument();
     expect(screen.getByText(/someone you may not see in the name index/)).toHaveTextContent('Who took it is withheld.');
     expect(screen.getByText('Identification shown: driver license')).toBeInTheDocument();

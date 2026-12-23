@@ -6,7 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { aListItem, anItem, settings } from './testEvidence';
+import { aListItem, anEvent, anItem, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -93,8 +93,15 @@ it('confirms the destructions the witness ticks, one by one, and lists the one r
     holding: [],
     submitted: [],
   });
-  for (const id of ['id-1', 'id-2'])
+  for (const id of ['id-1', 'id-2', 'id-3']) {
     answers.set(`/api/v1/evidence/{id} ${id}`, anItem({ id, ...destroyed, pendingWitnessEventId: `ev-${id}` }));
+    answers.set(`/api/v1/evidence/{id}/chain ${id}`, {
+      events: [
+        anEvent({ id: 'intake' }),
+        anEvent({ id: `ev-${id}`, kind: 'Destroyed', recordedByName: 'Terry Technician', reason: `Burned, ${id}` }),
+      ],
+    });
+  }
   const { container } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MyEvidenceScreen />
@@ -105,11 +112,20 @@ it('confirms the destructions the witness ticks, one by one, and lists the one r
   // Nothing is ticked for the witness.
   expect(within(group).getByRole('button', { name: 'Confirm as witness' })).toBeDisabled();
   await u.click(within(group).getByRole('checkbox', { name: 'E26-00001' }));
+  // What was recorded is read before it can be confirmed.
+  const recorded = await within(group).findByRole('group', { name: 'What was recorded of E26-00001' });
+  expect(recorded).toHaveTextContent(/recorded by Terry Technician/);
+  expect(recorded).toHaveTextContent('Reason: Burned, id-1');
   await u.click(within(group).getByRole('checkbox', { name: 'E26-00002' }));
+  await u.click(within(group).getByRole('checkbox', { name: 'E26-00003' }));
+  await within(group).findByRole('group', { name: 'What was recorded of E26-00003' });
+  // Set aside and recorded again since it was read: not the act the witness read, so it is not confirmed.
+  answers.set(`/api/v1/evidence/{id} id-3`, anItem({ id: 'id-3', ...destroyed, pendingWitnessEventId: 'ev-again' }));
   expect((await axe(container)).violations).toEqual([]);
-  await u.click(within(group).getByRole('button', { name: 'Confirm 2 destructions as witness' }));
+  await u.click(within(group).getByRole('button', { name: 'Confirm 3 destructions as witness' }));
   expect(await screen.findByText('1 destruction confirmed')).toBeInTheDocument();
   expect(screen.getByText(/A hold was placed on it since/)).toHaveTextContent('E26-00002');
+  expect(screen.getByText(/What was recorded has changed since you read it/)).toHaveTextContent('E26-00003');
   expect(confirmed).toEqual([
     { itemId: 'id-1', eventId: 'ev-id-1', occurredAt: null, reason: null },
     { itemId: 'id-2', eventId: 'ev-id-2', occurredAt: null, reason: null },

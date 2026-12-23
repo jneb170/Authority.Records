@@ -72,11 +72,13 @@ export function MyEvidenceScreen() {
     document.title = 'My evidence — Authority Records';
   }, []);
 
+  const when = (utc: string) =>
+    settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
   const columns = listColumns({
     partyLabel: labels.party,
     categoryLabel: labels.category,
     meId: user.userId,
-    when: (utc) => (settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…'),
+    when,
     today: settings ? todayIn(settings.timeZoneId) : '',
   });
   const waiting = data ? data.toReceive.length + data.toWitness.length + data.toAccept.length : 0;
@@ -108,18 +110,20 @@ export function MyEvidenceScreen() {
           </div>
         }
       />
-      {error ? (
-        <ProblemMessage error={error} action="Could not load your evidence" />
-      ) : !data ? (
-        <p aria-busy="true" className={styles.muted}>
-          Loading your evidence…
-        </p>
+      {/* Beside what was read before, not in its place: what became of the confirmations sent is said there. */}
+      {error && <ProblemMessage error={error} action="Could not load your evidence" />}
+      {!data ? (
+        !error && (
+          <p aria-busy="true" className={styles.muted}>
+            Loading your evidence…
+          </p>
+        )
       ) : (
         <div className={styles.groups}>
           {groups.map((g) => (
             <GroupCard key={g.key} group={g} rows={data[g.key]} columns={columns}>
               {g.key === 'toWitness' && hasPermission(user, Permissions.evidenceIntake) && (
-                <ConfirmDestructions rows={data.toWitness} />
+                <ConfirmDestructions rows={data.toWitness} when={when} />
               )}
             </GroupCard>
           ))}

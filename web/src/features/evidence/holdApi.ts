@@ -20,6 +20,12 @@ export const holdKeys = {
   report: (ownerType: string, ownerId: string) => [...evidenceKeys.all, 'holds', ownerType, ownerId] as const,
 };
 
+/** The holds without the ended ones stay shown while those are read too, of the same item or report only. */
+const sameHolds =
+  (key: readonly unknown[]) =>
+  <T>(previous: T | undefined, query: { queryKey: readonly unknown[] } | undefined): T | undefined =>
+    query && key.every((part, i) => query.queryKey[i] === part) ? previous : undefined;
+
 export const itemHoldsQuery = (id: string, includeLifted: boolean) =>
   queryOptions({
     queryKey: [...holdKeys.item(id), { includeLifted }],
@@ -27,6 +33,7 @@ export const itemHoldsQuery = (id: string, includeLifted: boolean) =>
       unwrap(() =>
         api.GET('/api/v1/evidence/{id}/holds', { signal, params: { path: { id }, query: { includeLifted } } }),
       ),
+    placeholderData: sameHolds(holdKeys.item(id)),
   });
 
 export const reportHoldsQuery = (ownerType: string, ownerId: string, includeLifted: boolean) =>
@@ -36,6 +43,7 @@ export const reportHoldsQuery = (ownerType: string, ownerId: string, includeLift
       unwrap(() =>
         api.GET('/api/v1/evidence-holds', { signal, params: { query: { ownerType, ownerId, includeLifted } } }),
       ),
+    placeholderData: sameHolds(holdKeys.report(ownerType, ownerId)),
   });
 
 export interface PlacedHold {

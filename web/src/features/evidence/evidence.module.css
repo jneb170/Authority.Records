@@ -413,6 +413,10 @@
   gap: var(--space-1) var(--space-3);
 }
 
+.itemChoiceOpen {
+  grid-column: 1 / -1;
+}
+
 .tagList {
   display: flex;
   flex-wrap: wrap;

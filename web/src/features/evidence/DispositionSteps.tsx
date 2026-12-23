@@ -89,7 +89,8 @@ interface StepProps {
   offered: OfferedStep;
   settings: AgencySettings;
   title: string;
-  onDone: (text: string) => void;
+  /** Reads the request again and closes the step: the form stays busy until then. */
+  onDone: (text: string) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -114,13 +115,12 @@ export function DispositionSteps({
   // terms, or the step is not the user's any more, so it closes and says so.
   const offered = open?.version === request.termsVersion ? steps.find((s) => s.step === open.step) : undefined;
   const overtaken = open !== undefined && !offered && !finishing;
-  const done = (text: string) => {
+  const done = async (text: string) => {
     setFinishing(true);
-    void queryClient.invalidateQueries({ queryKey: evidenceKeys.all }).then(() => {
-      setOpen(undefined);
-      setFinishing(false);
-      onDone(text);
-    });
+    await queryClient.invalidateQueries({ queryKey: evidenceKeys.all });
+    setOpen(undefined);
+    setFinishing(false);
+    onDone(text);
   };
   const close = () => {
     const step = open?.step;
@@ -175,12 +175,15 @@ function useStepSend(...args: Parameters<typeof useFormSend>) {
   const form = useFormSend(...args);
   return {
     ...form,
-    send: (found: Errors, act: () => Promise<unknown>) =>
-      form.send(found, () =>
-        act().catch((e: unknown) => {
-          if (isProblem(e, termsChangedCode)) void queryClient.invalidateQueries({ queryKey: dispositionKeys.all });
-          throw e;
-        }),
+    send: (found: Errors, act: () => Promise<unknown>, after?: () => Promise<unknown>) =>
+      form.send(
+        found,
+        () =>
+          act().catch((e: unknown) => {
+            if (isProblem(e, termsChangedCode)) void queryClient.invalidateQueries({ queryKey: dispositionKeys.all });
+            throw e;
+          }),
+        after,
       ),
   };
 }
@@ -208,7 +211,8 @@ function ItemChoice({
   id: string;
   clear: () => void;
 }) {
-  if (all.length === 1)
+  // The only one left once others left the step may be one the user did not choose: it is then still a choice.
+  if (all.length === 1 && choice.named.length === 1)
     return (
       <p>
         For tag <span className={styles.mono}>{all[0]?.tagNumber}</span>.
@@ -279,19 +283,21 @@ function SignOffStep({ request, offered, title, onDone, onCancel }: StepProps) {
   const choice = useChosen(offered.items, () => true);
   const standsIn = choice.named.some((i) => !i.isCaseOfficer);
   const submit = async () => {
-    const sent = await form.send(choice.ids.length ? {} : { items: chooseItems }, () =>
-      signOffDisposition(request.id, {
-        kind: 'CaseOfficer',
-        termsVersion: request.termsVersion,
-        itemIds: choice.ids,
-        prosecutorName: null,
-        prosecutorOffice: null,
-        signedOn: null,
-        documentReference: null,
-        attestsGround: null,
-      }),
+    await form.send(
+      choice.ids.length ? {} : { items: chooseItems },
+      () =>
+        signOffDisposition(request.id, {
+          kind: 'CaseOfficer',
+          termsVersion: request.termsVersion,
+          itemIds: choice.ids,
+          prosecutorName: null,
+          prosecutorOffice: null,
+          signedOn: null,
+          documentReference: null,
+          attestsGround: null,
+        }),
+      () => onDone(`You signed off ${items(choice.ids.length)}.`),
     );
-    if (sent) onDone(`You signed off ${items(choice.ids.length)}.`);
   };
   return (
     <StepForm
@@ -340,6 +346,8 @@ function ProsecutorStep({ request, offered, settings, title, onDone, onCancel }:
   useReportUnsaved(values.changed);
   // What the document must say, each once: the server's own words.
   const asked = [...new Set(choice.named.flatMap((i) => (i.prosecutorMustAttest ? [i.prosecutorMustAttest] : [])))];
+  // A tick is for the words it stood beside: another choice of items that changes them takes it back.
+  const attests = values.v('attests') !== '' && values.v('attests') === asked.join();
   const today = todayIn(settings.timeZoneId);
   const id = (name: string) => fieldId(formId, name);
   const submit = async () => {
@@ -350,19 +358,21 @@ function ProsecutorStep({ request, offered, settings, title, onDone, onCancel }:
     if (!values.v('signedOn')) found.signedOn = 'Give the day they signed.';
     else if (values.v('signedOn') > today) found.signedOn = 'It cannot be signed in the future.';
     if (!values.text('document')) found.document = 'Say which document: its number, or how it was sent and when.';
-    const sent = await form.send(found, () =>
-      signOffDisposition(request.id, {
-        kind: 'Prosecutor',
-        termsVersion: request.termsVersion,
-        itemIds: choice.ids,
-        prosecutorName: values.text('name'),
-        prosecutorOffice: values.text('office'),
-        signedOn: values.v('signedOn'),
-        documentReference: values.text('document'),
-        attestsGround: asked.length > 0 ? values.v('attests') === 'yes' : null,
-      }),
+    await form.send(
+      found,
+      () =>
+        signOffDisposition(request.id, {
+          kind: 'Prosecutor',
+          termsVersion: request.termsVersion,
+          itemIds: choice.ids,
+          prosecutorName: values.text('name'),
+          prosecutorOffice: values.text('office'),
+          signedOn: values.v('signedOn'),
+          documentReference: values.text('document'),
+          attestsGround: asked.length > 0 ? attests : null,
+        }),
+      () => onDone(`The prosecutor’s sign-off is recorded for ${items(choice.ids.length)}.`),
     );
-    if (sent) onDone(`The prosecutor’s sign-off is recorded for ${items(choice.ids.length)}.`);
   };
   const field = (name: string, label: string, maxLength: number) => (
     <TextField
@@ -418,8 +428,8 @@ function ProsecutorStep({ request, offered, settings, title, onDone, onCancel }:
           id={id('attests')}
           label="The document says what the law asks of it"
           description={`It must say that: ${asked.join('; ')}.`}
-          isSelected={values.v('attests') === 'yes'}
-          onChange={(on) => values.set('attests')(on ? 'yes' : '')}
+          isSelected={attests}
+          onChange={(on) => values.set('attests')(on ? asked.join() : '')}
           error={form.errors.attests}
         />
       )}
@@ -442,15 +452,16 @@ function DecideStep({ request, offered, title, onDone, onCancel }: StepProps) {
     if (!choice.ids.length) found.items = chooseItems;
     const note = values.text('note');
     if (!approve && (note ?? '').length < 5) found.note = 'Say why it is denied, in at least 5 characters.';
-    const sent = await form.send(found, () =>
-      decideDisposition(request.id, request.termsVersion, approve, choice.ids, note),
+    await form.send(
+      found,
+      () => decideDisposition(request.id, request.termsVersion, approve, choice.ids, note),
+      () =>
+        onDone(
+          approve
+            ? `Approved for ${items(choice.ids.length)}. Someone else carries it out.`
+            : `Denied for ${items(choice.ids.length)}.`,
+        ),
     );
-    if (sent)
-      onDone(
-        approve
-          ? `Approved for ${items(choice.ids.length)}. Someone else carries it out.`
-          : `Denied for ${items(choice.ids.length)}.`,
-      );
   };
   return (
     <StepForm
@@ -517,7 +528,11 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
   const [attested, setAttested] = useState<ReadonlySet<Attestation>>(new Set());
   const today = todayIn(settings.timeZoneId);
   const inTime = (i: DispositionItem) => !i.mayGoOn || i.mayGoOn <= today;
-  const choice = useChosen(offered.items, inTime, maxCarriedOut);
+  // Already with the party the request names: nobody hands it over now.
+  const isThere = (i: DispositionItem) => goesToAParty(kind) && i.status === 'CheckedOut';
+  // One receipt is sent for all, so those already with the party are recorded apart from those handed over now.
+  const someHere = offered.items.some((i) => inTime(i) && !isThere(i));
+  const choice = useChosen(offered.items, (i) => inTime(i) && !(someHere && isThere(i)), maxCarriedOut);
   const destroys = kind === 'Destroy';
   const people = useQuery({ ...peopleQuery, enabled: destroys });
   useReportUnsaved(values.changed || attested.size > 0);
@@ -526,14 +541,18 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
   const asked = [...new Set(choice.named.flatMap((i) => i.attestationsNeeded))];
   const isReturn = kind === 'ReturnToOwner';
   const toAParty = goesToAParty(kind);
-  // Already with the party the request names: nobody hands it over now.
-  const stillHere = !toAParty || choice.named.some((i) => i.status !== 'CheckedOut');
+  const stillHere = !toAParty || choice.named.some((i) => !isThere(i));
   const zone = settings.timeZoneId;
   const id = (name: string) => fieldId(formId, name);
   const submit = async () => {
     const found: Errors = {};
     if (!choice.ids.length) found.items = chooseItems;
     else if (choice.ids.length > maxCarriedOut) found.items = `Choose at most ${maxCarriedOut} items at a time.`;
+    else if (stillHere && choice.named.some(isThere))
+      found.items = `The party already has ${choice.named
+        .filter(isThere)
+        .map((i) => i.tagNumber)
+        .join(', ')}. Record what it already has apart from what is handed over now.`;
     if (destroys && request.needsDestructionWitness && !values.v('witness'))
       found.witness = 'Name the second person who watched it.';
     if (toAParty && stillHere && !values.text('taker')) found.taker = 'Name who took it for them.';
@@ -552,22 +571,24 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
         : isReturn && taker
           ? { personName: taker, personNumber: null, reference: null }
           : null;
-    const sent = await form.send(found, () =>
-      carryOutDisposition(request.id, {
-        termsVersion: request.termsVersion,
-        itemIds: choice.ids,
-        witnessUserId: destroys ? values.v('witness') || null : null,
-        receipt,
-        identification: isReturn ? (values.v('identification') as Identification) : null,
-        attestations: asked.length > 0 ? asked : null,
-        occurredAt: occurredAtIso(values.v('when'), occurrence, zone, settings) ?? null,
-        reason: values.text('reason'),
-      }),
+    await form.send(
+      found,
+      () =>
+        carryOutDisposition(request.id, {
+          termsVersion: request.termsVersion,
+          itemIds: choice.ids,
+          witnessUserId: destroys ? values.v('witness') || null : null,
+          receipt,
+          identification: isReturn ? (values.v('identification') as Identification) : null,
+          attestations: asked.length > 0 ? asked : null,
+          occurredAt: occurredAtIso(values.v('when'), occurrence, zone, settings) ?? null,
+          reason: values.text('reason'),
+        }),
+      () =>
+        onDone(
+          `${items(choice.ids.length)} ${carryOutWords[kind].done}.${destroys && values.v('witness') ? ' It counts once the witness confirms it in their own session.' : ''}`,
+        ),
     );
-    if (sent)
-      onDone(
-        `${items(choice.ids.length)} ${carryOutWords[kind].done}.${destroys && values.v('witness') ? ' It counts once the witness confirms it in their own session.' : ''}`,
-      );
   };
   const text = (
     name: string,
@@ -754,11 +775,14 @@ function ChangeStep({ request, settings, title, onDone, onCancel }: StepProps) {
       found.reason = 'Nothing is changed yet.';
     const left = mayAdd && textLeftIn(id('tags'));
     if (left) found.tags = left;
-    const sent = await form.send(found, () =>
-      changeDisposition(request.id, request.termsVersion, termsBody(fields, values.v), tags),
+    await form.send(
+      found,
+      () => changeDisposition(request.id, request.termsVersion, termsBody(fields, values.v), tags),
+      () =>
+        onDone(
+          values.changed ? 'The request is changed. It is signed off and approved again.' : 'The items are added.',
+        ),
     );
-    if (sent)
-      onDone(values.changed ? 'The request is changed. It is signed off and approved again.' : 'The items are added.');
   };
   return (
     <StepForm
@@ -794,10 +818,11 @@ function RemoveStep({ request, offered, title, onDone, onCancel }: StepProps) {
   const form = useStepSend((key) => ({ itemids: 'items' })[key]);
   const choice = useChosen(offered.items, () => false);
   const submit = async () => {
-    const sent = await form.send(choice.ids.length ? {} : { items: chooseItems }, () =>
-      removeFromDisposition(request.id, choice.ids),
+    await form.send(
+      choice.ids.length ? {} : { items: chooseItems },
+      () => removeFromDisposition(request.id, choice.ids),
+      () => onDone(`${items(choice.ids.length)} taken off the request.`),
     );
-    if (sent) onDone(`${items(choice.ids.length)} taken off the request.`);
   };
   return (
     <StepForm
@@ -829,11 +854,11 @@ function CancelStep({ request, title, onDone, onCancel }: StepProps) {
   useReportUnsaved(values.changed);
   const submit = async () => {
     const reason = values.text('reason') ?? '';
-    const sent = await form.send(
+    await form.send(
       reason.length < 5 ? { reason: 'Say why it is cancelled, in at least 5 characters.' } : {},
       () => cancelDisposition(request.id, reason),
+      () => onDone('The request is cancelled.'),
     );
-    if (sent) onDone('The request is cancelled.');
   };
   return (
     <StepForm

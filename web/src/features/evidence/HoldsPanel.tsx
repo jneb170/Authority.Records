@@ -68,7 +68,7 @@ const releaseButton: Record<ReleaseKind, string> = {
 /** An item's holds and how long it is kept. */
 export function ItemHolds({ item, settings }: { item: EvidenceItem; settings: AgencySettings }) {
   const [includeLifted, setIncludeLifted] = useState(false);
-  const { data, error } = useQuery(itemHoldsQuery(item.id, includeLifted));
+  const { data, error, isPlaceholderData } = useQuery(itemHoldsQuery(item.id, includeLifted));
   return (
     <HoldsCard
       title="Holds and how long it is kept"
@@ -82,6 +82,7 @@ export function ItemHolds({ item, settings }: { item: EvidenceItem; settings: Ag
       error={error}
       none={item.status === 'Disposed' ? 'Its custody has ended: nothing holds it.' : 'Nothing holds it.'}
       includeLifted={includeLifted}
+      isReadingLifted={includeLifted && isPlaceholderData}
       onIncludeLifted={setIncludeLifted}
     >
       {data?.retention && <RetentionFacts retention={data.retention} reviewOn={item.reviewOn} />}
@@ -90,17 +91,20 @@ export function ItemHolds({ item, settings }: { item: EvidenceItem; settings: Ag
 }
 
 /** What a report holds, beside its Property section. */
-export function ReportHolds({
-  ownerType,
-  ownerId,
-  settings,
-}: {
+export function ReportHolds(props: ReportHoldsProps) {
+  // A form open for one report never goes on to another that the page moves to.
+  return <HoldsOfReport key={`${props.ownerType} ${props.ownerId}`} {...props} />;
+}
+
+interface ReportHoldsProps {
   ownerType: string;
   ownerId: string;
   settings: AgencySettings;
-}) {
+}
+
+function HoldsOfReport({ ownerType, ownerId, settings }: ReportHoldsProps) {
   const [includeLifted, setIncludeLifted] = useState(false);
-  const { data, error } = useQuery(reportHoldsQuery(ownerType, ownerId, includeLifted));
+  const { data, error, isPlaceholderData } = useQuery(reportHoldsQuery(ownerType, ownerId, includeLifted));
   const derived: { reason: HoldReason; text: string }[] = [
     ...(data?.voidedReportHeld
       ? [
@@ -134,6 +138,7 @@ export function ReportHolds({
       error={error}
       none="No hold is placed on this report’s evidence. An open report or case holds it by itself."
       includeLifted={includeLifted}
+      isReadingLifted={includeLifted && isPlaceholderData}
       onIncludeLifted={setIncludeLifted}
     />
   );
@@ -153,6 +158,7 @@ function HoldsCard({
   error,
   none,
   includeLifted,
+  isReadingLifted,
   onIncludeLifted,
   children,
 }: {
@@ -170,6 +176,8 @@ function HoldsCard({
   error: unknown;
   none: string;
   includeLifted: boolean;
+  /** The ended ones were asked for and are not read yet. */
+  isReadingLifted: boolean;
   onIncludeLifted: (include: boolean) => void;
   children?: ReactNode;
 }) {
@@ -202,6 +210,11 @@ function HoldsCard({
 
   const inForce = holds?.filter((h) => !h.lift) ?? [];
   const lifted = holds?.filter((h) => h.lift) ?? [];
+  // The conclusion that stands: the last one recorded, which is recorded again to put it right. One pending has its own button.
+  const concluded = derived.some((d) => d.reason === 'ProsecutionPending')
+    ? undefined
+    : releases.find((r) => r.kind === 'ProsecutionConcluded');
+  const againId = `${headingId}-conclude-again`;
   return (
     <section className={styles.card} aria-labelledby={headingId}>
       <h2 id={headingId} tabIndex={headingLevel === 'section' ? -1 : undefined} className={styles.cardTitle}>
@@ -214,12 +227,14 @@ function HoldsCard({
           </StatusMessage>
         )}
       </div>
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the holds" />
-      ) : !holds ? (
-        <p aria-busy="true" className={styles.muted}>
-          Loading the holds…
-        </p>
+      {/* Beside what was read before, not in its place: a form open there keeps what was typed. */}
+      {Boolean(error) && <ProblemMessage error={error} action="Could not load the holds" />}
+      {!holds ? (
+        !error && (
+          <p aria-busy="true" className={styles.muted}>
+            Loading the holds…
+          </p>
+        )
       ) : (
         <div className={styles.stack}>
           {inForce.length === 0 && derived.length === 0 ? (
@@ -274,7 +289,11 @@ function HoldsCard({
           {includeLifted && (
             <div>
               <h3 className={styles.subformTitle}>Ended</h3>
-              {lifted.length === 0 && releases.length === 0 ? (
+              {isReadingLifted ? (
+                <p aria-busy="true" className={styles.muted}>
+                  Loading the ended ones…
+                </p>
+              ) : lifted.length === 0 && releases.length === 0 ? (
                 <p className={styles.muted}>None has ended.</p>
               ) : (
                 <ul className={styles.chain} aria-label="Holds that have ended">
@@ -284,6 +303,17 @@ function HoldsCard({
                   {releases.map((r) => (
                     <li key={r.id} className={styles.event}>
                       <ReleaseText release={r} when={when} />
+                      {mayHold && !open && r === concluded && target && 'ownerType' in target && (
+                        <div className={styles.actions}>
+                          <Button
+                            id={againId}
+                            variant="quiet"
+                            onPress={() => start({ act: 'release', kind: 'ProsecutionConcluded', ...target }, againId)}
+                          >
+                            Record its end again
+                          </Button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -295,12 +325,12 @@ function HoldsCard({
               title={placeLabel}
               intro={placeIntro}
               target={target}
-              onDone={() => void recorded('The hold is placed.')}
+              onDone={() => recorded('The hold is placed.')}
               onCancel={close}
             />
           )}
           {open?.act === 'lift' && (
-            <LiftForm hold={open.hold} onDone={() => void recorded('The hold is lifted.')} onCancel={close} />
+            <LiftForm hold={open.hold} onDone={() => recorded('The hold is lifted.')} onCancel={close} />
           )}
           {open?.act === 'release' && (
             <ReleaseForm
@@ -309,7 +339,7 @@ function HoldsCard({
               ownerId={open.ownerId}
               today={todayIn(settings.timeZoneId)}
               onDone={() =>
-                void recorded(
+                recorded(
                   open.kind === 'VoidedReport'
                     ? 'The voided report no longer holds its evidence.'
                     : 'The end of the prosecution is recorded.',
@@ -475,7 +505,7 @@ function PlaceForm({
   title: string;
   intro: string;
   target: HoldTarget;
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
   const formId = `place-hold-${useId().replace(/:/g, '')}`;
@@ -494,15 +524,17 @@ function PlaceForm({
         ? wordsProblem(values.text('note'), `Say why the evidence is held, in at least ${minWords} characters.`)
         : undefined;
     if (words) found.note = words;
-    const placed = await form.send(found, () =>
-      placeHold(target, {
-        reason: values.v('reason') as HoldReason,
-        court: byOrder ? values.text('court') : null,
-        orderNumber: byOrder ? values.text('number') : null,
-        note: values.text('note'),
-      }),
+    await form.send(
+      found,
+      () =>
+        placeHold(target, {
+          reason: values.v('reason') as HoldReason,
+          court: byOrder ? values.text('court') : null,
+          orderNumber: byOrder ? values.text('number') : null,
+          note: values.text('note'),
+        }),
+      onDone,
     );
-    if (placed) onDone();
   };
   return (
     <StepForm
@@ -565,7 +597,7 @@ function PlaceForm({
   );
 }
 
-function LiftForm({ hold, onDone, onCancel }: { hold: Hold; onDone: () => void; onCancel: () => void }) {
+function LiftForm({ hold, onDone, onCancel }: { hold: Hold; onDone: () => Promise<void>; onCancel: () => void }) {
   const formId = `lift-hold-${useId().replace(/:/g, '')}`;
   const form = useFormSend((key) => holdFields[key], holdCodes);
   const values = useFormValues({}, form.clear);
@@ -581,14 +613,16 @@ function LiftForm({ hold, onDone, onCancel }: { hold: Hold; onDone: () => void; 
       `Say why the hold is lifted, in at least ${minWords} characters.`,
     );
     if (words) found.reason = words;
-    const lifted = await form.send(found, () =>
-      liftHold(hold.holdId ?? '', {
-        reason: values.text('reason'),
-        court: byOrder ? values.text('court') : null,
-        orderNumber: byOrder ? values.text('number') : null,
-      }),
+    await form.send(
+      found,
+      () =>
+        liftHold(hold.holdId ?? '', {
+          reason: values.text('reason'),
+          court: byOrder ? values.text('court') : null,
+          orderNumber: byOrder ? values.text('number') : null,
+        }),
+      onDone,
     );
-    if (lifted) onDone();
   };
   return (
     <StepForm
@@ -652,7 +686,7 @@ function ReleaseForm({
   ownerType: string;
   ownerId: string;
   today: string;
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
   const formId = `release-hold-${useId().replace(/:/g, '')}`;
@@ -675,18 +709,20 @@ function ReleaseForm({
       if (!values.v('concludedOn')) found.concludedOn = 'Give the day the prosecution concluded.';
       else if (values.v('concludedOn') > today) found.concludedOn = 'It cannot have concluded in the future.';
     }
-    const released = await form.send(found, () =>
-      releaseHold({
-        kind,
-        ownerType,
-        ownerId,
-        reason: values.text('reason'),
-        court: voided ? null : values.text('court'),
-        reference: voided ? null : values.text('number'),
-        prosecutionConcludedOn: voided ? null : values.v('concludedOn') || null,
-      }),
+    await form.send(
+      found,
+      () =>
+        releaseHold({
+          kind,
+          ownerType,
+          ownerId,
+          reason: values.text('reason'),
+          court: voided ? null : values.text('court'),
+          reference: voided ? null : values.text('number'),
+          prosecutionConcludedOn: voided ? null : values.v('concludedOn') || null,
+        }),
+      onDone,
     );
-    if (released) onDone();
   };
   return (
     <StepForm
@@ -695,7 +731,11 @@ function ReleaseForm({
       intro={
         voided
           ? `It lets go of what the voided ${(ownerTypeLabels[ownerType] ?? '').toLowerCase()} report holds, for good.`
-          : `Recorded on the ${(ownerTypeLabels[ownerType] ?? '').toLowerCase()} report. A case refiled after that day holds the evidence again. One recorded wrongly is recorded again: the last one stands.`
+          : `Recorded on the ${(ownerTypeLabels[ownerType] ?? '').toLowerCase()} report. A case refiled after that day holds the evidence again. ${
+              ownerType === 'Incident'
+                ? 'One recorded wrongly is recorded again, from the ended ones on the incident’s page: the last one stands.'
+                : 'Check the day: if one is recorded wrongly, place a hold on the evidence.'
+            }`
       }
       form={form}
       labels={{

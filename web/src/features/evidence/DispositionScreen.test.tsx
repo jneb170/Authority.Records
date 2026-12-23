@@ -381,6 +381,82 @@ describe('DispositionScreen', () => {
     expect(screen.getByText(/it counts once Ivy Investigator confirms it as witness/)).toBeInTheDocument();
   });
 
+  it('takes an item off beside one whose destruction waits for its witness', async () => {
+    session.userId = 'cora';
+    const outcome = {
+      custodyEventId: 'e',
+      awaitsWitness: true,
+      carriedOutAtUtc: '2026-12-22T15:00:00Z',
+      carriedOutByName: 'Terry Technician',
+      carriedOutByUserId: 'tech',
+      termsVersion: 1,
+      witnessConfirmedAtUtc: null,
+      witnessName: 'Ivy Investigator',
+      witnessUserId: 'inv',
+    };
+    show(
+      aRequest({
+        status: 'Approved',
+        items: [
+          aRequestItem({ outcome, signOffsNeeded: [] }),
+          aRequestItem({ itemId: 'item-2', tagNumber: 'E26-00043', signOffsNeeded: [] }),
+        ],
+      }),
+    );
+    expect(await steps()).toEqual(['Take items off']);
+  });
+
+  it('records what the party already has apart from what is handed over now', async () => {
+    const u = userEvent.setup();
+    session.userId = 'cora';
+    show(
+      aRequest({
+        kind: 'TransferPermanently',
+        status: 'Approved',
+        terms: someTerms({ partyCode: 'Court', destructionMethodCode: null }),
+        items: [
+          aRequestItem({ signOffsNeeded: [], callerMayCarryOut: true }),
+          aRequestItem({
+            itemId: 'item-2',
+            tagNumber: 'E26-00043',
+            status: 'CheckedOut',
+            signOffsNeeded: [],
+            callerMayCarryOut: true,
+          }),
+        ],
+      }),
+    );
+    await steps();
+    await u.click(screen.getByRole('button', { name: 'Record the transfer' }));
+    expect(screen.getByRole('checkbox', { name: 'E26-00042' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'E26-00043' })).not.toBeChecked();
+    await u.click(screen.getByRole('checkbox', { name: 'E26-00043' }));
+    await u.type(screen.getByRole('textbox', { name: /Who took it for them/ }), 'Casey Clerk');
+    await u.click(screen.getByRole('button', { name: 'Record the transfer' }));
+    expect(screen.getAllByText(/The party already has E26-00043/).length).toBeGreaterThan(0);
+    expect(bodies('/carry-out')).toEqual([]);
+    await u.click(screen.getByRole('checkbox', { name: 'E26-00043' }));
+    await u.click(screen.getByRole('button', { name: 'Record the transfer' }));
+    await waitFor(() => expect(bodies('/carry-out')).toHaveLength(1));
+    expect(bodies('/carry-out')[0]).toMatchObject({ itemIds: ['item-1'], receipt: { personName: 'Casey Clerk' } });
+  });
+
+  it('leaves the last item of a step to be chosen where the user had not chosen it', async () => {
+    const u = userEvent.setup();
+    session.userId = 'chief';
+    session.permissions = approver;
+    const first = aRequestItem({ callerMayDecide: true });
+    const second = aRequestItem({ itemId: 'item-2', tagNumber: 'E26-00043', callerMayDecide: true });
+    const { client } = show(aRequest({ items: [first, second] }));
+    await steps();
+    await u.click(screen.getByRole('button', { name: 'Deny' }));
+    // Someone else denied the first one meanwhile.
+    answers.set(`GET ${path}`, aRequest({ items: [{ ...first, state: 'Denied', callerMayDecide: false }, second] }));
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'E26-00042' })).toBeNull());
+    expect(screen.getByRole('checkbox', { name: 'E26-00043' })).not.toBeChecked();
+  });
+
   it('says what is out of the reader’s sight, and offers no change of it', async () => {
     session.userId = 'cora';
     show(

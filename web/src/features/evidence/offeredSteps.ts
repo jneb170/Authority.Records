@@ -55,7 +55,9 @@ export function offeredSteps(d: Disposition, user: CurrentUser): OfferedStep[] {
   );
   if (custody && !awaitsWitness && !partCarriedOut(d) && !d.partNotShown && !d.wordsWithheld) offer('change', open);
   // The last item is not taken off a request nothing of which was carried out: it is cancelled. Some may be out of sight.
-  if (custody && (open.length > 1 || partCarriedOut(d) || d.partNotShown)) offer('remove', open);
+  // One that waits for its witness is still on it, so it counts as left.
+  const left = d.items.filter((i) => i.state === 'Open').length;
+  if (custody && (left > 1 || partCarriedOut(d) || d.partNotShown)) offer('remove', open);
   if ((custody || approves) && !awaitsWitness) steps.push({ step: 'cancel', items: [] });
   return steps;
 }

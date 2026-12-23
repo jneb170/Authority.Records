@@ -23,7 +23,8 @@ const reply = (method: string) => (path: string, init: { body?: unknown }) => {
   sent.push({ method, path, init });
   const answer = answers.get(`${method} ${path}`);
   if (answer instanceof Error) return Promise.reject(answer);
-  return Promise.resolve({ data: answer, response: new Response(null, { status: 200 }) });
+  // An answer still to come is a promise.
+  return Promise.resolve(answer).then((data) => ({ data, response: new Response(null, { status: 200 }) }));
 };
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
@@ -34,12 +35,10 @@ const bodies = (path: string) => sent.filter((s) => s.path === path && s.method 
 const { ApiProblem } = await import('../../api/problems');
 const { ItemHolds, ReportHolds } = await import('./HoldsPanel');
 
-const show = (card: ReactNode) =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {card}
-    </QueryClientProvider>,
-  );
+const show = (card: ReactNode) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return { client, ...render(<QueryClientProvider client={client}>{card}</QueryClientProvider>) };
+};
 const choose = async (u: ReturnType<typeof userEvent.setup>, label: RegExp, option: string) => {
   await u.click(screen.getByRole('button', { name: label }));
   await u.click(await screen.findByRole('option', { name: option }));
@@ -165,6 +164,112 @@ describe('ReportHolds', () => {
         }),
       ]),
     );
+  });
+
+  it('records the end of a prosecution again, to put a wrong day right', async () => {
+    const u = userEvent.setup();
+    const ended = (id: string, on: string) => ({
+      id,
+      kind: 'ProsecutionConcluded',
+      court: 'County Court 3',
+      reference: 'C-77',
+      prosecutionConcludedOn: on,
+      reason: null,
+      recordedAtUtc: '2026-12-02T15:00:00Z',
+      recordedByUserId: 'cora',
+      recordedByName: 'Cora Custodian',
+    });
+    answers.set('GET /api/v1/evidence-holds', {
+      holds: [],
+      voidedReportHeld: false,
+      prosecutionPending: false,
+      releases: [ended('r2', '2026-12-01'), ended('r1', '2026-11-01')],
+    });
+    answers.set('POST /api/v1/evidence-hold-releases', { id: 'r3' });
+    show(report);
+    await u.click(await screen.findByRole('checkbox', { name: 'Show the ended ones' }));
+    // On the one that stands only, the last recorded.
+    await u.click(await screen.findByRole('button', { name: 'Record its end again' }));
+    await u.type(screen.getByRole('textbox', { name: /Court or prosecutor/ }), 'County Court 3');
+    await u.type(screen.getByRole('textbox', { name: /Cause number/ }), 'C-77');
+    await u.type(screen.getByLabelText(/Day it concluded/), '2026-10-01');
+    await u.click(screen.getByRole('button', { name: 'Record it' }));
+    expect(await screen.findByText('The end of the prosecution is recorded.')).toBeInTheDocument();
+    expect(bodies('/api/v1/evidence-hold-releases')).toEqual([
+      expect.objectContaining({ ownerType: 'Incident', ownerId: 'inc-1', prosecutionConcludedOn: '2026-10-01' }),
+    ]);
+  });
+
+  it('sends a hold once, though the button is pressed again while the holds are read again', async () => {
+    const u = userEvent.setup();
+    const none = { holds: [], voidedReportHeld: false, prosecutionPending: false, releases: [] };
+    answers.set('GET /api/v1/evidence-holds', none);
+    answers.set('POST /api/v1/evidence-holds', { id: 'h3' });
+    show(report);
+    await u.click(await screen.findByRole('button', { name: 'Hold this report’s evidence' }));
+    await choose(u, /Why it is held/, 'Prosecutor’s request');
+    let read: (answer: unknown) => void = () => undefined;
+    answers.set('GET /api/v1/evidence-holds', new Promise((resolve) => (read = resolve)));
+    const place = screen.getByRole('button', { name: 'Place the hold' });
+    await u.click(place);
+    await waitFor(() => expect(bodies('/api/v1/evidence-holds')).toHaveLength(1));
+    await u.click(place);
+    read(none);
+    expect(await screen.findByText('The hold is placed.')).toBeInTheDocument();
+    expect(bodies('/api/v1/evidence-holds')).toHaveLength(1);
+  });
+
+  it('keeps the holds and the box in place while the ended ones are read', async () => {
+    const u = userEvent.setup();
+    const none = { holds: [], voidedReportHeld: false, prosecutionPending: false, releases: [] };
+    answers.set('GET /api/v1/evidence-holds', none);
+    show(report);
+    const box = await screen.findByRole('checkbox', { name: 'Show the ended ones' });
+    let read: (answer: unknown) => void = () => undefined;
+    answers.set('GET /api/v1/evidence-holds', new Promise((resolve) => (read = resolve)));
+    await u.click(box);
+    expect(box).toHaveFocus();
+    expect(screen.getByText('Loading the ended ones…')).toBeInTheDocument();
+    read(none);
+    expect(await screen.findByText('None has ended.')).toBeInTheDocument();
+    expect(box).toHaveFocus();
+  });
+
+  it('closes an open form when the page moves to another report', async () => {
+    const u = userEvent.setup();
+    answers.set('GET /api/v1/evidence-holds', {
+      holds: [],
+      voidedReportHeld: false,
+      prosecutionPending: true,
+      releases: [],
+    });
+    const { client, rerender } = show(report);
+    await u.click(await screen.findByRole('button', { name: 'Record that the prosecution is over' }));
+    expect(screen.getByRole('textbox', { name: /Cause number/ })).toBeInTheDocument();
+    rerender(
+      <QueryClientProvider client={client}>
+        <ReportHolds ownerType="Incident" ownerId="inc-2" settings={settings} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('button', { name: 'Record that the prosecution is over' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Cause number/ })).toBeNull();
+  });
+
+  it('keeps what was typed when reading the holds again fails', async () => {
+    const u = userEvent.setup();
+    answers.set('GET /api/v1/evidence-holds', {
+      holds: [],
+      voidedReportHeld: false,
+      prosecutionPending: false,
+      releases: [],
+    });
+    const { client } = show(report);
+    await u.click(await screen.findByRole('button', { name: 'Hold this report’s evidence' }));
+    await u.type(screen.getByRole('textbox', { name: /Note/ }), 'Kept for the appeal');
+    answers.set('GET /api/v1/evidence-holds', new Error('offline'));
+    await client.invalidateQueries();
+    expect(await screen.findByText(/Could not load the holds/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Note/ })).toHaveValue('Kept for the appeal');
   });
 
   it('holds everything on the report, and offers nothing without evidence.hold', async () => {

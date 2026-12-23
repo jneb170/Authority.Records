@@ -36,26 +36,18 @@ import {
 } from './api';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
 import { CustodyActForm, actDone, valuesOf, type BatchKind } from './CustodyActForm';
-import { codeLabel, endpointText, personText, valuesText, whereText, formatDate } from './display';
+import { endpointText, personText, valuesText, whereText, formatDate } from './display';
 import { correctionOffer, mayPrintReceipt } from './chainActs';
 import { CorrectionForm } from './CorrectionForm';
 import { DueText, EvidencePrintPointer, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { ItemPrints, ReceiptButton } from './EvidencePrints';
-import { destructionMethods, itemDispositionsQuery } from './dispositionApi';
+import { itemDispositionsQuery } from './dispositionApi';
+import { DispositionDetails } from './DispositionDetails';
 import { DispositionStatusBadge } from './DispositionsScreen';
 import { ItemHolds } from './HoldsPanel';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
 import { itemOffers } from './itemActs';
-import {
-  attestationLabels,
-  classLabel,
-  dispositionKindLabels,
-  identificationLabels,
-  kindLabels,
-  reasonLabels,
-  seizureBasisLabels,
-  type Identification,
-} from './labels';
+import { classLabel, dispositionKindLabels, kindLabels, reasonLabels, seizureBasisLabels } from './labels';
 import { AnswerReclassification, ReclassifyForm } from './Reclassification';
 import styles from './evidence.module.css';
 
@@ -622,48 +614,6 @@ function ChainEvent({
   );
 }
 
-/** What an act that carried out a disposition says besides: the request, how, who took it and by what identification, and what was confirmed. */
-function DispositionDetails({ event: e }: { event: CustodyEvent }) {
-  const user = useCurrentUser();
-  const methods = useQuery({
-    ...picklistQuery(destructionMethods),
-    enabled: Boolean(e.destructionMethodCode) && hasPermission(user, Permissions.picklistRead),
-  });
-  const isReturn = e.kind === 'ReleasedToOwner';
-  return (
-    <>
-      {e.dispositionRequestId && (
-        <p>
-          On{' '}
-          <Link to="/evidence/dispositions/$dispositionId" params={{ dispositionId: e.dispositionRequestId }}>
-            its disposition request
-          </Link>
-        </p>
-      )}
-      {e.destructionMethodCode && <p>How: {codeLabel(methods.data)(e.destructionMethodCode)}</p>}
-      {e.reviewOn && <p>To be looked at again on {formatDate(e.reviewOn)}</p>}
-      {isReturn && (
-        <p>
-          Went back to{' '}
-          {e.recipientNotShown ? 'someone you may not see in the name index' : (e.recipientName ?? 'its owner')}
-          {'. '}
-          {e.receivedByName
-            ? `Taken by ${e.receivedByName}.`
-            : e.wordsWithheld
-              ? 'Who took it is withheld.'
-              : 'They took it themselves.'}
-        </p>
-      )}
-      {e.identificationSeen && (
-        <p>Identification shown: {identificationLabels[e.identificationSeen as Identification].toLowerCase()}</p>
-      )}
-      {e.attestations.map((a) => (
-        <p key={a}>Confirmed: {attestationLabels[a]}.</p>
-      ))}
-    </>
-  );
-}
-
 /** An act's values, and what they were before when it changed them (an acceptance that found them as submitted says so once). */
 function ValuesLine({
   after,
@@ -737,9 +687,11 @@ function WaitingForYou({
               ? `${personText(witnessed.recordedByName, witnessed.recordedByNumber)} recorded that this item was destroyed and named you as the witness. Confirm it only if you saw it destroyed: its custody then ends, and cannot be brought back.`
               : witnessed
                 ? `${personText(witnessed.recordedByName, witnessed.recordedByNumber)} named you as witness of: ${kindLabels[witnessed.kind].toLowerCase()}, ${valuesText(witnessed.newValues ?? item, labels.packaging)}. Confirm only what you saw.`
-                : 'You are named as witness. Confirm only what you saw.'
+                : item.disposedKind === 'Destroyed'
+                  ? 'You are named as the witness of its destruction. Confirm it only if you saw it destroyed: its custody then ends, and cannot be brought back.'
+                  : 'You are named as witness. Confirm only what you saw.'
           }
-          button={witnessed?.kind === 'Destroyed' ? 'I saw it destroyed' : 'I witnessed it'}
+          button={(witnessed?.kind ?? item.disposedKind) === 'Destroyed' ? 'I saw it destroyed' : 'I witnessed it'}
           onDone={() => onDone(`Your confirmation as witness of tag ${item.tagNumber} is recorded.`)}
         />
       )}
