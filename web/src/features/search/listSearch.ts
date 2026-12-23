@@ -5,7 +5,7 @@
 // never search again on their own.
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
-import { searchAll, searchMaxLength } from '../../layout/commandPalette';
+import { searchAll, searchMaxLength } from '../../layout/paletteItems';
 import { SearchKinds, type SearchKind, type SearchParams } from './api';
 
 /** The search's key in the history entry's typed search (the palette's search item writes it too). */

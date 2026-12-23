@@ -22,7 +22,7 @@ import { Tabs } from '../../components/Tabs';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { formatDate } from '../admin/dates';
 import { connectionsQuery } from './api';
-import { batchPollMs, batchPolls } from './fileImport';
+import { batchPollMs, batchPolls } from './fileImportQueries';
 import { TestModeBanner } from './InterfaceParts';
 import { inTestMode } from './labels';
 import type { MessagesSearch } from './listSearch';
