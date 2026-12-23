@@ -230,7 +230,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   session is still open (`signOutAskingFirst`, `web/src/auth/session.ts`); Cancel keeps the page and the session. Once
   the session has ended (the lock screen's "Sign out", another tab, expiry, the absolute end) sign-in shows without a
   screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show. A session that ended by
-  itself comes back to the page after sign-in; one somebody signed out of does not, so the next person starts on their own
+  itself comes back to the page after sign-in (from the home page, to the starting screen); one somebody signed out of does not, so the next person starts on their own
   starting screen (3.11 PR 11). Another user signed
   in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads
   `/app/start` afresh the same way, with no "Leave site?", the page hidden first and its title the app's
