@@ -36,7 +36,7 @@ public sealed record InterfaceApprovedAddress(Uri Url, IReadOnlyList<IPNetwork> 
         }
         catch (DomainException)
         {
-            return (null, "one of its network ranges is not a range");
+            return (null, $"each network range must be one, as 203.0.113.0/24, and none every address, {InterfaceKeyNetworks.Max} at most");
         }
     }
 

@@ -635,6 +635,15 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyStopped", Truncate(
                     $"Interface connection \"{Scrubbed(stopped.ConnectionName, tokenizer)}\": {stopped.Mode.ToString().ToLowerInvariant()} key {stopped.KeyIdentifier} {InterfaceConnection.DescribeStop(stopped.Why, stopped.WorksForHours)}.",
                     AuditMessageMaxLength));
+            case InterfaceConnectionCheckedDomainEvent asked:
+                var came = asked.Cause switch
+                {
+                    InterfaceFailureCause.None => "the other system answered and took our signature",
+                    InterfaceFailureCause.RecordRefused => "the other system refused the message", // a check tells of no record
+                    _ => LowerFirst(InterfaceKindLabels.Of(asked.Cause)),
+                };
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Checked", Truncate(
+                    $"Interface connection \"{Scrubbed(asked.ConnectionName, tokenizer)}\" checked: {came}.", AuditMessageMaxLength));
             case InterfaceSigningSecretStoredDomainEvent secret:
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "SigningSecretStored", Truncate(
                     $"Interface connection \"{Scrubbed(secret.ConnectionName, tokenizer)}\": signing secret {(secret.Replaces ? "replaced" : "stored")}.",
@@ -1750,6 +1759,8 @@ internal static partial class AuditLogEntryFactory
     private const string SavedReportRecordType = "SavedReport";
     private const string InterfaceConnectionRecordType = "InterfaceConnection";
     private const string ReportCodeGroupRecordType = "ReportCodeGroup";
+
+    private static string LowerFirst(string text) => char.ToLowerInvariant(text[0]) + text[1..];
 
     /// <summary>The report's fields a suggestion wrote, in words.</summary>
     private static string SuggestedFields(IReadOnlyList<string> fields) =>

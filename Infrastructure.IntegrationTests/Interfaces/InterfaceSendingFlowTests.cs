@@ -87,6 +87,14 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
             .Append(new StoreInterfaceSigningSecretCommand(connection.Id, Agreed).ToString()).Append(answered.ToString());
         Assert.All(texts, t => Assert.DoesNotContain(Agreed, t ?? string.Empty));
         Assert.All(Logs.Lines, l => Assert.DoesNotContain(Agreed, l));
+        Assert.Contains(await AuditedAsync(connection), m => m.EndsWith(": signing secret stored.", StringComparison.Ordinal));
+    }
+
+    /// <summary>What the audit log's rows say of the connection.</summary>
+    private async Task<List<string>> AuditedAsync(InterfaceConnection connection)
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.AggregateId == connection.Id).OrderBy(r => r.OccurredOnUtc).Select(r => r.Message).ToListAsync();
     }
 
     private static (bool, bool, string?, bool, DateTime?, DateTime?) Parts(InterfaceSendingDto s) => (s.CallsOut, s.Signs, s.Address, s.HasSecret, s.SecretStoredUtc, s.SecretEndsUtc);
@@ -297,7 +305,38 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Assert.Equal((0, InterfaceSending.TrafficNeeded), (told.Late, Assert.Single(told.Needs)));
         var problem = Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems);
         Assert.Equal((0, InterfaceSending.TrafficNeeded), (problem.SendLate, Assert.Single(problem.SendNeeds)));
+        Assert.Equal([InterfaceSending.TrafficNeeded], (await SetUpOfAsync(connection)).Needs); // and on the connection's own page
         Assert.Empty(await LedgerAsync());
+    }
+
+    /// <summary>
+    /// An approved address, and real traffic, are the host's configuration, so the server starts anew with them. What waited goes in its first moments: told as late until then, the
+    /// count would say how many were looked at, and the ledger how many went.
+    /// </summary>
+    [Fact]
+    public async Task What_waited_through_a_stop_of_the_server_is_not_told_as_late_before_the_worker_has_had_its_time()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15"));
+        Host.LiveTraffic = true;
+        var connection = await SendingAsync(RealJail);
+        Host.ApprovedAddresses.Clear();
+        await ArrestAsync("AR-26-0710");
+        await MarkAsync(await ArrestAsync("AR-26-0711", last: "Held"), RecordRestrictions.HeldForCourtOrder);
+        Time.Advance(TimeSpan.FromHours(5));
+
+        Host.Approve(connection.Id);
+        using var worker = Deliverer(new OutboundDeliveryWorkerOptions { PollInterval = TimeSpan.FromDays(1), Quiet = TimeSpan.FromDays(1), LongestQuietWait = TimeSpan.FromDays(1) });
+        await worker.StartAsync(CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        Time.Advance(TimeSpan.FromMinutes(14));
+        Assert.Equal((0, 0), await LateAsync());
+        // One that still nobody looks at by then is a worker that does not work: that is told.
+        Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((2, 2), await LateAsync());
+
+        async Task<(int, int)> LateAsync() =>
+            ((await DeliveriesAsync(connection)).Late, (await Send(new GetInterfaceAlertQuery())).Problems.SingleOrDefault(p => p.ConnectionId == connection.Id)?.SendLate ?? 0);
     }
 
     private async Task<InterfaceDeliveryDto> DeliveriesAsync(InterfaceConnection connection) =>
@@ -374,6 +413,25 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
 
         Assert.Null((await DeliveriesAsync(connection)).Problem);
         Assert.Empty(await LedgerAsync());
+    }
+
+    /// <summary>CJIS AU-3: a call out of this server says in the audit log which connection made it and what came of it, also when somebody saved the connection while it ran.</summary>
+    [Fact]
+    public async Task Each_check_is_in_the_audit_log_with_its_connection_and_what_came_of_it()
+    {
+        var connection = await CountyAsync();
+        Jail.AnswerNext(connection.Id, () =>
+        {
+            ElsewhereAsync(() => ChangeAsync(connection, c => c.Pause(UserA, Now))).GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        });
+        Assert.False((await CheckAsync(connection)).Answered);
+        Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.True((await CheckAsync(connection)).Answered);
+
+        Assert.Equal([$"Interface connection \"{connection.Name}\" checked: the other system refused our credential.",
+                $"Interface connection \"{connection.Name}\" checked: the other system answered and took our signature."],
+            (await AuditedAsync(connection)).Where(m => m.Contains(" checked: ", StringComparison.Ordinal)));
     }
 
     [Fact]

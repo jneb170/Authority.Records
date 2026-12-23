@@ -88,6 +88,7 @@ public sealed class OutboundDeliveryWorker(
     IOptions<OutboundDeliveryWorkerOptions> options,
     IOptionsMonitor<InterfaceHostOptions> host,
     CourtOrderRestoreStatus restored,
+    InterfaceDeliveryStart start,
     TimeProvider time,
     ILogger<OutboundDeliveryWorker> logger) : BackgroundService
 {
@@ -108,6 +109,14 @@ public sealed class OutboundDeliveryWorker(
     private bool _waitsForRestoreCheck;
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    /// <summary>Notes the start before the host takes its first request: until the alert's minutes after it nothing is told as late (<see cref="InterfaceDeliveryStart"/>).</summary>
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (_options.Enabled)
+            start.Set(Now);
+        return base.StartAsync(cancellationToken);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -262,7 +263,7 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var sending = await JsonAsync(await auditor.GetAsync($"{jail}/sending"));
         Assert.Equal((true, true, false, JsonValueKind.Null), (sending.GetProperty("callsOut").GetBoolean(), sending.GetProperty("signs").GetBoolean(),
             sending.GetProperty("hasSecret").GetBoolean(), sending.GetProperty("address").ValueKind));
-        Assert.Equal(2, sending.GetProperty("needs").GetArrayLength());
+        Assert.Equal([InterfaceSending.TrafficNeeded, InterfaceSending.AddressNeeded, InterfaceSending.SecretNeeded], sending.GetProperty("needs").EnumerateArray().Select(n => n.GetString()));
         Assert.Contains("does not allow real traffic", sending.GetProperty("checkRefusal").GetString());
 
         var refused = await admin.PutAsync($"{jail}/sending/secret", new { secret });

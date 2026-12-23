@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Release;
 using Shared.Infrastructure.Interfaces.Connectors;
 using Shared.Infrastructure.Interfaces.Simulators;
 
@@ -63,6 +64,7 @@ public static class InterfaceConnectorRegistration
         services.TryAddSingleton<JailHttpsConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<JailHttpsConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
+        services.TryAddSingleton<InterfaceDeliveryStart>(); // the delivery worker sets it, the monitor and the alert read it
         return services;
     }
 

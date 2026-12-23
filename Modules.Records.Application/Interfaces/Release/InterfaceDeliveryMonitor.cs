@@ -122,6 +122,18 @@ public sealed class GetInterfaceDeliveryRecordsPageValidator : AbstractValidator
     }
 }
 
+/// <summary>
+/// When this server's delivery worker started, which says so itself; null where none runs. Kept in memory: a start is what it tells of.
+/// </summary>
+public sealed class InterfaceDeliveryStart
+{
+    private volatile object? _utc;
+
+    public DateTime? Utc => (DateTime?)_utc;
+
+    public void Set(DateTime utc) => _utc = utc;
+}
+
 /// <summary>What the monitor, the alert and "send again" share.</summary>
 internal static class InterfaceSendReading
 {
@@ -158,11 +170,14 @@ internal static class InterfaceSendReading
     /// their time, nor of a connection whose other system does not answer (unless the time to try again went by as long ago: nobody tries), or that was turned on,
     /// given a signing secret or answered again since then. For live connections: what is due on a paused one waits for it to be turned on, and what is due on one of
     /// <paramref name="stopped"/> for what that lacks. Every reader is told how many, so nothing that a standing reason holds up may be among them: the count
-    /// would fall as it is taken up again, and by one more than was sent where a record was held back.
+    /// would fall as it is taken up again, and by one more than was sent where a record was held back. So nothing is late either until this server has had as long
+    /// since <paramref name="start"/>: what waited through a stop, or for an address that takes a restart to approve, goes in the first moments after it.
     /// </summary>
     public static IQueryable<InterfaceSendState> LateSince(
-        this IQueryable<InterfaceSendState> states, IApplicationDbContext db, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc) =>
-        states.Where(s => s.DueSinceUtc != null && !s.BehindOthers && (s.TryingSinceUtc ?? s.NextTryUtc ?? s.RaisedUtc) <= byUtc
+        this IQueryable<InterfaceSendState> states, IApplicationDbContext db, InterfaceDeliveryStart start, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc) =>
+        start.Utc > byUtc
+            ? states.Where(_ => false)
+            : states.Where(s => s.DueSinceUtc != null && !s.BehindOthers && (s.TryingSinceUtc ?? s.NextTryUtc ?? s.RaisedUtc) <= byUtc
                           && !stopped.Keys.Contains(s.ConnectionId)
                           && !db.InterfaceConnectionHealth.Any(h => h.ConnectionId == s.ConnectionId && (h.NextProbeUtc > byUtc || h.AnsweredAgainUtc > byUtc))
                           && !db.InterfaceConnectionChanges.Any(c => c.AgencyId == s.AgencyId && c.ConnectionId == s.ConnectionId
@@ -183,7 +198,7 @@ internal static class InterfaceSendReading
     /// a person can mend it, and it is told whether or not anything waits.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, Problem>> ProblemsAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc, DateTime recentUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, InterfaceDeliveryStart start, Guid agencyId, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc, DateTime recentUtc, CancellationToken cancellationToken)
     {
         var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId);
         var health = await db.InterfaceConnectionHealth.AsNoTracking()
@@ -195,7 +210,7 @@ internal static class InterfaceSendReading
             .Select(g => new { ConnectionId = g.Key, Records = g.Count(), Since = g.Min(s => s.OutcomeUtc)!.Value, Latest = g.Max(s => s.OutcomeUtc)!.Value })
             .Where(g => g.Since <= byUtc)
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
-        var late = await states.LateSince(db, stopped, byUtc)
+        var late = await states.LateSince(db, start, stopped, byUtc)
             .GroupBy(s => s.ConnectionId)
             .Select(g => new
             {
@@ -224,7 +239,8 @@ internal static class InterfaceSendReading
 }
 
 public sealed class GetInterfaceDeliveriesHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
+    InterfaceDeliveryStart start, TimeProvider clock)
     : IRequestHandler<GetInterfaceDeliveriesQuery, InterfaceDeliveriesDto>
 {
     public async Task<InterfaceDeliveriesDto> Handle(GetInterfaceDeliveriesQuery request, CancellationToken cancellationToken)
@@ -247,7 +263,7 @@ public sealed class GetInterfaceDeliveriesHandler(
         var waiting = await states.Where(s => s.DueSinceUtc != null).GroupBy(s => s.ConnectionId)
             .Select(g => new { g.Key, Records = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Records, cancellationToken);
         var stopped = await InterfaceSendReading.StoppedAsync(db, registry, protector, host.CurrentValue, agency.State, agencyId, connections, now, cancellationToken);
-        var late = await states.LateSince(db, stopped, by).GroupBy(s => s.ConnectionId)
+        var late = await states.LateSince(db, start, stopped, by).GroupBy(s => s.ConnectionId)
             .Select(g => new { g.Key, Records = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Records, cancellationToken);
         var sent = await states.Where(s => s.SentUtc != null).GroupBy(s => s.ConnectionId)
             .Select(g => new { g.Key, Last = g.Max(s => s.SentUtc) }).ToDictionaryAsync(g => g.Key, g => g.Last, cancellationToken);

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
@@ -273,7 +274,7 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
             groups.Select(g => (g.Outcome, g.Messages, g.CanProcessAgain, g.Late)));
 
         var alert = new GetInterfaceAlertHandler(
-            db, tenant, _services!.GetRequiredService<IInterfaceConnectorRegistry>(), _keys.Protector, new FixedMonitor(new InterfaceHostOptions()), _time);
+            db, tenant, _services!.GetRequiredService<IInterfaceConnectorRegistry>(), _keys.Protector, new FixedMonitor(new InterfaceHostOptions()), new InterfaceDeliveryStart(), _time);
         var problem = Assert.Single((await alert.Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
         Assert.Equal((3, 0, 1, Now.AddHours(-10), Now.AddHours(-3)), (problem.Held, problem.Failed, problem.NotProcessed, problem.SinceUtc, problem.LatestUtc));
 

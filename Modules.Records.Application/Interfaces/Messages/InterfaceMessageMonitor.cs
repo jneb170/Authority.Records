@@ -450,7 +450,8 @@ public sealed class GetInterfaceMessageHandler(
 }
 
 public sealed class GetInterfaceAlertHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
+    InterfaceDeliveryStart deliveryStart, TimeProvider clock)
     : IRequestHandler<GetInterfaceAlertQuery, InterfaceAlertDto>
 {
     public async Task<InterfaceAlertDto> Handle(GetInterfaceAlertQuery request, CancellationToken cancellationToken)
@@ -493,7 +494,7 @@ public sealed class GetInterfaceAlertHandler(
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
         var stopped = await InterfaceSendReading.StoppedAsync(db, registry, protector, host.CurrentValue, agency.State, agencyId, live, now, cancellationToken);
-        var sending = await InterfaceSendReading.ProblemsAsync(db, agencyId, stopped, by, recent, cancellationToken);
+        var sending = await InterfaceSendReading.ProblemsAsync(db, deliveryStart, agencyId, stopped, by, recent, cancellationToken);
 
         return new InterfaceAlertDto(live
             .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id)))

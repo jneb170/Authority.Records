@@ -259,7 +259,7 @@ public sealed class TypedTextAuditTests
                  {
                      typeof(InterfaceConnectionCreatedDomainEvent), typeof(InterfaceConnectionChangedDomainEvent),
                      typeof(InterfaceConnectionStatusChangedDomainEvent), typeof(InterfaceMessagesSentBackDomainEvent),
-                     typeof(InterfaceRecordsSentAgainDomainEvent),
+                     typeof(InterfaceRecordsSentAgainDomainEvent), typeof(InterfaceConnectionCheckedDomainEvent), typeof(InterfaceSigningSecretStoredDomainEvent),
                  })
             Assert.Contains("ConnectionName", AuditLogEntryFactory.TypedTextProperties(type));
 
@@ -282,6 +282,14 @@ public sealed class TypedTextAuditTests
             Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "a single arrest", 1)));
         Assert.Equal($"Interface connection \"{Masked}\": records to be sent again (arrests of a period).",
             Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of a period", null)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered and took our signature.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, true, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.None)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered too late.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.TimedOut)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system refused the message.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.RecordRefused)));
+        Assert.Equal($"Interface connection \"{Masked}\": signing secret replaced.",
+            Message(new InterfaceSigningSecretStoredDomainEvent(id, agency, Typed, true, DateTime.UnixEpoch)));
     }
 
     [Fact]

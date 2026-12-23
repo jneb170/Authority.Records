@@ -17,7 +17,7 @@ public sealed class SignedHttpsClientTests
     private static readonly Uri Url = new("https://jail.example.test/rms/arrests");
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 18, 0, 0, TimeSpan.Zero);
     private static readonly InterfaceDelivery Message = new(
-        Guid.Parse("0b7d2f3c-5a64-4e0f-8c1b-6d1f1f0e9a21"), InterfaceMessageTypes.ArrestForBooking, "Arrest:5d2c9a10-77f4-4a0e-9b43-2f1f6b1e0c33", 7, """{"booking":"example"}"""u8.ToArray());
+        Guid.Parse("0b7d2f3c-5a64-4e0f-8c1b-6d1f1f0e9a21"), InterfaceMessageTypes.ArrestForBooking, "Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33", 7, """{"booking":"example"}"""u8.ToArray());
 
     private static InterfaceSendContext Context() =>
         new(Guid.Parse("7a1f0c52-3f8e-4b1d-9a55-0d6c1c5b2e90"), Guid.NewGuid(), TimeSpan.FromSeconds(30)) { Secret = new InterfaceSecretText("kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA"u8.ToArray()) };
@@ -206,6 +206,8 @@ public sealed class SignedHttpsClientTests
         Assert.Equal("""{"message-type":"connection-check","message-version":1}""", line.Body);
         Assert.Equal("connection-check", line.Headers["Interface-Message-Type"]);
         Assert.False(line.Headers.ContainsKey("Interface-Record") || line.Headers.ContainsKey("Interface-Sequence"));
+        Assert.Equal("The other system refused the message (it answered 422).",
+            (await SignedHttpsClient.CheckAsync(Answers(HttpStatusCode.UnprocessableEntity), Url, Context(), Now, CancellationToken.None)).Reason);
     }
 
     private sealed class Line(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler

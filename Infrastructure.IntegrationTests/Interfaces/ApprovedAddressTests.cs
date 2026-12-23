@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Configuration;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Sending;
@@ -73,7 +75,11 @@ public sealed class ApprovedAddressTests
     [Fact]
     public void A_range_that_is_none_or_the_connection_twice_approves_nothing()
     {
-        Assert.Equal((null, "one of its network ranges is not a range"), Find(($"{Connection}:Url", "https://jail.example.test/"), ($"{Connection}:Networks:0", "the jail")));
+        const string ranges = "each network range must be one, as 203.0.113.0/24, and none every address, 20 at most";
+        var url = ($"{Connection}:Url", "https://jail.example.test/");
+        Assert.Equal((null, ranges), Find(url, ($"{Connection}:Networks:0", "the jail")));
+        Assert.Equal((null, ranges), Find(url, ($"{Connection}:Networks:0", "0.0.0.0/0")));
+        Assert.Equal((null, ranges), Find([url, .. Enumerable.Range(0, 21).Select(i => ($"{Connection}:Networks:{i}", $"10.{i}.0.0/16"))]));
         Assert.Equal((null, "the connection is there twice"), Find(($"{Connection:D}:Url", "https://jail.example.test/"), ($"{Connection:N}:Url", "https://other.example.test/")));
     }
 
@@ -118,6 +124,20 @@ public sealed class ApprovedAddressTests
         Assert.Equal(allowed, Approved(network).Allows(IPAddress.Parse(address)));
 
     // The line itself.
+
+    /// <summary>Through a proxy the address looked at would be the proxy's; and no test here would see one, or an older TLS, that the host is set up for.</summary>
+    [Fact]
+    public void The_line_asks_no_proxy_follows_nothing_keeps_nothing_and_speaks_no_old_encryption()
+    {
+        using var line = Assert.IsType<SocketsHttpHandler>(new ApprovedAddressHandlers().For(Approved()));
+
+        Assert.False(line.UseProxy || line.AllowAutoRedirect || line.UseCookies);
+        Assert.Null(line.ActivityHeadersPropagator);
+        Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, line.SslOptions.EnabledSslProtocols);
+        Assert.Null(line.SslOptions.RemoteCertificateValidationCallback);
+        var chain = line.SslOptions.CertificateChainPolicy!;
+        Assert.Equal((true, X509ChainTrustMode.System, X509VerificationFlags.NoFlag), (chain.DisableCertificateDownloads, chain.TrustMode, chain.VerificationFlags));
+    }
 
     private static readonly InterfaceSecretText Agreed = new("kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA"u8.ToArray());
 

@@ -77,7 +77,7 @@ public static class SignedHttpsClient
         try
         {
             using var response = await invoker.SendAsync(request, cancellationToken);
-            return await OutcomeAsync(response, head.SentAt, cancellationToken);
+            return await OutcomeAsync(response, head, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -113,7 +113,7 @@ public static class SignedHttpsClient
         };
     }
 
-    private static async Task<InterfaceDeliveryOutcome> OutcomeAsync(HttpResponseMessage response, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<InterfaceDeliveryOutcome> OutcomeAsync(HttpResponseMessage response, InterfaceRequestHead head, CancellationToken cancellationToken)
     {
         var status = (int)response.StatusCode;
         switch (status)
@@ -123,7 +123,7 @@ public static class SignedHttpsClient
             case 401 or 403:
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.CredentialRefused, $"The other system refused our signature (it answered {status}).");
             case 429:
-                return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.SlowDown, "The other system asked us to slow down (it answered 429).") with { RetryAfter = RetryAfter(response, now) };
+                return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.SlowDown, "The other system asked us to slow down (it answered 429).") with { RetryAfter = RetryAfter(response, head.SentAt) };
             case 408:
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.TimedOut, "The other system gave up waiting for the message (it answered 408).");
             case 404 or 405 or 410:
@@ -132,12 +132,12 @@ public static class SignedHttpsClient
                 return InterfaceDeliveryOutcome.Person(
                     await TextOfAsync(response, "code", cancellationToken) is { } code && Refusals.TryGetValue(code, out var known)
                         ? known
-                        : $"The other system refused the record (it answered {status}).");
+                        : $"The other system refused the {(head.Record.Length > 0 ? "record" : "message")} (it answered {status}).");
             case >= 300 and < 400:
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.ServerError,
                     $"The other system answered with another address (it answered {status}), which is not followed: the platform operator approves the address.");
             default:
-                return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.ServerError, $"The other system failed (it answered {status}).") with { RetryAfter = RetryAfter(response, now) };
+                return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.ServerError, $"The other system failed (it answered {status}).") with { RetryAfter = RetryAfter(response, head.SentAt) };
         }
     }
 

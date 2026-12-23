@@ -2,7 +2,7 @@
 
 For the other party's vendor (a jail's, first). It says what arrives at your address, how to know that it is ours, and what
 each of your answers does. Version 1, roadmap 1G.0 PR 13. The simulated jail (`Shared.Infrastructure/Interfaces/Simulators/CountyJail.cs`)
-is written from this document, and `SignedHttpsClientTests` holds the example below to what is sent.
+is written from this document. Tests hold it to what is sent: `SignedHttpsClientTests` the signature's example, `InterfaceReleaseTests` the booking message.
 
 ## Before the first message
 
@@ -29,11 +29,100 @@ A `POST` with the message as JSON (`Content-Type: application/json; charset=utf-
 | `Interface-Timestamp` | When this try was sent, in seconds since 1 January 1970 UTC |
 | `Interface-Signature` | `v1=` and 64 hexadecimal digits: see below |
 
-`arrest-for-booking` carries one arrest whole, never only what changed. Its fields are the ones the agency's connection page lists
-(`ArrestForBookingMessage`). A field with no value is left out, so a field you had and now do not get is empty now.
+`arrest-for-booking` carries one arrest whole, never only what changed: [its fields](#the-booking-message) are below. A field with no value is left out, so
+a field you had and now do not get is empty now.
 
 `connection-check` is `{"message-type":"connection-check","message-version":1}`. It is sent when a person asks whether you are there. Check
-its signature as any other's, answer `204`, and keep nothing.
+its signature as any other's, answer `204` within 10 seconds, and keep nothing.
+
+## The booking message
+
+`arrest-for-booking`, version 1, is one JSON object. `message-type`, `message-version` and `charges` are always there; the last is a list, one object for each charge, in the
+order of their `charge-sequence`. A field that is not always there is left out where the record has no value, or where the agency does not send it. A field that is not in this table
+is new: read past it. A change to one that is here comes as a new version.
+
+| Field | Always there | What it holds | What it is |
+| --- | --- | --- | --- |
+| `agency` | yes | text | Arresting agency |
+| `agency-ori` | no | text | Arresting agency's ORI |
+| `arrest-number` | yes | text | Arrest number |
+| `arrested-on` | yes | date | Date of the arrest |
+| `arrested-at` | no | date and time | Time of the arrest, when it is known |
+| `facility` | no | text | Jail the person is taken to |
+| `arresting-officer` | no | text | Arresting officer |
+| `arresting-officer-badge` | no | text | Arresting officer's badge number |
+| `last-name` | yes | text | Last name |
+| `first-name` | no | text | First name |
+| `middle-name` | no | text | Middle name |
+| `suffix` | no | text | Suffix |
+| `date-of-birth` | no | date | Date of birth |
+| `sex` | no | text | Sex, by the agency's code |
+| `race` | no | text | Race, by the agency's code |
+| `ethnicity` | no | text | Ethnicity, by the agency's code |
+| `height-inches` | no | whole number | Height in inches |
+| `weight-pounds` | no | whole number | Weight in pounds |
+| `hair-color` | no | text | Hair color, by the agency's code |
+| `eye-color` | no | text | Eye color, by the agency's code |
+| `place-of-birth` | no | text | Place of birth |
+| `driver-license-number` | no | text | Driver license number |
+| `driver-license-state` | no | text | Driver license state |
+| `charges[].charge-sequence` | yes | whole number | Charge's place in the list |
+| `charges[].offense` | yes | text | Offense |
+| `charges[].offense-level` | no | text | Offense level |
+| `charges[].statute` | no | text | Statute |
+| `charges[].state-offense-code` | no | text | State offense code |
+| `charges[].counts` | no | whole number | Counts |
+| `charges[].offense-date` | no | date | Date of the offense |
+
+- A **date** is text, `yyyy-mm-dd`, on the agency's calendar.
+- A **date and time** is text, `yyyy-mm-ddThh:mm:ss` and the offset from UTC at the place of the arrest.
+- A **code** is one of the agency's own list: ask the agency for its lists before you match them to yours.
+- Text is UTF-8, and a sign outside plain English may come escaped (`\u00f1`). The signature is over the bytes as they came: check it before you read the JSON.
+
+### Sample
+
+A made-up arrest with every field. It is laid out here to be read; it comes with no spaces or line breaks between its parts.
+
+```json
+{
+  "message-type": "arrest-for-booking",
+  "message-version": 1,
+  "agency": "Pecan Grove Police Department",
+  "agency-ori": "TX0570100",
+  "arrest-number": "AR-26-0007",
+  "arrested-on": "2026-12-20",
+  "arrested-at": "2026-12-20T22:15:00-06:00",
+  "facility": "County Jail",
+  "arresting-officer": "Dana Whitfield",
+  "arresting-officer-badge": "214",
+  "last-name": "Quillfeather",
+  "first-name": "Marlowe",
+  "middle-name": "Ashby",
+  "suffix": "Jr.",
+  "date-of-birth": "1990-04-12",
+  "sex": "M",
+  "race": "W",
+  "ethnicity": "N",
+  "height-inches": 70,
+  "weight-pounds": 180,
+  "hair-color": "BRO",
+  "eye-color": "GRN",
+  "place-of-birth": "Waco, Texas",
+  "driver-license-number": "00000000",
+  "driver-license-state": "TX",
+  "charges": [
+    {
+      "charge-sequence": 1,
+      "offense": "BURGLARY OF BUILDING",
+      "offense-level": "State jail felony",
+      "statute": "PC 30.02(c)(1)",
+      "state-offense-code": "22990004",
+      "counts": 1,
+      "offense-date": "2026-12-20"
+    }
+  ]
+}
+```
 
 ## Knowing that it is ours
 
@@ -69,10 +158,10 @@ Interface-Connection: 7a1f0c52-3f8e-4b1d-9a55-0d6c1c5b2e90
 Idempotency-Key: 0b7d2f3c-5a64-4e0f-8c1b-6d1f1f0e9a21
 Interface-Message-Type: arrest-for-booking
 Interface-Message-Version: 1
-Interface-Record: Arrest:5d2c9a10-77f4-4a0e-9b43-2f1f6b1e0c33
+Interface-Record: Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33
 Interface-Sequence: 7
 Interface-Timestamp: 1798048800
-Interface-Signature: v1=804ab08fbf6d502a4ddfef9568d0db3729562c77c77c931e4eb386b5572d878c
+Interface-Signature: v1=5a6c5d12aa18891df1195553b31d4d9f23d60d8cceff7d511f2de8c2e04ea029
 ```
 
 The text that is signed:
@@ -84,7 +173,7 @@ https://jail.example.test/rms/arrests
 0b7d2f3c-5a64-4e0f-8c1b-6d1f1f0e9a21
 arrest-for-booking
 1
-Arrest:5d2c9a10-77f4-4a0e-9b43-2f1f6b1e0c33
+Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33
 7
 1798048800
 9fe220e114fc0a2a8b30172f56ca7e311f222d0b9a9df611aebd4b78fed10b35
@@ -99,17 +188,20 @@ Arrest:5d2c9a10-77f4-4a0e-9b43-2f1f6b1e0c33
 
 ## Your answers
 
-Answer within 30 seconds, and only once you have the message safe.
+Answer within 30 seconds (a check, 10), and only once you have the message safe.
 
 | You answer | What we do |
 | --- | --- |
-| Any `2xx` | It arrived. With `{"reference":"..."}` we show the agency what you call it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them. Anything else is not kept |
+| Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept |
 | `208` | It arrived before |
-| `401`, `403` | You do not take our signature. Everything for you waits and is tried again, and the agency is told at once |
+| `401`, `403` | You do not take our signature. Everything for you waits, one message at a time is tried to see, and the agency is told |
 | `429` | You ask us to slow down. We wait, at least as long as `Retry-After` says, up to an hour |
 | `408`, any `5xx`, no answer | You are not working now. We try again, waiting longer each time; `Retry-After` is heeded with a `5xx` too |
-| `404`, `405`, `410`, any `3xx` | The address is wrong. We try again as for a `5xx`, and the agency is told |
+| `404`, `405`, `410`, any `3xx` | The address is wrong. We try again as for a `5xx` |
 | Any other `4xx` | You refuse this one record. It is not sent again until a person at the agency acts, so use it only for what a person can put right |
+
+A message is tried as many times as the agency has set. After the last it waits for a person there, who can have it sent again, or for the record to change. After
+three failures in a row the agency is told that you are not answering.
 
 With a refusal of a record, say why in `{"code":"..."}`. The agency's staff then read our words for it:
 

@@ -44,6 +44,13 @@ public sealed record InterfaceKeyStoppedDomainEvent(
     DateTime StopsUtc, int WorksForHours) : DomainEvent;
 
 /// <summary>
+/// A person had the other system asked whether it answers and takes our signature (PR 13; CJIS AU-3): a call out of this server that names no record.
+/// <paramref name="Cause"/> is what was wrong where it did not, by our kinds: never its words.
+/// </summary>
+public sealed record InterfaceConnectionCheckedDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, bool Answered, InterfaceFailureCause Cause) : DomainEvent;
+
+/// <summary>
 /// The secret a connection's messages are signed with was stored, or another put in its place (PR 13, D30; CJIS IA-5): that it was, and how long it
 /// lasts, never anything of it.
 /// </summary>

@@ -88,9 +88,13 @@ internal static class InterfaceSendingRules
         var storedBy = setUp.Stored is { } stored
             ? (await users.GetDisplayNamesAsync([stored.StoredByUserId], cancellationToken)).GetValueOrDefault(stored.StoredByUserId) ?? "A former user"
             : null;
+        // The page says all of it, as the worker sees it (InterfaceSending.ToSendAsync), which stops at the first.
+        var needs = connector is { Descriptor.ReachesRealSystem: true } && !liveTraffic && connection.Status != InterfaceConnectionStatus.Retired
+            ? [InterfaceSending.TrafficNeeded, .. setUp.Needs]
+            : setUp.Needs;
         return new InterfaceSendingDto(
             connector?.Descriptor.Transport == InterfaceTransport.HttpsOut, connector?.Descriptor.SignsRequests ?? false, setUp.Address?.Url.AbsoluteUri,
-            setUp.Stored is not null, setUp.Stored?.StoredUtc, storedBy, setUp.Stored?.EndsUtc, setUp.Needs,
+            setUp.Stored is not null, setUp.Stored?.StoredUtc, storedBy, setUp.Stored?.EndsUtc, needs,
             CheckRefusal(connector, connection.Status, liveTraffic, setUp.Needs));
     }
 
@@ -168,7 +172,9 @@ public sealed class CheckInterfaceConnectionHandler(
     public async Task<InterfaceCheckDto> Handle(CheckInterfaceConnectionCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        // Not tracked: it is read again to say what came of the call, which can take seconds, and somebody may save the connection meanwhile.
+        var connection = await db.InterfaceConnections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.ConnectionId && c.AgencyId == agencyId, cancellationToken)
+            ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State);
         var setUp = connector is null
@@ -179,6 +185,7 @@ public sealed class CheckInterfaceConnectionHandler(
             throw new DomainException("interface.check", refusal);
 
         var outcome = await AskAsync((IInterfaceChecker)connector!, setUp.Context(connection, Timeout), cancellationToken);
+        await SayAsync(agencyId, connection.Id, outcome, cancellationToken);
         if (outcome.Kind != InterfaceOutcomeKind.Delivered)
             return new InterfaceCheckDto(false, outcome.Cause, outcome.Reason);
         await EndProblemAsync(connection, cancellationToken);
@@ -197,6 +204,15 @@ public sealed class CheckInterfaceConnectionHandler(
         {
             return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.TimedOut, TimedOutReason);
         }
+    }
+
+    /// <summary>Its audit row: which connection called its other system, and what came of it. The request's own row cannot say either.</summary>
+    private async Task SayAsync(Guid agencyId, Guid connectionId, InterfaceDeliveryOutcome outcome, CancellationToken cancellationToken)
+    {
+        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, connectionId, cancellationToken);
+        connection.Checked(outcome.Kind == InterfaceOutcomeKind.Delivered ? InterfaceFailureCause.None : outcome.Cause);
+        db.TouchConcurrencyToken(connection);
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     private async Task EndProblemAsync(InterfaceConnection connection, CancellationToken cancellationToken)

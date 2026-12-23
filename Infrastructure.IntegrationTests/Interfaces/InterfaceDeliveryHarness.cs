@@ -145,7 +145,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     }
 
     protected OutboundDeliveryWorker Deliverer(OutboundDeliveryWorkerOptions? options = null) => new(
-        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Restored, Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
+        Provider, new StartedLifetime(), Options.Create(options ?? WorkerOptions), new FixedMonitor(Host), Restored, Provider.GetRequiredService<InterfaceDeliveryStart>(), Time, Logs.Factory.CreateLogger<OutboundDeliveryWorker>());
 
     /// <summary>One pass of the delivery worker, <paramref name="after"/> the last thing that happened (a record's 30 quiet seconds, unless said).</summary>
     protected Task<int> DeliverAsync(TimeSpan? after = null, OutboundDeliveryWorkerOptions? options = null)
