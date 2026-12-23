@@ -1,0 +1,212 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Domain.Tests.Entities;
+
+/// <summary>Where one record stands with one connection (roadmap 1G.0 PR 12b, D21, D22, D27).</summary>
+public class InterfaceSendStateTests
+{
+    private static readonly DateTime Start = new(2026, 12, 23, 15, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(30), Longest = TimeSpan.FromMinutes(5), ClaimTimeout = TimeSpan.FromMinutes(5);
+    private const int Tries = 3;
+
+    private readonly InterfaceSendState _state = InterfaceSendState.Due(
+        InterfaceConnection.Create(Guid.NewGuid(), Guid.NewGuid(), "loopback", "County jail", Guid.NewGuid(), Start),
+        "arrest-for-booking", RestrictableRecordTypes.Arrest, Guid.NewGuid(), Start);
+
+    private bool Ready(DateTime now) => _state.IsReady(now, Quiet, Longest, ClaimTimeout);
+
+    private InterfaceHandOver Try(string digest, DateTime at)
+    {
+        Assert.True(_state.Claim(Tries, at));
+        Assert.False(_state.EndIfNothingNew(digest, at));
+        return _state.HandOver(digest);
+    }
+
+    [Fact]
+    public void A_record_is_ready_once_quiet_or_once_due_for_long_however_busy()
+    {
+        Assert.False(Ready(Start.AddSeconds(29)));
+        Assert.True(Ready(Start.AddSeconds(30)));
+
+        _state.Raise(Start.AddSeconds(25));
+        Assert.False(Ready(Start.AddSeconds(30)));
+        Assert.True(Ready(Start.AddSeconds(55)));
+
+        for (var second = 50; second <= 300; second += 25)
+            _state.Raise(Start.AddSeconds(second));
+        Assert.True(Ready(Start.AddMinutes(5)));
+        Assert.Equal(Start, _state.DueSinceUtc);
+    }
+
+    [Fact]
+    public void Sending_ends_the_try_and_the_same_content_is_not_sent_again()
+    {
+        var first = Try("a", Start.AddMinutes(1));
+        _state.Delivered(7, "JAIL-1", Start.AddMinutes(1));
+
+        Assert.Equal((true, 1L), (first.IsNew, first.Sequence));
+        Assert.Equal((InterfaceSendOutcome.Sent, first.MessageId, 7L, "JAIL-1"), (_state.Outcome, _state.SentMessageId, _state.SentVersion, _state.SentReference));
+        Assert.Null(_state.DueSinceUtc);
+        Assert.False(Ready(Start.AddHours(1)));
+
+        _state.Raise(Start.AddMinutes(2));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(3)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(3)));
+        Assert.Equal(InterfaceSendOutcome.NoChange, _state.Outcome);
+
+        _state.Raise(Start.AddMinutes(4));
+        var correction = Try("b", Start.AddMinutes(5));
+        Assert.Equal((true, 2L), (correction.IsNew, correction.Sequence));
+        Assert.NotEqual(first.MessageId, correction.MessageId);
+    }
+
+    [Fact]
+    public void A_change_that_comes_during_the_try_leaves_the_record_due()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(1).AddSeconds(5));
+        _state.Delivered(7, null, Start.AddMinutes(1).AddSeconds(6));
+
+        Assert.Equal(InterfaceSendOutcome.Sent, _state.Outcome);
+        Assert.Equal(Start.AddMinutes(1).AddSeconds(5), _state.DueSinceUtc);
+        Assert.False(Ready(Start.AddMinutes(1).AddSeconds(10)));
+        Assert.True(Ready(Start.AddMinutes(1).AddSeconds(35)));
+    }
+
+    [Fact]
+    public void An_unanswered_message_goes_again_under_its_own_id_and_other_content_under_a_new_one()
+    {
+        var first = Try("a", Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.FromSeconds(30), Start.AddMinutes(1));
+
+        Assert.False(Ready(Start.AddMinutes(1).AddSeconds(29)));
+        Assert.True(Ready(Start.AddMinutes(1).AddSeconds(30)));
+        var again = Try("a", Start.AddMinutes(2));
+        Assert.Equal((first.MessageId, 1L, false), (again.MessageId, again.Sequence, again.IsNew));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.FromSeconds(30), Start.AddMinutes(2));
+
+        _state.Raise(Start.AddMinutes(3));
+        var changed = Try("b", Start.AddMinutes(4));
+        Assert.Equal((true, 2L), (changed.IsNew, changed.Sequence));
+    }
+
+    [Fact]
+    public void What_was_sent_before_an_unanswered_message_is_sent_again_since_the_other_system_may_have_either()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Delivered(1, null, Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(2));
+        Try("b", Start.AddMinutes(3));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.Zero, Start.AddMinutes(3));
+
+        _state.Raise(Start.AddMinutes(4));
+        var back = Try("a", Start.AddMinutes(5));
+
+        Assert.Equal((true, 3L), (back.IsNew, back.Sequence));
+    }
+
+    [Fact]
+    public void The_tries_run_out_and_a_change_of_the_record_starts_them_again()
+    {
+        for (var attempt = 1; attempt <= Tries; attempt++)
+        {
+            Try("a", Start.AddMinutes(attempt));
+            _state.TryFailed(InterfaceFailureCause.ServerError, "It answered 503.", Tries, TimeSpan.FromSeconds(30), Start.AddMinutes(attempt));
+        }
+
+        Assert.Equal((InterfaceSendOutcome.Failed, InterfaceFailureCause.ServerError, "It answered 503."), (_state.Outcome, _state.LastCause, _state.LastReason));
+        Assert.False(Ready(Start.AddDays(1)));
+
+        _state.Raise(Start.AddMinutes(10));
+        Assert.Equal(0, _state.Tries);
+        Assert.True(Ready(Start.AddMinutes(11)));
+    }
+
+    [Fact]
+    public void A_failed_try_that_a_change_overtook_is_not_counted()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.NoAnswer, "No answer.", 1, TimeSpan.FromHours(1), Start.AddMinutes(1));
+
+        Assert.Equal(0, _state.Tries);
+        Assert.Null(_state.NextTryUtc);
+        Assert.True(Ready(Start.AddMinutes(2)));
+    }
+
+    [Fact]
+    public void A_refused_record_is_not_sent_again_until_it_says_something_else()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(1));
+        Assert.Equal((InterfaceSendOutcome.Failed, InterfaceFailureCause.RecordRefused), (_state.Outcome, _state.LastCause));
+
+        // Something about it changed that the message does not say.
+        _state.Raise(Start.AddMinutes(2));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(3)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(3)));
+        Assert.Equal((InterfaceSendOutcome.Failed, "It wants a date of birth."), (_state.Outcome, _state.LastReason));
+
+        _state.Raise(Start.AddMinutes(4));
+        Try("b", Start.AddMinutes(5));
+        _state.Delivered(2, null, Start.AddMinutes(5));
+        Assert.Equal((InterfaceSendOutcome.Sent, InterfaceFailureCause.None, (string?)null), (_state.Outcome, _state.LastCause, _state.LastReason));
+        Assert.Null(_state.RefusedDigest);
+    }
+
+    [Fact]
+    public void An_abandoned_try_counts_and_the_last_one_ends_it()
+    {
+        Assert.True(_state.Claim(2, Start.AddMinutes(1)));
+        var abandoned = _state.TryId;
+        Assert.False(Ready(Start.AddMinutes(5)));
+        Assert.True(Ready(Start.AddMinutes(6)));
+
+        Assert.True(_state.Claim(2, Start.AddMinutes(6)));
+        Assert.NotEqual(abandoned, _state.TryId);
+        Assert.Equal(1, _state.Tries);
+
+        Assert.False(_state.Claim(2, Start.AddMinutes(12)));
+        Assert.Equal((InterfaceSendOutcome.Failed, InterfaceFailureCause.OurError), (_state.Outcome, _state.LastCause));
+        Assert.Null(_state.DueSinceUtc);
+    }
+
+    [Fact]
+    public void A_claim_given_back_counts_no_try_and_keeps_what_may_have_left()
+    {
+        var handed = Try("a", Start.AddMinutes(1));
+        _state.GiveBack();
+
+        Assert.Equal(0, _state.Tries);
+        Assert.True(Ready(Start.AddMinutes(1)));
+        Assert.Equal(handed.MessageId, Try("a", Start.AddMinutes(2)).MessageId);
+    }
+
+    [Fact]
+    public void Nothing_ends_a_try_that_nobody_began_and_no_row_is_deleted_by_hand()
+    {
+        Assert.Throws<InvalidOperationException>(() => _state.HandOver("a"));
+        Assert.Throws<InvalidOperationException>(() => _state.GiveBack());
+        Assert.Throws<InvalidOperationException>(() => _state.NothingSent(InterfaceSendOutcome.Withheld, Start));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(1)));
+        Assert.Throws<InvalidOperationException>(() => _state.Delivered(1, null, Start));
+        Assert.Throws<ArgumentException>(() => _state.NothingSent(InterfaceSendOutcome.Sent, Start));
+        Assert.Throws<DomainException>(() => _state.SoftDelete(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void What_the_other_system_says_is_cut_to_its_column()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.ServerError, new string('x', 900), Tries, TimeSpan.Zero, Start.AddMinutes(1));
+        Assert.Equal(InterfaceSendState.ReasonMaxLength, _state.LastReason!.Length);
+
+        Try("a", Start.AddMinutes(2));
+        _state.Delivered(1, new string('y', 900), Start.AddMinutes(2));
+        Assert.Equal(InterfaceSendState.ReferenceMaxLength, _state.SentReference!.Length);
+        Assert.All(Enum.GetNames<InterfaceSendOutcome>(), n => Assert.True(n.Length <= InterfaceSendState.OutcomeMaxLength));
+        Assert.All(Enum.GetNames<InterfaceFailureCause>(), n => Assert.True(n.Length <= InterfaceSendState.CauseMaxLength));
+    }
+}

@@ -56,6 +56,9 @@ internal static class InterfaceEngineSaveGuard
         // Says that a record left or was held back (D33, D38, PR 12a), and which people a message named. The record does not say so
         // itself, and no reader of the record reads it.
         typeof(InterfaceLedgerEntry), typeof(InterfaceLedgerPerson),
+        // Says where a record stands with a connection (D21, PR 12b): due, tried, sent. The record does not say so itself, and no reader of
+        // the record reads it.
+        typeof(InterfaceSendState),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>

@@ -591,14 +591,14 @@ internal static class CourtOrderCopies
 
     /// <summary>
     /// The messages the interface engine sent to another system about a record, or that named a person whose name record is on the
-    /// order (roadmap 1G.0, D32, D38). What it held back never left, so it is not a copy.
+    /// order (roadmap 1G.0, D32, D38), whether or not that system said that it has it: it may. What was held back never left, so it is not a copy.
     /// </summary>
     private static async Task InterfaceMessagesAsync(
         IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
     {
         var ids = reach.Ids;
         var sent = await db.InterfaceLedgerEntries.AsNoTracking()
-            .Where(e => e.AgencyId == access.AgencyId && e.Outcome == InterfaceLedgerOutcome.Sent
+            .Where(e => e.AgencyId == access.AgencyId && e.Outcome != InterfaceLedgerOutcome.Withheld
                         && (ids.Contains(e.RecordId) || e.People.Any(p => ids.Contains(p.NameId))))
             .Select(e => new
             {
