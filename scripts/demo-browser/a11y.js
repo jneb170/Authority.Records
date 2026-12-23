@@ -86,8 +86,8 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
 // its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
-// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json and region-picklists.json
-// (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
+// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
+// region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32). Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
@@ -219,6 +219,7 @@ const DEFAULT_PAGES = [
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
+    { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
     // The structure screens (1.3R PR 2a), as the demo admin (visitors are Supervisors, without admin.org): the units, a
     // unit's panel (the demo seeds the default investigative units), the move and new-unit dialogs, and the shifts.
     { route: '/app/admin/units', admin: true },
@@ -246,6 +247,10 @@ const DEFAULT_PAGES = [
     { route: '/app/region/picklists/BookingFacility', regionAdmin: true, waitFor: 'h2:has-text("Agencies")' },
     { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'region picklist item dialog' },
     { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Review and publish")'], waitFor: '[role="dialog"] h3:has-text("Check before you publish")', as: 'region picklist review' },
+    // The region's narrative templates (roadmap 3.11 PR 13b): the list, the form, and what is asked before every agency gets one.
+    { route: '/app/region/narrative-templates', regionAdmin: true, waitFor: 'h2:has-text("Family violence")' },
+    { route: '/app/region/narrative-templates', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Family violence")'], waitFor: '[role="dialog"]', as: 'region narrative template dialog' },
+    { route: '/app/region/narrative-templates', regionAdmin: true, clicks: ['button:has-text("Switch off"):has-text("Family violence")'], waitFor: '[role="alertdialog"]', as: 'region narrative template question' },
     { route: '/app/admin/modules', admin: true },
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
@@ -286,6 +291,7 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
     // My settings (roadmap 3.11 PR 9a): the signed-in user's own theme, density and keyboard shortcuts.
     { route: '/app/settings' },
+    { route: '/app/settings', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'own narrative template dialog' },
     // Search all records (roadmap 1.14): the empty screen, and the results of a seeded search (the stalking victim, shown
     // to the visitor with the pseudonym beside the name, and the reports and places that match). The term is typed, as
     // it never travels in an address.
@@ -530,9 +536,10 @@ async function showLockScreen(page) {
 }
 
 // A region administrator's page (roadmap 3.11 PR 6), for `regionAdmin` entries: the permission the server gives none of the
-// demo's accounts, and the region's settings and picklists as the server sends them. Nothing is saved.
+// demo's accounts, and the region's settings, picklists and narrative templates as the server sends them. Nothing is saved.
 const REGION_ROUTES = ['**/api/v1/auth/me', '**/api/v1/region/settings', '**/api/v1/region/settings/*/preview',
-  '**/api/v1/region/picklists', '**/api/v1/region/picklists/BookingFacility', '**/api/v1/region/picklists/*/preview'];
+  '**/api/v1/region/picklists', '**/api/v1/region/picklists/BookingFacility', '**/api/v1/region/picklists/*/preview',
+  '**/api/v1/region/narrative-templates'];
 async function actAsRegionAdmin(page) {
   const { settings, preview } = require('./region-settings.json');
   const picklists = require('./region-picklists.json');
@@ -546,6 +553,7 @@ async function actAsRegionAdmin(page) {
   await page.route(REGION_ROUTES[3], (route) => route.fulfill({ json: picklists.lists }));
   await page.route(REGION_ROUTES[4], (route) => route.fulfill({ json: picklists.list }));
   await page.route(REGION_ROUTES[5], (route) => route.fulfill({ json: picklists.preview }));
+  await page.route(REGION_ROUTES[6], (route) => route.fulfill({ json: require('./region-narrative-templates.json') }));
 }
 async function stopActingAsRegionAdmin(page) {
   for (const url of REGION_ROUTES) await page.unroute(url);

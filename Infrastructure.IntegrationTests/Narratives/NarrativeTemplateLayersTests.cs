@@ -448,6 +448,48 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         Assert.Equal((null, null, UserA), (row.JurisdictionId, row.AgencyId, row.UserId!.Value));
     }
 
+    /// <summary>What user administration does with the templates of somebody who has left: it counts and deletes them, and says no name.</summary>
+    [Fact]
+    public async Task Everything_one_person_kept_is_deleted_unread_and_nobody_elses()
+    {
+        await MineAsync(Officer, "Burglary of J. Doe");
+        await MineAsync(Officer, "Theft");
+        await AgencysAsync("Role", Officer);
+        ActAs(UserB, AgencyA);
+        await MineAsync(Officer, "Theirs");
+        var before = (await RowsAsync()).Count;
+
+        // One kept under another region too: a Super user manages people of every one.
+        await using (var seed = CreateDb())
+        {
+            seed.LayerNarrativeTemplates.Add(new LayerNarrativeTemplate(
+                Guid.NewGuid(), NarrativeTemplateOwner.User(UserA), NarrativeTemplateContent.Of("Elsewhere", [], Prompt), DateTime.UtcNow));
+            await seed.SaveChangesAsync();
+        }
+        var templates = Provider.GetRequiredService<IPeoplesOwnTemplates>();
+        Assert.Equal(3, await templates.CountAsync(UserA, default));
+        await templates.DeleteAllAsync(UserA, default);
+        await templates.DeleteAllAsync(UserA, default); // nothing left: no second row
+        Assert.Equal(0, await templates.CountAsync(UserA, default));
+
+        await using var db = CreateDb();
+        Assert.Equal(["Role", "Theirs"], await db.LayerNarrativeTemplates.IgnoreQueryFilters().Select(t => t.Name).OrderBy(n => n).ToListAsync());
+        var row = Assert.Single((await RowsAsync()).Skip(before));
+        Assert.Equal(("3 own narrative templates of a person who no longer writes reports deleted, unread.", UserA, UserB), (row.Message, row.AggregateId, row.UserId!.Value));
+        Assert.DoesNotContain("Doe", row.Payload);
+    }
+
+    [Fact]
+    public async Task Whoever_manages_templates_is_told_the_agencys_active_roles_by_name()
+    {
+        ActInRole(RoleNames.Supervisor);
+        var roles = await Send(new GetNarrativeTemplateRolesQuery());
+        Assert.Contains(new NarrativeTemplateRoleDto(Investigator, "Investigator"), roles);
+        Assert.DoesNotContain(roles, r => r.Role == RoleNames.Super);
+        ActInRole(Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetNarrativeTemplateRolesQuery()));
+    }
+
     // ---- What holds for every layer ----
 
     [Fact]

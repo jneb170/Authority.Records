@@ -1,55 +1,124 @@
 // An agency's narrative templates (roadmap 2.4): a name, the offense codes it is offered for (none: every report) and
 // its text. A writer starting a narrative on a report is offered the templates for the report's offense codes and
 // inserts one (components/NarrativeTemplatePicker.tsx). Managed by holders of admin.picklists, as the agency's picklists
-// are. A template holds headings or prompts for the writer to replace, never facts of a record, and its text is shown
-// here as plain text: React puts it in the page as text, never as markup. The server is the authority on every rule.
+// are: the agency's own, those it gives the people of one role, and the region's, which it can hide and not change (roadmap
+// 3.11, D32). A template holds headings or prompts for the writer to replace, never facts of a record, and its text is shown
+// here as plain text. The server is the authority on every rule.
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Power, PowerOff } from 'lucide-react';
-import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Eye, EyeOff, Pencil, Plus, Power, PowerOff, Users } from 'lucide-react';
+import { narrativeTemplatesRoot } from '../../api/narrativeTemplates';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
+import { CheckboxField, SelectField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
-import { TextField } from '../../components/fields';
+import { NarrativeTemplateDialog } from '../../components/NarrativeTemplateDialog';
+import { NarrativeTemplateItem } from '../../components/NarrativeTemplateItem';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import styles from '../../components/NarrativeTemplates.module.css';
 import {
   createNarrativeTemplate,
-  narrativeTemplateKeys,
   narrativeTemplatesQuery,
   setNarrativeTemplateActive,
+  setNarrativeTemplateHidden,
+  templateRolesQuery,
   updateNarrativeTemplate,
   type NarrativeTemplate,
+  type TemplateRole,
 } from './api';
-import { checkTemplate, parseCodes, preview, templateLimits } from './templateForm';
-import styles from './narrativeTemplates.module.css';
+
+/** The option for a template for the whole agency; no role's key is spelt so. */
+const everybody = '-';
+
+type Open = { kind: 'new' } | { kind: 'change' | 'roles'; template: NarrativeTemplate };
 
 export function NarrativeTemplatesScreen() {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const canManage = hasPermission(user, Permissions.adminPicklists);
   const { data, error } = useQuery({ ...narrativeTemplatesQuery, enabled: canManage });
-  const [editing, setEditing] = useState<NarrativeTemplate | 'new' | null>(null);
+  const { data: roles } = useQuery({ ...templateRolesQuery, enabled: canManage });
+  const [open, setOpen] = useState<Open>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
+  const [busy, setBusy] = useState<string>();
 
   useEffect(() => {
     document.title = 'Narrative templates — Authority Records';
   }, []);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: narrativeTemplateKeys.root });
-  const toggle = async (t: NarrativeTemplate) => {
+  const refresh = () => queryClient.invalidateQueries({ queryKey: narrativeTemplatesRoot });
+  const openDialog = (next: Open) => {
+    setNotice(undefined);
     setProblem(undefined);
+    setOpen(next);
+  };
+  const saved = async (message: string) => {
+    setOpen(undefined);
+    await refresh();
+    setNotice(message);
+  };
+  const run = async (id: string, change: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setNotice(undefined);
+    setProblem(undefined);
+    setBusy(id);
     try {
-      await setNarrativeTemplateActive(t.id, !t.isActive);
+      await change();
       await refresh();
-      setNotice(t.isActive ? `"${t.name}" is switched off: writers are no longer offered it.` : `"${t.name}" is switched on.`);
+      setNotice(done);
     } catch (e) {
       setProblem(e);
+    } finally {
+      setBusy(undefined);
     }
   };
+  const toggle = (t: NarrativeTemplate) =>
+    run(
+      t.id,
+      () => setNarrativeTemplateActive(t.id, !t.isActive),
+      t.isActive ? `"${t.name}" is switched off: writers are no longer offered it.` : `"${t.name}" is switched on.`,
+    );
+  const hide = (t: NarrativeTemplate) =>
+    run(
+      t.id,
+      () => setNarrativeTemplateHidden(t.id, !t.hidden),
+      t.hidden ? `"${t.name}" is offered in the agency again.` : `"${t.name}" is hidden from the agency's writers.`,
+    );
+
+  const nameOf = (role: string) => roles?.find((r) => r.role === role)?.name ?? role;
+  const hiddenFor = (t: NarrativeTemplate) =>
+    t.hiddenForRoles.length > 0 && (
+      <p className={styles.codes}>Hidden from: {t.hiddenForRoles.map(nameOf).join(', ')}</p>
+    );
+  const changeButtons = (t: NarrativeTemplate) => (
+    <>
+      <Button onPress={() => openDialog({ kind: 'change', template: t })}>
+        <Pencil aria-hidden="true" />
+        Change <span className="sr-only">{t.name}</span>
+      </Button>
+      <Button onPress={() => void toggle(t)} isPending={busy === t.id}>
+        {t.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
+        {t.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{t.name}</span>
+      </Button>
+    </>
+  );
+  const rolesButton = (t: NarrativeTemplate) =>
+    roles && (
+      <Button onPress={() => openDialog({ kind: 'roles', template: t })}>
+        <Users aria-hidden="true" />
+        Hide by role <span className="sr-only">{t.name}</span>
+      </Button>
+    );
+
+  const own = data?.filter((t) => t.from === 'Agency') ?? [];
+  const ofRoles = (data?.filter((t) => t.from === 'Role') ?? []).sort((a, b) =>
+    (a.roleName ?? '').localeCompare(b.roleName ?? ''),
+  );
+  const regions = data?.filter((t) => t.from === 'Region') ?? [];
 
   return (
     <>
@@ -59,7 +128,7 @@ export function NarrativeTemplatesScreen() {
         meta="Headings and prompts offered to a writer starting a narrative"
         actions={
           canManage && (
-            <Button variant="primary" onPress={() => setEditing('new')}>
+            <Button variant="primary" onPress={() => openDialog({ kind: 'new' })}>
               <Plus aria-hidden="true" />
               New template
             </Button>
@@ -76,138 +145,235 @@ export function NarrativeTemplatesScreen() {
       )}
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage narrative templates.</p>
-      ) : error ? (
-        <ProblemMessage error={error} action="Could not load the narrative templates" />
       ) : !data ? (
-        <p role="status">Loading the narrative templates…</p>
-      ) : data.length === 0 ? (
-        <p className={styles.note}>The agency has no narrative templates yet.</p>
+        error ? (
+          <ProblemMessage error={error} action="Could not load the narrative templates" />
+        ) : (
+          <p role="status">Loading the narrative templates…</p>
+        )
       ) : (
-        <ul className={styles.list} aria-label="Narrative templates">
-          {data.map((t) => (
-            <li key={t.id} className={styles.item}>
-              <h2 className={styles.name}>{t.name}</h2>
-              <p className={styles.codes}>
-                <strong>{t.isActive ? 'On' : 'Off'}</strong> ·{' '}
-                {t.offenseCodes.length > 0 ? `Offense codes: ${t.offenseCodes.join(', ')}` : 'Offered for every report'}
+        <>
+          <section aria-labelledby="templates-agency" className={styles.section}>
+            <h2 id="templates-agency">For everybody in the agency</h2>
+            {own.length === 0 ? (
+              <p className={styles.note}>The agency has no narrative templates of its own yet.</p>
+            ) : (
+              <ul className={styles.list} aria-label="Templates for everybody in the agency">
+                {own.map((t) => (
+                  <NarrativeTemplateItem
+                    key={t.id}
+                    template={t}
+                    state={t.isActive ? 'On' : 'Off'}
+                    headingLevel={3}
+                    notes={hiddenFor(t)}
+                  >
+                    {changeButtons(t)}
+                    {rolesButton(t)}
+                  </NarrativeTemplateItem>
+                ))}
+              </ul>
+            )}
+          </section>
+          {ofRoles.length > 0 && (
+            <section aria-labelledby="templates-roles" className={styles.section}>
+              <h2 id="templates-roles">For one role</h2>
+              <p className={styles.note}>
+                Offered to the people of that role beside the agency&rsquo;s. Somebody with two roles has both roles&rsquo;
+                templates.
               </p>
-              <p className={styles.preview}>{preview(t.text)}</p>
-              <div className={styles.actions}>
-                <Button onPress={() => setEditing(t)}>
-                  <Pencil aria-hidden="true" />
-                  Change <span className="sr-only">{t.name}</span>
-                </Button>
-                <Button onPress={() => void toggle(t)}>
-                  {t.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
-                  {t.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{t.name}</span>
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+              <ul className={styles.list} aria-label="Templates for one role">
+                {ofRoles.map((t) => (
+                  <NarrativeTemplateItem
+                    key={t.id}
+                    template={t}
+                    whose={`For ${t.roleName ?? t.role ?? 'a role'}`}
+                    state={t.roleRetired ? 'Kept' : t.isActive ? 'On' : 'Off'}
+                    headingLevel={3}
+                    notes={
+                      t.roleRetired && (
+                        <p className={styles.codes}>
+                          The role is retired. Nobody is offered this template, and it can&rsquo;t be changed until the role
+                          is reinstated.
+                        </p>
+                      )
+                    }
+                  >
+                    {!t.roleRetired && changeButtons(t)}
+                  </NarrativeTemplateItem>
+                ))}
+              </ul>
+            </section>
+          )}
+          {regions.length > 0 && (
+            <section aria-labelledby="templates-region" className={styles.section}>
+              <h2 id="templates-region">From the region</h2>
+              <p className={styles.note}>
+                The region writes these for all its agencies and may change them at any time. You can hide one here. The
+                region&rsquo;s administrator sees that the agency hides it.
+              </p>
+              <ul className={styles.list} aria-label="Templates from the region">
+                {regions.map((t) => (
+                  <NarrativeTemplateItem
+                    key={t.id}
+                    template={t}
+                    state={t.hidden ? 'Hidden from the agency' : 'Offered'}
+                    headingLevel={3}
+                    notes={!t.hidden && hiddenFor(t)}
+                  >
+                    <Button onPress={() => void hide(t)} isPending={busy === t.id}>
+                      {t.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+                      {t.hidden ? 'Show' : 'Hide'} <span className="sr-only">{t.name}</span>
+                    </Button>
+                    {!t.hidden && rolesButton(t)}
+                  </NarrativeTemplateItem>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
-      {editing !== null && (
-        <TemplateDialog
-          template={editing === 'new' ? undefined : editing}
-          onCancel={() => setEditing(null)}
+      {(open?.kind === 'new' || open?.kind === 'change') && (
+        <AgencyTemplateDialog
+          template={open.kind === 'change' ? open.template : undefined}
+          roles={roles}
+          onCancel={() => setOpen(undefined)}
           onChangedMeanwhile={refresh}
-          onSaved={async (name) => {
-            setEditing(null);
-            await refresh();
-            setNotice(`"${name}" is saved.`);
-          }}
+          onSaved={(name) => saved(`"${name}" is saved.`)}
+        />
+      )}
+      {open?.kind === 'roles' && roles && (
+        <RolesDialog
+          template={open.template}
+          roles={roles}
+          onCancel={() => setOpen(undefined)}
+          onSaved={() => saved(`Who is offered "${open.template.name}" is saved.`)}
+          onPartlySaved={refresh}
         />
       )}
     </>
   );
 }
 
-function TemplateDialog({
+function AgencyTemplateDialog({
   template,
+  roles,
   onCancel,
   onChangedMeanwhile,
   onSaved,
 }: {
   template: NarrativeTemplate | undefined;
+  /** Undefined while they load, or when they could not be read: then a new one is for everybody. */
+  roles: TemplateRole[] | undefined;
   onCancel: () => void;
-  /** Somebody else saved it first: the list is read again, so that opening it again shows theirs. */
   onChangedMeanwhile: () => Promise<void>;
   onSaved: (name: string) => Promise<void>;
 }) {
-  const [name, setName] = useState(template?.name ?? '');
-  const [codes, setCodes] = useState((template?.offenseCodes ?? []).join(', '));
-  const [text, setText] = useState(template?.text ?? '');
-  const [errors, setErrors] = useState<ReturnType<typeof checkTemplate>>({});
+  const [role, setRole] = useState(everybody);
+  return (
+    <NarrativeTemplateDialog
+      title={template ? `Change "${template.name}"` : 'New narrative template'}
+      template={template}
+      isChanged={role !== everybody}
+      save={(body, edition) =>
+        template
+          ? updateNarrativeTemplate(template.id, { ...body, edition })
+          : createNarrativeTemplate(role === everybody ? body : { ...body, role })
+      }
+      onCancel={onCancel}
+      onChangedMeanwhile={onChangedMeanwhile}
+      onSaved={onSaved}
+    >
+      <p className={styles.note}>
+        Write headings and prompts in square brackets for the writer to replace. Do not put names, numbers or other facts of a
+        real record in a template.
+      </p>
+      {template ? (
+        template.from === 'Role' && <p className={styles.note}>For the people of the role {template.roleName}.</p>
+      ) : (
+        <SelectField
+          label="For"
+          help="Who is offered it. This can't be changed later."
+          options={[
+            { id: everybody, label: 'Everybody in the agency' },
+            ...(roles ?? []).map((r) => ({ id: r.role, label: `The role ${r.name}` })),
+          ]}
+          selectedKey={role}
+          onSelectionChange={setRole}
+        />
+      )}
+    </NarrativeTemplateDialog>
+  );
+}
+
+/** Which roles hide one template from their people. Each role is one change, so a failure part-way keeps those made. */
+function RolesDialog({
+  template,
+  roles,
+  onCancel,
+  onSaved,
+  onPartlySaved,
+}: {
+  template: NarrativeTemplate;
+  roles: TemplateRole[];
+  onCancel: () => void;
+  onSaved: () => Promise<void>;
+  onPartlySaved: () => Promise<void>;
+}) {
+  const [stored, setStored] = useState<string[]>(template.hiddenForRoles);
+  const [hidden, setHidden] = useState<string[]>(template.hiddenForRoles);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
-  // A 400 `validation` puts each message on its field (the validator's property names); anything else is a message.
-  const server =
-    problem instanceof ApiProblem && problem.problem.code === ProblemCodes.validation ? problem.problem.errors : undefined;
-  const serverError = (key: string) => server?.[key]?.[0] ?? Object.entries(server ?? {}).find(([k]) => k.startsWith(`${key}[`))?.[1][0];
+  const changed = roles.map((r) => r.role).filter((r) => stored.includes(r) !== hidden.includes(r));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const found = checkTemplate({ name, codes, text });
-    setErrors(found);
-    if (Object.keys(found).length) return;
+    if (changed.length === 0) {
+      onCancel();
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
+    let now = stored;
     try {
-      const body = { name: name.trim(), offenseCodes: parseCodes(codes), text };
-      await (template ? updateNarrativeTemplate(template.id, { ...body, edition: template.edition }) : createNarrativeTemplate(body));
-      await onSaved(body.name);
+      for (const role of changed) {
+        const hide = hidden.includes(role);
+        await setNarrativeTemplateHidden(template.id, hide, role);
+        now = hide ? [...now, role] : now.filter((r) => r !== role);
+      }
+      await onSaved();
     } catch (err) {
+      setStored(now);
       setProblem(err);
-      if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency) await onChangedMeanwhile();
+      await onPartlySaved();
     } finally {
       setBusy(false);
     }
   };
-  const fieldError = { name: errors.name ?? serverError('Name'), codes: errors.codes ?? serverError('OffenseCodes'), text: errors.text ?? serverError('Text') };
-  const other = problem !== undefined && !server ? problem : undefined;
 
   return (
-    <FormDialog isOpen title={template ? `Change "${template.name}"` : 'New narrative template'} onCancel={onCancel}>
+    <FormDialog isOpen title={`Hide "${template.name}" by role`} onCancel={() => !busy && onCancel()}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
-          Write headings and prompts in square brackets for the writer to replace. Do not put names, numbers or other facts of a
-          real record in a template.
+          Tick the roles whose people should not be offered it. Somebody with several roles is still offered it unless all of
+          their roles hide it.
         </p>
-        <TextField
-          label="Name"
-          isRequired
-          // The dialog opens to ask for the name (the dialog pattern), so the field takes the focus.
-          // eslint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          value={name}
-          onChange={setName}
-          maxLength={templateLimits.name}
-          error={fieldError.name}
-        />
-        <TextField
-          label="Offense codes"
-          help="NIBRS offense codes of an incident report, separated by commas or one to a line (220, 13A). Leave empty to offer it for every report."
-          multiline
-          rows={2}
-          mono
-          value={codes}
-          onChange={setCodes}
-          error={fieldError.codes}
-        />
-        <TextField
-          label="Text"
-          isRequired
-          description={`${text.length.toLocaleString('en-US')} of ${templateLimits.text.toLocaleString('en-US')} characters`}
-          multiline
-          rows={12}
-          value={text}
-          onChange={setText}
-          error={fieldError.text}
-        />
-        {other !== undefined && <ProblemMessage error={other} action="Could not save the template" />}
+        <fieldset className={styles.roles}>
+          <legend>Hidden from</legend>
+          {roles.map((r) => (
+            <CheckboxField
+              key={r.role}
+              label={r.name}
+              isSelected={hidden.includes(r.role)}
+              onChange={(on) => setHidden((h) => (on ? [...h, r.role] : h.filter((x) => x !== r.role)))}
+            />
+          ))}
+        </fieldset>
+        {problem !== undefined && <ProblemMessage error={problem} action="Could not save every role" />}
         <div className={styles.dialogActions}>
-          <Button onPress={onCancel}>Cancel</Button>
+          <Button onPress={onCancel} isDisabled={busy}>
+            Cancel
+          </Button>
           <Button type="submit" variant="primary" isPending={busy}>
             Save
           </Button>

@@ -84,6 +84,14 @@ public static class UserRoleAssignmentRule
         "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. "
         + "Ask an administrator who holds them.";
 
+    /// <summary>
+    /// Deleting the narrative templates of somebody who has left, when their roles grant more than the caller holds in their
+    /// agencies: <see cref="HoldsMoreCode"/>, the comparison of <see cref="HoldsMore"/>, as for deleting the account itself.
+    /// </summary>
+    public const string HoldsMoreTemplates =
+        "This user's roles grant permissions you don't hold in their agencies, so you can't delete their narrative templates. "
+        + "Ask an administrator who holds them.";
+
     public const string AccountTakeoverCode = "AccountTakeover";
     public const string AccountTakeover =
         "This user's roles grant permissions you don't hold in their agencies, so you can't reset their password or "

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles.Commands.SetUserRoles;
 using Modules.Records.Application.Roles.Queries.GetAgencyUsers;
 using Modules.Records.Application.Roles.Queries.GetEffectiveAccess;
@@ -144,6 +145,21 @@ public static class UserApiEndpoints
                 + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or "
                 + "403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
+        users.MapGet("/{id:guid}/narrative-templates", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetUserNarrativeTemplatesQuery(id), ct))
+            .WithSummary("How many narrative templates of their own somebody who has left still has")
+            .WithDescription("count is null while the person still writes reports: their account is active and a role of theirs grants records.write in one of their "
+                + "agencies, so the templates are theirs to keep. No name or text is ever part of it. Needs admin.users. 404 as for GET.");
+
+        users.MapDelete("/{id:guid}/narrative-templates", async (Guid id, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new DeleteUserNarrativeTemplatesCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete, unread and for good, the narrative templates somebody who has left kept for themselves")
+            .WithDescription("Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles "
+                + "grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.");
+
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new DeleteUserAccountCommand(id), ct);
@@ -152,7 +168,7 @@ public static class UserApiEndpoints
             .WithSummary("Delete a user's account")
             .WithDescription("403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a "
                 + "user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator "
-                + "of one of their agencies. 404 as for GET.");
+                + "of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.");
 
         return users;
     }

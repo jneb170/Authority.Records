@@ -42,6 +42,14 @@ internal sealed class TemplateChangeRows(ITenantProvider tenant, IAgencyRolePerm
     public AuditLogReadModel Deleted(LayerNarrativeTemplate template) =>
         Row(OwnerOf(template), template.Id, "Deleted", $"{Named(OwnerOf(template), template.Name)} deleted.", new { Name = Kept(template.Name) });
 
+    /// <summary>
+    /// Everything somebody kept for themselves, deleted by an administrator once they had left: how many, and none of the names,
+    /// which the administrator was not shown.
+    /// </summary>
+    public AuditLogReadModel DeletedForSomebodyGone(Guid userId, int count) =>
+        Row(NarrativeTemplateOwner.User(userId), userId, "Deleted",
+            $"{count} own narrative template{(count == 1 ? "" : "s")} of a person who no longer writes reports deleted, unread.", new { Count = count });
+
     /// <param name="from">The layer the hidden template is from.</param>
     public AuditLogReadModel HiddenChanged(Guid templateId, string name, NarrativeTemplateLayer from, NarrativeTemplateOwner by, bool hidden)
     {
