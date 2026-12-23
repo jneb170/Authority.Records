@@ -23,15 +23,18 @@ describe('the lists of records', () => {
 });
 
 describe('visibleNavigation', () => {
-  // Without My settings, which everybody has whatever they hold: its own test is the first.
+  // Without the Personal section (My settings and Help), which everybody has whatever they hold: its own test is the first.
   const sections = (perms: string[], demo = false) =>
     visibleNavigation(perms, demo).filter((s) => s.title !== 'Personal');
   const labels = (perms: string[], demo = false) => sections(perms, demo).flatMap((s) => s.entries.map((e) => e.label));
 
-  it('shows My settings to anybody signed in, a Super user and one who holds nothing too (roadmap 3.11 PR 9a)', () => {
+  it('shows My settings and Help to anybody signed in, a Super user and one who holds nothing too (roadmap 3.11 PR 9a; 1.6, SA-5)', () => {
     for (const perms of [[], ['config.read'], ['incident.read'], ['super.jurisdictions']]) {
       const own = visibleNavigation(perms, false).filter((s) => s.title === 'Personal');
-      expect(own.flatMap((s) => s.entries.map((e) => [e.label, e.to]))).toEqual([['My settings', '/settings']]);
+      expect(own.flatMap((s) => s.entries.map((e) => [e.label, e.to]))).toEqual([
+        ['My settings', '/settings'],
+        ['Help', '/help'],
+      ]);
     }
   });
 

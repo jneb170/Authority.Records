@@ -13,8 +13,9 @@ namespace Modules.Records.Application.Arrests.Custody;
 /// (<see cref="ArrestCustodyClocks"/>). It counts a person the agency holds: taken to jail or held at a hospital, and not released. While
 /// nobody has said where the person went, it counts an arrest of the last <see cref="UnansweredDays"/> days as held, unless its type
 /// says that they were not taken into custody here, so that a forgotten answer does not hide a person who is waiting; older ones are
-/// from before the custody record, or were never answered. A juvenile's custody has its own rules (post-MVP item 6), and an archived
-/// arrest can no longer be answered: neither is counted.
+/// from before the custody record, or were never answered. A juvenile's custody has its own rules (<see cref="JuvenileCustody"/>), a grown
+/// person's detention for what they did as a child is the juvenile court's, and an archived arrest can no longer be answered: none is counted.
+/// One restricted as a juvenile's by the agency's own age alone is an adult's by law, and is (<see cref="JuvenileCustody.AdultsByLawAsync"/>).
 /// </summary>
 internal static class ArrestsHeld
 {
@@ -86,12 +87,13 @@ internal static class ArrestsHeld
             .Select(h => h.Arrest.Id);
     }
 
-    /// <summary>One arrest's clocks as they stand now; the caller has read the arrest as its reader may see it.</summary>
+    /// <summary>One arrest's clocks as they stand now, an adult's: none for a juvenile's; the caller has read the arrest as its reader may see it.</summary>
     public static async Task<IReadOnlyList<ArrestClock>> ClocksAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, Guid arrestId, RecordStatus status, Guid? arrestTypeId, DateTime arrestedAtUtc,
         ArrestCustodyEntry? custody, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        if (await JuvenileArrests(db).ContainsAsync(arrestId, cancellationToken))
+        if (await JuvenileArrests(db).ContainsAsync(arrestId, cancellationToken)
+            && !(await JuvenileCustody.AdultsByLawAsync(db, settings, db.Arrests.AsNoTracking().Where(a => a.Id == arrestId), cancellationToken)).Contains(arrestId))
             return [];
 
         var types = await TypesAsync(db, agencyId, settings, cancellationToken);
@@ -114,11 +116,20 @@ internal static class ArrestsHeld
         var (onWarrant, notHeld) = await TypesAsync(db, agencyId, settings, cancellationToken);
         var (recentAt, recentLocal) = Cutoff(nowUtc.AddDays(-UnansweredDays), settings);
         var juveniles = JuvenileArrests(db);
+        // Only those that can be held: the rest are left out below.
+        var adultsByLaw = (await JuvenileCustody.AdultsByLawAsync(db, settings,
+            from a in db.Arrests.AsNoTracking()
+            join c in db.ArrestCustodies.AsNoTracking() on a.Id equals c.ArrestId into recorded
+            from c in recorded.DefaultIfEmpty()
+            where a.AgencyId == agencyId && a.Status != RecordStatus.Archived && c.ReleasedAtUtc == null
+                && (ArrestCustodyAnswers.Holding.Contains(c.Answer!)
+                    || (c.Answer == null && ((a.ArrestedAtUtc != null && a.ArrestedAtUtc >= recentAt) || (a.ArrestedAtUtc == null && a.ArrestedAt >= recentLocal))))
+            select a, cancellationToken)).ToList();
 
         var rows = from a in db.Arrests.AsNoTracking()
                    join c in db.ArrestCustodies.AsNoTracking() on a.Id equals c.ArrestId into recorded
                    from c in recorded.DefaultIfEmpty()
-                   where a.AgencyId == agencyId && a.Status != RecordStatus.Archived && !juveniles.Contains(a.Id)
+                   where a.AgencyId == agencyId && a.Status != RecordStatus.Archived && (!juveniles.Contains(a.Id) || adultsByLaw.Contains(a.Id))
                        && c.ReleasedAtUtc == null
                        && (ArrestCustodyAnswers.Holding.Contains(c.Answer!)
                            || (c.Answer == null
@@ -139,7 +150,7 @@ internal static class ArrestsHeld
     /// arrest, and an arrest on another agency's warrant may be theirs to report while the person is held here, so a type made on a
     /// warrant is never among the second.
     /// </summary>
-    private static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
+    internal static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
     {
         var warrantTypes = ArrestWarrantTypes.FromSetting(settings.Effective(ConfigurationKeys.ArrestWarrantTypes));
@@ -161,7 +172,7 @@ internal static class ArrestsHeld
                     || (c.OffenseLevel == null && c.ChargeLevel.ToLower() == Felony))))
             .Select(l => l.ArrestId);
 
-    private static IQueryable<Guid> JuvenileArrests(IApplicationDbContext db) =>
+    internal static IQueryable<Guid> JuvenileArrests(IApplicationDbContext db) =>
         db.RestrictedRecords
             .Where(r => r.RecordType == RestrictableRecordTypes.Arrest && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0)
             .Select(r => r.RecordId);

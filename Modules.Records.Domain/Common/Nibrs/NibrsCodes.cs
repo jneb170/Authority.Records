@@ -93,10 +93,13 @@ public static partial class NibrsCodes
         C("U", "Unknown"),
     ]);
 
+    public const string JuvenileHandledWithin = "H";
+    public const string JuvenileReferred = "R";
+
     public static readonly NibrsCodeList JuvenileDisposition = new("DE 52", "Disposition of Arrestee Under 18",
     [
-        C("H", "Handled Within Department (released to parents, released with warning, etc.)"),
-        C("R", "Referred to Other Authorities (juvenile court, probation, welfare agency, other police agency, adult court, etc.)"),
+        C(JuvenileHandledWithin, "Handled Within Department (released to parents, released with warning, etc.)"),
+        C(JuvenileReferred, "Referred to Other Authorities (juvenile court, probation, welfare agency, other police agency, adult court, etc.)"),
     ]);
 
     /// <summary>DE 52 applies to an arrestee under 18 by the FBI's definition, whatever the state's adult age.</summary>

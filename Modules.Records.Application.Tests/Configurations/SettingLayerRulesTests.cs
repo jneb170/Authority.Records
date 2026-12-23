@@ -160,6 +160,8 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.ArrestMagistrateHours] = (Stricter.Lower, null),
                 [ConfigurationKeys.ArrestMisdemeanorReleaseHours] = (Stricter.Lower, null),
                 [ConfigurationKeys.ArrestFelonyReleaseHours] = (Stricter.Lower, null),
+                [ConfigurationKeys.JuvenileProcessingHours] = (Stricter.Lower, null),
+                [ConfigurationKeys.JuvenileReferralDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantFirstValidationDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantValidationMonths] = (Stricter.Lower, null),
             }.OrderBy(p => p.Key, StringComparer.Ordinal),

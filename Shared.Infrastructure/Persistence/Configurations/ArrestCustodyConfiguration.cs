@@ -14,6 +14,14 @@ internal sealed class ArrestCustodyConfiguration : IEntityTypeConfiguration<Arre
         builder.Property(x => x.Answer).HasMaxLength(ArrestCustodyAnswers.MaxLength);
         builder.Property(x => x.PlaceName).HasMaxLength(ArrestCustody.MaxPlaceLength);
         builder.Property(x => x.MagistrateName).HasMaxLength(ArrestCustody.MaxMagistrateNameLength);
+        // A juvenile's own parts (post-MVP item 6).
+        builder.Property(x => x.ParentName).HasMaxLength(ArrestCustody.MaxAdultNameLength);
+        builder.Property(x => x.ParentRelation).HasMaxLength(JuvenileAdults.MaxLength);
+        builder.Property(x => x.ParentNote).HasMaxLength(ArrestCustody.MaxParentNoteLength);
+        builder.Property(x => x.StatementWarnedBy).HasMaxLength(ArrestCustody.MaxMagistrateNameLength);
+        builder.Property(x => x.ReleasedToName).HasMaxLength(ArrestCustody.MaxAdultNameLength);
+        builder.Property(x => x.ReleasedToRelation).HasMaxLength(JuvenileAdults.MaxLength);
+        builder.Property(x => x.CaseHandling).HasMaxLength(JuvenileCaseHandlings.MaxLength);
         builder.Ignore(x => x.Entry);
 
         builder.HasIndex(x => x.ArrestId).IsUnique();

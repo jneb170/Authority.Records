@@ -1720,6 +1720,13 @@
               "string"
             ]
           },
+          "limitDays": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "limitHours": {
             "format": "int32",
             "type": [
@@ -1761,7 +1768,8 @@
           "dueAt",
           "warnAt",
           "endedAt",
-          "law"
+          "law",
+          "limitDays"
         ],
         "type": "object"
       },
@@ -1875,6 +1883,16 @@
               "boolean"
             ]
           },
+          "juvenile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JuvenileCustodyDto"
+              }
+            ]
+          },
           "magistrateAt": {
             "oneOf": [
               {
@@ -1974,7 +1992,8 @@
           "consularNotice",
           "clocks",
           "warning",
-          "atFiling"
+          "atFiling",
+          "juvenile"
         ],
         "type": "object"
       },
@@ -2051,6 +2070,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "juvenile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JuvenileCustodyRequest"
+              }
             ]
           },
           "magistrateAt": {
@@ -2351,6 +2380,12 @@
               "boolean"
             ]
           },
+          "juvenileDue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "magistrateDue": {
             "type": [
               "null",
@@ -2420,6 +2455,12 @@
             ]
           },
           "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "juvenileDue": {
             "type": [
               "null",
               "boolean"
@@ -11171,6 +11212,21 @@
           "agencyName",
           "homeAgencyId",
           "agencies"
+        ],
+        "type": "object"
+      },
+      "CustodyChoiceDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
         ],
         "type": "object"
       },
@@ -23019,6 +23075,321 @@
           "withheld",
           "version"
         ],
+        "type": "object"
+      },
+      "JuvenileCustodyDto": {
+        "properties": {
+          "applies": {
+            "type": "boolean"
+          },
+          "caseHandledAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "caseHandling": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseHandlings": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "clocks": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestClockDto"
+            },
+            "type": "array"
+          },
+          "courtOfficeToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "facilityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "namesWithheld": {
+            "type": "boolean"
+          },
+          "noticeLaw": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentRelation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentRelations": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "parentToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "processingInAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "processingOfficeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "processingOutAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "releaseRelations": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "releasedToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedToRelation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnPromised": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "statementWarnedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "statementWarnedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "applies",
+          "processingOfficeId",
+          "processingInAt",
+          "processingOutAt",
+          "parentName",
+          "parentRelation",
+          "parentToldAt",
+          "parentNote",
+          "courtOfficeToldAt",
+          "statementWarnedAt",
+          "statementWarnedBy",
+          "releasedToName",
+          "releasedToRelation",
+          "returnPromised",
+          "facilityId",
+          "caseHandling",
+          "caseHandledAt",
+          "parentRelations",
+          "releaseRelations",
+          "caseHandlings",
+          "clocks",
+          "noticeLaw",
+          "namesWithheld"
+        ],
+        "type": "object"
+      },
+      "JuvenileCustodyRequest": {
+        "properties": {
+          "caseHandledAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "caseHandling": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtOfficeToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "facilityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentRelation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "processingInAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "processingOfficeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "processingOutAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "releasedToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedToRelation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnPromised": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "statementWarnedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "statementWarnedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "LicenceAddressRequest": {
@@ -53643,6 +54014,13 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "JuvenileDue",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -53894,6 +54272,13 @@
           {
             "in": "query",
             "name": "PastCustodyLimit",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "JuvenileDue",
             "schema": {
               "type": "boolean"
             }
@@ -54599,7 +54984,7 @@
     },
     "/api/v1/arrests/{id}/custody": {
       "get": {
-        "description": "answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for.",
+        "description": "answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared.",
         "parameters": [
           {
             "in": "path",
@@ -54629,7 +55014,7 @@
         ]
       },
       "put": {
-        "description": "Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, .probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.",
+        "description": "Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, .probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived; for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, .processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, .statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left out it stays as recorded, less what the new answer no longer asks. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.",
         "parameters": [
           {
             "in": "path",

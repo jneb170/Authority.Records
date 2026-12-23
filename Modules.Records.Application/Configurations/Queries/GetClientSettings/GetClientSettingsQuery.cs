@@ -67,8 +67,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// (<c>OrganizationRequiredFields</c> codes: Type, Premises, Phone; none when the agency requires none; roadmap 1.13, D18).</param>
 /// <param name="ArrestNumberAsked">Whether an arrest is shown as lacking the state's tracking number (the agency has days to report an
 /// arrest, <c>ArrestReportDays</c>: post-MVP item 5), so the arrests list offers that filter only then.</param>
-/// <param name="ArrestLimitsSet">Whether the agency holds an arrest to any hours (<c>ArrestMagistrateHours</c> or a release limit: post-MVP
-/// item 5), so the arrests list offers "Held past a limit" only then.</param>
+/// <param name="ArrestLimitsSet">Whether the agency holds an arrest to any hours (<c>ArrestMagistrateHours</c>, a release limit or
+/// <c>JuvenileProcessingHours</c>: post-MVP items 5 and 6), so the arrests list offers "Held past a limit" only then.</param>
 /// <param name="ArrestMagistrateLimitSet">Whether one of them is the magistrate's (<c>ArrestMagistrateHours</c>), so the list offers
 /// "Magistrate due" only then: an agency may set a release limit alone.</param>
 public sealed record ClientSettingsDto(
@@ -148,7 +148,7 @@ public sealed class GetClientSettingsHandler(
             EvidenceTakesStateTerms: settings.EvidenceDispositionLaws.Count > 0,
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
             ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
-            ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny,
+            ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny || JuvenileCustody.Limits(settings).ProcessingHours is not null,
             ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null);
     }
 }

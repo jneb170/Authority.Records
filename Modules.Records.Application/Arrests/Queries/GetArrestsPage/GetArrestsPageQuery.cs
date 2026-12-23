@@ -27,7 +27,12 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 /// (<see cref="Custody.ArrestsHeld"/>); none in an agency that sets no such limit.
 /// </param>
 /// <param name="PastCustodyLimit">
-/// Only arrests of a person still held past the magistrate limit or a release limit; none in an agency that sets none.
+/// Only arrests of a person still held past the magistrate limit or a release limit, or of a juvenile past the limit for the processing
+/// office; none in an agency that sets none.
+/// </param>
+/// <param name="JuvenileDue">
+/// Only arrests of a juvenile that need someone (post-MVP item 6): near the end of their time in the processing office or past it, with no
+/// parent told in the agency's time, or near the day by which the case is referred or past it (<see cref="Custody.JuvenileCustody"/>).
 /// </param>
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.List)]
@@ -43,7 +48,8 @@ public sealed record GetArrestsPageQuery(
     bool StopDataMissing = false,
     bool TrackingMissing = false,
     bool MagistrateDue = false,
-    bool PastCustodyLimit = false)
+    bool PastCustodyLimit = false,
+    bool JuvenileDue = false)
     : IRequest<PagedResult<ArrestDto>>;
 
 /// <summary>The columns the Arrests list sorts by. The values match the list's column keys.</summary>
