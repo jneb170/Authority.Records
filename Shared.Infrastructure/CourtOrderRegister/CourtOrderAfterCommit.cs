@@ -45,6 +45,9 @@ public sealed class CourtOrderAfterCommit(
     /// </summary>
     internal static readonly TimeSpan LongestRequest = TimeSpan.FromHours(1);
 
+    // Of what the traces are looked for once more: a line that marks its record leaves it and everything about it (PR 6b).
+    private static readonly string[] TakeAway = CourtOrders.Dispositions.Where(CourtOrders.TakesAway).ToArray();
+
     // One pass at a time: the pass after a commit and the background one would try the same files.
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -213,8 +216,9 @@ public sealed class CourtOrderAfterCommit(
     }
 
     /// <summary>
-    /// Marks complete the entries whose scope line names them, since their transaction was committed, and answers their orders,
-    /// with those whose second look is due. Any other entry is an intent whose attempt was rolled back or never ended. It is
+    /// Marks complete the entries whose scope line, or lift, names them, since their transaction was committed, and answers their orders,
+    /// with those whose second look is due: only of an order that took something away. One that marks its records left them as they were, and what
+    /// is written about them is theirs. Any other entry is an intent whose attempt was rolled back or never ended. It is
     /// reported, and what it names is never touched on its word: the records are still the agency's, and a person carries the
     /// order out again (A4).
     /// </summary>
@@ -225,7 +229,7 @@ public sealed class CourtOrderAfterCommit(
         var now = DateTime.UtcNow;
         var (oldest, latest) = (now - SweepAgainWithin, now - SweepAgainAfter);
         var again = (await accounts.CourtOrderJournalEntries.AsNoTracking()
-                .Where(e => e.CompletedAtUtc >= oldest && e.CompletedAtUtc <= latest && (orderId == null || e.OrderId == orderId))
+                .Where(e => e.CompletedAtUtc >= oldest && e.CompletedAtUtc <= latest && (orderId == null || e.OrderId == orderId) && TakeAway.Contains(e.Disposition))
                 .Select(e => e.OrderId).Distinct().ToListAsync(cancellationToken))
             .Where(id => !_sweptAgain.ContainsKey(id))
             .Union(_removedAgain.Where(o => o.Value.At >= oldest && o.Value.At <= latest && (orderId == null || o.Key == orderId)).Select(o => o.Key)).ToList();
@@ -238,6 +242,8 @@ public sealed class CourtOrderAfterCommit(
         var orders = open.Select(e => e.OrderId).Distinct().ToList();
         var carriedOut = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
                 .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken))
+            .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.Lift!.JournalEntryId != null)
+                .Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken))
             .ToHashSet();
         foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {
@@ -256,11 +262,17 @@ public sealed class CourtOrderAfterCommit(
             }
         }
         foreach (var entry in open.Where(e => !carriedOut.Contains(e.Id) && e.WrittenAtUtc < now - IntentGrace && _reported.TryAdd(e.Id, true)))
-            logger.LogWarning(
-                "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "
-                + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not carried out, "
-                + "somebody has to do it again.", entry.Id, entry.OrderId);
-        return [.. again, .. open.Where(e => carriedOut.Contains(e.Id)).Select(e => e.OrderId).Distinct()];
+            if (entry.Disposition == CourtOrderJournalEntry.Lifted)
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to lift the order did not finish, "
+                    + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not lifted, "
+                    + "its lift has to be confirmed again.", entry.Id, entry.OrderId);
+            else
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "
+                    + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not carried out, "
+                    + "somebody has to do it again.", entry.Id, entry.OrderId);
+        return [.. again, .. open.Where(e => carriedOut.Contains(e.Id) && TakeAway.Contains(e.Disposition)).Select(e => e.OrderId).Distinct()];
     }
 
     /// <summary>
@@ -275,8 +287,8 @@ public sealed class CourtOrderAfterCommit(
         await using var scope = scopes.CreateAsyncScope();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var entries = await accounts.CourtOrderJournalEntries.AsNoTracking().Where(e => e.OrderId == orderId && e.CompletedAtUtc != null)
-            .ToListAsync(cancellationToken);
+        var entries = await accounts.CourtOrderJournalEntries.AsNoTracking()
+            .Where(e => e.OrderId == orderId && e.CompletedAtUtc != null && TakeAway.Contains(e.Disposition)).ToListAsync(cancellationToken);
         var now = DateTime.UtcNow;
         var again = _removedAgain.GetValueOrDefault(orderId);
         // Only what this records database says was carried out, or was removed from it again: in one restored to before the order, the

@@ -45,6 +45,7 @@ namespace Modules.Records.Application
             services.AddTransient<FieldContacts.FieldContactPresenter>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
+            services.AddTransient<Narratives.Templates.IPeoplesOwnTemplates, Narratives.Templates.PeoplesOwnTemplates>();
             // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).
             services.AddTransient<Roles.ISeparationOfDuties, Roles.SeparationOfDuties>();
 

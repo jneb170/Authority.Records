@@ -1,0 +1,58 @@
+{
+  "answers": [
+    {
+      "code": "ProcessingOffice",
+      "label": "At the juvenile processing office",
+      "fields": []
+    },
+    {
+      "code": "ReleasedToAdult",
+      "label": "Released to a parent or other adult",
+      "fields": ["released-to-name", "released-to-relation", "return-promised", "released-at"]
+    },
+    {
+      "code": "JuvenileFacility",
+      "label": "Taken to juvenile detention or intake",
+      "fields": ["juvenile-facility", "medical-release-at", "released-at"]
+    },
+    {
+      "code": "School",
+      "label": "Taken to school",
+      "fields": ["place", "released-at"]
+    },
+    {
+      "code": "CitedAndReleased",
+      "label": "Cited and released",
+      "fields": ["released-at"]
+    },
+    {
+      "code": "Hospital",
+      "label": "Held at a hospital",
+      "fields": ["place", "medical-release-at", "released-at"]
+    },
+    {
+      "code": "OtherAgency",
+      "label": "Turned over to another agency",
+      "fields": ["place", "released-at"]
+    }
+  ],
+  "alwaysAsked": [
+    "affidavit",
+    "foreign-national",
+    "country",
+    "consular-rights-at",
+    "consulate-told-at",
+    "processing-office",
+    "processing-in-at",
+    "processing-out-at",
+    "parent-name",
+    "parent-relation",
+    "parent-told-at",
+    "parent-note",
+    "court-office-told-at",
+    "statement-warned-at",
+    "statement-warned-by",
+    "case-handling",
+    "case-handled-at"
+  ]
+}

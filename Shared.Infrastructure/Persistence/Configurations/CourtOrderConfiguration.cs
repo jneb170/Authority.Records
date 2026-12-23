@@ -110,6 +110,16 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         });
         builder.Navigation(x => x.SetAsides).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // The later order that lifts a carried-out one that only marks its records (D20): at most one, in a table of its own, so an order without one says so.
+        builder.Ignore(x => x.IsLifted);
+        builder.OwnsOne(x => x.Lift, l =>
+        {
+            l.ToTable("CourtOrderLifts");
+            l.WithOwner().HasForeignKey(x => x.OrderId);
+            l.HasKey(x => x.OrderId);
+            l.Property(x => x.Authority).HasMaxLength(CourtOrders.LiftAuthorityMaxLength);
+        });
+
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()
                .ValueGeneratedNever();

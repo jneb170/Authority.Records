@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -19,6 +20,22 @@ internal static class CourtOrderJournalForm
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
+        IsOfMark(disposition) ? IsMark(disposition, content) : IsRemoval(disposition, content, tables);
+
+    /// <summary>An entry of one that marks a record, or takes the marks off, and takes nothing (PR 6b).</summary>
+    public static bool IsOfMark(string disposition) => disposition is CourtOrders.Restrict or CourtOrderJournalEntry.Lifted;
+
+    /// <summary>It names a record that such an order can mark, or an order that was lifted, with the order's number and kind, and says that nothing went.</summary>
+    private static bool IsMark(string disposition, CourtOrderJournalContent content) =>
+        content is { Mark: { Year: > 0, Number: > 0, KindCode: { } kind } mark, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0 }
+        && content.RecordId != Guid.Empty
+        && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Restrict
+        && (disposition == CourtOrderJournalEntry.Lifted
+            ? content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
+            : CourtOrders.AllowedDispositions(CourtOrders.Restrict, content.RecordType, returnOnly: false).Contains(disposition)
+              && CourtOrders.NeedsPerson(disposition, content.RecordType) == mark.PersonNameId is not null);
+
+    private static bool IsRemoval(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
         CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject
         && disposition switch
         {

@@ -1,4 +1,5 @@
-/* Narrative templates (NarrativeTemplatesScreen.tsx). Tokens only (web/src/theme/tokens.css). */
+/* Narrative templates: the agency's screen, the region's and a person's own on My settings (NarrativeTemplateItem.tsx,
+   NarrativeTemplateDialog.tsx). Tokens only (web/src/theme/tokens.css). */
 .note {
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
@@ -7,17 +8,27 @@
 
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
   gap: var(--space-3);
   margin: 0 0 var(--space-4);
   padding: 0;
   list-style: none;
 }
 
+.section {
+  margin: 0 0 var(--space-5);
+}
+
+.section > h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-500);
+}
+
 .item {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -28,6 +39,7 @@
   margin: 0;
   font-size: var(--font-size-400);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .codes {
@@ -43,13 +55,42 @@
   white-space: pre-wrap;
 }
 
+.whole {
+  font-size: var(--font-size-200);
+}
+
+.whole > .preview {
+  margin-top: var(--space-2);
+}
+
+/* The buttons sit at the bottom of the card, level with its neighbours'. */
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  margin-top: auto;
 }
 
-.dialogForm {
+.given > ul {
+  margin: var(--space-3) 0 0;
+}
+
+.roles {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.roles > legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.dialogForm,
+.dialogNotes {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -61,6 +102,7 @@
 
 .dialogActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-2);

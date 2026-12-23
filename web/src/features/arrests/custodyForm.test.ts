@@ -6,6 +6,7 @@ import {
   checkCustody,
   clearedBy,
   custodyAnswers,
+  juvenileCustodyAnswers,
   refusedFields,
   saysMore,
   timeKeys,
@@ -15,7 +16,8 @@ import {
   withTime,
   type TypedCustody,
 } from './custodyForm';
-import { at, custodyRecord, custodyZone as zone } from './custodyFixtures';
+import type { ArrestCustodyRecord } from './api';
+import { at, custodyRecord, custodyZone as zone, juvenileRecord } from './custodyFixtures';
 
 const blank = custodyRecord();
 const typed = (over: Partial<TypedCustody> = {}, record = blank): TypedCustody => ({ ...typedFrom(record), ...over });
@@ -82,6 +84,15 @@ describe('the questions', () => {
         code,
         label,
         asks: ['facility', 'place'].find((f) => fields.includes(f)),
+      })),
+    );
+    // The processing office is asked of every juvenile; here only of one who is there.
+    const asks: Partial<Record<string, string>> = { 'juvenile-facility': 'juvenileFacility', place: 'place' };
+    expect(juvenileCustodyAnswers.map(({ code, label, asks }) => ({ code, label, asks }))).toEqual(
+      juvenileRecord().answers.map(({ code, label, fields }) => ({
+        code,
+        label,
+        asks: code === 'ProcessingOffice' ? 'processingOffice' : fields.map((f) => asks[f]).find(Boolean),
       })),
     );
   });
@@ -204,8 +215,89 @@ describe('a refusal', () => {
 
   it('has every time in the request', () => {
     const all = Object.fromEntries(timeKeys.map((k) => [k, at('2026-11-20T10:00')]));
-    const record = custodyRecord({ answer: 'Jail', foreignNational: true, ...all });
-    const sent = toRequest(record, typedFrom(record), zone);
+    const record = juvenileRecord(all, { answer: 'Jail', answers: blank.answers, foreignNational: true, ...all });
+    const { juvenile, ...rest } = toRequest(record, typedFrom(record), zone);
+    const sent: Record<string, unknown> = { ...rest, ...juvenile };
     for (const key of timeKeys) expect(sent[key]).toEqual({ at: '2026-11-20T10:00:00', choice: null });
+  });
+});
+
+describe('a juvenile’s parts', () => {
+  const full = juvenileRecord(
+    {
+      processingOfficeId: 'o1',
+      processingInAt: at('2026-11-20T08:20'),
+      processingOutAt: at('2026-11-20T10:00'),
+      parentName: 'Alex Doe',
+      parentRelation: 'Parent',
+      parentToldAt: at('2026-11-20T08:40'),
+      parentNote: 'By telephone.',
+      courtOfficeToldAt: at('2026-11-20T09:00'),
+      statementWarnedAt: at('2026-11-20T09:30'),
+      statementWarnedBy: 'Hon. R. Ortiz',
+      releasedToName: 'Alex Doe',
+      releasedToRelation: 'Parent',
+      returnPromised: false,
+      caseHandling: 'Referred',
+      caseHandledAt: at('2026-11-24T09:00'),
+    },
+    { version: 'v1', answer: 'ReleasedToAdult', releasedAt: at('2026-11-20T11:00') },
+  );
+
+  it('go back as they were read', () => {
+    const { juvenile } = toRequest(full, typedFrom(full), zone);
+    for (const [key, value] of Object.entries(juvenile ?? {})) {
+      const read = full.juvenile?.[key as keyof typeof juvenile];
+      expect([key, value]).toEqual([
+        key,
+        read && typeof read === 'object' ? { at: (read as { at: string }).at, choice: null } : read,
+      ]);
+    }
+    expect(Object.keys(juvenile ?? {})).toHaveLength(16);
+    expect(saysMore(full, typedFrom(full), zone)).toBe(false);
+  });
+
+  it('go with the answer that asked for them, by name', () => {
+    const moved = withAnswer(full, typedFrom(full), 'School');
+    expect(clearedBy(full, moved)).toEqual(['Released to', 'Who that is', 'Promised to bring the juvenile to court']);
+    expect(toRequest(full, moved, zone).juvenile).toMatchObject({ releasedToName: null, parentName: 'Alex Doe' });
+    // Taken back whole, nothing of it is sent.
+    expect(toRequest(full, withAnswer(full, typedFrom(full), ''), zone)).toMatchObject({
+      answer: null,
+      juvenile: null,
+    });
+  });
+
+  it('stay on an arrest that is no juvenile’s any more, but for what goes with its answer', () => {
+    const adult: ArrestCustodyRecord = {
+      ...full,
+      answers: blank.answers.concat({ code: 'ReleasedToAdult', label: 'Released to', fields: ['released-at'] }),
+      alwaysAsked: blank.alwaysAsked,
+      juvenile: full.juvenile && { ...full.juvenile, applies: false },
+    };
+    const kept = typedFrom(adult);
+    expect(clearedBy(adult, kept)).toEqual([]);
+    expect(toRequest(adult, kept, zone).juvenile).toBeNull();
+    expect(clearedBy(adult, withAnswer(adult, kept, 'Jail'))).toEqual([
+      'Released to',
+      'Who that is',
+      'Promised to bring the juvenile to court',
+    ]);
+    expect(clearedBy(adult, { ...kept, clearJuvenile: true })).toHaveLength(15);
+    expect(toRequest(adult, { ...kept, clearJuvenile: true }, zone).juvenile).toEqual({});
+    expect(saysMore(adult, { ...kept, clearJuvenile: true }, zone)).toBe(true);
+  });
+
+  it('are named by a refusal under their own property', () => {
+    const read = refusedFields(
+      new ApiProblem(400, {
+        status: 400,
+        code: 'validation',
+        errors: { 'Juvenile.ParentName': ['No.'], 'Juvenile.FacilityId': ['Gone.'], FacilityId: ['No jail.'] },
+      }),
+      typedFrom(full),
+      zone,
+    );
+    expect(read?.errors).toEqual({ parentName: 'No.', juvenileFacilityId: 'Gone.', facilityId: 'No jail.' });
   });
 });

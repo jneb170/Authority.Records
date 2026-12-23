@@ -59,6 +59,8 @@ internal static class InterfaceEngineSaveGuard
         // Says where a record stands with a connection (D21, PR 12b): due, tried, sent. The record does not say so itself, and no reader of
         // the record reads it.
         typeof(InterfaceSendState),
+        // Holds what a message that left said (D32, PR 12b): a copy, encrypted, that no reader of the record reads.
+        typeof(InterfaceSentContent),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>

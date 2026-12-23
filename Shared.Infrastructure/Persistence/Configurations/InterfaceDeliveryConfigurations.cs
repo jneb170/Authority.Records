@@ -80,11 +80,54 @@ public sealed class InterfaceSendStateConfiguration : IEntityTypeConfiguration<I
         builder.HasIndex(x => new { x.ConnectionId, x.DueSinceUtc })
                .HasFilter("\"DueSinceUtc\" IS NOT NULL")
                .HasDatabaseName("IX_InterfaceSendStates_Due");
+        // The alert's question on every page: what failed and waits for a person.
+        builder.HasIndex(x => new { x.ConnectionId, x.OutcomeUtc })
+               .HasFilter("\"Outcome\" = 'Failed' AND \"DueSinceUtc\" IS NULL")
+               .HasDatabaseName("IX_InterfaceSendStates_Failed");
         // An order that removes the record finds its rows by it (3.3).
         builder.HasIndex(x => x.RecordId);
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()
                .ValueGeneratedNever();
+    }
+}
+
+/// <summary>
+/// Whether each connection's other system answers (roadmap 1G.0 PR 12b, D27): one row per connection, made by its first failure. Its own count of
+/// changes decides between two tries that end at once.
+/// </summary>
+public sealed class InterfaceConnectionHealthConfiguration : IEntityTypeConfiguration<InterfaceConnectionHealth>
+{
+    public void Configure(EntityTypeBuilder<InterfaceConnectionHealth> builder)
+    {
+        builder.ToTable("InterfaceConnectionHealth");
+        builder.HasKey(x => x.ConnectionId);
+        builder.Property(x => x.ConnectionId).ValueGeneratedNever();
+        builder.Property(x => x.Cause).HasConversion<string>().HasMaxLength(InterfaceSendState.CauseMaxLength).IsRequired();
+        builder.Property(x => x.Revision).IsConcurrencyToken();
+        builder.HasOne<InterfaceConnection>()
+               .WithOne()
+               .HasForeignKey<InterfaceConnectionHealth>(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>
+/// What each message sent to another system said (roadmap 1G.0 PR 12b, D9, D32), encrypted: one row per message (unique), found by its record for
+/// an order and by its date for the cleaner. It names its record and its message by id and no foreign key, as the ledger does.
+/// </summary>
+public sealed class InterfaceSentContentConfiguration : IEntityTypeConfiguration<InterfaceSentContent>
+{
+    public void Configure(EntityTypeBuilder<InterfaceSentContent> builder)
+    {
+        builder.ToTable("InterfaceSentContents");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RecordType).HasMaxLength(InterfaceLedgerEntry.RecordTypeMaxLength).IsRequired();
+        builder.Property(x => x.Protected).IsRequired();
+        builder.HasIndex(x => x.MessageId).IsUnique();
+        builder.HasIndex(x => x.RecordId);
+        builder.HasIndex(x => new { x.AgencyId, x.HandedOverUtc });
     }
 }

@@ -119,8 +119,8 @@ public sealed class FieldContactSearchTests : FieldContactHarness
                      new(VehicleId: vehicle, PlatePattern: "ZZZ9999"), new(PlatePattern: "ABC1234", PlateStateCode: "OK"),
                      new(NameId: driver, LocationId: otherPlace), new(LocationId: place, AddressContains: "Elsewhere"),
                      new(NameId: Guid.NewGuid()), new(VehicleId: Guid.NewGuid()), new(LocationId: Guid.NewGuid()),
-                     // A date still to come is nobody's date of birth.
-                     new(Name: "1/1/2999"),
+                     // A date still to come is nobody's date of birth, whatever is typed beside it.
+                     new(Name: "1/1/2999"), new(Name: "Sample 1/1/2999"), new(Name: "S 1/1/2999"),
                  })
             Assert.Empty(await FoundAsync(query));
     }
@@ -278,6 +278,9 @@ public sealed class FieldContactSearchTests : FieldContactHarness
             Assert.Null(await Send(new GetFieldContactsForNameQuery(none)));
             Assert.Null(await Send(new GetFieldContactsForVehicleQuery(none)));
             Assert.Null(await Send(new GetFieldContactsForLocationQuery(none)));
+            // And is in the trail as asked for and not found.
+            foreach (var asked in new[] { nameof(GetFieldContactsForNameQuery), nameof(GetFieldContactsForVehicleQuery), nameof(GetFieldContactsForLocationQuery) })
+                Assert.Equal((AuditOutcomes.NotFound, none), (LastRow(asked).Outcome, Assert.Single(LastRow(asked).Subjects).RecordId!.Value));
         }
     }
 
@@ -416,6 +419,32 @@ public sealed class FieldContactSearchTests : FieldContactHarness
         AsItsAuthor(Permissions.IncidentDelete);
         foreach (var query in queries)
             Assert.Equal([contact], await FoundAsync(query));
+    }
+
+    [Fact]
+    public async Task A_right_to_true_names_on_one_of_two_linked_reports_finds_nobody()
+    {
+        var (contact, _, victim, _, _) = await VictimAsync();
+        var vehicle = (await StoredAsync(contact)).Vehicles.Single().VehicleId!.Value;
+        void AsAuthorOfTheFirst()
+        {
+            As(Supervisor);
+            ActWith(With(RoleNames.Officer, Permissions.RecordsPseudonym),
+                new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        }
+        SearchFieldContactsQuery[] queries = [new(NameId: victim), new(PlatePattern: "ABC1234"), new(VehicleId: vehicle)];
+        AsAuthorOfTheFirst();
+        foreach (var query in queries)
+            Assert.Equal([contact], await FoundAsync(query));
+
+        var (another, _) = await ReportOfVictimAsync(SecondSupervisor, victim);
+        As(Officer);
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, another);
+        AsAuthorOfTheFirst();
+        foreach (var query in queries)
+            Assert.Equal(0, (await SearchAsync(query)).TotalCount);
+        var onVictim = (await Send(new GetFieldContactsForNameQuery(victim)))!;
+        Assert.Equal((0, true), (onVictim.Contacts.TotalCount, onVictim.Withheld));
     }
 
     /// <summary>

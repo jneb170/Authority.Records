@@ -136,6 +136,7 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <c>court-order.confirm</c>: a screen reads that from the session, as for every other action.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
+/// <param name="Lift">The later order that lifts this one, asked for or in effect (D20); null when nobody asked.</param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -182,7 +183,16 @@ public sealed record CourtOrderDto(
     int? UndecidedCandidates,
     string ScopeVersion,
     bool CanBeConfirmedByCaller,
+    CourtOrderLiftDto? Lift,
     string Version);
+
+/// <summary>The lift of a carried-out order of nondisclosure (D20).</summary>
+/// <param name="Authority">The later order, as typed. Null when a restored backup had lost it.</param>
+/// <param name="LiftedAtUtc">Null while it waits for its second person, and the records are still kept from the public.</param>
+/// <param name="Confirmed">Null as well for a lift that the system repeated after a restore: who confirmed it is not known any more.</param>
+/// <param name="CanBeConfirmedByCaller">False for whoever asked where a second person is required, and while the order holds a record the caller cannot open.</param>
+public sealed record CourtOrderLiftDto(
+    string? Authority, CourtOrderStepDto? Asked, DateTime? LiftedAtUtc, CourtOrderStepDto? Confirmed, bool CanBeConfirmedByCaller);
 
 /// <summary>
 /// The records the candidate search proposes for an order (decision D8), each with why it matched, where the order's
@@ -389,6 +399,7 @@ public sealed class GetCourtOrderHandler(
             {
                 order.LoggedByUserId, order.ScopedByUserId ?? Guid.Empty, order.ConfirmedByUserId ?? Guid.Empty,
                 order.ClosedByUserId ?? Guid.Empty, order.ProposedByUserId ?? Guid.Empty,
+                order.Lift?.AskedByUserId ?? Guid.Empty, order.Lift?.ConfirmedByUserId ?? Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
             .Concat(order.SetAsides.Select(a => a.SetAsideByUserId))
@@ -455,6 +466,9 @@ public sealed class GetCourtOrderHandler(
             order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
                 && allReadable && !hidesDetail && undecided is null or 0 && linesNeedingInstruction == 0 && identities.IsNothing
                 && order.ScopeLines.All(l => !CourtOrders.NeedsIdentityBasis(l.Disposition) || l.IdentityBasis is not null),
+            order.Lift is not { } lift ? null : new CourtOrderLiftDto(
+                lift.Authority, Step(lift.AskedAtUtc, lift.AskedByUserId), lift.ConfirmedAtUtc, Step(lift.ConfirmedAtUtc, lift.ConfirmedByUserId),
+                !order.IsLifted && readable.Count == order.ScopeLines.Count && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId)),
             order.ContentVersion.ToString());
     }
 }

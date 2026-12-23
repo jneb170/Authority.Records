@@ -99,11 +99,12 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     protected static IReadOnlyList<Guid?> Named(AuditLogReadModel row) =>
         row.Subjects.Count > 0 ? [.. row.Subjects.Select(s => s.RecordId)] : [row.AggregateId];
 
-    protected async Task<Guid> LogAsync(DateOnly? finalOn, string kind = CourtOrderKinds.TexasExpunction) =>
+    protected async Task<Guid> LogAsync(DateOnly? finalOn, string kind = CourtOrderKinds.TexasExpunction, string? authority = null) =>
         (await Send(new LogCourtOrderCommand(
             kind, Court, CauseNumber, "Example", Today.AddDays(-40), finalOn, SubjectName, new DateOnly(1990, 4, 12),
             ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
-            Matters: [new CourtOrderMatterInput("Theft of property, Elm Street", new DateOnly(2025, 3, 9), null, CauseNumber, "Example Police Department", "TRN-9911223344")]))).Id;
+            Matters: [new CourtOrderMatterInput("Theft of property, Elm Street", new DateOnly(2025, 3, 9), null, CauseNumber, "Example Police Department", "TRN-9911223344")],
+            Authority: authority))).Id;
 
     protected async Task<CourtOrderDto> GetAsync(Guid id) => (await Send(new GetCourtOrderQuery(id)))!;
 
@@ -117,7 +118,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
             await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, undecided, CourtOrders.DifferentPerson));
         await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
         var clerk = Acting;
-        ActAs(Supervisor, AgencyA);
+        ActAs(Supervisor, clerk.AgencyId);
         await Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
         ActAs(clerk.UserId, clerk.AgencyId);
     }

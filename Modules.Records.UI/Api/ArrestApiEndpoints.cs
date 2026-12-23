@@ -192,7 +192,9 @@ public static class ArrestApiEndpoints
                 + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person "
                 + "taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for "
                 + "it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but "
-                + "where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared.");
+                + "where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared. "
+                + "juvenile.namesWithheld says that relatives' names are recorded and kept from you. juvenile.victimWithheldIn names the texts "
+                + "shown with a pseudonym in place of a victim's details, since you may not see those: they are sent back as shown.");
         arrests.MapPut("/{id:guid}/custody", SaveCustodyAsync).Produces<ArrestCustodyDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record what became of the arrested person (needs no lock, and changes no approval)")
             .WithDescription("Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. "
@@ -202,7 +204,8 @@ public static class ArrestApiEndpoints
                 + "for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, "
                 + ".processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, "
                 + ".statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left "
-                + "out it stays as recorded, less what the new answer no longer asks. "
+                + "out it stays as recorded, less what the new answer no longer asks. A text juvenile.victimWithheldIn names is sent back as shown and "
+                + "stays as recorded: any other is a 400 on its field. "
                 + "A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
             .WithSummary("The incidents the arrest is linked to")

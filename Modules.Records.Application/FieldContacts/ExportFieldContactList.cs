@@ -126,8 +126,9 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
             return _pseudonyms.For(row.Id).NameCell(p.NameId, printed, p.Snapshot?.DateOfBirth) ?? row.Person.Name ?? "Not identified";
         }
 
+        /// <summary>As <see cref="PersonCell"/>: a contact hidden from the caller since its row was read has its place withheld.</summary>
         public string? PlaceCell(FieldContactListItemDto row) =>
-            row.Place is { } place && _pseudonyms.For(row.Id).IsVictimAddress(_places.GetValueOrDefault(row.Id), place)
+            row.Place is { } place && (!_places.TryGetValue(row.Id, out var at) || _pseudonyms.For(row.Id).IsVictimAddress(at, place))
                 ? PseudonymSubstitution.WithheldCell
                 : row.Place;
     }

@@ -348,6 +348,20 @@ public sealed class InterfaceConnectionTests
     }
 
     [Fact]
+    public void Records_sent_again_together_are_one_event_and_no_change_of_the_connection()
+    {
+        var connection = InTest();
+        connection.ClearDomainEvents();
+        Assert.Throws<ArgumentOutOfRangeException>(() => connection.RecordsSentAgain("they failed", -1));
+
+        var (changes, version) = (connection.Changes.Count, connection.Version);
+        connection.RecordsSentAgain("they failed", 0);
+        var again = Assert.IsType<InterfaceRecordsSentAgainDomainEvent>(Assert.Single(connection.DomainEvents));
+        Assert.Equal((connection.Id, connection.AgencyId, "they failed", 0), (again.ConnectionId, again.AgencyId, again.What, again.Records));
+        Assert.Equal((changes, version), (connection.Changes.Count, connection.Version));
+    }
+
+    [Fact]
     public void Its_history_names_each_move_in_plain_words()
     {
         var connection = InTest();

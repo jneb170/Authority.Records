@@ -61,14 +61,16 @@ public sealed class OutboundDeliveryWorkerOptions
 /// <para>
 /// A try: claim the send state; find the live rule; ask <see cref="InterfaceOutbound.PrepareAsync"/>, the one way from a record to a message,
 /// which decides on the record as it is now; compare a keyed digest of the message with the last one that arrived, and with one the other
-/// system refused; save the ledger's line, the audit row and the message's id; hand it over; save the answer. The save before the hand-over is why nothing
+/// system refused; save the ledger's line, the audit row, the message's id and what it says, encrypted; hand it over; save the answer. The save before the hand-over is why nothing
 /// leaves that the ledger does not tell of: a server that stops between the two leaves a line that says "not confirmed", and the next try
 /// sends the same message under the same id, which the other side keeps once.
 /// </para>
 /// <para>
 /// A failure of the other system, or a refusal of us, is tried again with growing waits until the agency's number of tries
 /// (<see cref="InterfaceSettings.SendTries"/>) is used up; the connection's other records then wait for the next pass. A refusal of the record is not
-/// tried again until the record changes. How a connection that keeps failing is watched and told of is PR 12b's second part.
+/// tried again until the record changes. After three failures in a row, or one refusal of us, all of the connection's records wait
+/// (<see cref="InterfaceConnectionHealth"/>), and one goes out per wait, the one tried least first, so that a long outage does not use up the tries of one record.
+/// The rest follow as soon as it is answered.
 /// </para>
 /// <para>
 /// It sends nothing for a connection that is paused, in test or retired, whose connector is not offered in the agency's state (D6) or reaches a
@@ -88,7 +90,7 @@ public sealed class OutboundDeliveryWorker(
     ILogger<OutboundDeliveryWorker> logger) : BackgroundService
 {
     /// <summary>A try's reason when anything on our side failed.</summary>
-    public const string OurErrorReason = "An error on our side ended the try, logged by its kind and this record's send state. It is tried again.";
+    public const string OurErrorReason = "An error on our side ended the try, logged by its kind and this record's send state.";
 
     /// <summary>A try's reason when the other system did not answer in time. It may have the message.</summary>
     public const string TimedOutReason = "The other system did not answer in time.";
@@ -175,10 +177,14 @@ public sealed class OutboundDeliveryWorker(
         return trusted;
     }
 
-    /// <summary>One connection's part of a pass: the records longest due, a few at a time, until one could not be delivered.</summary>
+    /// <summary>
+    /// One connection's part of a pass: the records longest due, a few at a time, until one could not be delivered. While the other system does not
+    /// answer, nothing until the wait is over; then one at a time, so that only one goes out unless it is answered.
+    /// </summary>
     private async Task<int> ServeAsync(Served connection, CancellationToken cancellationToken)
     {
         List<Guid> due;
+        var probing = false;
         try
         {
             using var scope = ScopeOf(connection);
@@ -186,9 +192,16 @@ public sealed class OutboundDeliveryWorker(
             if (!await MaySendAsync(scope.ServiceProvider, connection, cancellationToken))
                 return 0;
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            due = await db.InterfaceSendStates.IgnoreQueryFilters().AsNoTracking()
-                .Where(s => s.ConnectionId == connection.Id).Where(Ready(Now))
-                .OrderBy(s => s.DueSinceUtc).ThenBy(s => s.Id)
+            if (await HealthAsync(db.InterfaceConnectionHealth.AsNoTracking(), connection, cancellationToken) is { HasProblem: true } health)
+            {
+                if (!health.MaySend(Now))
+                    return 0;
+                probing = true;
+            }
+            var ready = db.InterfaceSendStates.IgnoreQueryFilters().AsNoTracking().Where(s => s.ConnectionId == connection.Id).Where(Ready(Now));
+            // What a person had sent again in bulk lets what changes now go first.
+            due = await (probing ? ready.OrderBy(s => s.Tries).ThenBy(s => s.BehindOthers) : ready.OrderBy(s => s.BehindOthers))
+                .ThenBy(s => s.DueSinceUtc).ThenBy(s => s.Id)
                 .Take(Math.Max(1, _options.BatchSize))
                 .Select(s => s.Id).ToListAsync(cancellationToken);
         }
@@ -202,7 +215,7 @@ public sealed class OutboundDeliveryWorker(
         var started = time.GetTimestamp();
         var (ended, failed) = (0, 0);
         await Parallel.ForEachAsync(due,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, _options.RecordsAtOnce), CancellationToken = cancellationToken },
+            new ParallelOptions { MaxDegreeOfParallelism = probing ? 1 : Math.Max(1, _options.RecordsAtOnce), CancellationToken = cancellationToken },
             async (stateId, ct) =>
             {
                 if (Volatile.Read(ref failed) > 0 || time.GetElapsedTime(started) > _options.SendTimeout)
@@ -322,6 +335,8 @@ public sealed class OutboundDeliveryWorker(
                 await InterfaceLedger.AddHandedOverAsync(
                     db, scope.ServiceProvider.GetRequiredService<IAuditIdentifierTokenizer>(), connection, connector.Descriptor, prepared, handOver.MessageId, Now,
                     cancellationToken);
+            await InterfaceSentContents.KeepAsync(
+                db, services.GetRequiredService<IFieldProtector>(), state, handOver.MessageId, message.Content, Now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
 
             var outcome = await SendAsync(connector,
@@ -409,13 +424,13 @@ public sealed class OutboundDeliveryWorker(
         switch (outcome.Kind)
         {
             case InterfaceOutcomeKind.Delivered:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now), messageId, InterfaceLedgerOutcome.Sent);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now), messageId, InterfaceLedgerOutcome.Sent, outcome);
                 return Look.Ended;
             case InterfaceOutcomeKind.NeedsPerson:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.Refused(outcome.Reason!, now), messageId, InterfaceLedgerOutcome.Refused);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.Refused(outcome.Reason!, now), messageId, InterfaceLedgerOutcome.Refused, outcome);
                 return Look.Ended;
             default:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.TryFailed(outcome.Cause, outcome.Reason!, tries, WaitAfter(s.Tries + 1), now));
+                await SettleAsync(served, stateId, tryId, (s, now) => s.TryFailed(outcome.Cause, outcome.Reason!, tries, WaitAfter(s.Tries + 1), now), outcome: outcome);
                 return Look.Failed;
         }
     }
@@ -423,12 +438,15 @@ public sealed class OutboundDeliveryWorker(
     /// <summary>
     /// Ends the try on the send state as it is now, in a scope of its own, so nothing of a look that failed is saved with it: tried again when the
     /// record was raised at the same moment. A try that another took over changes only the ledger's line. Where an order removed the
-    /// record meanwhile there is neither, and nothing is written of it. Not cut short by the host stopping, but given little time.
+    /// record meanwhile there is neither, and nothing is written of it. What the <paramref name="outcome"/> of a hand-over says of the other system is saved with it
+    /// in any case. Not cut short by the host stopping, but given little time.
     /// </summary>
     private async Task SettleAsync(
-        Served served, Guid stateId, Guid tryId, Action<InterfaceSendState, DateTime> end, Guid? messageId = null, InterfaceLedgerOutcome? answer = null)
+        Served served, Guid stateId, Guid tryId, Action<InterfaceSendState, DateTime> end, Guid? messageId = null, InterfaceLedgerOutcome? answer = null,
+        InterfaceDeliveryOutcome? outcome = null)
     {
         using var timeout = new CancellationTokenSource(LastSave);
+        var ended = false;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -437,21 +455,29 @@ public sealed class OutboundDeliveryWorker(
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 using var system = SystemAccess.Begin();
                 using var engine = InterfaceEngineWork.Begin();
-                if (await StateAsync(db, served, stateId, timeout.Token) is not { } state)
-                    return;
-                if (state.TryId == tryId)
+                var turned = outcome is null ? null : await NoteAsync(db, served, outcome, timeout.Token);
+                var state = await StateAsync(db, served, stateId, timeout.Token);
+                if (state is not null && state.TryId == tryId)
                     end(state, Now);
                 // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
-                if (answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()
+                if (state is not null && answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()
                         .Where(e => e.RecordId == state.RecordId && e.ConnectionId == served.Id && e.MessageId == messageId)
                         .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(timeout.Token) is { } line)
                     line.Answered(said);
                 await db.SaveChangesAsync(timeout.Token);
-                return;
+                if (turned is true)
+                    logger.LogWarning("Interface connection {ConnectionId}: the other system does not take what it is sent ({Cause}). Its records wait, and one goes out per wait.",
+                        served.Id, outcome!.Cause);
+                else if (turned is false)
+                {
+                    logger.LogInformation("Interface connection {ConnectionId}: the other system answers again.", served.Id);
+                    ended = true;
+                }
+                break;
             }
-            catch (DbUpdateConcurrencyException) when (attempt < SaveTries)
+            catch (DbUpdateException) when (attempt < SaveTries)
             {
-                // Raised again, or removed, at the same moment: read it again.
+                // Raised again, or removed, at the same moment, or another try of the connection ended then: read it again.
             }
             catch (Exception ex)
             {
@@ -460,7 +486,49 @@ public sealed class OutboundDeliveryWorker(
                 return;
             }
         }
+        if (ended)
+            await LetTheRestGoAsync(served, timeout.Token);
     }
+
+    /// <summary>The records that were tried while the other system did not answer have a wait of their own, which was for that: they go now, with the others.</summary>
+    private async Task LetTheRestGoAsync(Served served, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = ScopeOf(served);
+            using var system = SystemAccess.Begin();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().InterfaceSendStates.IgnoreQueryFilters()
+                .Where(s => s.ConnectionId == served.Id && s.JurisdictionId == served.JurisdictionId && s.AgencyId == served.AgencyId && s.LastCause != InterfaceFailureCause.OurError)
+                .EndWaitsAsync(Now, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Interface connection {ConnectionId}: the records that were tried before go after their own waits.", served.Id);
+        }
+    }
+
+    /// <summary>
+    /// What a hand-over says of the other system (D27): it answers, or it failed again; an error on our side says nothing of it. Whether the connection
+    /// has a problem from now on (true) or has one no longer (false); null when that did not change.
+    /// </summary>
+    private async Task<bool?> NoteAsync(AppDbContext db, Served served, InterfaceDeliveryOutcome outcome, CancellationToken cancellationToken)
+    {
+        var health = await HealthAsync(db.InterfaceConnectionHealth, served, cancellationToken);
+        var had = health is { HasProblem: true };
+        if (outcome.Kind != InterfaceOutcomeKind.WillRetry)
+            health?.Answered(Now);
+        else if (InterfaceConnectionHealth.IsTheConnections(outcome.Cause))
+        {
+            if (health is null)
+                db.InterfaceConnectionHealth.Add(health = InterfaceConnectionHealth.Of(served.Id, served.JurisdictionId, served.AgencyId));
+            health.Failed(outcome.Cause, WaitAfter, Now);
+        }
+        return health is { HasProblem: true } == had ? null : !had;
+    }
+
+    private static Task<InterfaceConnectionHealth?> HealthAsync(IQueryable<InterfaceConnectionHealth> health, Served served, CancellationToken cancellationToken) =>
+        health.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(h => h.ConnectionId == served.Id && h.JurisdictionId == served.JurisdictionId && h.AgencyId == served.AgencyId, cancellationToken);
 
     private static Task<InterfaceSendState?> StateAsync(AppDbContext db, Served served, Guid stateId, CancellationToken cancellationToken) =>
         db.InterfaceSendStates.IgnoreQueryFilters()

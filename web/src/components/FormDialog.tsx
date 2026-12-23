@@ -11,6 +11,8 @@ export interface FormDialogProps {
   onCancel: () => void;
   /** The form: its fields, its own error and its actions. */
   children: ReactNode;
+  /** The id of what a screen reader reads with the title as the dialog opens: the focus lands past it, on the first field. */
+  describedBy?: string | undefined;
 }
 
 /**
@@ -19,13 +21,13 @@ export interface FormDialogProps {
  * focus on its first field (the dialog pattern) and owns its buttons. The box fits the viewport and scrolls, and the
  * form's last child, its button row, stays in view (`dialog.module.css`, roadmap 1.23 D13).
  */
-export function FormDialog({ isOpen, title, onCancel, children }: FormDialogProps) {
+export function FormDialog({ isOpen, title, onCancel, children, describedBy }: FormDialogProps) {
   // A form dialog counts as unsaved input while it is open (classic B0, D17), with no prompt on leaving.
   useReportUnsaved(isOpen);
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={(open) => !open && onCancel()} isDismissable className={styles.overlay}>
       <Modal className={`${styles.modal} ${styles.wide}`}>
-        <Dialog className={styles.dialog}>
+        <Dialog className={styles.dialog} aria-describedby={describedBy}>
           <Heading slot="title" className={styles.title}>
             {title}
           </Heading>

@@ -168,6 +168,14 @@ describe('the arrest list filters', () => {
     }
   });
 
+  it('offers "Juvenile needs someone" to every reader, an officer without restricted.juvenile among them, and filters by it', async () => {
+    expect(permissions).not.toContain('restricted.juvenile');
+    mount();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Juvenile needs someone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(asked().at(-1)?.url).toMatchObject({ juvenileDue: true, page: 1 });
+  });
+
   it('applies the suspect text after a pause: the first pause adds a history entry, the next ones replace it', async () => {
     const { container } = mount();
     const box = screen.getByRole('searchbox', { name: 'Suspect name contains' });

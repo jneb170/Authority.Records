@@ -325,16 +325,6 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         Assert.Null((await SaveAsync(arrestId, new(arrestId, null, null))).Answer);
     }
 
-    private async Task BornAsync(Guid arrestId, DateTime born)
-    {
-        await using var db = CreateDb();
-        var nameId = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId).SingleAsync();
-        await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.DateOfBirth, born));
-        // A save of the arrest works its restriction out again.
-        db.Arrests.Single(a => a.Id == arrestId).UpdateNibrsArrestee(new NibrsArresteeDetails { Age = (2026 - born.Year).ToString() }, new UserModificationContext(UserA));
-        await db.SaveChangesAsync();
-    }
-
     // ---- The clocks and the filters ----
 
     /// <summary>

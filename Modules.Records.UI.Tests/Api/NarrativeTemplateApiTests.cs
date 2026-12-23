@@ -74,6 +74,7 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/narrative-templates")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/narrative-templates/roles")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync("/api/v1/narrative-templates", Body(Unique("Mine"), []))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await officer.PutAsync($"/api/v1/narrative-templates/{Guid.NewGuid()}/active", new { isActive = false })).StatusCode);
@@ -135,6 +136,17 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
     }
 
     // ---- Region, role and personal templates (roadmap 3.11, D32) ----
+
+    /// <summary>A Supervisor manages the templates and does not hold admin.roles, which the Roles page's own list needs.</summary>
+    [Fact]
+    public async Task TheRolesATemplateCanBeFor_AreReadWithoutAdminRoles()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+
+        var roles = await JsonAsync(await supervisor.GetAsync("/api/v1/narrative-templates/roles"));
+        Assert.Contains(roles.EnumerateArray(), r => r.GetProperty("role").GetString() == RoleNames.Investigator && r.GetProperty("name").GetString() == "Investigator");
+        Assert.DoesNotContain(roles.EnumerateArray(), r => r.GetProperty("role").GetString() == RoleNames.Super);
+    }
 
     [Fact]
     public async Task ARolesTemplate_IsManagedBesideTheAgencys_AndNamesItsRole()
