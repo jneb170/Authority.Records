@@ -63,13 +63,8 @@ internal sealed partial class ScreenPseudonyms
         if (scope == PermissionScope.Agency || SystemAccess.IsActive)
             return new NameSearchScreen(db, user, null, protectedNames);
 
-        // The incidents the grant covers, read as RecordScopeCheck reads one (through the query filters, a deleted one only
-        // for a reader of deleted incidents): one the caller cannot see is not covered, and its victims stay left out.
-        var deleted = access.CanSeeDeletedIncidents;
-        var covered = db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(i => !i.IsDeleted || deleted)
-            .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
-            .Select(i => i.Id);
+        // One the caller cannot see is not covered, and its victims stay left out.
+        var covered = IncidentsCovered(db, access, scope);
         var uncovered = await VictimNamesAsync(db, InForce(db).Where(p => !covered.Contains(p.OwnerId)), cancellationToken);
         return new NameSearchScreen(db, user, uncovered, protectedNames);
     }

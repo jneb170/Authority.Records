@@ -8,6 +8,9 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
@@ -35,6 +38,7 @@ using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -192,6 +196,15 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
         await Send(new SaveNameScarMarkTattooCommand(person, null, null, null, "Anchor, left forearm", from, arrest.Id));
         await Send(new RecordNameDescriptorsCommand(person, new DateTime(2026, 12, 1), 70, 180, null, null, null, from, arrest.Id));
 
+        // A field contact of theirs, which the search of the contacts finds by what the caller knows of the person.
+        var reason = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id;
+        var contact = (await Send(new CreateFieldContactCommand(new FieldContactEntry
+        {
+            Kind = FieldContactKind.Consensual, ReasonId = reason, LocationId = await CreateLocationAsync(),
+            ContactedAt = new DateTimeOffset(2026, 7, 14, 22, 30, 0, TimeSpan.FromHours(-5)),
+            Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = person }],
+        }))).Id;
+
         static int Rows(NameProfileDto p) => p.Aliases.Count + p.AdditionalDatesOfBirth.Count + p.Emails.Count + p.Employers.Count
             + p.Addresses.Count + p.ScarsMarksTattoos.Count + p.DescriptorHistory.Count;
         async Task<bool> FoundAsync(string text) =>
@@ -200,11 +213,14 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
         async Task<bool> MatchedAsync() =>
             (await Send(new FindNameMatchesQuery(NameTypes.Person, "QUILLFEATHER", "DEX", YearsAgo(38)))).Any(m => m.NameId == person);
 
+        async Task<bool> OnContactAsync(SearchFieldContactsQuery search) => (await Send(search)).Items.Any(c => c.Id == contact);
+
         AsReader();
         var before = Rows((await Send(new GetNameProfileQuery(person)))!);
         Assert.Equal(8, before);
         Assert.True(await FoundAsync("QUILLFEATHER"));
         Assert.True(await MatchedAsync());
+        Assert.True(await OnContactAsync(new(Name: "QUILLFEATHER")));
 
         await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id);
 
@@ -217,9 +233,15 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
             Assert.False(await FoundAsync("QUILLFEATHER"));
             Assert.True(await FoundAsync("MARLOWE"));
             Assert.False(await MatchedAsync());
+            Assert.False(await OnContactAsync(new(Name: "QUILLFEATHER")));
+            Assert.False(await OnContactAsync(new(DateOfBirth: DateOnly.FromDateTime(YearsAgo(38)))));
         }
+        AsReader();
+        Assert.True(await OnContactAsync(new(Name: "MARLOWE")));
 
         AsCustodian();
+        Assert.True(await OnContactAsync(new(Name: "QUILLFEATHER")));
+        Assert.True(await OnContactAsync(new(DateOfBirth: DateOnly.FromDateTime(YearsAgo(38)))));
         var whole = (await Send(new GetNameProfileQuery(person)))!;
         Assert.Equal(before, Rows(whole));
         Assert.Equal(arrest.Id, whole.Emails.Single().Provenance.SourceOwnerId);

@@ -196,6 +196,13 @@ internal sealed record NameMatchContext(
         IApplicationDbContext db, Guid jurisdictionId, TimeProvider time, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, db.Access.AgencyId, cancellationToken);
+        return await ReadAsync(db, jurisdictionId, settings, time, cancellationToken);
+    }
+
+    /// <summary>The same with the active agency's settings already read.</summary>
+    public static async Task<NameMatchContext> ReadAsync(
+        IApplicationDbContext db, Guid jurisdictionId, AgencySettings settings, TimeProvider time, CancellationToken cancellationToken)
+    {
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(time.GetUtcNow().UtcDateTime, zone));
         return new NameMatchContext(db, jurisdictionId,

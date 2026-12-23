@@ -118,9 +118,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         stopwatch.Stop();
         // A view or print that found nothing, or a search about one record that answers null rather than a list because
         // that record is not there (a name's warrants or protection orders, a vehicle's or an item's cross-references),
-        // found nothing too. So did a reference read that names its record (a field contact's lock): asking after a record one
-        // may not see is recorded as opening it would be.
-        var succeeded = response is null && (rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search
+        // found nothing too. So did a list of what is on such a record (a name's field contacts), and a reference read that names
+        // its record (a field contact's lock): asking after a record one may not see is recorded as opening it would be.
+        var succeeded = response is null && (rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search or AuditKind.List
                                              || (IsReferenceRead(rule) && rule.Subject is not null))
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;

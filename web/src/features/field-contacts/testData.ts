@@ -45,6 +45,7 @@ export const contactOptions = (stopData: StopDataOptions | null = stopOptions) =
       { id: 'a2', label: 'Released', needsBasis: false },
     ],
     stopData,
+    searchPurposeRequired: false,
   }) as unknown as FieldContactOptions;
 
 export const contact = (change: Partial<FieldContact> = {}): FieldContact =>

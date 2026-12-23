@@ -22,6 +22,19 @@ public enum FieldContactKind
     MotorVehicleStop,
 }
 
+/// <summary>The words for <see cref="FieldContactKind"/>, the same everywhere the server writes one.</summary>
+public static class FieldContactKinds
+{
+    public static string Label(FieldContactKind kind) => kind switch
+    {
+        FieldContactKind.Observation => "Observation",
+        FieldContactKind.Consensual => "Consensual encounter",
+        FieldContactKind.Detention => "Detention",
+        FieldContactKind.MotorVehicleStop => "Motor vehicle stop",
+        _ => kind.ToString(),
+    };
+}
+
 /// <summary>Where a contact stands (D10). There is no approval gate: a contact is complete when its author submits it.</summary>
 public enum FieldContactStatus
 {

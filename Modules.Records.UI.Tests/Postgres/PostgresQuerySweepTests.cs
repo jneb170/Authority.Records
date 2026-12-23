@@ -74,6 +74,8 @@ using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
@@ -1326,6 +1328,35 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.Equal("Citation", Assert.Single((await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("links").EnumerateArray()).GetProperty("recordType").GetString());
             var driver = (await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("persons")[0].GetProperty("nameId").GetGuid();
             Assert.Single(await SendAsync(AdminEmail, new GetNameLinksQuery(driver)), l => l.RecordType == NameLinkRecordTypes.FieldContactPerson);
+
+            // Each way of searching (PR 4c), alone and together, and the contacts on a name's, a vehicle's and a location's page. The
+            // seeded stop's car has no plate and no record, so those run and find nothing.
+            async Task<List<JsonElement>> FindAsync(object body) =>
+                PageItems(await ReadOkAsync(await client.PostAsync($"{contacts}/search", body), $"POST {contacts}/search {body}"));
+            var place = (await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("locationId").GetGuid();
+            var who = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.Id == driver)
+                .Select(n => new { n.LastOrBusinessName, n.FirstName, n.DateOfBirth }).SingleAsync());
+            var street = await ReadAsync(db => db.LocationReadModels.AsNoTracking().IgnoreQueryFilters().Where(l => l.Id == place).Select(l => l.StreetAddress).SingleAsync());
+            var (name, dateOfBirth) = ($"{who.LastOrBusinessName}, {who.FirstName}", who.DateOfBirth?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            foreach (var body in new object[]
+                     {
+                         new { name }, new { name = who.LastOrBusinessName.ToUpperInvariant() }, new { nameId = driver }, new { nameId = driver, dateOfBirth },
+                         new { locationId = place }, new { addressContains = street }, new { name, addressContains = street, from = "2020-01-01", to = "2099-01-01", purpose = "Sweep" },
+                     })
+                Assert.Contains(await FindAsync(body), i => i.GetProperty("id").GetGuid() == stop);
+            var vehicle = await ReadAsync(db => db.Vehicles.AsNoTracking().IgnoreQueryFilters().Where(v => !v.IsDeleted).Select(v => v.Id).FirstAsync());
+            foreach (var body in new object[]
+                     {
+                         new { nameId = driver, to = "2020-01-01" }, new { platePattern = "ZZ?99*" }, new { platePattern = "ZZZ9999", plateStateCode = "TX" },
+                         new { vehicleId = vehicle }, new { name, vehicleId = vehicle, platePattern = "ZZZ9999" },
+                     })
+                Assert.Empty(await FindAsync(body));
+            Assert.Contains(PageItems((await GetOkAsync(client, $"/api/v1/names/{driver}/field-contacts")).GetProperty("contacts")), i => i.GetProperty("id").GetGuid() == stop);
+            Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/locations/{place}/field-contacts")), i => i.GetProperty("id").GetGuid() == stop);
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/vehicles/{vehicle}/field-contacts")));
+            var file = await SendAsync(AdminEmail, new ExportFieldContactListCommand(new GetFieldContactsPageQuery()));
+            Assert.Contains(name, System.Text.Encoding.UTF8.GetString(file.Content));
+
             var numbers = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.MergedIntoNameId == null)
                 .OrderByDescending(n => n.Id == driver).Select(n => n.RecordNumber).Take(2).ToListAsync());
             Assert.Equal(1, (await SendAsync(AdminEmail, new GetNameMergePreviewQuery(numbers[0], numbers[1])))!.First.FieldContacts);

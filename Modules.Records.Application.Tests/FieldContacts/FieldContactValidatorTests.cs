@@ -1,8 +1,13 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Search;
+using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 
@@ -179,5 +184,75 @@ public sealed class FieldContactValidatorTests
             .Validate(new LinkStopContactCommand("Arrest", Guid.Empty, 0, Long(FieldContact.ReasonMaxLength))).Errors.Select(e => e.PropertyName));
         Assert.Equal(["FieldContactId", "StopData", "Reason"], new RecordStopDataCommandValidator()
             .Validate(new RecordStopDataCommand(Guid.Empty, null!, Long(FieldContact.ReasonMaxLength))).Errors.Select(e => e.PropertyName));
+    }
+
+    // ---- Search and the sections (PR 4c) ----
+
+    public static TheoryData<string, SearchFieldContactsQuery> RefusedSearches() => new()
+    {
+        // Nothing to search by: days, a purpose and blanks name nobody and nothing.
+        { "Name", new() },
+        { "Name", new(From: new DateOnly(2026, 7, 1), To: new DateOnly(2026, 7, 31), Purpose: "Burglary follow-up") },
+        { "Name", new(Name: "  ", PlatePattern: " ", AddressContains: "") },
+        // A letter would list everyone.
+        { "Name", new(Name: "S") },
+        { "Name", new(Name: "S J") },
+        { "Name", new(Name: "- ,") },
+        { "Name", new(Name: new string('x', SearchTermReader.MaxLength + 1)) },
+        { "Name", new(Name: string.Join(' ', Enumerable.Repeat("ann", NameSearchTerm.MaxWords + 1))) },
+        { "PlatePattern", new(PlatePattern: "A*") },
+        { "PlatePattern", new(PlatePattern: "???") },
+        { "PlatePattern", new(PlatePattern: new string('A', VehiclePlateSearch.PatternMaxLength + 1)) },
+        { "PlateStateCode", new(PlatePattern: "ABC1234", PlateStateCode: new string('T', VehiclePlate.CodeMaxLength + 1)) },
+        { "PlateStateCode", new(Name: "Sample", PlateStateCode: "TX") },
+        { "AddressContains", new(AddressContains: "a") },
+        { "AddressContains", new(AddressContains: ", . -") },
+        { "AddressContains", new(AddressContains: string.Join(' ', Enumerable.Repeat("main", SearchTermReader.MaxWords + 1))) },
+        { "To", new(Name: "Sample", From: new DateOnly(2026, 7, 2), To: new DateOnly(2026, 7, 1)) },
+        { "Purpose", new(Name: "Sample", Purpose: new string('x', SearchFieldContactsQuery.PurposeMaxLength + 1)) },
+        { "PageNumber", new(Name: "Sample", PageNumber: 0) },
+        { "PageSize", new(Name: "Sample", PageSize: ListPaging.MaxPageSize + 1) },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedSearches))]
+    public void A_search_that_names_nothing_or_would_list_everyone_is_refused_on_its_field(string field, SearchFieldContactsQuery query) =>
+        Assert.Contains(new SearchFieldContactsQueryValidator().Validate(query).Errors, e => e.PropertyName == field);
+
+    [Fact]
+    public void A_search_by_any_one_of_a_person_a_plate_a_vehicle_or_a_place_is_let_through()
+    {
+        // A number alone is a record number, not a year of birth.
+        SearchFieldContactsQuery[] searches =
+        [
+            new(Name: "Li"), new(Name: "5/20/1990"), new(Name: "1990"), new(NameId: Guid.NewGuid()), new(DateOfBirth: new DateOnly(1990, 5, 20)),
+            new(PlatePattern: "ABC?23*", PlateStateCode: "TX"), new(VehicleId: Guid.NewGuid()), new(LocationId: Guid.NewGuid()),
+            new(AddressContains: "120 Main, Austin", From: new DateOnly(2026, 7, 1), To: new DateOnly(2026, 7, 1), Purpose: "Burglary follow-up"),
+        ];
+        Assert.All(searches, s => Assert.Empty(new SearchFieldContactsQueryValidator().Validate(s).Errors));
+    }
+
+    [Fact]
+    public void A_section_pages_as_a_list_does()
+    {
+        var id = Guid.NewGuid();
+        Assert.True(new GetFieldContactsForNameQueryValidator().Validate(new GetFieldContactsForNameQuery(id)).IsValid);
+        Assert.False(new GetFieldContactsForNameQueryValidator().Validate(new GetFieldContactsForNameQuery(id, PageNumber: 0)).IsValid);
+        Assert.False(new GetFieldContactsForVehicleQueryValidator().Validate(new GetFieldContactsForVehicleQuery(id, PageSize: 0)).IsValid);
+        Assert.False(new GetFieldContactsForLocationQueryValidator().Validate(new GetFieldContactsForLocationQuery(id, PageSize: ListPaging.MaxPageSize + 1)).IsValid);
+    }
+
+    [Fact]
+    public void A_search_written_to_a_log_says_nothing_of_what_was_searched_for()
+    {
+        const string secret = "Zyzzyva";
+        var search = new SearchFieldContactsQuery(Guid.NewGuid(), secret, new DateOnly(1990, 5, 20), secret, "TX", AddressContains: secret, Purpose: secret);
+        foreach (var told in new[] { secret, "1990", search.NameId!.Value.ToString() })
+            Assert.DoesNotContain(told, search.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        // The audit log keeps the words, as it does of every search, and no plate or date of birth.
+        var kept = AuditCriteria.Serialize(new SearchFieldContactsQuery(PlatePattern: "ABC1234", DateOfBirth: new DateOnly(1990, 5, 20)), new NoAuditIdentifierTokenizer());
+        Assert.DoesNotContain("ABC1234", kept);
+        Assert.DoesNotContain("1990", kept);
     }
 }

@@ -99,6 +99,8 @@ public static class RecordOutputs
     public const string CaseList = "CaseList";
     /// <summary>The evidence list (roadmap 1.11): one row an item, in the columns of the list's page.</summary>
     public const string EvidenceList = "EvidenceList";
+    /// <summary>The field contact list (roadmap 1.17): one row a contact, naming one person on it.</summary>
+    public const string FieldContactList = "FieldContactList";
 
     /// <summary>
     /// A report's result (roadmap 1.21, D32): a standard or custom report's figures as a PDF or CSV. An aggregate file,
@@ -116,7 +118,7 @@ public static class RecordOutputs
     public const string DailyActivity = "DailyActivity";
 
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, ReportResult, ReportRecords, DailyActivity];
+        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords, DailyActivity];
 
     // ---- Output types: files handed out ----
 
@@ -179,6 +181,7 @@ public static class RecordOutputs
         LocationList => "Location list",
         CaseList => "Case list",
         EvidenceList => "Evidence list",
+        FieldContactList => "Field contact list",
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
