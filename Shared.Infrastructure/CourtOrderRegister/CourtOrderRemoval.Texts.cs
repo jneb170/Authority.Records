@@ -324,8 +324,8 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// What still has a record as it was before it changed, and is not reached here: what dispatch sent, which its own retention deletes.
-    /// Counted as found and not cleared.
+    /// What still has a record as it was before it changed. What we sent another system of it is taken here; the line that says it was sent
+    /// stays. What dispatch sent is not reached: its own retention deletes it, and it is counted as found and not cleared.
     /// </summary>
     private async Task CountCopiesOfTextsAsync(CancellationToken cancellationToken)
     {
@@ -339,6 +339,9 @@ internal sealed partial class CourtOrderRemoval
                               select new { named.MessageId, named.RecordId }).ToListAsync(cancellationToken);
         foreach (var message in messages.DistinctBy(m => m.MessageId))
             NotCleared("InterfaceMessageContents", lines[message.RecordId], 1);
+        foreach (var sent in await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.RecordId))
+                     .Select(c => new { c.Id, c.RecordId }).ToListAsync(cancellationToken))
+            _taken.Add("InterfaceSentContents", sent.Id, lines[sent.RecordId]);
     }
 
     /// <summary>

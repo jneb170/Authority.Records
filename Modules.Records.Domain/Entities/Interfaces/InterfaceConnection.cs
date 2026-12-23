@@ -304,6 +304,16 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
         AddEventWithoutChange(new InterfaceMessagesSentBackDomainEvent(Id, AgencyId, Name, testMode, outcome, cause, messages));
     }
 
+    /// <summary>
+    /// As <see cref="MessagesSentBack"/>, for <paramref name="records"/> records that a person had sent again together (PR 12b), null where how many is not to be said;
+    /// <paramref name="what"/> says which, naming none.
+    /// </summary>
+    public void RecordsSentAgain(string what, int? records)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(records ?? 0, nameof(records));
+        AddEventWithoutChange(new InterfaceRecordsSentAgainDomainEvent(Id, AgencyId, Name, what, records));
+    }
+
     /// <summary>A connection is never deleted (D2): retire it instead.</summary>
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.connection.never-deleted", "A connection is never deleted. Retire it instead.");

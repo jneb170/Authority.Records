@@ -176,6 +176,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         // The delivery worker reads only the records that are due, oldest first; those with nothing to send are kept beside
         // them (roadmap 1G.0 PR 12b-1).
         Assert.Equal("(\"DueSinceUtc\" IS NOT NULL)", predicates["IX_InterfaceSendStates_Due"]);
+        // A record that could not be sent and changed since waits again: it is no longer one that needs a person.
+        Assert.Equal("(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))", predicates["IX_InterfaceSendStates_Failed"]);
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
         // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
         Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
@@ -209,6 +211,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"BatchId\" IS NOT NULL)",
             OpenInterfaceRule,
             "(\"DueSinceUtc\" IS NOT NULL)",
+            "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();

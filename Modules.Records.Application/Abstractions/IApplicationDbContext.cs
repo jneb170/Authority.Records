@@ -126,8 +126,12 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceLedgerEntry> InterfaceLedgerEntries => throw new NotSupportedException("This context has no interface ledger.");
     /// <summary>What a connection is sent, and when (1G.0 PR 12b, D26).</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceRule> InterfaceRules => throw new NotSupportedException("This context has no interface rules.");
-    /// <summary>Where each record stands with each connection (1G.0 PR 12b, D21): for the engine alone, never shown of a named record.</summary>
+    /// <summary>Where each record stands with each connection (1G.0 PR 12b, D21): counted for who reads connections, and a named record's shown only to who carries orders out and reads the register.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceSendState> InterfaceSendStates => throw new NotSupportedException("This context has no interface send states.");
+    /// <summary>Whether each connection's other system takes what it is sent (1G.0 PR 12b, D27).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionHealth> InterfaceConnectionHealth => throw new NotSupportedException("This context has no interface send states.");
+    /// <summary>What the messages sent to other systems said (1G.0 PR 12b, D32), encrypted: opened one at a time, through a line of the ledger.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSentContent> InterfaceSentContents => throw new NotSupportedException("This context has no interface message content.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
     DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");
