@@ -1,0 +1,164 @@
+// The administrator guide (see guides.ts). Plain words, by task, in the order a new administrator meets them.
+import type { Guide } from './guides';
+
+export const administratorGuide: Guide = {
+  id: 'administrator',
+  title: 'Administrator guide',
+  intro:
+    'How to set up and look after your agency in the records system. Most screens are under Administration in the menu, and each shows only to somebody whose role allows it. A change to roles, settings or accounts is recorded in the audit log.',
+  tasks: [
+    {
+      id: 'add-a-user',
+      title: 'Add a user',
+      steps: [
+        'Choose **Users**, then **New user**.',
+        'Enter the **First name**, **Last name** and **Email**. The user signs in with that address.',
+        'Choose the **Primary agency**, add any **Additional agencies**, and tick their **Roles**.',
+        'Choose **Save**. Give the temporary password to the user in person: it is shown only now. Then choose **Done**.',
+      ],
+      notes: [
+        'The temporary password works for 7 days. At the first sign-in the user chooses their own.',
+        'Changing a user’s roles, agencies or **Active** signs them out everywhere. You cannot change your own roles.',
+      ],
+    },
+    {
+      id: 'help-someone-sign-in',
+      title: 'Help someone who cannot sign in',
+      intro: 'Confirm who is asking before you reset anything.',
+      steps: [
+        'Choose **Users** and find the person.',
+        'If the account shows **Locked**, choose **Unlock**.',
+        'If they forgot the password, choose **Reset password**, and give them the temporary one in person.',
+        'If they lost the phone with the authenticator app and have no recovery code, choose **Reset two-step sign-in**. At the next sign-in they choose a new password and set up the app again.',
+      ],
+    },
+    {
+      id: 'when-someone-leaves',
+      title: 'When someone leaves',
+      steps: [
+        'Choose **Users**, open the person, clear **Active** and choose **Save**. Do this on their last day. It signs them out and keeps their name on their records.',
+        'Open the person again. If they kept narrative templates of their own, choose **Delete their templates**, then **Delete**. They are deleted without being shown to you.',
+        'Choose **Personnel**, open the person, and end each unit assignment with **End**.',
+      ],
+      notes: [
+        'If they may come back to writing reports, leave their templates.',
+        '**Delete user** removes the account and its narrative templates for good. Use it for an account made by mistake.',
+      ],
+    },
+    {
+      id: 'set-what-a-role-can-do',
+      title: 'Set what a role can do',
+      steps: [
+        'Choose **Roles**, then the role.',
+        'Tick or clear the permissions. Each line says what it allows.',
+        'Choose **Save Changes**. It applies at once to everyone in the role.',
+        'To go back, choose **Use the Default**, then **Save Changes**.',
+      ],
+      notes: [
+        'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
+        'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
+      ],
+    },
+    {
+      id: 'choose-where-roles-start',
+      title: 'Choose where each role starts',
+      steps: [
+        'Choose **Settings by role**.',
+        'Next to **Everyone** or a role, choose **Change**, pick the **Value** and choose **Save**.',
+        'Under **Order of the roles**, move the roles so the one that should count comes first, then choose **Save the order**.',
+      ],
+      notes: [
+        'Somebody with several roles gets the settings of the highest of them.',
+        'People can choose their own on **My settings**, unless you say they can’t.',
+      ],
+    },
+    {
+      id: 'set-up-units-and-shifts',
+      title: 'Set up units, shifts and assignments',
+      steps: [
+        'Choose **Units**, then **New unit**. Give it a **Name** and **Kind**, choose what it is **Under**, and save.',
+        'Choose **Shifts**, then **New shift**, with its **Starts at** and **Ends at** times.',
+        'Choose **Personnel** and open a person. Enter their **Badge or ID number**, then **Add an assignment** to a unit and shift.',
+      ],
+      notes: [
+        'People with no primary unit are listed first. Assign them before your agency turns on access by unit, or their unit permissions reach no unit’s records.',
+      ],
+    },
+    {
+      id: 'change-agency-settings',
+      title: 'Change agency settings',
+      steps: [
+        'Choose **Agency Settings**, then an area.',
+        'Read what the setting does, and any legal basis under it. Choose **Edit**, enter the value and choose **Save**.',
+        'To go back to the default, choose **Reset** and confirm.',
+        'Before a large change, choose **Export settings** and keep the file.',
+      ],
+      notes: [
+        'Settings the law fixes can be made stricter, never looser.',
+        'A setting your region locks cannot be changed here. The page says who set each value.',
+        'An import shows what would change and applies it only when you confirm.',
+      ],
+    },
+    {
+      id: 'lists-and-charges',
+      title: 'Keep picklists and charges current',
+      steps: [
+        'Choose **Picklist items**, find the list and open it. Use **Add item**, **Change** or **Switch off**.',
+        'Choose **Charges** to find a charge. **Add charge** makes one, and **Switch off** takes it out of the pickers for new records.',
+        'Where your state has a code list to load, choose **Import DPS files** when a new one is published.',
+      ],
+      notes: ['Switching an item off leaves the records that already use it as they are.'],
+    },
+    {
+      id: 'narrative-templates',
+      title: 'Offer narrative templates',
+      steps: [
+        'Choose **Narrative templates**, then **New template**.',
+        'Enter a **Name**, choose who it is **For** (the agency or one role) and write the **Text**: headings and prompts in square brackets.',
+        'To keep it to reports of certain offenses, enter their **Offense codes**. Choose **Save**.',
+        'To stop offering one to some roles, choose **Hide by role**, tick the roles and choose **Save**.',
+        'A region’s template can be hidden from your agency, not changed: find it on the same screen.',
+      ],
+      notes: [
+        'Never put names, numbers or other facts of a real record in a template.',
+        'Who a template is **For** cannot be changed later.',
+        'Your own templates are on **My settings**, under **Narrative templates**. They are offered to you alone.',
+      ],
+    },
+    {
+      id: 'switch-modules',
+      title: 'Choose which parts your agency uses',
+      steps: [
+        'Choose **Modules**.',
+        'Choose **Switch off** on a part your agency does not use, and confirm.',
+        'To limit a part to certain units, choose **Who uses it**, pick **Only members of the units chosen**, tick the units and choose **Save**.',
+      ],
+      notes: ['While a part is off, nobody has its permissions, and its screens and records are hidden.'],
+    },
+    {
+      id: 'check-the-audit-log',
+      title: 'Check the audit log',
+      steps: [
+        'Choose **Logs**.',
+        'Pick what to **Show**, narrow it by user, record type or dates, then choose **Search**.',
+        'Open an entry’s details to see what happened, and follow its session or the record it is about.',
+        'Choose **Verify now** to check that the audit trail has not been altered.',
+      ],
+      notes: ['Looking at the log is itself recorded. Read only what your duties need.'],
+    },
+    {
+      id: 'run-a-region',
+      title: 'For a region administrator',
+      intro: 'These screens show only to the administrator of a region, not to an agency’s administrator.',
+      steps: [
+        'Choose **Region settings** to give every agency a starting value. Choose **Change**, then **Review the change** and **Save for the region**.',
+        'Choose **Region picklists**, open a list, change its items, then **Review and publish**.',
+        'Choose **Region narrative templates**, then **New template**, to offer a template in every agency.',
+      ],
+      notes: [
+        'A lock keeps agencies’ own values out of use without deleting them. Tell the agencies before you lock or publish.',
+        'A template reaches every agency’s writers as soon as you save it. Agree the text first.',
+      ],
+    },
+  ],
+};

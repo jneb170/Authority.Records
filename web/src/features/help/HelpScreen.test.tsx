@@ -40,9 +40,13 @@ describe('HelpScreen', () => {
       readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
         const path = join(folder, entry.name);
         if (entry.isDirectory()) return entry.name === 'help' ? [] : sources(path);
-        return /(?<!\.test)\.tsx?$/.test(entry.name) ? [readFileSync(path, 'utf8')] : [];
+        return /(?<!\.test)\.tsx?$|\.razor$/.test(entry.name) ? [readFileSync(path, 'utf8')] : [];
       });
-    const screens = sources(join(process.cwd(), 'src')).join('\n');
+    // Some administration screens are still the classic pages of the UI host.
+    const classic = join(process.cwd(), '..', 'Modules.Records.UI');
+    const screens = [join(process.cwd(), 'src'), join(classic, 'Pages'), join(classic, 'Components')]
+      .flatMap(sources)
+      .join('\n');
     const labels = guides
       .flatMap((g) => g.tasks.flatMap((task) => [...task.steps, ...(task.notes ?? [])]))
       .flatMap((text) => text.split('**').filter((_, i) => i % 2 === 1));
