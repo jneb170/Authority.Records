@@ -69,6 +69,8 @@ public static class DependencyInjection
         // Roadmap 1.4 PR 5d: access entries older than their agency's retention are removed daily, behind a checkpoint.
         services.AddSingleton<Audit.Integrity.AuditRetention>();
         services.AddHostedService<Audit.Integrity.AuditRetentionService>();
+        // Roadmap 1.20 PR 9: the content of entries about a record that is gone, replaced by a backed tombstone.
+        services.AddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditTombstones, Audit.Integrity.AuditTombstoner>();
         // Roadmap 1.4 PR 5e: alerts (a failed write, the sealer behind, a break, a key that cannot be read, the verifier
         // overdue) in the accounts database, posted to Audit:AlertWebhookUrl when the host sets one; the status, on-demand
         // verification and acknowledgement the audit requests use.

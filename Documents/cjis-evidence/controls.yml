@@ -702,12 +702,14 @@ controls:
     status: partly
     stops_at: >-
       Rows carry a keyed digest and a chain, and a verifier alerts on a change or a gap. The keys are on the same host
-      as the database, and the application's database role may change and delete rows.
+      as the database, and the application's database role may change and delete rows. The application itself empties
+      what an entry says of a record that a court order removed, with a row of its own for each that the verifier checks.
     closed_by: [1.6I PR 4a, 1.6 PR 8a, 1.6 PR 13]
     evidence:
       - test: AuditIntegrityTests.Every_column_of_an_audit_row_is_covered_by_the_canonical_form
       - test: AuditIntegrityTests.An_altered_column_is_found_at_its_entry
       - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
+      - test: AuditTombstoneTests.Content_replaced_by_anyone_but_the_application_is_still_altered_content
 
   - id: "AU-9(4)"
     title: Only audit, security and system staff manage audit logging
@@ -727,10 +729,12 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      The application keeps its trail for the agency's time, 365 days at least. The logs of the host,
+      The application keeps its trail for the agency's time, 365 days at least. What an entry says of a record that a
+      court order removed goes with the record; who did what kind of thing and when is kept. The logs of the host,
       its containers and the cloud account are kept for some weeks or up to a size, and none for a year.
     closed_by: [1.6I PR 5, 1.6 PR 7, 1.6 PR 8a]
     evidence:
+      - test: CourtOrderTrailTests.Who_did_what_and_when_stays_of_every_entry_and_the_chains_still_verify
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
       - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
 

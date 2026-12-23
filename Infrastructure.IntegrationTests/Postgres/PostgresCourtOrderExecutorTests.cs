@@ -19,6 +19,7 @@ using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Persistence;
 
@@ -51,7 +52,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         services.AddScoped<AppDbContext>(sp => ActivatorUtilities.CreateInstance<AppDbContext>(sp,
             new DbContextOptionsBuilder<AppDbContext>()
                 .UseNpgsql(_database.ConnectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-                .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())).Options));
+                .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]).Options));
     }
 
     protected override void BackUpRecords() => _database!.BackUp();

@@ -332,8 +332,8 @@ public static class CourtOrderStoreCatalog
         // ---- Logs ----
         Row("OutboxMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
         Row("DeadLetterMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
-        Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
-        Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
+        Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
+        Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", Subjects),
         // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
         Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
@@ -551,6 +551,37 @@ public static class CourtOrderStoreCatalog
 
     /// <summary>The catalog row of <paramref name="table"/>, or null for a table that is not classified.</summary>
     public static CourtOrderStore? Find(string table) => ByTable.GetValueOrDefault(table);
+
+    /// <summary>
+    /// The changes whose audit message is the application's own words, statuses, counts and dates, and quotes nothing a person typed
+    /// or that comes from a name. When a person is taken out of a record that stays, the record's change rows from before then lose
+    /// their contents, and keep their message only when it is one of these (roadmap 3.3, "What each disposition does to every
+    /// store"). Any other loses it too, so an event added later is safe before anybody lists it.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PlainAuditMessages = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "IncidentCreated", "IncidentDetailsUpdated", "IncidentStatusChanged", "IncidentReopened", "IncidentSoftDeleted", "IncidentRestored",
+        "IncidentAmended", "IncidentRecordContentChanged", "IncidentLockAcquired", "IncidentLockReleased",
+        "IncidentReviewSubmitted", "IncidentReviewWithdrawn", "IncidentReviewReturned", "IncidentReviewApproved",
+        "IncidentReopenRequestApproved", "IncidentReopenRequestDeclined", "IncidentReopenRequestWithdrawn",
+        "CallLinkedToIncident", "InterfaceSuggestionApplied", "InterfaceSuggestionUndone",
+        "IncidentChargeLinked", "IncidentChargeUnlinked", "IncidentArrestLinkReportingChanged", "IncidentCitationLinkReportingChanged",
+        "SupplementReviewSubmitted", "SupplementReviewWithdrawn", "SupplementReviewReturned", "SupplementReviewApproved",
+        "ArrestCreated", "ArrestDetailsUpdated", "ArrestFinalized", "ArrestAmended", "ArrestSoftDeleted", "ArrestRestored",
+        "ArrestReviewSubmitted", "ArrestReviewWithdrawn", "ArrestReviewReturned", "ArrestReviewApproved",
+        "ArrestChargeLinked", "ArrestChargeChanged", "ArrestChargeUnlinked", "ArrestLinkedToIncident", "ArrestUnlinkedFromIncident",
+        "CitationCreated", "CitationDetailsUpdated", "CitationIssued", "CitationSoftDeleted", "CitationRestored",
+        "CitationChargeLinked", "CitationChargeUnlinked", "CitationLinkedToIncident", "CitationUnlinkedFromIncident",
+        "CaseOpened", "CaseAssigned", "CaseUnassigned", "CaseScreened", "CaseActivityStruck", "CaseTaskChanged", "CaseTaskCompleted", "CaseTaskCancelled",
+        "CaseFilingDrafted", "CaseFilingChanged", "CaseFilingDiscarded", "CaseFilingDisclosed", "CaseFilingPacketExported",
+        "InvolvementLinked", "InvolvementUpdated", "InvolvementUnlinked", "PropertyInvolvementDetailsUpdated", "VehicleInvolvementDetailsUpdated",
+        "ReportPersonDetailsUpdated", "ReportPersonSnapshotRefreshed", "ReportPropertySnapshotRefreshed", "ReportVehicleSnapshotRefreshed",
+        "NarrativeCreated", "NarrativeContentUpdated", "NarrativeLinkedToOwner", "NarrativeUnlinkedFromOwner", "NarrativeSoftDeleted", "NarrativeRestored",
+        "AttachmentDetailsChanged", "AttachmentRestored",
+        "PropertyItemCreated", "PropertyItemDetailsUpdated", "PropertyItemSoftDeleted", "PropertyItemRestored",
+        "VehicleCreated", "VehicleDetailsUpdated", "VehicleSoftDeleted", "VehicleRestored",
+        "FieldContactCreated", "FieldContactSubmitted", "FieldContactReturned", "FieldContactReviewed", "FieldContactSoftDeleted", "FieldContactRestored",
+    };
 
     /// <summary>
     /// Column names that point at a subject record or at a master-index entry. A table classed

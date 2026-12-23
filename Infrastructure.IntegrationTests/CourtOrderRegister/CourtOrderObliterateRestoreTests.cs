@@ -155,6 +155,8 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
         var r = await SharedReportAsync();
         await using (var db = CreateDb())
         {
+            var entries = await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).Select(x => x.Id).ToListAsync();
+            await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => entries.Contains(a.AggregateId)).ExecuteDeleteAsync();
             await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.IndexEntryId == r.PersonId).ExecuteDeleteAsync();
             await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).ExecuteDeleteAsync();
         }

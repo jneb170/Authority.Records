@@ -4,7 +4,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -167,10 +169,33 @@ public sealed class ChangeRowIdentifierTests
     }
 
     /// <summary>
+    /// Taking a person out of a record that stays (roadmap 1.20 PR 9) empties the record's earlier change rows, and leaves the
+    /// messages this list names. An event whose message holds any text of the event cannot be on it.
+    /// </summary>
+    [Fact]
+    public void A_message_an_order_leaves_holds_no_text_of_its_event()
+    {
+        var types = EventTypes().ToLookup(AuditEventTypeFormatter.FromType);
+        var gone = CourtOrderStoreCatalog.PlainAuditMessages.Where(e => !types.Contains(e)).ToList();
+        Assert.True(gone.Count == 0, "PlainAuditMessages names no event of the application: " + string.Join(", ", gone));
+
+        var quoting = (
+            from name in CourtOrderStoreCatalog.PlainAuditMessages
+            from type in types[name]
+            from flags in new[] { false, true }
+            let row = AuditLogEntryFactory.CreateFromDomainEvent(
+                (IDomainEvent)new Filler(flags).Filled(type, type.Name), Guid.NewGuid(), Guid.NewGuid(), tokenizer: Tokens)
+            where row.Message.Contains("value-", StringComparison.Ordinal)
+            select $"{name}: {row.Message}").Distinct().ToList();
+        Assert.True(quoting.Count == 0, "These messages quote their event, so an order must replace them (take them off PlainAuditMessages): " + string.Join("; ", quoting));
+    }
+
+    /// <summary>
     /// Makes objects whose texts and dates, and those of the Domain's records in them, each hold a value of their own, and
     /// lists the ones named like an identifier.
     /// </summary>
-    private sealed class Filler
+    /// <param name="flags">What every yes or no is, for an event whose message reads one way or the other by it.</param>
+    private sealed class Filler(bool flags = false)
     {
         private int _next;
 
@@ -208,6 +233,8 @@ public sealed class ChangeRowIdentifierTests
             // A reporting year and month are written as a date, so a number is never zero.
             if (type == typeof(int))
                 return (1, null);
+            if (type == typeof(bool))
+                return (flags, null);
             if (!type.IsEnum && type.Assembly == typeof(IDomainEvent).Assembly)
                 return (Filled(type, path), null);
 

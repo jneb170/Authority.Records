@@ -32,7 +32,7 @@ internal sealed partial class CourtOrderRemoval
     private readonly Dictionary<Guid, (Guid Line, IReadOnlySet<Guid> People)> _casesCleared = [];
 
     /// <summary>The rows of those reports and cases, whose events from before the order say of the person what the rows no longer do.</summary>
-    private readonly Dictionary<Guid, Guid> _rowsCleared = [];
+    private readonly Dictionary<Guid, (string Table, Guid Line)> _rowsCleared = [];
 
     /// <summary>The files on those reports and cases, as the review lists them.</summary>
     private readonly List<CourtOrderText> _fileDecisions = [];
@@ -510,15 +510,10 @@ internal sealed partial class CourtOrderRemoval
         foreach (var (type, id) in order.Kept)
             if (FindTableOf(type) is { } table)
                 except.Add(table, id, Guid.Empty);
-        var rows = new CourtOrderRows();
-        await _walk.FollowAsync(rows,
-            _reportsCleared.Values.Select(r => ("Incidents", r.Incident, r.Line)).Concat(_casesCleared.Select(c => ("Cases", c.Key, c.Value.Line))),
-            except, Follows, cancellationToken);
-        foreach (var name in rows.Tables)
-            if (CourtOrderStoreCatalog.Find(name) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
-                foreach (var row in rows.In(name).Values)
-                    if (row.Id is { } id)
-                        _rowsCleared.TryAdd(id, row.Line);
+        foreach (var (id, row) in await CourtOrderTrail.RowsOfAsync(_walk,
+                     _reportsCleared.Values.Select(r => ("Incidents", r.Incident, r.Line)).Concat(_casesCleared.Select(c => ("Cases", c.Key, c.Value.Line))),
+                     except, cancellationToken))
+            _rowsCleared.TryAdd(id, row);
     }
 
     /// <summary>

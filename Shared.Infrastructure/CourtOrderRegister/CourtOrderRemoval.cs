@@ -23,7 +23,7 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// </remarks>
 internal sealed partial class CourtOrderRemoval(
     AppDbContext db, IDbContextTransaction transaction, CourtOrderSubject order, IServiceScopeFactory scopes, ICourtOrderJournalStore journal,
-    CourtOrderAfterCommit afterCommit, ILogger logger) : ICourtOrderRemoval
+    CourtOrderAfterCommit afterCommit, IAuditTombstones tombstones, ILogger logger) : ICourtOrderRemoval
 {
     private static readonly CourtOrderKeyRule[] Follows = [CourtOrderKeyRule.GoesWith];
 
@@ -105,11 +105,12 @@ internal sealed partial class CourtOrderRemoval(
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
-            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value))).ToList()), cancellationToken);
+            // The narratives of a cleared report with them: an event of theirs that was not delivered yet goes below.
+            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
+                .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line))).ToList()), cancellationToken);
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
-                _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, Line: r.Value)))
+                _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
-            await CountNotClearedAsync(cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
             _restricted = await RestrictedAsync(_lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
@@ -406,24 +407,6 @@ internal sealed partial class CourtOrderRemoval(
         return survivors with { Cases = survivors.Cases.Union(cases.Where(id => !_taken.Has("Cases", id))).ToList() };
     }
 
-    /// <summary>
-    /// What still holds the record and is not reached until a later slice (the audit trail, PR 9): counted as found and not
-    /// cleared. These are the rows kept under the record itself; the ones that name it only in their text are found by the slice
-    /// that clears them, which writes the count again.
-    /// </summary>
-    private async Task CountNotClearedAsync(CancellationToken cancellationToken)
-    {
-        var lines = SubjectTables.SelectMany(t => _taken.In(t).Values).Select(r => (Id: r.Id!.Value, r.Line))
-            .Concat(_reportsCleared.Values.Select(r => (Id: r.Incident, r.Line))).Concat(_casesCleared.Select(c => (Id: c.Key, c.Value.Line)))
-            .ToDictionary(r => r.Id, r => r.Line);
-        foreach (var (name, column) in new[] { ("AuditTrailEntries", "AggregateId"), ("AuditEntrySubjects", "RecordId") })
-        {
-            var table = _tables[name];
-            foreach (var row in await _tables.SelectAsync(table, table.Column(column), lines.Keys, [table.Column(column)], cancellationToken))
-                NotCleared(name, lines[CourtOrderTables.ToGuid(row[^1])], 1);
-        }
-    }
-
     /// <summary>Those of <paramref name="lines"/> whose record not everyone who reads its kind could open: restricted, deleted, or a name that is only a juvenile's.</summary>
     internal async Task<HashSet<Guid>> RestrictedAsync(IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
     {
@@ -464,6 +447,7 @@ internal sealed partial class CourtOrderRemoval(
         if (!_planned || order.OnlyLook || _obstacles.Count > 0 || _texts?.Exists(t => !t.Reviewed) == true || _deleted)
             throw new InvalidOperationException("Only a plan with nothing in its way is carried out, and once.");
         _deleted = true;
+        _numbers = await NumbersAsync(cancellationToken);
 
         // The pointers first: some are foreign keys, which would hold the row they name.
         foreach (var edit in _edits)
@@ -493,12 +477,17 @@ internal sealed partial class CourtOrderRemoval(
                 RowsDeleted += await _tables.DeleteAsync(table, by.Key, by.Select(r => r.Of).Distinct().ToList(), cancellationToken);
         }
         await ForgetReviewsAsync(cancellationToken);
+        var emptied = await EmptyAuditAsync(cancellationToken);
 
         var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
             .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))
             .GroupBy(x => x).ToDictionary(g => g.Key, g => (Found: g.Count(), Cleared: g.Count()));
         foreach (var (at, found) in _notCleared)
             counts[at] = counts.TryGetValue(at, out var c) ? (c.Found + found, c.Cleared) : (found, 0);
+        foreach (var of in emptied)
+            foreach (var (store, count) in new[] { (CourtOrderTrail.Entries, of.Entries), (CourtOrderTrail.Listed, of.Subjects) })
+                if (count > 0)
+                    counts[(of.Key, store)] = (count, count);
 
         _entries = _lines.ToDictionary(l => l.Id, l => new CourtOrderLineRemoval(l.Journaled?.EntryId ?? Guid.NewGuid(), _restricted.Contains(l.Id)));
         _journaled = _lines.ToDictionary(l => l.Id, JournalOf);
@@ -563,6 +552,7 @@ internal sealed partial class CourtOrderRemoval(
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);
         AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
+        afterCommit.Knows(order.OrderId, _numbers);
         await afterCommit.TryRunAsync(order.OrderId, CancellationToken.None);
     }
 

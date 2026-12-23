@@ -336,6 +336,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         if (withoutAnEntry) // arrested, listed for the state, and never entered as a suspect
             await using (var before = CreateDb())
             {
+                await before.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == r.Suspect).ExecuteDeleteAsync();
                 await before.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.Id == r.Suspect).ExecuteDeleteAsync();
                 await before.NameInvolvements.Where(x => x.Id == r.Suspect).ExecuteDeleteAsync();
             }
@@ -615,7 +616,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await ReadTextsAsync(orderId, "Marlowe Quillfeather, the heron man,", "the heron man");
         await CarryOutAsync(orderId);
 
-        Assert.Equal(["AuditTrailEntries.Payload"], await TracesAsync(["heron man"]));
+        Assert.Empty(await TracesAsync(["heron man"]));
         await using var db = CreateDb();
         Assert.Equal("[redacted] hid in the shed. Orson Vexley ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
     }

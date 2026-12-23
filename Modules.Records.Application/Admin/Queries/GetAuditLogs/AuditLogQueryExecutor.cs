@@ -97,7 +97,7 @@ internal static class AuditLogQueryExecutor
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
-                    shownAs[x.Id].TextWithheld ? string.Empty : x.Payload,
+                    shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted,
                     pseudonym,
@@ -425,6 +425,13 @@ internal static class AuditLogQueryExecutor
         var allowed = candidates.Where(c => !shown[c.Id].TextWithheld).Select(c => c.Id).ToList();
         return query.Where(x => allowed.Contains(x.Id));
     }
+
+    /// <summary>
+    /// The row that backs a removed content (roadmap 1.20 PR 9) holds the digest of what it was, for the checks of the chains. It is shown to nobody:
+    /// of an entry that said little more than a record's number, somebody could find the number by trying them all.
+    /// </summary>
+    private static bool HoldsDigests(AuditLogReadModel row) =>
+        row.Category == AuditCategories.Integrity && row.ActionType == IntegrityActions.Redaction;
 
     /// <summary>A row whose message or payload holds any of <paramref name="tokens"/>, each matched whole as it is written.</summary>
     private static Expression<Func<AuditLogReadModel, bool>> HoldsAny(IReadOnlyList<string> tokens)

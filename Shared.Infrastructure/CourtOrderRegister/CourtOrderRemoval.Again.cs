@@ -93,5 +93,6 @@ internal sealed partial class CourtOrderRemoval
             foreach (var file in _filesBack)
                 await CourtOrderAfterCommit.DeleteAsync(scope.ServiceProvider, file, cancellationToken);
         await transaction.CommitAsync(CancellationToken.None);
+        afterCommit.Knows(order.OrderId, _numbers);
     }
 }

@@ -95,9 +95,9 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         Assert.Equal((1, 1), (counts["Arrests"].Found, counts["Arrests"].Cleared));
         Assert.Equal((2, 2), (counts["NameAliases"].Found, counts["NameAliases"].Cleared));
         Assert.Equal((1, 1), (counts["RecordOutputs"].Found, counts["RecordOutputs"].Cleared));
-        // The trail names the arrest until PR 9: found, not cleared, and the certificate will say so (D27).
+        // The trail's entries stay without what they said of the arrest.
         Assert.True(counts["AuditTrailEntries"].Found > 0);
-        Assert.Equal(0, counts["AuditTrailEntries"].Cleared);
+        Assert.Equal(counts["AuditTrailEntries"].Found, counts["AuditTrailEntries"].Cleared);
 
         // The output's own row went with the arrest; the order says where the copy is.
         var copy = Assert.Single((await CopiesAsync(orderId)).Copies);

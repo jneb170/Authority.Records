@@ -69,13 +69,22 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
     }
 
     /// <summary>
-    /// Where the person still is, but for the order, the trail and what is their own name record's, which these orders leave: whatever is listed
+    /// Where the person still is, but for the order and what is their own name record's, which these orders leave: whatever is listed
     /// says that they were on the report.
     /// </summary>
     protected async Task<List<string>> PlacesOfPersonAsync(SharedReport r, params object[] also)
     {
-        var places = await TracesAsync([r.PersonId, r.Suspect, "Quillfeather", .. also], [.. MayNameIt, .. OwnRecord, "OutboxMessages"]);
+        var places = await TracesAsync([r.PersonId, r.Suspect, "Quillfeather", .. also], [.. MayNameIt, .. OwnRecord, "OutboxMessages", "AuditTrailEntries", "AuditEntrySubjects"]);
         await using var db = CreateDb();
+        // The trail of the name record itself names it by right, and nothing about the report with it.
+        foreach (var entry in await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).ToListAsync())
+        {
+            var text = $"{entry.AggregateId} {entry.RestrictedRecordId} {entry.Message} {entry.Payload} {string.Join(' ', entry.Subjects.Select(s => s.RecordId))}";
+            bool Says(params object[] values) => values.Any(v => text.Contains(v.ToString()!, StringComparison.OrdinalIgnoreCase));
+            var ownRow = entry.AggregateId == r.PersonId || entry.Subjects.Any(s => s.RecordId == r.PersonId);
+            if (Says([r.Suspect, .. also]) || (Says(r.PersonId, "Quillfeather") && (!ownRow || Says(r.IncidentId))))
+                places.Add($"AuditTrailEntries: {entry.EventType}");
+        }
         // The events of the name record itself name it by right.
         foreach (var message in await db.OutboxMessages.Where(m => m.AggregateId != r.PersonId).ToListAsync())
             if (new object[] { r.PersonId, r.Suspect, "Quillfeather" }.Concat(also).Any(v => $"{message.AggregateId} {message.Content}".Contains(v.ToString()!, StringComparison.OrdinalIgnoreCase)))
@@ -96,6 +105,8 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
     protected async Task WithoutEntriesAsync(SharedReport r)
     {
         await using var db = CreateDb();
+        var entries = await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).Select(x => x.Id).ToListAsync();
+        await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => entries.Contains(a.AggregateId)).ExecuteDeleteAsync(); // nor did anybody record that they were
         await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.IndexEntryId == r.PersonId).ExecuteDeleteAsync();
         await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).ExecuteDeleteAsync();
         await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentOffenders\" WHERE \"IncidentId\" = {r.IncidentId} AND \"NameId\" = {r.PersonId}");
