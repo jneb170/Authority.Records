@@ -51,6 +51,9 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>The filings whose defendant is somebody else now.</summary>
     private readonly HashSet<Guid> _filingsMoved = [];
 
+    /// <summary>Every detail learned from the records when it was asked what was decided of each: one that is there later was decided by nobody.</summary>
+    private readonly HashSet<Guid> _detailsAsked = [];
+
     /// <summary>The records that make their own copy of whoever they are of now.</summary>
     private readonly List<(MistakenIdentity Of, Guid NameId)> _copied = [];
 
@@ -96,6 +99,8 @@ internal sealed partial class CourtOrderRemoval
         if (order.Asked is not { } asked)
             return;
 
+        // Held before they are read: what somebody decided is of the detail as it was then, and it is moved or deleted as it is.
+        _detailsAsked.UnionWith(await DetailsOfIdentitiesAsync(hold: !order.OnlyLook, cancellationToken));
         var answers = await CourtOrderIdentityCarryOut.AskAsync(db, RecordAccess.AllOf(order.AgencyId), asked, cancellationToken);
         foreach (var line in lines.Where(l => answers.ContainsKey(l.Id)))
         {
@@ -110,10 +115,21 @@ internal sealed partial class CourtOrderRemoval
         }
     }
 
-    /// <summary>Those of <paramref name="names"/> that are there, not deleted and not merged into another.</summary>
+    /// <summary>The details whose source is one of the records, on anybody's name record.</summary>
+    private async Task<HashSet<Guid>> DetailsOfIdentitiesAsync(bool hold, CancellationToken cancellationToken)
+    {
+        var records = _lines.Where(l => l.Identity is not null).Select(l => l.RecordId).ToList();
+        var details = new HashSet<Guid>();
+        foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
+            details.UnionWith((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column("SourceOwnerId"), records, [], cancellationToken, forUpdate: hold))
+                .Select(row => CourtOrderTables.ToGuid(row[0])));
+        return details;
+    }
+
+    /// <summary>Those of <paramref name="names"/> that are there, in the order's own index, not deleted and not merged into another.</summary>
     private async Task<HashSet<Guid>> StandingAsync(IReadOnlyCollection<Guid> names, bool hold, CancellationToken cancellationToken) =>
-        (await _tables.SelectAsync(_tables["Names"], "Id", names, [nameof(Name.IsDeleted), nameof(Name.MergedIntoNameId)], cancellationToken, forUpdate: hold))
-        .Where(row => row[^1] is null && !Convert.ToBoolean(row[^2], System.Globalization.CultureInfo.InvariantCulture))
+        (await _tables.SelectAsync(_tables["Names"], "Id", names, [nameof(Name.JurisdictionId), nameof(Name.IsDeleted), nameof(Name.MergedIntoNameId)], cancellationToken, forUpdate: hold))
+        .Where(row => row[^1] is null && !Convert.ToBoolean(row[^2], System.Globalization.CultureInfo.InvariantCulture) && CourtOrderTables.ToGuid(row[^3]) == order.JurisdictionId)
         .Select(row => CourtOrderTables.ToGuid(row[0])).ToHashSet();
 
     /// <summary>Whom an arrest or a citation points at, and of whom it keeps a copy; null when it is not there.</summary>
@@ -150,11 +166,7 @@ internal sealed partial class CourtOrderRemoval
         var line = identity.Line.Id;
         await MoveEntriesAsync(line, OwnerTypeOf(identity.Table), identity.Record, identity.People, _ => true, cancellationToken);
         var found = await FindOfIdentityAsync(identity, cancellationToken);
-        await _walk.FollowAsync(_taken, found.Rows.Select(r => (r.Table, r.Id, line)), null, Follows, cancellationToken);
-        foreach (var (table, id, set) in found.Edits.Where(e => !_taken.Has(e.Table, e.Id)))
-            Edit(table, id, line, set);
-        foreach (var (table, key, id) in found.Pointers.Where(p => !_taken.Has(p.Table, p.Id)))
-            EmptyPointer(table, key, id, line);
+        await TakeFoundAsync(found, line, cancellationToken);
         if (identity.WasSubject)
             await PutInPlaceAsync(identity, cancellationToken);
         MoveVersions((identity.Table, identity.Record), line);
@@ -162,6 +174,15 @@ internal sealed partial class CourtOrderRemoval
             foreach (var (store, key) in CourtOrderWalk.Naming(identity.Table, CourtOrderKeyRule.Stops).Where(x => x.Store.Table.StartsWith("Evidence", StringComparison.Ordinal)))
                 if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [identity.Record], [], cancellationToken)).Count > 0)
                     Refuse(line, StopReason(store.Table));
+    }
+
+    private async Task TakeFoundAsync(OfPerson found, Guid line, CancellationToken cancellationToken)
+    {
+        await _walk.FollowAsync(_taken, found.Rows.Select(r => (r.Table, r.Id, line)), null, Follows, cancellationToken);
+        foreach (var (table, id, set) in found.Edits.Where(e => !_taken.Has(e.Table, e.Id)))
+            Edit(table, id, line, set);
+        foreach (var (table, key, id) in found.Pointers.Where(p => !_taken.Has(p.Table, p.Id)))
+            EmptyPointer(table, key, id, line);
     }
 
     /// <summary>
@@ -270,17 +291,30 @@ internal sealed partial class CourtOrderRemoval
             await FindPhotographsAsync(identity, found, cancellationToken);
         await FindOwnedAsync(record, identity.People, always: true, found, cancellationToken);
         await FindSourcedAsync(record, identity.People, withContacts: false, found, cancellationToken);
-        await FindPointersAsync(identity.Line, identity.Table, record, found, cancellationToken);
+        await FindPointersAsync(identity.Line, identity.Table, record, identity.People, found, cancellationToken);
+        // A merge of two of the person's name records says that this record moved from the one to the other.
+        found.Rows.AddRange((await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => people.Contains(m.SurvivorNameId) || people.Contains(m.RetiredNameId))
+                .SelectMany(m => m.Entries).Where(e => e.ItemId == record).Select(e => e.Id).ToListAsync(cancellationToken))
+            .Select(id => ("NameMergeEntries", id)));
         // A blotter prints whoever was arrested or cited.
         if (identity.WasSubject)
             await FindIssuedAsync(record, found, cancellationToken);
         return found;
     }
 
+    /// <summary>What leads from a case of a mistaken identity to the person, beside its filings.</summary>
+    private async Task<OfPerson> FindOnCaseAsync(Guid caseId, Guid line, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    {
+        var found = new OfPerson();
+        if (LineOf(line) is { Identity: not null } of)
+            await FindPointersAsync(of, "Cases", caseId, people, found, cancellationToken);
+        return found;
+    }
+
     /// <summary>
     /// The photographs were taken of whoever was arrested. Who gave somebody else's name is on them, so they stay with the arrest and leave the name
     /// record of the person named (55A.006(2)). Where the police had the wrong person they are that person's, and go (55A.006(1)); one that is another arrest's
-    /// too stays that arrest's.
+    /// too stays that arrest's. One that stays loses the name its file was given, which can be the person's.
     /// </summary>
     private async Task FindPhotographsAsync(MistakenIdentity identity, OfPerson found, CancellationToken cancellationToken)
     {
@@ -291,22 +325,43 @@ internal sealed partial class CourtOrderRemoval
             ? ofArrest
             : links.Where(l => l.OwnerType == MugshotOwnerTypes.Name && people.Contains(l.OwnerId) && ofArrest.Any(a => a.MugshotId == l.MugshotId));
         found.Rows.AddRange((await going.Select(l => l.Id).ToListAsync(cancellationToken)).Select(id => ("MugshotLinks", id)));
+        if (identity.PhotographsGo || !identity.WasSubject)
+            return;
+        var named = (await db.Mugshots.IgnoreQueryFilters().AsNoTracking().Where(m => ofArrest.Any(a => a.MugshotId == m.Id))
+                .Select(m => new { m.Id, m.FileName, m.ContentType }).ToListAsync(cancellationToken)).Select(m => (Table: "Mugshots", m.Id, m.FileName, m.ContentType))
+            .Concat((await db.MugshotReadModels.IgnoreQueryFilters().AsNoTracking().Where(m => ofArrest.Any(a => a.MugshotId == m.Id))
+                .Select(m => new { m.Id, m.FileName, m.ContentType }).ToListAsync(cancellationToken)).Select(m => (Table: "MugshotReadModels", m.Id, m.FileName, m.ContentType)));
+        foreach (var photograph in named)
+            if (NameOfPhotograph(photograph.ContentType) is var name && photograph.FileName != name)
+                found.Edits.Add((photograph.Table, photograph.Id, new Dictionary<string, object?> { [nameof(Mugshot.FileName)] = name }));
     }
 
+    /// <summary>What the file of a photograph is called once the name it was given may be the wrong person's.</summary>
+    internal static string NameOfPhotograph(string contentType) => "photograph" + contentType switch { "image/png" => ".png", "image/webp" => ".webp", _ => ".jpg" };
+
     /// <summary>
-    /// What points at the record as where something was learned, and would lead from the person's vehicle to it: a vehicle, a plate and a status of one. And
+    /// What points at the record as where something was learned, and would lead from the person's vehicle to it: a vehicle, a plate and a status of one. A
+    /// warrant for the person that arose from the record or was served by it, which stays as the court's, and a field contact that names them. And
     /// the protection order that arose from the arrest, only where the line says that it names the wrong person too: it is the court's (D17).
     /// </summary>
-    private async Task FindPointersAsync(CourtOrderSubjectLine line, string table, Guid record, OfPerson found, CancellationToken cancellationToken)
+    private async Task FindPointersAsync(
+        CourtOrderSubjectLine line, string table, Guid record, IReadOnlySet<Guid> people, OfPerson found, CancellationToken cancellationToken)
     {
+        var names = people.ToList();
+        found.Rows.AddRange((await db.FieldContacts.IgnoreQueryFilters().AsNoTracking().Where(c => c.Persons.Any(p => p.NameId != null && names.Contains(p.NameId.Value)))
+                .SelectMany(c => c.Links).Where(l => l.RecordId == record).Select(l => l.Id).ToListAsync(cancellationToken))
+            .Select(id => ("FieldContactLinks", id)));
+        var warrants = (await db.Warrants.IgnoreQueryFilters().AsNoTracking().Where(w => names.Contains(w.SubjectNameId)).Select(w => w.Id).ToListAsync(cancellationToken)).ToHashSet();
         foreach (var (store, key) in CourtOrderWalk.Naming(table, CourtOrderKeyRule.Empties)
-                     .Where(x => x.Store.Class == CourtOrderStoreClass.Index
+                     .Where(x => x.Store.Class == CourtOrderStoreClass.Index || x.Store.Table is "Warrants" or "WarrantServices"
                                  || (table == "Arrests" && x.Store.Table == "ProtectionOrders" && (order.Again || line.Identity!.ProtectionOrderNamedWrongPerson))))
         {
             var at = _tables[store.Table];
-            var journaled = order.Again ? Journaled(line, at, key.Column) : null;
-            foreach (var row in await _tables.SelectAsync(at, at.Column(key.Column), [record], [], cancellationToken))
-                if (journaled?.Contains(CourtOrderTables.ToGuid(row[0])) != false)
+            var isWarrant = store.Table is "Warrants" or "WarrantServices";
+            var journaled = order.Again && !isWarrant ? Journaled(line, at, key.Column) : null;
+            var ofWarrant = store.Table == "WarrantServices" ? at.Column("WarrantId") : at.KeyColumns[0];
+            foreach (var row in await _tables.SelectAsync(at, at.Column(key.Column), [record], [ofWarrant], cancellationToken))
+                if (journaled?.Contains(CourtOrderTables.ToGuid(row[0])) != false && (!isWarrant || warrants.Contains(CourtOrderTables.ToGuid(row[^1]))))
                     found.Pointers.Add((store.Table, key, CourtOrderTables.ToGuid(row[0])));
         }
     }
@@ -519,6 +574,15 @@ internal sealed partial class CourtOrderRemoval
         foreach (var identity in _identities.Values)
             if ((await FindOfIdentityAsync(identity, cancellationToken)).Any)
                 return true;
+        foreach (var (id, of) in _casesCleared)
+            if ((await FindOnCaseAsync(id, of.Line, of.People, cancellationToken)).Any)
+                return true;
+        if (order.Asked is not null)
+        {
+            var written = _moves.Values.Select(m => m.Id).ToHashSet();
+            if ((await DetailsOfIdentitiesAsync(hold: false, cancellationToken)).Any(id => !_detailsAsked.Contains(id) && !written.Contains(id)))
+                return true;
+        }
         var substitutes = _substitutes.Values.ToHashSet();
         return (await FilingsOfIdentitiesAsync(cancellationToken)).Count > 0 || (await StandingAsync(substitutes, hold: false, cancellationToken)).Count != substitutes.Count;
     }

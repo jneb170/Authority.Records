@@ -32,6 +32,7 @@ internal static class CourtOrderJournalForm
         }
         && (disposition == CourtOrders.ReIdentify ? IsIdentity(content) : content.Identity is null)
         && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
+        && content.Emptied.All(IsEmptied)
         && content.Files.All(IsFile)
         && (content.Texts is null || content.Texts.All(text => IsText(tables, text))
             && content.Texts.DistinctBy(text => (text.Table, text.Column, Guid.Parse(text.Id))).Count() == content.Texts.Count);
@@ -42,6 +43,9 @@ internal static class CourtOrderJournalForm
         && CourtOrders.IdentityBases.Contains(basis)
         && (identity.SubstituteNameId is { } name ? name != Guid.Empty : moved.Count == 0)
         && moved.All(t => t.Value is not null && CanMove(t.Key) && content.Rows.TryGetValue(t.Key, out var gone) && t.Value.All(row => Guid.TryParse(row, out _) && gone.Contains(row)));
+
+    private static bool IsEmptied(CourtOrderJournalEmptied? emptied) =>
+        emptied is { Table: not null, Column: not null, Ids: { } ids } && ids.All(id => Guid.TryParse(id, out _));
 
     private static bool CanMove(string table) =>
         table is "NameInvolvements" or "IncidentOffenders" or "IncidentVictims"

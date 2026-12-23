@@ -131,17 +131,18 @@ internal static class CourtOrderTrail
     }
 
     /// <summary>
-    /// Everything of the reports and the cases a person is taken out of that has an id of its own, with the line of each. Their narratives as well, which
-    /// no key makes a part of them: a title can have named the person once, and a text that does not now is not one that was redacted.
+    /// Everything of the records a person is taken out of that has an id of its own, with the line of each. Their narratives and photographs as well, which
+    /// no key makes a part of them: a title or the name of a file can have named the person once, and a text that does not now is not one that was redacted.
     /// </summary>
     public static async Task<Dictionary<Guid, (string Table, Guid Line)>> RowsOfAsync(
         CourtOrderWalk walk, IEnumerable<(string Table, Guid Id, Guid Line)> records, CourtOrderRows except, CancellationToken cancellationToken)
     {
         var rows = new CourtOrderRows();
         await walk.FollowAsync(rows, records, except, [CourtOrderKeyRule.GoesWith], cancellationToken);
-        foreach (var (table, id, line) in await walk.NamedByAsync("NarrativeLinks", rows.In("NarrativeLinks").Values.ToList(), cancellationToken))
-            if (table == "Narratives")
-                rows.Add(table, id, line);
+        foreach (var links in new[] { "NarrativeLinks", "MugshotLinks" })
+            foreach (var (table, id, line) in await walk.NamedByAsync(links, rows.In(links).Values.ToList(), cancellationToken))
+                if (table is "Narratives" or "Mugshots")
+                    rows.Add(table, id, line);
         var ids = new Dictionary<Guid, (string, Guid)>();
         foreach (var name in rows.Tables)
             if (CourtOrderStoreCatalog.Find(name) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })

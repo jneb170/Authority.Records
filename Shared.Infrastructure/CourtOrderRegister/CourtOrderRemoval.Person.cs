@@ -97,11 +97,7 @@ internal sealed partial class CourtOrderRemoval
             await MoveEntriesAsync(report.Line, InvolvementOwnerTypes.Incident, report.Incident, report.People, id => !report.Left.Contains(id), cancellationToken);
             await MoveSegmentsAsync(report, cancellationToken);
             var found = await FindOnReportAsync(report, cancellationToken);
-            await _walk.FollowAsync(_taken, found.Rows.Select(r => (r.Table, r.Id, report.Line)), null, Follows, cancellationToken);
-            foreach (var (table, id, set) in found.Edits.Where(e => !_taken.Has(e.Table, e.Id)))
-                Edit(table, id, report.Line, set);
-            foreach (var (table, key, id) in found.Pointers.Where(p => !_taken.Has(p.Table, p.Id)))
-                EmptyPointer(table, key, id, report.Line);
+            await TakeFoundAsync(found, report.Line, cancellationToken);
             if (order.Again)
                 TextsToRead += found.OfNobodyListed + found.OfNobodyNamed;
             else
@@ -121,7 +117,10 @@ internal sealed partial class CourtOrderRemoval
         await TakeFilingsOfPersonAsync(cancellationToken);
         await TakePacketsAsync(await PacketsNamingAsync(cancellationToken), cancellationToken);
         foreach (var (id, of) in _casesCleared)
+        {
+            await TakeFoundAsync(await FindOnCaseAsync(id, of.Line, of.People, cancellationToken), of.Line, cancellationToken);
             MoveVersions(("Cases", id), of.Line);
+        }
         await FindRowsClearedAsync(cancellationToken);
         await DecideFilesAsync(cancellationToken);
         return personNames;
@@ -146,15 +145,13 @@ internal sealed partial class CourtOrderRemoval
         {
             var ids = line.Journaled!.Rows.Where(r => r.Table == table && r.Column is null).Select(r => r.Id).ToList();
             foreach (var row in await _tables.SelectAsync(_tables[table], "Id", ids, [_tables[table].Column(column)], cancellationToken))
-                if (row[^1] is { } name)
+                // A record's copy goes whoever it is of, theirs too who have the place now.
+                if (row[^1] is { } name && (column != nameof(ArrestNameSnapshot.SourceNameId) || CourtOrderTables.ToGuid(name) != line.Identity?.SubstituteNameId))
                     names.Add(CourtOrderTables.ToGuid(name));
         }
-        if (names.Count == 0)
+        // A row keeps its id when it is made to name somebody else, so in a backup from before that it says another name than the order's own line does.
+        if (names.Count == 0 || line.Identity is not null)
             names.UnionWith(registered);
-        // Whom an arrest or a citation names again can be the person, or whoever it named before them: it is nobody's to be taken off on a guess.
-        if (names.Count == 0 && line is { AreRowsBack: true, Identity: { } identity, RecordType: CourtOrders.ArrestRecord or CourtOrders.CitationRecord }
-            && await NamedOnAsync(TableOf(line.RecordType), line.RecordId, cancellationToken) is { Linked: { } linked } && linked != identity.SubstituteNameId)
-            Refuse(line.Id, "The record names somebody again, and nothing says whether it is whom the order took off it.");
         // Who had no entry of their own was on the report by an arrest or a citation, which the order took too.
         var isByOthers = names.Count == 0 && line.IsNamedByOthers;
         if (names.Count == 0 && line.RecordType == CourtOrders.IncidentRecord)
@@ -173,13 +170,35 @@ internal sealed partial class CourtOrderRemoval
             Refuse(line.Id, "The order removed records of more than one person on this report, and nothing says which of them it took out of it.");
             return new HashSet<Guid>();
         }
+        if (line.Identity is not null && people.Select(p => p.Min()).Distinct().Count() > 1)
+        {
+            Refuse(line.Id, "In this backup what the order took off the record is of more than one person, and nothing says which of them it was.");
+            return new HashSet<Guid>();
+        }
         var all = people.SelectMany(p => p).ToHashSet();
+        await CheckWhoIsNamedAsync(line, all, cancellationToken);
         if (line.Identity?.SubstituteNameId is { } to && all.Contains(to))
         {
             Refuse(line.Id, "In this backup whoever took the person's place on the record is the same person.");
             return new HashSet<Guid>();
         }
         return all;
+    }
+
+    /// <summary>
+    /// Whom an arrest or a citation names again can be the person, or whoever it named before them: nobody is taken off it on a guess, and nobody is left on it.
+    /// One whose link the order found on somebody else already, and left there, says nothing.
+    /// </summary>
+    /// <param name="people">Who the person was, as far as the rows that are back or the order's own line say.</param>
+    private async Task CheckWhoIsNamedAsync(CourtOrderSubjectLine line, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    {
+        if (line is not { AreRowsBack: true, Identity: { } identity, RecordType: CourtOrders.ArrestRecord or CourtOrders.CitationRecord })
+            return;
+        var table = TableOf(line.RecordType);
+        var link = table == "Arrests" ? nameof(Arrest.NameId) : nameof(Citation.DefendantNameId);
+        if (await NamedOnAsync(table, line.RecordId, cancellationToken) is { Linked: { } linked } && linked != identity.SubstituteNameId && !people.Contains(linked)
+            && (people.Count == 0 || Journaled(line, _tables[table], link).Contains(line.RecordId)))
+            Refuse(line.Id, "The record names somebody again, and nothing says whether it is whom the order took off it.");
     }
 
     /// <summary>Settles which of the person's entries on the report go, and refuses the line where that is not what somebody decided.</summary>
@@ -315,7 +334,7 @@ internal sealed partial class CourtOrderRemoval
         if (!report.IsStillOn || byMistake is not null)
             await FindSourcedAsync(incident, report.People, withContacts: byMistake is null, found, cancellationToken);
         if (byMistake is not null)
-            await FindPointersAsync(byMistake, "Incidents", incident, found, cancellationToken);
+            await FindPointersAsync(byMistake, "Incidents", incident, report.People, found, cancellationToken);
 
         await FindCopiesAsync(report, found, cancellationToken);
         return found;

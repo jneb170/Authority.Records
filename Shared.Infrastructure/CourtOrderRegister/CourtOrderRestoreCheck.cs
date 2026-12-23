@@ -262,7 +262,7 @@ public sealed class CourtOrderRestoreCheck(
 
     /// <summary>
     /// The entries that the register of court orders contradicts: the order is another agency's, was closed for good with nothing
-    /// removed, or was carried out without such a line. An order the register does not have, or has as it was earlier, contradicts nothing: that is
+    /// removed, or was carried out without such a line, or with one that puts somebody else in the person's place. An order the register does not have, or has as it was earlier, contradicts nothing: that is
     /// what a backup is. And the entries of one line that contradict each other: one says that its record went, another that it stayed without
     /// a person.
     /// </summary>
@@ -274,7 +274,7 @@ public sealed class CourtOrderRestoreCheck(
                 .Select(o => new
                 {
                     o.Id, o.JurisdictionId, o.AgencyId, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null,
-                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition }).ToList(),
+                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition, l.IdentityBasis, l.SubstituteNameId }).ToList(),
                 }).ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
         var doubted = carriedOut.Where(e => e.Entry is not null).GroupBy(e => e.Entry!.LineId)
@@ -283,7 +283,9 @@ public sealed class CourtOrderRestoreCheck(
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
                                          || (order.IsCarriedOut && !order.Lines.Any(l =>
-                                             l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId))))))
+                                             l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId
+                                                 && (l.IdentityBasis == null || content.Identity is not { } identity
+                                                     || (identity.Basis == l.IdentityBasis && identity.SubstituteNameId == l.SubstituteNameId))))))))
             .Select(e => e.Id));
         return doubted;
     }

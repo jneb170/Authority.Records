@@ -189,6 +189,84 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
         Assert.Equal((Guid?)r.NameId, (await after.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == r.ArrestId)).NameId);
     }
 
+    /// <summary>
+    /// In the backup the arrest is the person's by its link, over a copy of somebody it named before them, which was brought up to date later as the same row. The
+    /// rows that are back then say another name than the order took off it, and the arrest is not taken for one that was put right.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_arrest_whose_copy_was_of_somebody_else_in_the_backup_is_hidden(bool hasOrder)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var before = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await DeliverOutboxAsync();
+        async Task CopiedOfAsync(Guid name)
+        {
+            await using var db = CreateDb();
+            await db.Database.ExecuteSqlAsync($"UPDATE \"ArrestNameSnapshots\" SET \"SourceNameId\" = {name} WHERE \"ArrestId\" = {r.ArrestId}");
+        }
+        async Task<Guid> OrderAsync()
+        {
+            var id = await MistakenAsync();
+            await LineAsync(id, r.ArrestId, r.NameId);
+            await ConfirmAsync(id);
+            return id;
+        }
+        var orderId = hasOrder ? await OrderAsync() : Guid.Empty;
+        await CopiedOfAsync(before);
+        BackUp();
+        await CopiedOfAsync(r.NameId);
+        await CarryOutAsync(hasOrder ? orderId : await OrderAsync());
+        await RestoreAsync();
+
+        for (var time = 0; time < 2; time++)
+        {
+            Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+            Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        }
+        await using (var after = CreateDb())
+            Assert.Equal((Guid?)before, (await after.ArrestNameSnapshots.IgnoreQueryFilters().SingleAsync(s => s.ArrestId == r.ArrestId)).SourceNameId);
+
+        // Somebody brings the copy up to date, and nothing is in doubt any more.
+        await CopiedOfAsync(r.NameId);
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+        await using var done = CreateDb();
+        Assert.Null((await done.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId);
+        Assert.Empty(await done.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == r.ArrestId).ToListAsync());
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+    }
+
+    /// <summary>An entry can be made to say somebody else took the place, but not to put a person of another index on the arrest, or whom the order did not.</summary>
+    [Theory]
+    [InlineData("somebody of another index", false)]
+    [InlineData("somebody the order's own line does not name", true)]
+    public async Task Nobody_is_put_on_the_arrest_on_the_word_of_an_entry_alone(string _, bool isCarriedOut)
+    {
+        var real = await RealAsync();
+        var third = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        var (r, _, _) = await PutRightAsync(real);
+        var entry = await EntryOfArrestAsync();
+        if (isCarriedOut)
+            BackUp();
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            if (isCarriedOut) // the copy the order took is there again, and nothing else
+                await db.Database.ExecuteSqlAsync($"UPDATE \"ArrestNameSnapshots\" SET \"Id\" = {Guid.Parse(JsonNode.Parse(entry.Content)!["rows"]!["ArrestNameSnapshots"]![0]!.GetValue<string>())}");
+            else
+                await db.Database.ExecuteSqlAsync($"UPDATE \"Names\" SET \"JurisdictionId\" = {Guid.NewGuid()} WHERE \"Id\" = {third}");
+        await RewriteAsync(json => json["identity"]!["substituteNameId"] = third.ToString("D"), of: entry);
+
+        var report = await CheckAsync();
+
+        Assert.Equal((0, true), (report.RemovedAgain, report.Unresolved > 0));
+        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        await using var after = CreateDb();
+        Assert.Equal((Guid?)(isCarriedOut ? real : r.NameId), (await after.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == r.ArrestId)).NameId);
+        Assert.Equal(0, await after.ArrestNameSnapshots.IgnoreQueryFilters().CountAsync(s => s.SourceNameId == third));
+    }
+
     /// <summary>Who was arrested became known after the order, and was entered on the arrest: that is not the wrong person come back.</summary>
     [Fact]
     public async Task An_arrest_somebody_was_entered_on_since_the_order_is_left_as_it_is()
@@ -276,6 +354,7 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
     [InlineData("a basis nobody knows")]
     [InlineData("in a format that has no identity")]
     [InlineData("a row moved that did not go")]
+    [InlineData("a column emptied of nothing")]
     public async Task An_entry_this_system_would_not_have_written_hides_the_arrest_and_changes_nothing(string how)
     {
         var (r, _, _) = await PutRightAsync(await RealAsync());
@@ -288,6 +367,7 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
                 case "a name record goes": json["rows"]!["Names"] = new JsonArray(r.NameId.ToString("D")); break;
                 case "without how it happened": json.Remove("identity"); break;
                 case "a basis nobody knows": json["identity"]!["basis"] = "Because"; break;
+                case "a column emptied of nothing": json["emptied"]!.AsArray().Add(null); break;
                 case "a row moved that did not go": json["identity"]!["moved"]!["NameAliases"] = new JsonArray(Guid.NewGuid().ToString("D")); break;
             }
         }, format: how.Contains("format", StringComparison.Ordinal) ? 2 : null, of: entry);

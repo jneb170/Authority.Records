@@ -168,7 +168,10 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Contains(r.KeptPhotoId.ToString("N"), Assert.Single(StoredFiles.Files.Keys), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A photograph of the arrest that somebody put on the name record too stays with the arrest, and is not one of the person named.</summary>
+    /// <summary>
+    /// A photograph of the arrest that somebody put on the name record too stays with the arrest, and is not one of the person named: nor does the name its
+    /// file was given say so.
+    /// </summary>
     [Theory]
     [InlineData(CourtOrders.GivenFalsely)]
     [InlineData(CourtOrders.ClericalError)]
@@ -176,7 +179,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
     {
         var r = await ArrestAsync();
         await WithoutTextAsync(r.IncidentId);
-        var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, r.ArrestId, "booking.jpg", "image/jpeg", TestUploads.Jpeg(), MakePrimary: true));
+        var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, r.ArrestId, "quillfeather-marlowe.jpg", "image/jpeg", TestUploads.Jpeg(), MakePrimary: true));
         await using (var db = CreateDb())
         {
             db.MugshotLinks.Add(new MugshotLink(JurisdictionId, photo, MugshotOwnerTypes.Name, r.NameId, UserA, true, 0));
@@ -192,6 +195,10 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal(isKept ? [r.ArrestId] : Array.Empty<Guid>(), await after.MugshotLinks.IgnoreQueryFilters().Select(l => l.OwnerId).ToListAsync());
         Assert.Equal(isKept ? 1 : 0, StoredFiles.Files.Count);
         Assert.Equal([], await TracesAsync([r.NameId, "Quillfeather"], OwnRecord));
+        Assert.Equal([], await TracesAsync(["quillfeather-marlowe"], MayNameIt)); // nor the events and the trail of the photograph
+        string[] names = isKept ? ["photograph.jpg"] : [];
+        Assert.Equal(names, await after.Mugshots.IgnoreQueryFilters().Select(m => m.FileName).ToListAsync());
+        Assert.Equal(names, await after.MugshotReadModels.IgnoreQueryFilters().Select(m => m.FileName).ToListAsync());
     }
 
     [Fact]
@@ -249,9 +256,12 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
             ("RoleId", await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")), ("SequenceNumber", 1), ("UnlinkedAtUtc", DateTime.UtcNow));
         await MergeAsync(survivor: other, retired: r.NameId);
         await DeliverOutboxAsync();
+        await using (var before = CreateDb())
+            Assert.Equal(1, await before.NameMerges.SelectMany(m => m.Entries).CountAsync(e => e.ItemId == r.ArrestId));
         var orderId = await MistakenAsync();
         await LineAsync(orderId, r.ArrestId, other, real);
         await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId); // why the records were merged, which can tell of the arrest
 
         await CarryOutAsync(orderId);
 
@@ -260,6 +270,9 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal((Guid?)real, (await db.ArrestNameSnapshots.SingleAsync(s => s.ArrestId == r.ArrestId)).SourceNameId);
         // An entry that was over is history of the wrong person, and nobody's to be given.
         Assert.Empty(await db.NameInvolvements.IgnoreQueryFilters().Where(x => x.OwnerId == r.ArrestId).ToListAsync());
+        // The merge is of two name records, and does not say any more that an arrest moved from the one to the other.
+        Assert.Equal(1, await db.NameMerges.CountAsync());
+        Assert.Equal(0, await db.NameMerges.SelectMany(m => m.Entries).CountAsync(e => e.ItemId == r.ArrestId));
     }
 
     // ---- An arrest that was changed by hand ----
@@ -548,14 +561,63 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal(namedThem ? null : r.ArrestId, await db.ProtectionOrders.IgnoreQueryFilters().Where(p => p.Id == protection).Select(p => p.ArrestId).SingleAsync());
     }
 
-    /// <summary>What is written while the order is carried out is not left behind: the order waits, and nothing of it was done.</summary>
+    /// <summary>
+    /// A warrant for the person and a contact with them are records of their own and stay, but the arrest, the report and the case do not lead to them any
+    /// more: beside whoever was arrested they would say who was taken for whom. Those of somebody else are left as they are.
+    /// </summary>
     [Fact]
-    public async Task An_arrest_that_names_the_person_again_while_the_order_is_carried_out_stops_it()
+    public async Task A_warrant_for_the_person_and_a_contact_with_them_are_not_the_arrests_any_more()
     {
         var r = await ArrestAsync();
         await WithoutTextAsync(r.IncidentId);
+        var real = await RealAsync();
+        var third = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        async Task<(Guid Warrant, Guid Service, Guid Contact, Guid Link)> OfAsync(Guid person, long number)
+        {
+            var warrant = await PlantAsync("Warrants", ("RecordNumber", number), ("SubjectNameId", person), ("IncidentId", r.IncidentId), ("CaseId", caseId));
+            var contact = await PlantAsync("FieldContacts", ("RecordNumber", number), ("ContactNumber", $"FC-{number}"));
+            await PlantAsync("FieldContactPersons", ("FieldContactId", contact), ("NameId", person), ("Sequence", 1));
+            return (warrant, await PlantAsync("WarrantServices", ("WarrantId", warrant), ("ArrestId", r.ArrestId)), contact,
+                await PlantAsync("FieldContactLinks", ("FieldContactId", contact), ("RecordType", CourtOrders.ArrestRecord), ("RecordId", r.ArrestId)));
+        }
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await LineAsync(orderId, r.IncidentId, r.NameId, real, CourtOrders.IncidentRecord);
+        await LineAsync(orderId, caseId, r.NameId, real, CourtOrders.CaseRecord);
+        var (theirs, others) = (await OfAsync(r.NameId, 9001), await OfAsync(third, 9002));
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null,
+            [new(CourtOrders.WarrantRecord, theirs.Warrant), new(CourtOrders.FieldContactRecord, theirs.Contact), new(CourtOrders.FieldContactRecord, others.Contact)],
+            CourtOrders.HandledByHand, "The court was asked."));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var warrants = await db.Warrants.IgnoreQueryFilters().Select(w => new { w.Id, w.SubjectNameId, w.IncidentId, w.CaseId }).ToDictionaryAsync(w => w.Id);
+        Assert.Equal((r.NameId, null, null), (warrants[theirs.Warrant].SubjectNameId, warrants[theirs.Warrant].IncidentId, warrants[theirs.Warrant].CaseId));
+        Assert.Equal((third, (Guid?)r.IncidentId, (Guid?)caseId), (warrants[others.Warrant].SubjectNameId, warrants[others.Warrant].IncidentId, warrants[others.Warrant].CaseId));
+        var services = await db.Warrants.IgnoreQueryFilters().SelectMany(w => w.Services).Select(s => new { s.Id, s.ArrestId }).ToDictionaryAsync(s => s.Id, s => s.ArrestId);
+        Assert.Equal((null, (Guid?)r.ArrestId), (services[theirs.Service], services[others.Service]));
+        Assert.Equal([others.Link], await db.FieldContacts.IgnoreQueryFilters().SelectMany(c => c.Links).Select(l => l.Id).ToListAsync());
+        Assert.Equal(2, await db.FieldContacts.IgnoreQueryFilters().CountAsync());
+    }
+
+    /// <summary>What is written while the order is carried out is not left behind: the order waits, and nothing of it was done.</summary>
+    [Theory]
+    [InlineData("the person is on the arrest again")]
+    [InlineData("a detail nobody decided about")]
+    public async Task What_is_written_while_the_order_is_carried_out_stops_it(string written)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var third = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new SaveNameAliasCommand(third, null, null, "Harbin", "Oda", null, null, null));
         var orderId = await OrderedAsync(r, await RealAsync());
-        Executor.BeforeCommit = db => db.Database.ExecuteSqlAsync($"UPDATE \"Arrests\" SET \"NameId\" = {r.NameId} WHERE \"Id\" = {r.ArrestId}");
+        Executor.BeforeCommit = written.StartsWith("the person", StringComparison.Ordinal)
+            ? db => db.Database.ExecuteSqlAsync($"UPDATE \"Arrests\" SET \"NameId\" = {r.NameId} WHERE \"Id\" = {r.ArrestId}")
+            : db => db.Database.ExecuteSqlAsync($"UPDATE \"NameAliases\" SET \"SourceOwnerType\" = {InvolvementOwnerTypes.Arrest}, \"SourceOwnerId\" = {r.ArrestId}");
 
         await RefusedAsync(orderId);
 
