@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -26,7 +27,8 @@ public static class CourtOrderInvolvements
         IApplicationDbContext db, RecordAccess access, string disposition, string recordType, Guid recordId,
         Guid? personNameId, IReadOnlyList<Guid>? given, CancellationToken cancellationToken)
     {
-        if (disposition != CourtOrders.Obliterate || personNameId is not { } person)
+        if (disposition is not (CourtOrders.Obliterate or CourtOrders.ReIdentify) || personNameId is not { } person
+            || recordType is not (CourtOrders.IncidentRecord or CourtOrders.CaseRecord))
             return [];
         var names = await PersonAsync(db, access, person, cancellationToken);
         if (recordType == CourtOrders.CaseRecord)
@@ -68,16 +70,23 @@ public static class CourtOrderInvolvements
     /// report's people. What an order does with one follows from who is on it, and a line that takes a person out of it says who: neither is the
     /// caller's to decide or to read.
     /// </summary>
+    /// <param name="withArrests">
+    /// The arrests of such a report too: an order for mistaken identity says who is taken off one (D17), and whether somebody is on it is what a line
+    /// would tell. A citation shows the true name on its own screens (the owner, 6 December 2026), so it is never one.
+    /// </param>
     public static async Task<IReadOnlySet<Guid>> WithheldAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
-        CancellationToken cancellationToken)
+        bool withArrests, CancellationToken cancellationToken)
     {
         var byType = records.ToLookup(r => r.RecordType, r => r.RecordId);
-        var incidentOf = byType[CourtOrders.IncidentRecord].Distinct().ToDictionary(id => id, id => id);
+        var incidentsOf = byType[CourtOrders.IncidentRecord].Distinct().ToDictionary(id => id, id => new List<Guid> { id });
         foreach (var (caseId, incidentId) in await IncidentsOfAsync(db, access, byType[CourtOrders.CaseRecord].Distinct().ToList(), cancellationToken))
-            incidentOf[caseId] = incidentId;
-        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentOf.Values.Cast<Guid?>(), cancellationToken);
-        return incidentOf.Where(i => !screens.For(i.Value).SeesTrueName).Select(i => i.Key).ToHashSet();
+            incidentsOf[caseId] = [incidentId];
+        if (withArrests)
+            foreach (var (arrestId, incidents) in await PrintPseudonyms.IncidentsOfArrestsAsync(db, byType[CourtOrders.ArrestRecord], cancellationToken))
+                incidentsOf[arrestId] = incidents;
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        return incidentsOf.Where(r => !screens.For(r.Value.Cast<Guid?>()).SeesTrueName).Select(r => r.Key).ToHashSet();
     }
 
     /// <summary>

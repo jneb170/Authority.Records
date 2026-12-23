@@ -574,6 +574,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
 
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
+        modelBuilder.Ignore<CourtOrderLineRowDecision>();
         modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

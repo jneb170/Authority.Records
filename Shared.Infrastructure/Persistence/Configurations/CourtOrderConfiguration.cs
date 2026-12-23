@@ -69,6 +69,7 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Property(x => x.Disposition).HasMaxLength(20).IsRequired();
             l.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
             l.Property(x => x.Instruction).HasMaxLength(CourtOrders.InstructionMaxLength);
+            l.Property(x => x.IdentityBasis).HasMaxLength(20);
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });
@@ -81,6 +82,17 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
                 i.Property(x => x.InvolvementId).ValueGeneratedNever(); // set, and so new: otherwise one that is given is taken for one that is there
             });
             l.Navigation(x => x.Involvements).UsePropertyAccessMode(PropertyAccessMode.Field);
+            // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): ids, decisions and digests only.
+            l.OwnsMany(x => x.RowDecisions, d =>
+            {
+                d.ToTable("CourtOrderLineRowDecisions");
+                d.WithOwner().HasForeignKey(x => x.LineId);
+                d.HasKey(x => new { x.LineId, x.RowId });
+                d.Property(x => x.RowId).ValueGeneratedNever();
+                d.Property(x => x.Decision).HasMaxLength(20).IsRequired();
+                d.Property(x => x.Digest).HasMaxLength(CourtOrders.DigestLength).IsRequired();
+            });
+            l.Navigation(x => x.RowDecisions).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
 

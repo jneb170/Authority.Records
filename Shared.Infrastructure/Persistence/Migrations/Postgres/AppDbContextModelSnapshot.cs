@@ -15276,6 +15276,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<DateTime?>("DoneAtUtc")
                                 .HasColumnType("timestamp with time zone");
 
+                            b1.Property<string>("IdentityBasis")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
                             b1.Property<string>("Instruction")
                                 .HasMaxLength(500)
                                 .HasColumnType("character varying(500)");
@@ -15293,6 +15297,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<Guid?>("PersonNameId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<bool?>("ProtectionOrderNamedWrongPerson")
+                                .HasColumnType("boolean");
+
                             b1.Property<Guid>("RecordId")
                                 .HasColumnType("uuid");
 
@@ -15306,6 +15313,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.Property<bool?>("RetainClosed")
                                 .HasColumnType("boolean");
+
+                            b1.Property<Guid?>("SubstituteNameId")
+                                .HasColumnType("uuid");
 
                             b1.Property<bool>("WasRestricted")
                                 .HasColumnType("boolean");
@@ -15338,7 +15348,35 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                         .HasForeignKey("LineId");
                                 });
 
+                            b1.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLineRowDecision", "RowDecisions", b2 =>
+                                {
+                                    b2.Property<Guid>("LineId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid>("RowId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<string>("Decision")
+                                        .IsRequired()
+                                        .HasMaxLength(20)
+                                        .HasColumnType("character varying(20)");
+
+                                    b2.Property<string>("Digest")
+                                        .IsRequired()
+                                        .HasMaxLength(64)
+                                        .HasColumnType("character varying(64)");
+
+                                    b2.HasKey("LineId", "RowId");
+
+                                    b2.ToTable("CourtOrderLineRowDecisions", (string)null);
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("LineId");
+                                });
+
                             b1.Navigation("Involvements");
+
+                            b1.Navigation("RowDecisions");
                         });
 
                     b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderSetAside", "SetAsides", b1 =>

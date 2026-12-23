@@ -474,6 +474,8 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
         // Which entries of a person's on a report a line takes off it (PR 5b): ids that name nothing any more once it is carried out.
         new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
+        // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
+        new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
