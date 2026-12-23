@@ -104,6 +104,8 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         // The interface engine's ledger still says that the arrest went to the jail, and no longer that it was theirs.
         var left = await db.InterfaceLedgerEntries.Include(e => e.People).AsNoTracking().SingleAsync();
         Assert.Equal((toTheJail, r.ArrestId, r.WitnessId), (left.Id, left.RecordId, Assert.Single(left.People).NameId));
+        // What the message said named the other, and is gone.
+        Assert.Empty(await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().ToListAsync());
         Assert.Equal(["Taken from the till.", "[redacted] was found behind the shed."], (await db.Narratives.Select(n => n.Content).ToListAsync()).Order(StringComparer.Ordinal));
 
         // Found under whoever it is of, and not under the other; the decisions about details are gone with the need for them.
@@ -131,6 +133,8 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await using var db = CreateDb();
         db.InterfaceConnections.Add(connection);
         db.InterfaceLedgerEntries.Add(entry);
+        db.InterfaceSentContents.Add(InterfaceSentContent.For(
+            InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, arrestId, DateTime.UtcNow), entry.MessageId!.Value, [1, 2, 3], DateTime.UtcNow));
         await db.SaveChangesAsync();
         return entry.Id;
     }
