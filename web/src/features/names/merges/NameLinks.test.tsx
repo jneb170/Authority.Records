@@ -294,13 +294,13 @@ describe('NameLinks', () => {
     expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(3);
   });
 
-  it('says whom evidence goes back to as words, with no link until requests have a page, and moves it with custody', async () => {
+  it('links whom evidence goes back to with the request, and moves it with custody', async () => {
     links = [
       {
         recordType: 'EvidenceRecipient',
         recordId: 'd1',
         description: 'Recipient on evidence disposition request 90001',
-        url: '',
+        url: '/app/evidence/dispositions/d1',
         date: null,
         isFixed: false,
       },
@@ -308,14 +308,18 @@ describe('NameLinks', () => {
     const { unmount } = show();
     const row = await screen.findByRole('listitem');
     expect(row).toHaveTextContent('Recipient on evidence disposition request 90001');
-    expect(within(row).queryByRole('link')).toBeNull();
+    expect(within(row).getByRole('link')).toHaveAttribute('href', '/app/evidence/dispositions/d1');
     expect(within(row).queryByRole('button')).toBeNull();
-    expect(row).toHaveTextContent('Moving it to another name needs permission to change evidence disposition requests.');
+    expect(row).toHaveTextContent(
+      'Moving it to another name needs permission to change evidence disposition requests.',
+    );
     unmount();
     user.permissions = [...user.permissions, 'evidence.custody'];
     show();
     expect(
-      await screen.findByRole('button', { name: 'Move to another name: Recipient on evidence disposition request 90001' }),
+      await screen.findByRole('button', {
+        name: 'Move to another name: Recipient on evidence disposition request 90001',
+      }),
     ).toBeVisible();
   });
 
@@ -326,7 +330,7 @@ describe('NameLinks', () => {
         recordType: 'EvidenceRecipient',
         recordId: 'd1',
         description: 'Recipient on evidence disposition request 90001',
-        url: '',
+        url: '/app/evidence/dispositions/d1',
         date: null,
         isFixed: true,
       },

@@ -50,6 +50,8 @@ export const Permissions = {
   evidenceHold: 'evidence.hold',
   evidenceAudit: 'evidence.audit',
   evidenceManage: 'evidence.manage',
+  // Roadmap 3.3: the court order register. Only an evidence request's basis reads it here (its own screens are not built).
+  courtOrderRead: 'court-order.read',
   vehicleRead: 'vehicle.read',
   vehicleWrite: 'vehicle.write',
   vehicleDelete: 'vehicle.delete',

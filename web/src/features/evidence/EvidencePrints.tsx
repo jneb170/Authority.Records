@@ -1,5 +1,5 @@
 // The evidence module's prints from the browser (roadmap 1.11 PR 10a, D20 and D21): labels, a hand-off's receipt, the chain of
-// custody for court and a count's discrepancy report. Each is a PDF the server makes and logs under its output number
+// custody for court, a count's discrepancy report and a disposition request's record. Each is a PDF the server makes and logs under its output number
 // (components/DownloadButtons.tsx, api/download.ts). A button shows only where the server would print for the user: records.print
 // with the evidence permission the print asks for. The server still decides each one, and its refusal is shown as it words it.
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import { DownloadPdfButton } from '../../components/DownloadButtons';
 import { TextField } from '../../components/fields';
 import { printChain, printItemLabels, printLocationLabels, printReceipt, type HandOff } from './api';
+import { printDisposition } from './dispositionApi';
 import { printInventory } from './inventoryApi';
 import styles from './evidence.module.css';
 
@@ -137,6 +138,38 @@ export function DiscrepancyReport({
           failure="Could not print the discrepancy report"
           send={printInventory(inventoryId, recipient.trim() || null)}
           fallbackName={`discrepancy-report-${number}.pdf`}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** A disposition request's record, however the request stands. */
+export function DispositionRecord({
+  user,
+  requestId,
+  number,
+}: {
+  user: CurrentUser;
+  requestId: string;
+  number: number;
+}) {
+  const [recipient, setRecipient] = useState('');
+  if (!hasPermission(user, Permissions.recordsPrint)) return null;
+  return (
+    <section className={styles.card} aria-labelledby="disposition-print-title">
+      <h2 id="disposition-print-title" className={styles.cardTitle}>
+        Print
+      </h2>
+      <div className={styles.actForm}>
+        <CopyFor value={recipient} onChange={setRecipient} />
+        <DownloadPdfButton
+          inline
+          label="Print the disposition record"
+          busyLabel="Preparing the record…"
+          failure="Could not print the disposition record"
+          send={printDisposition(requestId, recipient.trim() || null)}
+          fallbackName={`disposition-record-${number}.pdf`}
         />
       </div>
     </section>

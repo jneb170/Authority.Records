@@ -39,6 +39,12 @@ export const inventoryKeys = {
   view: (id: string, view: InventoryView) => [...evidenceKeys.all, 'inventories', 'detail', id, view] as const,
 };
 
+/** Who may be named as a count's witness: every other active user of the agency, whatever their role, for who may open one. */
+export const inventoryWitnessesQuery = queryOptions({
+  queryKey: [...evidenceKeys.all, 'inventories', 'witnesses'],
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/evidence-inventories/witnesses', { signal })),
+});
+
 export const inventoryListQuery = (params: InventoryListParams) =>
   queryOptions({
     queryKey: inventoryKeys.list(params),

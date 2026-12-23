@@ -523,6 +523,9 @@ public static class CourtOrderStoreCatalog
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
         // An agency's narrative templates (2.4): headings and prompts an administrator types, never facts of a record.
         new("NarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
+        new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
         // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.

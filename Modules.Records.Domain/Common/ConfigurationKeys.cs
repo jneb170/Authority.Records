@@ -1419,6 +1419,13 @@ public static class ConfigurationKeys
     public const string MustCloseAllArrests = "MustCloseAllArrests";
     public const string DefaultMustCloseAllArrests = "Off";
 
+    /// <summary>
+    /// Whether people may keep narrative templates of their own beside the region's, the agency's and their role's (roadmap 3.11,
+    /// D32): <c>On</c> (default) or <c>Off</c>. Off, those they have are kept and not offered.
+    /// </summary>
+    public const string OwnNarrativeTemplates = "OwnNarrativeTemplates";
+    public const string DefaultOwnNarrativeTemplates = "On";
+
     /// <summary>The citation close rule, <c>On</c> or <c>Off</c> (default); see the setting's description for what it does.</summary>
     public const string MustCloseAllCitations = "MustCloseAllCitations";
     public const string DefaultMustCloseAllCitations = "Off";

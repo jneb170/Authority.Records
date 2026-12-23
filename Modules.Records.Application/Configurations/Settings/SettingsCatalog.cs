@@ -699,6 +699,19 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.SupplementWriting, SupplementWriters.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.OwnNarrativeTemplates,
+            Area = SettingAreas.Incidents,
+            Title = "People's own narrative templates",
+            Description = "Whether people who write reports may keep templates of their own, which only they are offered, beside the ones the " +
+                          "agency, its region and their role give them. Off: those they already have are kept for them, and nobody is offered them.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: people may keep their own"), (AttachmentSettingValues.Off, "Off: only the templates they are given")),
+            DefaultFor = _ => ConfigurationKeys.DefaultOwnNarrativeTemplates,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.OwnNarrativeTemplates, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
 
         new()
         {

@@ -118,6 +118,24 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
+    /// The files that may name the narrative templates of the layers other than the agency's, or who hid one (D32): the one reader,
+    /// which puts them together with the agency's own, the three writers, and what declares them. One read on its own would offer a
+    /// person a template that is somebody else's, or that a layer above them hid.
+    /// </summary>
+    private static readonly Dictionary<string, string> TemplateTableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Narratives/Templates/TemplateLayers.cs"] = "The reader; also the one writer of who hides what.",
+        ["Modules.Records.Application/Narratives/Templates/RegionNarrativeTemplateRequests.cs"] = "Writes: the region's.",
+        ["Modules.Records.Application/Narratives/Templates/NarrativeTemplateRequests.cs"] = "Writes: a role's, beside the agency's own.",
+        ["Modules.Records.Application/Narratives/Templates/OwnNarrativeTemplateRequests.cs"] = "Writes: a person's own.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the tables.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the tables.",
+        ["Shared.Infrastructure/Persistence/Configurations/LayerNarrativeTemplateConfigurations.cs"] = "Maps the tables.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say these hold no person's data.",
+    };
+
+    /// <summary>
     /// The files that may name the order of the agency's roles (D21). It decides whose settings somebody with several roles gets
     /// and nothing about access, so nothing that grants, checks or assigns a role may read it.
     /// </summary>
@@ -200,6 +218,10 @@ public sealed partial class SettingsTableAccessTests
     [Fact]
     public void Only_the_listed_files_touch_the_table_of_roles_settings() =>
         AssertOnly(RoleTableFiles, RoleTable(), "read the value in use through MySettings, and change a role's through SetRoleSettingCommand");
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_tables_of_the_layers_narrative_templates() =>
+        AssertOnly(TemplateTableFiles, TemplateTables(), "read the templates a person is offered through TemplateLayers.ReadMineAsync");
 
     [Fact]
     public void Nothing_that_decides_access_names_the_order_of_the_roles() =>
@@ -314,6 +336,9 @@ public sealed partial class SettingsTableAccessTests
 
     [GeneratedRegex(@"\bAgencyRoleSettings\b|<\s*(global::)?([\w.]+\.)?AgencyRoleSetting\s*>")]
     private static partial Regex RoleTable();
+
+    [GeneratedRegex(@"\b(Layer|Hidden)NarrativeTemplates\b|<\s*(global::)?([\w.]+\.)?(Layer|Hidden)NarrativeTemplate\s*>")]
+    private static partial Regex TemplateTables();
 
     // Not the RoleOrder(role) methods that sort officers of record and case assignees by the part they played.
     [GeneratedRegex(@"\bRoleOrder\b(?!\()|\bOrderOf\b")]
