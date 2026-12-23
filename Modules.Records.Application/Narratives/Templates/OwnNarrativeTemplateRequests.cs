@@ -14,10 +14,11 @@ namespace Modules.Records.Application.Narratives.Templates;
 
 /// <summary>A narrative template on the signed-in person's own page (roadmap 3.11, D32): their own, or one they are offered.</summary>
 /// <param name="From">Whose it is; <c>User</c> is their own, the only ones they may change.</param>
+/// <param name="Edition">Named by a change of their own, so that one made from an older copy is refused; null for any other.</param>
 /// <param name="RoleName">The name of the role it is for; null where <paramref name="From"/> is not <c>Role</c>.</param>
 /// <param name="Hidden">They took it off their own list.</param>
 public sealed record MyNarrativeTemplateDto(
-    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, DateTime LastChangedUtc, NarrativeTemplateLayer From, string? RoleName, bool Hidden);
+    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, DateTime LastChangedUtc, long? Edition, NarrativeTemplateLayer From, string? RoleName, bool Hidden);
 
 /// <param name="OwnAllowed">Whether the agency lets people keep their own. Where it does not, theirs are listed, for reading and deleting, and offered to nobody.</param>
 /// <param name="CanSave">False for the demo account that visitors share, which keeps nothing of its own (D27).</param>
@@ -25,7 +26,8 @@ public sealed record MyNarrativeTemplatesDto(bool OwnAllowed, bool CanSave, IRea
 
 /// <summary>
 /// The signed-in person's own templates and every other they have in the agency they work in, the ones they hid included. Asked by
-/// whoever may write a narrative; it takes no user, so nobody reads another's.
+/// whoever may write a narrative; it takes no user, so nobody reads another's. The others are listed only for somebody who also holds
+/// <c>picklist.read</c>, as the writer's own list is.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Reference)]
@@ -36,6 +38,7 @@ public sealed record GetMyNarrativeTemplatesQuery : IRequest<MyNarrativeTemplate
 /// Adds a template of the person's own (no <paramref name="Id"/>), kept once for every agency they work in, or changes one. Nobody
 /// else is offered it or can read it. The text never reaches an audit row.
 /// </summary>
+/// <param name="Edition">The <see cref="MyNarrativeTemplateDto.Edition"/> a change was made from: refused when the template has moved on. Null for a new one.</param>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change)]
 [ScopeCheckedInHandler("Names no record: the handler reaches the user's own templates alone.")]
@@ -43,7 +46,8 @@ public sealed record SaveMyNarrativeTemplateCommand(
     Guid? Id,
     [property: AuditRedact(AuditMask.FreeText)] string Name,
     [property: AuditKeep] IReadOnlyList<string> OffenseCodes,
-    [property: AuditRedact(AuditMask.Omit)] string Text) : IRequest<MyNarrativeTemplateDto>;
+    [property: AuditRedact(AuditMask.Omit)] string Text,
+    long? Edition = null) : IRequest<MyNarrativeTemplateDto>;
 
 public sealed class SaveMyNarrativeTemplateValidator : AbstractValidator<SaveMyNarrativeTemplateCommand>
 {
@@ -53,6 +57,7 @@ public sealed class SaveMyNarrativeTemplateValidator : AbstractValidator<SaveMyN
         RuleFor(c => c.Name).IsATemplatesName();
         RuleFor(c => c.Text).IsATemplatesText();
         RuleFor(c => c.OffenseCodes).AreATemplatesCodes();
+        RuleFor(c => c.Edition).IsTheEditionChanged(c => c.Id);
     }
 }
 
@@ -84,8 +89,18 @@ internal static class OwnTemplates
         await TemplateLayers.Of(db, NarrativeTemplateOwner.User(tenant.GetUserId())).FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
         ?? throw TemplateLayers.NotFound();
 
+    /// <summary>
+    /// What the layers above give the person, those they hid included. Nothing without <c>picklist.read</c>: the writer's list asks
+    /// for it, and these are the same templates.
+    /// </summary>
+    public static async Task<IReadOnlyList<AvailableTemplate>> FromAboveAsync(
+        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles, CancellationToken cancellationToken) =>
+        currentUser.HasPermission(Permissions.PicklistRead)
+            ? [.. (await TemplateLayers.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken)).Where(t => t.From != NarrativeTemplateLayer.User)]
+            : [];
+
     public static MyNarrativeTemplateDto ToDto(LayerNarrativeTemplate t) =>
-        new(t.Id, t.Name, t.CodeList, t.Text, t.UpdatedAtUtc, NarrativeTemplateLayer.User, null, Hidden: false);
+        new(t.Id, t.Name, t.CodeList, t.Text, t.UpdatedAtUtc, t.Edition, NarrativeTemplateLayer.User, null, Hidden: false);
 }
 
 public sealed class GetMyNarrativeTemplatesHandler(
@@ -95,14 +110,13 @@ public sealed class GetMyNarrativeTemplatesHandler(
     public async Task<MyNarrativeTemplatesDto> Handle(GetMyNarrativeTemplatesQuery request, CancellationToken cancellationToken)
     {
         var own = await TemplateLayers.Of(db, NarrativeTemplateOwner.User(tenant.GetUserId())).AsNoTracking().OrderBy(t => t.Name).ToListAsync(cancellationToken);
-        var offered = await TemplateLayers.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken);
+        var fromAbove = await OwnTemplates.FromAboveAsync(db, tenant, currentUser, roles, cancellationToken);
         return new MyNarrativeTemplatesDto(
             await TemplateLayers.OwnAllowedAsync(db, tenant.GetAgencyId(), cancellationToken),
             CanSave: !currentUser.IsSharedDemoAccount,
             [
                 .. own.Select(OwnTemplates.ToDto),
-                .. offered.Where(t => t.From != NarrativeTemplateLayer.User)
-                    .Select(t => new MyNarrativeTemplateDto(t.Id, t.Name, t.Codes, t.Text, t.ChangedUtc, t.From, t.RoleName, t.HiddenByMe)),
+                .. fromAbove.Select(t => new MyNarrativeTemplateDto(t.Id, t.Name, t.Codes, t.Text, t.ChangedUtc, null, t.From, t.RoleName, t.HiddenByMe)),
             ]);
     }
 }
@@ -121,6 +135,7 @@ public sealed class SaveMyNarrativeTemplateHandler(
         if (request.Id is { } id)
         {
             template = await OwnTemplates.LoadAsync(db, tenant, id, cancellationToken);
+            TemplateLayers.EnsureEdition(template.Edition, request.Edition);
             var text = template.Text;
             if (template.Update(content, DateTime.UtcNow))
                 db.AuditLogReadModels.Add(changes.Saved(template, created: false, text != template.Text));
@@ -161,8 +176,8 @@ public sealed class HideNarrativeTemplateFromMeHandler(
     {
         SharedDemoAccount.RefuseOwnSettings(currentUser);
         // One they have, from a layer above: another role's or agency's is not found, and their own is deleted, not hidden.
-        var template = (await TemplateLayers.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken))
-            .FirstOrDefault(t => t.Id == request.Id && t.From != NarrativeTemplateLayer.User) ?? throw TemplateLayers.NotFound();
+        var template = (await OwnTemplates.FromAboveAsync(db, tenant, currentUser, roles, cancellationToken))
+            .FirstOrDefault(t => t.Id == request.Id) ?? throw TemplateLayers.NotFound();
         await TemplateLayers.SetHiddenAsync(db, RegionSettingWrites.RegionOf(tenant), template.Id, NarrativeTemplateOwner.User(tenant.GetUserId()), request.Hidden,
             () => new TemplateChangeRows(tenant, roles, tokenizer).HiddenChanged(
                 template.Id, template.Name, template.From, NarrativeTemplateOwner.User(tenant.GetUserId()), request.Hidden), cancellationToken);

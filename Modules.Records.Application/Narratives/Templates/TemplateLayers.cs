@@ -143,6 +143,18 @@ internal static class TemplateLayers
     }
 
     /// <summary>
+    /// Refuses a change made from an older copy of a template than the one stored, whoever it belongs to, so nobody writes over what
+    /// somebody else saved while they had it open.
+    /// </summary>
+    public static void EnsureEdition(long stored, long? madeFrom)
+    {
+        if (stored != madeFrom)
+            throw Conflict();
+    }
+
+    private static RecordVersionConflictException Conflict() => new("narrative template");
+
+    /// <summary>
     /// Saves a change of the two tables. One that meets another's of the same row is refused, and nothing of it is kept, so that its
     /// change row never says it replaced what somebody else had already replaced.
     /// </summary>
@@ -154,7 +166,7 @@ internal static class TemplateLayers
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new RecordVersionConflictException("narrative template");
+            throw Conflict();
         }
     }
 }

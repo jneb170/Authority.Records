@@ -11,9 +11,10 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Narratives.Templates;
 
 /// <summary>A narrative template of the region, as its administrator sees it (roadmap 3.11, D32).</summary>
+/// <param name="Edition">Named by a change, so that one made from an older copy is refused.</param>
 /// <param name="HiddenBy">The names of the active agencies that hide it from their writers. What their roles and people hide is not said.</param>
 public sealed record RegionNarrativeTemplateDto(
-    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, bool IsActive, DateTime LastChangedUtc, IReadOnlyList<string> HiddenBy);
+    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, bool IsActive, DateTime LastChangedUtc, long Edition, IReadOnlyList<string> HiddenBy);
 
 /// <summary>Every template of the region, off ones too, and which agencies hide each. It holds no record of any agency.</summary>
 [RequiresPermission(Permissions.JurisdictionSettings)]
@@ -24,13 +25,15 @@ public sealed record GetRegionNarrativeTemplatesQuery : IRequest<IReadOnlyList<R
 /// Adds a template (no <paramref name="Id"/>) that every agency of the region offers its writers until it hides it, or changes one.
 /// A change reaches every agency at once; narratives already written from it stay as they are.
 /// </summary>
+/// <param name="Edition">The <see cref="RegionNarrativeTemplateDto.Edition"/> a change was made from: refused when the template has moved on. Null for a new one.</param>
 [RequiresPermission(Permissions.JurisdictionSettings)]
 [Audited(AuditKind.Admin)]
 public sealed record SaveRegionNarrativeTemplateCommand(
     Guid? Id,
     [property: AuditRedact(AuditMask.FreeText)] string Name,
     [property: AuditKeep] IReadOnlyList<string> OffenseCodes,
-    [property: AuditRedact(AuditMask.Omit)] string Text) : IRequest<RegionNarrativeTemplateDto>;
+    [property: AuditRedact(AuditMask.Omit)] string Text,
+    long? Edition = null) : IRequest<RegionNarrativeTemplateDto>;
 
 public sealed class SaveRegionNarrativeTemplateValidator : AbstractValidator<SaveRegionNarrativeTemplateCommand>
 {
@@ -40,6 +43,7 @@ public sealed class SaveRegionNarrativeTemplateValidator : AbstractValidator<Sav
         RuleFor(c => c.Name).IsATemplatesName();
         RuleFor(c => c.Text).IsATemplatesText();
         RuleFor(c => c.OffenseCodes).AreATemplatesCodes();
+        RuleFor(c => c.Edition).IsTheEditionChanged(c => c.Id);
     }
 }
 
@@ -68,7 +72,7 @@ internal static class RegionTemplates
         return
         [
             .. templates.Select(t => new RegionNarrativeTemplateDto(
-                t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, [.. agencies.Where(a => hidden[t.Id].Contains(a.Id)).Select(a => a.Name)])),
+                t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, [.. agencies.Where(a => hidden[t.Id].Contains(a.Id)).Select(a => a.Name)])),
         ];
     }
 }
@@ -96,6 +100,7 @@ public sealed class SaveRegionNarrativeTemplateHandler(
         if (request.Id is { } id)
         {
             template = await RegionTemplates.LoadAsync(db, id, cancellationToken);
+            TemplateLayers.EnsureEdition(template.Edition, request.Edition);
             var text = template.Text;
             if (template.Update(content, DateTime.UtcNow))
                 db.AuditLogReadModels.Add(changes.Saved(template, created: false, text != template.Text));

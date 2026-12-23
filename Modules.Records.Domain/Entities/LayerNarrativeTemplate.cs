@@ -39,7 +39,7 @@ public sealed class LayerNarrativeTemplate : IMultiTenant
     public bool IsActive { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
-    /// <summary>Counts its changes: a save that meets another's is refused, so its change row says what it replaced.</summary>
+    /// <summary>Counts its changes: a change names the one it was made from, and is refused when another came first.</summary>
     public int Edition { get; private set; }
 
     private LayerNarrativeTemplate() { } // EF

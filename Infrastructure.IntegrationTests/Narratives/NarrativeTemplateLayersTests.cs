@@ -117,7 +117,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
     public async Task A_region_changes_its_template_everywhere_at_once_and_switches_it_off_for_all()
     {
         var id = await RegionsAsync("Stolen vehicle");
-        await AsRegionAdminAsync(async () => await Send(new SaveRegionNarrativeTemplateCommand(id, "Stolen or recovered vehicle", ["240"], "New text")));
+        await AsRegionAdminAsync(async () => await Send(new SaveRegionNarrativeTemplateCommand(id, "Stolen or recovered vehicle", ["240"], "New text", Edition: 1)));
 
         ActAs(UserA, AgencyB);
         ActInRole(Officer);
@@ -142,13 +142,13 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetRegionNarrativeTemplatesQuery()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SaveRegionNarrativeTemplateCommand(null, "X", [], Prompt)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetRegionNarrativeTemplateActiveCommand(regions, false)));
-        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(regions, "Taken over", [], Prompt)));
+        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(regions, "Taken over", [], Prompt, Edition: 1)));
         await NotFoundAsync(() => Send(new SetNarrativeTemplateActiveCommand(regions, false)));
 
         foreach (var id in new[] { agencys, roles })
             await AsRegionAdminAsync(async () =>
             {
-                await NotFoundAsync(() => Send(new SaveRegionNarrativeTemplateCommand(id, "Taken over", [], Prompt)));
+                await NotFoundAsync(() => Send(new SaveRegionNarrativeTemplateCommand(id, "Taken over", [], Prompt, Edition: 1)));
                 await NotFoundAsync(() => Send(new SetRegionNarrativeTemplateActiveCommand(id, false)));
             });
         // Nothing of any agency is on the region's page.
@@ -201,6 +201,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         Assert.Equal(2, (await OfferedAsync(Investigator)).Count);
         Assert.Equal(2, (await OfferedAsync(Officer, Investigator)).Count); // the other role still gives them both
         Assert.All(await AdminListAsync(), t => Assert.Equal((false, Officer), (t.Hidden, t.HiddenForRoles.Single())));
+        Assert.Empty((await RegionListAsync()).Single().HiddenBy); // the region is told what agencies hide, not what their roles do
 
         foreach (var id in new[] { regions, agencys })
             await AdminAsync(new SetNarrativeTemplateHiddenCommand(id, Hidden: true, Role: Investigator));
@@ -250,10 +251,10 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         var id = await AgencysAsync("Patrol", Officer);
 
         ActInRole(RoleNames.Admin);
-        var changed = await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text"));
+        var changed = await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text", Edition: 1));
         Assert.Equal((From.Role, Officer, "Patrol officer"), (changed.From, changed.Role, changed.RoleName));
-        await Assert.ThrowsAsync<ValidationException>(() => Send(new SaveNarrativeTemplateCommand(id, "Patrol report", [], "New text", Investigator)));
-        await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text")); // no change, no row
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new SaveNarrativeTemplateCommand(id, "Patrol report", [], "New text", Investigator, Edition: 2)));
+        await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text", Edition: 2)); // no change, no row
         Assert.False((await Send(new SetNarrativeTemplateActiveCommand(id, false))).IsActive);
         Assert.Empty(await OfferedAsync(Officer));
         Assert.Equal([
@@ -264,7 +265,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
 
         ActInRole(RoleNames.Admin);
         ActAs(UserB, AgencyB);
-        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(id, "Taken over", [], Prompt)));
+        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(id, "Taken over", [], Prompt, Edition: 1)));
         await NotFoundAsync(() => Send(new SetNarrativeTemplateActiveCommand(id, true)));
     }
 
@@ -277,9 +278,9 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
 
         await RetireAsync(Reserve, retired: true);
         Assert.Empty(await OfferedAsync(Reserve));
-        Assert.Equal("Reserve officer", (await AdminListAsync()).Single().RoleName);
+        Assert.Equal(("Reserve officer", true, true), (await AdminListAsync()).Select(t => (t.RoleName, t.RoleRetired, t.IsActive)).Single());
         ActInRole(RoleNames.Admin);
-        await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SaveNarrativeTemplateCommand(id, "X", [], Prompt)));
+        await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SaveNarrativeTemplateCommand(id, "X", [], Prompt, Edition: 1)));
         await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SetNarrativeTemplateActiveCommand(id, false)));
         await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SaveNarrativeTemplateCommand(null, "X", [], Prompt, Reserve)));
 
@@ -289,6 +290,25 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
 
         await RetireAsync(Reserve, retired: false);
         Assert.Equal([("Reserve report", From.Role), ("Agency", From.Agency)], await OfferedAsync(Reserve));
+        Assert.DoesNotContain(await AdminListAsync(), t => t.RoleRetired);
+    }
+
+    [Fact]
+    public async Task What_a_retired_role_hides_is_not_said_to_be_hidden_and_is_again_when_it_is_back()
+    {
+        await CustomAsync(Reserve, "Reserve officer");
+        await RegionsAsync("Region");
+        await AgencysAsync("Agency");
+        foreach (var template in await AdminListAsync())
+            await AdminAsync(new SetNarrativeTemplateHiddenCommand(template.Id, Hidden: true, Role: Reserve));
+        Assert.All(await AdminListAsync(), t => Assert.Equal([Reserve], t.HiddenForRoles));
+
+        await RetireAsync(Reserve, retired: true);
+        Assert.All(await AdminListAsync(), t => Assert.Empty(t.HiddenForRoles));
+
+        await RetireAsync(Reserve, retired: false);
+        Assert.All(await AdminListAsync(), t => Assert.Equal([Reserve], t.HiddenForRoles));
+        Assert.Empty(await OfferedAsync(Reserve));
     }
 
     // ---- A person's own ----
@@ -306,15 +326,15 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         Assert.Empty(await AdminListAsync());
         Assert.Empty(await RegionListAsync());
         ActInRole(RoleNames.Admin);
-        await NotFoundAsync(() => Send(new SaveMyNarrativeTemplateCommand(id, "Taken over", [], Prompt)));
+        await NotFoundAsync(() => Send(new SaveMyNarrativeTemplateCommand(id, "Taken over", [], Prompt, Edition: 1)));
         await NotFoundAsync(() => Send(new DeleteMyNarrativeTemplateCommand(id)));
-        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(id, "Taken over", [], Prompt)));
+        await NotFoundAsync(() => Send(new SaveNarrativeTemplateCommand(id, "Taken over", [], Prompt, Edition: 1)));
         await NotFoundAsync(() => Send(new SetNarrativeTemplateHiddenCommand(id, true, Officer)));
         await NotFoundAsync(() => Send(new HideNarrativeTemplateFromMeCommand(id, true)));
 
         ActAs(UserA, AgencyA);
         ActInRole(Officer);
-        Assert.Equal("Mine too", (await Send(new SaveMyNarrativeTemplateCommand(id, "Mine too", ["220"], Prompt))).Name);
+        Assert.Equal("Mine too", (await Send(new SaveMyNarrativeTemplateCommand(id, "Mine too", ["220"], Prompt, Edition: 1))).Name);
         await NotFoundAsync(() => Send(new HideNarrativeTemplateFromMeCommand(id, true))); // their own is deleted, not hidden
         await Send(new DeleteMyNarrativeTemplateCommand(id));
         await using var db = CreateDb();
@@ -335,7 +355,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         Assert.Equal((false, true, "Mine"), (page.OwnAllowed, page.CanSave, page.Templates.Single().Name));
         foreach (var target in new Guid?[] { null, id })
             Assert.Equal("narrative-template.own-not-allowed",
-                (await Assert.ThrowsAsync<DomainException>(() => Send(new SaveMyNarrativeTemplateCommand(target, "Another", [], Prompt)))).Code);
+                (await Assert.ThrowsAsync<DomainException>(() => Send(new SaveMyNarrativeTemplateCommand(target, "Another", [], Prompt, Edition: target is null ? null : 1)))).Code);
 
         // The rule is that agency's: the same person has theirs in the other one.
         ActAs(UserA, AgencyB);
@@ -395,7 +415,65 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new HideNarrativeTemplateFromMeCommand(Guid.NewGuid(), true)));
     }
 
+    [Fact]
+    public async Task Without_the_right_to_read_picklists_their_page_holds_their_own_alone()
+    {
+        var region = await RegionsAsync("Region");
+        await AgencysAsync("Agency");
+        await MineAsync(Officer, "Mine");
+
+        ActInRole(Officer, RolePermissions.For(Officer).Where(p => p != Permissions.PicklistRead).ToHashSet(StringComparer.Ordinal));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetNarrativeTemplatesForReportQuery([])));
+        Assert.Equal(["Mine"], (await Send(new GetMyNarrativeTemplatesQuery())).Templates.Select(t => t.Name));
+        await NotFoundAsync(() => Send(new HideNarrativeTemplateFromMeCommand(region, true)));
+
+        Assert.Equal(["Mine", "Agency", "Region"], (await OwnPageAsync(Officer)).Templates.Select(t => t.Name));
+    }
+
+    /// <summary>No agency's administrator is shown the change of somebody who was working in none of them.</summary>
+    [Fact]
+    public async Task What_somebody_working_in_no_agency_keeps_for_themselves_is_in_no_agencys_trail()
+    {
+        ActAs(UserA, Guid.Empty);
+        await MineAsync(Officer, "Mine");
+
+        var row = Assert.Single(await RowsAsync());
+        Assert.Equal((null, null, UserA), (row.JurisdictionId, row.AgencyId, row.UserId!.Value));
+    }
+
     // ---- What holds for every layer ----
+
+    [Fact]
+    public async Task A_change_made_from_an_older_copy_is_refused_whoever_the_template_belongs_to()
+    {
+        var region = await RegionsAsync("Region");
+        var agencys = await AgencysAsync("Agency");
+        var roles = await AgencysAsync("Role", Officer);
+        var mine = await MineAsync(Officer, "Mine");
+
+        await AsRegionAdminAsync(() => StaleAsync(
+            async (name, text, edition) => (await Send(new SaveRegionNarrativeTemplateCommand(region, name, [], text, edition))).Edition));
+        Assert.Equal("Theirs", (await RegionListAsync()).Single().Text);
+
+        ActInRole(RoleNames.Admin);
+        foreach (var id in new[] { agencys, roles })
+            await StaleAsync(async (name, text, edition) => (await Send(new SaveNarrativeTemplateCommand(id, name, [], text, Edition: edition))).Edition);
+        Assert.All((await AdminListAsync()), t => Assert.Equal("Theirs", t.Text));
+
+        ActInRole(Officer);
+        await StaleAsync(async (name, text, edition) => (await Send(new SaveMyNarrativeTemplateCommand(mine, name, [], text, edition))).Edition!.Value);
+        Assert.Equal("Theirs", (await OwnPageAsync(Officer)).Templates.Single(t => t.From == From.User).Text);
+
+        // Two people open the first edition; the second to save is refused, and may save once they have the new one.
+        async Task StaleAsync(Func<string, string, long?, Task<long>> save)
+        {
+            var second = await save("First", "Theirs", 1);
+            Assert.Equal(2, second);
+            Assert.Equal("concurrency", (await Assert.ThrowsAsync<RecordVersionConflictException>(() => save("Second", Prompt, 1))).Code);
+            Assert.Contains("edition", (await Assert.ThrowsAsync<ValidationException>(() => save("Second", Prompt, null))).Message);
+            Assert.Equal(3, await save("Second", "Theirs", second));
+        }
+    }
 
     [Fact]
     public async Task Each_holder_keeps_only_so_many()
@@ -437,6 +515,35 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         var rows = await RowsAsync();
         Assert.Equal([null, AgencyA, AgencyA], rows.Select(r => r.AgencyId));
         Assert.All(rows, r => Assert.Equal(JurisdictionId, r.JurisdictionId));
+    }
+
+    /// <summary>A name is typed text: an identifier in one reaches no row, whatever was done to the template.</summary>
+    [Fact]
+    public async Task An_identifier_in_a_name_reaches_no_change_row()
+    {
+        const string number = "123-45-6789";
+        string Named(string whose) => $"{whose} {number}";
+        var region = await RegionsAsync(Named("Region"));
+        var roles = await AgencysAsync(Named("Role"), Investigator);
+        var mine = await MineAsync(Officer, Named("Mine"));
+        await AsRegionAdminAsync(async () =>
+        {
+            await Send(new SaveRegionNarrativeTemplateCommand(region, Named("Region's"), [], Prompt, Edition: 1));
+            await Send(new SetRegionNarrativeTemplateActiveCommand(region, false));
+            await Send(new SetRegionNarrativeTemplateActiveCommand(region, true));
+        });
+        await AdminAsync(new SetNarrativeTemplateHiddenCommand(region, true));
+        await AdminAsync(new SetNarrativeTemplateHiddenCommand(region, false));
+        await AdminAsync(new SetNarrativeTemplateHiddenCommand(region, true, Investigator));
+        await Send(new SetNarrativeTemplateActiveCommand(roles, false));
+        ActInRole(Officer);
+        await Send(new HideNarrativeTemplateFromMeCommand(region, true));
+        await Send(new SaveMyNarrativeTemplateCommand(mine, Named("My"), [], Prompt, Edition: 1));
+        await Send(new DeleteMyNarrativeTemplateCommand(mine));
+
+        var rows = await RowsAsync();
+        Assert.Equal(["Activated", "Created", "Deactivated", "Deleted", "Hidden", "Shown", "Updated"], rows.Select(r => r.ActionType).Distinct().Order());
+        Assert.All(rows, r => Assert.DoesNotContain(number, r.Message + r.Payload, StringComparison.Ordinal));
     }
 
     // ---- Helpers ----

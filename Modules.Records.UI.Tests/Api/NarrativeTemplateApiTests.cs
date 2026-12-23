@@ -12,7 +12,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private static object Body(string name, string[] codes, string text = "Summary:\n[what happened]") => new { name, offenseCodes = codes, text };
+    /// <param name="edition">The one a change is made from; a new template has none.</param>
+    private static object Body(string name, string[] codes, string text = "Summary:\n[what happened]", int? edition = null) =>
+        new { name, offenseCodes = codes, text, edition };
 
     private static string Unique(string prefix) => $"{prefix} {Guid.NewGuid():N}"[..Math.Min(40, prefix.Length + 9)];
 
@@ -42,8 +44,13 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         Assert.Contains(general, none);
         Assert.DoesNotContain(burglary, none);
 
-        var changed = await JsonAsync(await admin.PutAsync($"/api/v1/narrative-templates/{burglaryId}", Body(burglary, ["13A"], "New text")));
+        var changed = await JsonAsync(await admin.PutAsync($"/api/v1/narrative-templates/{burglaryId}", Body(burglary, ["13A"], "New text", edition: 1)));
         Assert.Equal("New text", changed.GetProperty("text").GetString());
+        // Made again from the first copy, it would write over what is there now; without its edition nobody can tell.
+        var stale = await Problem.ReadAsync(
+            await admin.PutAsync($"/api/v1/narrative-templates/{burglaryId}", Body(burglary, ["220"], edition: 1)), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(stale));
+        await Problem.ReadAsync(await admin.PutAsync($"/api/v1/narrative-templates/{burglaryId}", Body(burglary, ["220"])), HttpStatusCode.BadRequest);
         Assert.DoesNotContain(burglary, await OfferedAsync(officer, "220"));
 
         var off = await JsonAsync(await admin.PutAsync($"/api/v1/narrative-templates/{burglaryId}/active", new { isActive = false }));
@@ -85,7 +92,7 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         var listed = await JsonAsync(await adminB.GetAsync("/api/v1/narrative-templates"));
         Assert.DoesNotContain(listed.EnumerateArray(), t => t.GetProperty("id").GetGuid() == id);
         Assert.DoesNotContain(name, await OfferedAsync(officerB));
-        Assert.Equal(HttpStatusCode.NotFound, (await adminB.PutAsync($"/api/v1/narrative-templates/{id}", Body("Taken over", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await adminB.PutAsync($"/api/v1/narrative-templates/{id}", Body("Taken over", [], edition: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await adminB.PutAsync($"/api/v1/narrative-templates/{id}/active", new { isActive = false })).StatusCode);
         // Untouched for its own agency.
         var own = await JsonAsync(await adminA.GetAsync("/api/v1/narrative-templates"));
@@ -174,7 +181,7 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         var id = (await JsonAsync(await officer.PostAsync(mine, Body(name, ["220"])), HttpStatusCode.Created)).GetProperty("id").GetGuid();
         Assert.Contains(name, await OfferedAsync(officer, "220"));
         Assert.DoesNotContain(name, await OfferedAsync(partner, "220"));
-        Assert.Equal(HttpStatusCode.NotFound, (await partner.PutAsync($"{mine}/{id}", Body("Taken over", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await partner.PutAsync($"{mine}/{id}", Body("Taken over", [], edition: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await partner.DeleteAsync($"{mine}/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await officer.PutAsync($"{mine}/{id}/hidden", new { hidden = true })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await auditor.GetAsync(mine)).StatusCode);
@@ -184,7 +191,7 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         Assert.True(page.GetProperty("canSave").GetBoolean());
         Assert.Equal("User", page.GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id).GetProperty("from").GetString());
 
-        await JsonAsync(await officer.PutAsync($"{mine}/{id}", Body(name, ["13A"])));
+        await JsonAsync(await officer.PutAsync($"{mine}/{id}", Body(name, ["13A"], edition: 1)));
         Assert.DoesNotContain(name, await OfferedAsync(officer, "220"));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"{mine}/{id}")).StatusCode);
         Assert.DoesNotContain(name, await OfferedAsync(officer, "13A"));
@@ -208,12 +215,14 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         Assert.Contains(name, await OfferedAsync(officer));
 
         // The agency hides it and cannot change it.
-        Assert.Equal(HttpStatusCode.NotFound, (await agencyAdmin.PutAsync($"/api/v1/narrative-templates/{id}", Body("Taken over", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agencyAdmin.PutAsync($"/api/v1/narrative-templates/{id}", Body("Taken over", [], edition: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await agencyAdmin.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { hidden = true })).StatusCode);
         Assert.DoesNotContain(name, await OfferedAsync(officer));
         var listed = (await JsonAsync(await regionAdmin.GetAsync(region))).EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id);
         Assert.Single(listed.GetProperty("hiddenBy").EnumerateArray());
 
+        Assert.Equal(2, (await JsonAsync(await regionAdmin.PutAsync($"{region}/{id}", Body(name, [], "New text", edition: 1)))).GetProperty("edition").GetInt32());
+        await Problem.ReadAsync(await regionAdmin.PutAsync($"{region}/{id}", Body(name, [], edition: 1)), HttpStatusCode.Conflict);
         var off = await JsonAsync(await regionAdmin.PutAsync($"{region}/{id}/active", new { isActive = false }));
         Assert.False(off.GetProperty("isActive").GetBoolean());
     }

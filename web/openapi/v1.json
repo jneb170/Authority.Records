@@ -24639,6 +24639,13 @@
       },
       "MyNarrativeTemplateDto": {
         "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "from": {
             "$ref": "#/components/schemas/NarrativeTemplateLayer"
           },
@@ -24678,6 +24685,7 @@
           "offenseCodes",
           "text",
           "lastChangedUtc",
+          "edition",
           "from",
           "roleName",
           "hidden"
@@ -27950,6 +27958,10 @@
       },
       "NarrativeTemplateDto": {
         "properties": {
+          "edition": {
+            "format": "int64",
+            "type": "integer"
+          },
           "from": {
             "$ref": "#/components/schemas/NarrativeTemplateLayer"
           },
@@ -27994,6 +28006,9 @@
               "string"
             ]
           },
+          "roleRetired": {
+            "type": "boolean"
+          },
           "text": {
             "type": "string"
           }
@@ -28005,9 +28020,11 @@
           "text",
           "isActive",
           "lastChangedUtc",
+          "edition",
           "from",
           "role",
           "roleName",
+          "roleRetired",
           "hidden",
           "hiddenForRoles"
         ],
@@ -38097,6 +38114,10 @@
       },
       "RegionNarrativeTemplateDto": {
         "properties": {
+          "edition": {
+            "format": "int64",
+            "type": "integer"
+          },
           "hiddenBy": {
             "items": {
               "type": "string"
@@ -38134,6 +38155,7 @@
           "text",
           "isActive",
           "lastChangedUtc",
+          "edition",
           "hiddenBy"
         ],
         "type": "object"
@@ -42944,6 +42966,13 @@
       },
       "SaveNarrativeTemplateRequest": {
         "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -43041,6 +43070,13 @@
       },
       "SaveTemplateRequest": {
         "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -71423,7 +71459,7 @@
     },
     "/api/v1/me/narrative-templates": {
       "get": {
-        "description": "Needs records.write. from is User for their own, which nobody else can read; the others are the active ones of their roles, their agency and its region, with hidden true for those they took off their own list. ownAllowed is false where the agency lets nobody keep their own (setting OwnNarrativeTemplates): theirs are still listed, and offered to nobody. canSave is false for the shared demo account.",
+        "description": "Needs records.write. from is User for their own, which nobody else can read; the others are the active ones of their roles, their agency and its region, with hidden true for those they took off their own list, and are left out for somebody without picklist.read. ownAllowed is false where the agency lets nobody keep their own (setting OwnNarrativeTemplates): theirs are still listed, and offered to nobody. canSave is false for the shared demo account.",
         "responses": {
           "200": {
             "content": {
@@ -71496,7 +71532,7 @@
         ]
       },
       "put": {
-        "description": "Needs records.write. Refused as adding one is. Anybody else's template is a 404.",
+        "description": "Needs records.write. Refused as adding one is. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the template in between. Anybody else's template is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -74731,7 +74767,7 @@
     },
     "/api/v1/narrative-templates": {
       "get": {
-        "description": "Needs admin.picklists. Each has a name, the NIBRS offense codes it is offered for (none: every report) and its text. from says whose it is: Agency, Role (role is the role's key, roleName its name) or Region, whose templates the agency can hide and not change. hidden is true when the agency hides a region's from its writers; hiddenForRoles lists the keys of the roles that hide a region's or the agency's. What people keep for themselves is not listed.",
+        "description": "Needs admin.picklists. Each has a name, the NIBRS offense codes it is offered for (none: every report) and its text. from says whose it is: Agency, Role (role is the role's key, roleName its name) or Region, whose templates the agency can hide and not change. hidden is true when the agency hides a region's from its writers; hiddenForRoles lists the keys of the active roles that hide a region's or the agency's. roleRetired is true for a role's when the role is retired: nobody is offered it, and a change is a 422 role-retired until the role is reinstated. What people keep for themselves is not listed.",
         "responses": {
           "200": {
             "content": {
@@ -74820,7 +74856,7 @@
     },
     "/api/v1/narrative-templates/{id}": {
       "put": {
-        "description": "Needs admin.picklists. The agency's own or one of a role's; who it is for never changes, so role is refused here. Narratives already written from it are not changed. Another agency's template is a 404, and so is the region's.",
+        "description": "Needs admin.picklists. The agency's own or one of a role's; who it is for never changes, so role is refused here. Narratives already written from it are not changed. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the template in between. Another agency's template is a 404, and so is the region's.",
         "parameters": [
           {
             "in": "path",
@@ -78485,7 +78521,7 @@
     },
     "/api/v1/region/narrative-templates/{id}": {
       "put": {
-        "description": "Needs jurisdiction.settings. Every agency offers it as it now is; narratives already written from it are not changed. Audited, for every agency to see.",
+        "description": "Needs jurisdiction.settings. Every agency offers it as it now is; narratives already written from it are not changed. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the template in between. Audited, for every agency to see.",
         "parameters": [
           {
             "in": "path",

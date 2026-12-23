@@ -19,6 +19,9 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class NarrativeTemplateApiEndpoints
 {
+    /// <summary>Said by each route that changes a template.</summary>
+    private const string EditionRule = "edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the template in between. ";
+
     public static RouteGroupBuilder MapNarrativeTemplateApi(this RouteGroupBuilder api)
     {
         var templates = api.MapGroup("/narrative-templates").WithTags("Narrative templates");
@@ -28,7 +31,8 @@ public static class NarrativeTemplateApiEndpoints
             .WithSummary("Every narrative template of the agency and of its roles, switched-off ones too, and those its region offers")
             .WithDescription("Needs admin.picklists. Each has a name, the NIBRS offense codes it is offered for (none: every report) and its text. from says whose it is: "
                 + "Agency, Role (role is the role's key, roleName its name) or Region, whose templates the agency can hide and not change. hidden is true when the agency hides a "
-                + "region's from its writers; hiddenForRoles lists the keys of the roles that hide a region's or the agency's. What people keep for themselves is not listed.");
+                + "region's from its writers; hiddenForRoles lists the keys of the active roles that hide a region's or the agency's. roleRetired is true for a role's when the role is "
+                + "retired: nobody is offered it, and a change is a 422 role-retired until the role is reinstated. What people keep for themselves is not listed.");
 
         templates.MapPost("/", async (SaveNarrativeTemplateRequest request, ISender sender, CancellationToken ct) =>
                 TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
@@ -43,7 +47,7 @@ public static class NarrativeTemplateApiEndpoints
             .Produces<NarrativeTemplateDto>()
             .WithSummary("Change a narrative template's name, offense codes and text")
             .WithDescription("Needs admin.picklists. The agency's own or one of a role's; who it is for never changes, so role is refused here. Narratives already written from it are "
-                + "not changed. Another agency's template is a 404, and so is the region's.");
+                + "not changed. " + EditionRule + "Another agency's template is a 404, and so is the region's.");
 
         templates.MapPut("/{id:guid}/active", (Guid id, SetActiveRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(new SetNarrativeTemplateActiveCommand(id, request.IsActive), ct))
@@ -93,7 +97,8 @@ public static class NarrativeTemplateApiEndpoints
         templates.MapPut("/{id:guid}", (Guid id, SaveTemplateRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToRegionCommand(id), ct))
             .Produces<RegionNarrativeTemplateDto>()
             .WithSummary("Change a narrative template of the region")
-            .WithDescription("Needs jurisdiction.settings. Every agency offers it as it now is; narratives already written from it are not changed. Audited, for every agency to see.");
+            .WithDescription("Needs jurisdiction.settings. Every agency offers it as it now is; narratives already written from it are not changed. " + EditionRule
+                + "Audited, for every agency to see.");
 
         templates.MapPut("/{id:guid}/active", (Guid id, SetActiveRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(new SetRegionNarrativeTemplateActiveCommand(id, request.IsActive), ct))
@@ -109,7 +114,7 @@ public static class NarrativeTemplateApiEndpoints
             .Produces<MyNarrativeTemplatesDto>()
             .WithSummary("The signed-in user's own narrative templates, and the others they are offered")
             .WithDescription("Needs records.write. from is User for their own, which nobody else can read; the others are the active ones of their roles, their agency and its region, with "
-                + "hidden true for those they took off their own list. ownAllowed is false where the agency lets nobody keep their own (setting OwnNarrativeTemplates): theirs are "
+                + "hidden true for those they took off their own list, and are left out for somebody without picklist.read. ownAllowed is false where the agency lets nobody keep their own (setting OwnNarrativeTemplates): theirs are "
                 + "still listed, and offered to nobody. canSave is false for the shared demo account.");
 
         templates.MapPost("/", async (SaveTemplateRequest request, ISender sender, CancellationToken ct) =>
@@ -122,7 +127,7 @@ public static class NarrativeTemplateApiEndpoints
         templates.MapPut("/{id:guid}", (Guid id, SaveTemplateRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToOwnCommand(id), ct))
             .Produces<MyNarrativeTemplateDto>()
             .WithSummary("Change a narrative template of one's own")
-            .WithDescription("Needs records.write. Refused as adding one is. Anybody else's template is a 404.");
+            .WithDescription("Needs records.write. Refused as adding one is. " + EditionRule + "Anybody else's template is a 404.");
 
         templates.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -143,18 +148,18 @@ public static class NarrativeTemplateApiEndpoints
             .WithDescription("Needs records.write. Nobody else's list changes. One the caller does not have, or their own, is a 404.");
     }
 
-    /// <summary>The body of <c>POST</c> and <c>PUT /narrative-templates</c>.</summary>
-    public sealed record SaveNarrativeTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, string? Role = null)
+    /// <summary>The body of <c>POST</c> and <c>PUT /narrative-templates</c>; a change names the edition it was made from.</summary>
+    public sealed record SaveNarrativeTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, string? Role = null, long? Edition = null)
     {
-        public SaveNarrativeTemplateCommand ToCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Role);
+        public SaveNarrativeTemplateCommand ToCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Role, Edition);
     }
 
-    /// <summary>The body of a save of a region's template or of one's own.</summary>
-    public sealed record SaveTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text)
+    /// <summary>The body of a save of a region's template or of one's own; a change names the edition it was made from.</summary>
+    public sealed record SaveTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, long? Edition = null)
     {
-        public SaveRegionNarrativeTemplateCommand ToRegionCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty);
+        public SaveRegionNarrativeTemplateCommand ToRegionCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition);
 
-        public SaveMyNarrativeTemplateCommand ToOwnCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty);
+        public SaveMyNarrativeTemplateCommand ToOwnCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition);
     }
 
     /// <summary>The body of <c>PUT /narrative-templates/{id}/hidden</c>.</summary>

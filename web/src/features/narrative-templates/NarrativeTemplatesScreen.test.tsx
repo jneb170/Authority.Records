@@ -39,9 +39,11 @@ const template = (over: Partial<NarrativeTemplate> = {}): NarrativeTemplate => (
   text: 'Entry:\n[how]',
   isActive: true,
   lastChangedUtc: '2026-12-01T10:00:00',
+  edition: 3,
   from: 'Agency',
   role: null,
   roleName: null,
+  roleRetired: false,
   hidden: false,
   hiddenForRoles: [],
   ...over,
@@ -140,6 +142,29 @@ describe('the narrative templates screen', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Not NIBRS offense codes: ZZZ.')).toBeInTheDocument();
     expect(within(dialog).getByRole('textbox', { name: /^Text/ })).toHaveValue('Typed text');
+  });
+
+  it('sends a change with the edition it was made from, and shows the newer one after a refusal', async () => {
+    mock.update.mockRejectedValueOnce(new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'This narrative template was changed.' }));
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Change Burglary' }));
+    const dialog = await screen.findByRole('dialog');
+    mock.list.mockResolvedValue([template({ text: 'Theirs', edition: 4 })]);
+    await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), ' mine');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.update).toHaveBeenCalledWith('t1', { name: 'Burglary', offenseCodes: ['220'], text: 'Entry:\n[how] mine', edition: 3 }),
+    );
+    // What was typed stays until the dialog is closed; opened again, it holds what somebody else saved.
+    expect(await within(dialog).findByText(/This narrative template was changed/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /^Text/ })).toHaveValue('Entry:\n[how] mine');
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await u.click(await screen.findByRole('button', { name: 'Change Burglary' }));
+    const again = await screen.findByRole('dialog');
+    expect(within(again).getByRole('textbox', { name: /^Text/ })).toHaveValue('Theirs');
+    await u.click(within(again).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenLastCalledWith('t1', expect.objectContaining({ text: 'Theirs', edition: 4 })));
   });
 
   it('switches a template off and on', async () => {

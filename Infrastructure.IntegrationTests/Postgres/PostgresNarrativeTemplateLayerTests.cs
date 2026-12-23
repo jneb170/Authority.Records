@@ -130,7 +130,7 @@ public sealed class PostgresNarrativeTemplateLayerTests : IDisposable
 
     private Task ChangeAsync(AppDbContext context, Guid id, string name) =>
         new SaveMyNarrativeTemplateHandler(context, Tenant, new Person(), new DefaultRoles(), new PlainTokenizer())
-            .Handle(new SaveMyNarrativeTemplateCommand(id, name, [], Prompt), CancellationToken.None);
+            .Handle(new SaveMyNarrativeTemplateCommand(id, name, [], Prompt, Edition: 1), CancellationToken.None);
 
     /// <summary>Does <paramref name="first"/>, with <paramref name="rival"/> done on another connection in the middle of it.</summary>
     private async Task RaceAsync(Func<AppDbContext, Task> first, Func<Task> rival)

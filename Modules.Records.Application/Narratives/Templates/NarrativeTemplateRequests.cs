@@ -14,13 +14,15 @@ namespace Modules.Records.Application.Narratives.Templates;
 /// A narrative template as the agency's administrators see it (roadmap 2.4): the agency's own, one of its roles', or one it has
 /// from its region (roadmap 3.11, D32). <c>Text</c> is plain text somebody typed: a client shows it as text, never as markup.
 /// </summary>
+/// <param name="Edition">Named by a change, so that one made from an older copy is refused.</param>
 /// <param name="From">Whose it is: <c>Region</c>, <c>Agency</c> or <c>Role</c>. The region's are the region's to change.</param>
 /// <param name="Role">The key of the role it is for, and <paramref name="RoleName"/> what people read for it; null for any other.</param>
+/// <param name="RoleRetired">The role is retired: the template is kept, offered to nobody and not changed until the role is reinstated.</param>
 /// <param name="Hidden">The agency hides it from its writers: only of a region's.</param>
-/// <param name="HiddenForRoles">The keys of the agency's roles that hide it: of a region's or the agency's.</param>
+/// <param name="HiddenForRoles">The keys of the agency's active roles that hide it: of a region's or the agency's. A retired role hides nothing.</param>
 public sealed record NarrativeTemplateDto(
-    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, bool IsActive, DateTime LastChangedUtc,
-    NarrativeTemplateLayer From, string? Role, string? RoleName, bool Hidden, IReadOnlyList<string> HiddenForRoles);
+    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, bool IsActive, DateTime LastChangedUtc, long Edition,
+    NarrativeTemplateLayer From, string? Role, string? RoleName, bool RoleRetired, bool Hidden, IReadOnlyList<string> HiddenForRoles);
 
 /// <summary>A template as a writer is offered it: active only, with the codes it matched on and whose it is.</summary>
 /// <param name="From"><c>User</c> is the writer's own.</param>
@@ -34,6 +36,7 @@ public sealed record NarrativeTemplateChoiceDto(
 /// text is typed by an administrator and never written to an audit row (AuditMask.Omit): the trail keeps the name, scrubbed as typed text, and the kind of change.
 /// </summary>
 /// <param name="Role">The key of the role a new template is for (roadmap 3.11, D32); null for everybody. Whose a template is never changes.</param>
+/// <param name="Edition">The <see cref="NarrativeTemplateDto.Edition"/> a change was made from: refused when the template has moved on. Null for a new one.</param>
 [RequiresPermission(Permissions.AdminPicklists)]
 [Audited(AuditKind.Admin)]
 public sealed record SaveNarrativeTemplateCommand(
@@ -41,7 +44,8 @@ public sealed record SaveNarrativeTemplateCommand(
     [property: AuditRedact(AuditMask.FreeText)] string Name,
     [property: AuditKeep] IReadOnlyList<string> OffenseCodes,
     [property: AuditRedact(AuditMask.Omit)] string Text,
-    [property: AuditKeep] string? Role = null) : IRequest<NarrativeTemplateDto>;
+    [property: AuditKeep] string? Role = null,
+    long? Edition = null) : IRequest<NarrativeTemplateDto>;
 
 public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<SaveNarrativeTemplateCommand>
 {
@@ -54,6 +58,7 @@ public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<Sa
         RuleFor(c => c.Role).NotEmpty().When(c => c.Role is not null).WithMessage("Name the role, or leave it out for everybody.");
         RuleFor(c => c.Role).Null().When(c => c.Id is not null)
             .WithMessage("Who a template is for can't be changed. Add one for the role and switch this one off.");
+        RuleFor(c => c.Edition).IsTheEditionChanged(c => c.Id);
     }
 }
 
@@ -66,6 +71,10 @@ internal static class NarrativeTemplateRules
     public static void IsATemplatesName<T>(this IRuleBuilder<T, string> rule) => rule.NotEmpty().MaximumLength(NarrativeTemplates.NameMaxLength);
 
     public static void IsATemplatesText<T>(this IRuleBuilder<T, string> rule) => rule.NotEmpty().MaximumLength(NarrativeTemplates.TextMaxLength);
+
+    /// <summary>A change names the edition it was made from; a new template has none.</summary>
+    public static void IsTheEditionChanged<T>(this IRuleBuilderInitial<T, long?> rule, Func<T, Guid?> id) =>
+        rule.NotNull().When(request => id(request) is not null).WithMessage("Say which edition of the template was changed.");
 
     public static void AreATemplatesCodes<T>(this IRuleBuilder<T, IReadOnlyList<string>> rule) =>
         rule.NotNull()
@@ -140,14 +149,15 @@ public sealed class GetNarrativeTemplatesForReportQueryValidator : AbstractValid
 internal static class NarrativeTemplateMapping
 {
     public static NarrativeTemplateDto ToDto(NarrativeTemplate t, IReadOnlyList<string>? hiddenForRoles = null) =>
-        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, NarrativeTemplateLayer.Agency, null, null, false, hiddenForRoles ?? []);
+        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, t.Version, NarrativeTemplateLayer.Agency, null, null, false, false, hiddenForRoles ?? []);
 
     /// <summary>A role's or the region's, as the agency's administrators see it.</summary>
     public static NarrativeTemplateDto ToDto(
         LayerNarrativeTemplate t, IAgencyRolePermissions roles, bool hidden = false, IReadOnlyList<string>? hiddenForRoles = null) =>
         t.Layer == NarrativeTemplateLayer.Role
-            ? new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Layer, t.RoleName, roles.NameOf(t.AgencyId, t.RoleName), false, [])
-            : new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Layer, null, null, hidden, hiddenForRoles ?? []);
+            ? new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, t.RoleName, roles.NameOf(t.AgencyId, t.RoleName),
+                !roles.ActiveRoles(t.AgencyId).Contains(t.RoleName), false, [])
+            : new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, null, null, false, hidden, hiddenForRoles ?? []);
 }
 
 public sealed class SaveNarrativeTemplateHandler(
@@ -166,6 +176,7 @@ public sealed class SaveNarrativeTemplateHandler(
             template = await db.NarrativeTemplates.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
             if (template is null)
                 return await UpdateOfRoleAsync(id, request, cancellationToken);
+            TemplateLayers.EnsureEdition(template.Version, request.Edition);
             template.Update(request.Name, request.OffenseCodes, request.Text);
         }
         else
@@ -199,6 +210,7 @@ public sealed class SaveNarrativeTemplateHandler(
     private async Task<NarrativeTemplateDto> UpdateOfRoleAsync(Guid id, SaveNarrativeTemplateCommand request, CancellationToken cancellationToken)
     {
         var template = await RoleTemplates.LoadAsync(db, tenant, id, cancellationToken);
+        TemplateLayers.EnsureEdition(template.Edition, request.Edition);
         var text = template.Text;
         if (template.Update(NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text), DateTime.UtcNow))
         {
@@ -284,7 +296,9 @@ public sealed class GetNarrativeTemplatesHandler(IApplicationDbContext db, ITena
         var ofRoles = await TemplateLayers.OfRoles(db, agencyId).AsNoTracking().OrderBy(t => t.Name).ToListAsync(cancellationToken);
         var hidden = await TemplateLayers.HiddenIn(db, agencyId).AsNoTracking().ToListAsync(cancellationToken);
         var byAgency = hidden.Where(h => h.Layer == NarrativeTemplateLayer.Agency).Select(h => h.TemplateId).ToHashSet();
-        var byRole = hidden.Where(h => h.Layer == NarrativeTemplateLayer.Role).ToLookup(h => h.TemplateId, h => h.RoleName);
+        // A retired role hides nothing, though what it hid is kept for its return.
+        var active = roles.ActiveRoles(agencyId);
+        var byRole = hidden.Where(h => h.Layer == NarrativeTemplateLayer.Role && active.Contains(h.RoleName)).ToLookup(h => h.TemplateId, h => h.RoleName);
         return
         [
             .. agencys.Select(t => NarrativeTemplateMapping.ToDto(t, RolesHiding(t.Id))),
