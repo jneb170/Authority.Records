@@ -31,7 +31,11 @@ public sealed class RegionPicklistTests : MasterIndexHarness
     private const string Jails = PicklistTypes.BookingFacility;
     private const string Releases = PicklistTypes.CustodyReleaseMethod;
 
-    protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
+        services.AddSingleton<IUserRoleStore, TestInfrastructure.NoAccountsRoleStore>(); // an import reads it, for its roles
+    }
 
     [Fact]
     public async Task An_agencys_admin_holds_none_of_the_regions_requests()
@@ -130,6 +134,23 @@ public sealed class RegionPicklistTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_region_starts_a_list_from_the_defaults_of_the_states_its_agencies_are_in()
+    {
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
+        RegionPicklistDto? start = null;
+        await AsRegionAdminAsync(async () => start = await Send(new GetRegionPicklistQuery(PicklistTypes.WarrantType)));
+
+        var codes = start!.Items.Select(i => i.Value).ToList();
+        foreach (var state in new[] { "TX", "OK" })
+            Assert.Superset(PicklistDefaults.For(PicklistTypes.WarrantType, StateProfile.FromConfigValue(state)).Select(d => d.Value).ToHashSet(), codes.ToHashSet());
+        Assert.Equal(codes.Distinct(), codes);
+    }
+
+    [Fact]
     public async Task What_the_region_may_publish_is_checked()
     {
         await PublishAsync(Jails, false, On("County", "County jail"), On("City", "City holding"));
@@ -221,13 +242,13 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         var file = await Send(new ExportAgencyConfigurationQuery());
         file = file with { Picklists = [new ExportedPicklist(Jails, true, false, [new ExportedPicklistItem("File", "From the file", 0, true)])] };
         string[] sections = [ConfigurationSections.Picklists];
-        var before = await Send(new PreviewAgencyConfigurationImportQuery(file, sections));
+        var before = await Send(new PreviewAgencyConfigurationImportQuery(file, Sections: sections));
 
         await PublishAsync(Jails, true, On("County", "County jail"));
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, sections, before.BaseFingerprint)));
 
-        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file, sections));
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file, Sections: sections));
         Assert.Contains(preview.Rows, r => r.Kind == ImportRowKind.Skipped && r.Reason!.StartsWith("Locked by the region", StringComparison.Ordinal));
         await Send(new ImportAgencyConfigurationCommand(file, sections, preview.BaseFingerprint));
         Assert.Equal(["County jail"], await LabelsAsync(AgencyA, Jails));

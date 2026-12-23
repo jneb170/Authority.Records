@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Region;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -108,32 +109,50 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
         RegionPicklistItemDto Item(string value, string label, bool isActive) =>
             new(value, label, isActive, Published: list is not null, PicklistItem.IsAlwaysOn(type, value));
         var published = list is { IsDeleted: false };
+        var agencies = await directory.ListActiveAsync(jurisdictionId, cancellationToken);
         return new RegionPicklistDto(
             type, PicklistAdminMetadata.GetDisplayName(type), PicklistAdminMetadata.GetDescription(type), published, published && list!.Locked,
             list?.Edition ?? 0, published ? list!.PublishedAtUtc : null,
             list is null
-                // A region can hold agencies of two states, so it starts from what every state has.
-                ? [.. PicklistDefaults.For(type, StateProfile.Unknown).Select(d => Item(d.Value, d.Label, isActive: true))]
+                ? [.. (await DefaultsAsync(jurisdictionId, type, agencies, cancellationToken)).Select(d => Item(d.Value, d.Label, isActive: true))]
                 : [.. list.Items.OrderBy(i => i.SortOrder).Select(i => Item(i.Value, i.Label, i.IsActive))],
             list is null
-                ? [.. (await directory.ListActiveAsync(jurisdictionId, cancellationToken)).Select(a => new RegionPicklistAgencyDto(a.Id, a.Name, Nothing))]
-                : await AgenciesAsync(jurisdictionId, type, RegionList.Of(list), cancellationToken));
+                ? [.. agencies.Select(a => new RegionPicklistAgencyDto(a.Id, a.Name, Nothing))]
+                : await AgenciesAsync(jurisdictionId, type, RegionList.Of(list), agencies, cancellationToken));
     }
 
-    public Task<IReadOnlyList<RegionPicklistAgencyDto>> Handle(PreviewRegionPicklistQuery request, CancellationToken cancellationToken) =>
-        AgenciesAsync(
-            RegionSettingWrites.RegionOf(tenant), request.PicklistType,
-            request.Items is null
-                ? RegionList.None
-                : new RegionList([.. request.Items.Select((i, place) => new RegionListItem(i.Value, i.Label, place, i.IsActive))], request.Locked == true),
-            cancellationToken);
+    /// <summary>
+    /// What a region that never published the list starts from: the defaults its agencies started with. A region can hold
+    /// agencies of two states, and then has both states' items, each of which reaches only an agency it is marked for (D9).
+    /// </summary>
+    private async Task<IEnumerable<(string Value, string Label)>> DefaultsAsync(
+        Guid jurisdictionId, string type, IReadOnlyList<AgencyListing> agencies, CancellationToken cancellationToken)
+    {
+        if (!PicklistDefaults.StateDependent.Contains(type))
+            return PicklistDefaults.For(type);
+        if (agencies.Count == 0)
+            return PicklistDefaults.For(type, StateProfile.Unknown);
+        var settings = await AgencySettings.ReadAgenciesAsync(
+            db, agencies.Select(a => a.Id), [ConfigurationKeys.AgencyState], anyJurisdiction: false, cancellationToken);
+        return agencies.Select(a => settings.For(jurisdictionId, a.Id).State).DistinctBy(s => s.Code)
+            .SelectMany(s => PicklistDefaults.For(type, s))
+            .DistinctBy(d => d.Value);
+    }
+
+    public async Task<IReadOnlyList<RegionPicklistAgencyDto>> Handle(PreviewRegionPicklistQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = RegionSettingWrites.RegionOf(tenant);
+        var region = request.Items is null
+            ? RegionList.None
+            : new RegionList([.. request.Items.Select((i, place) => new RegionListItem(i.Value, i.Label, place, i.IsActive))], request.Locked == true);
+        return await AgenciesAsync(jurisdictionId, request.PicklistType, region, await directory.ListActiveAsync(jurisdictionId, cancellationToken), cancellationToken);
+    }
 
     private static readonly RegionPicklistEffect Nothing = new(true, [], [], [], [], [], [], [], [], 0, 0);
 
     private async Task<IReadOnlyList<RegionPicklistAgencyDto>> AgenciesAsync(
-        Guid jurisdictionId, string type, RegionList region, CancellationToken cancellationToken)
+        Guid jurisdictionId, string type, RegionList region, IReadOnlyList<AgencyListing> agencies, CancellationToken cancellationToken)
     {
-        var agencies = await directory.ListActiveAsync(jurisdictionId, cancellationToken);
         var plans = await RegionPicklists.PlanAsync(
             db, jurisdictionId, [.. agencies.Select(a => a.Id)], new Dictionary<string, RegionList> { [type] = region }, cancellationToken);
         return [.. agencies.Select(a => new RegionPicklistAgencyDto(a.Id, a.Name, plans[(type, a.Id)].Effect))];

@@ -101,7 +101,10 @@ public sealed class RegionPicklistPlanTests
 
         var lifted = _agency.Take(Open(("Other", "Other", false), ("Jail", "Central jail", true), ("Hospital", "Hospital", true)));
         Assert.Equal(4, lifted.Effect.OwnResumes);
-        Assert.Equal(before.Select(i => (i.Value, i.Label, i.IsActive)), _agency.Snapshot().Select(i => (i.Value, i.Label, i.IsActive)));
+        Assert.Equal(
+            before.Select(i => (i.Value, i.Label, i.IsActive)).Order(), _agency.Snapshot().Select(i => (i.Value, i.Label, i.IsActive)).Order());
+        // It never chose an order, so it has the region's, as it would have with no lock.
+        Assert.Equal(["Other", "Jail", "Hospital", "Lobby", "Unused"], _agency.Snapshot().Select(i => i.Value));
     }
 
     [Fact]

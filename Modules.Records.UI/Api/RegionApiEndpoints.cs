@@ -64,7 +64,7 @@ public static class RegionApiEndpoints
                 await sender.Send(new GetRegionPicklistQuery(type), ct) is { } list ? TypedResults.Ok(list) : ApiProblems.NotFound("picklist", "region's lists"))
             .Produces<RegionPicklistDto>()
             .WithSummary("One picklist as the region publishes it, with what each agency has of it")
-            .WithDescription("A list the region never published comes with edition 0 and the product's default items to start from; one it stopped publishing with its last "
+            .WithDescription("A list the region never published comes with edition 0 and the default items its agencies started with; one it stopped publishing with its last "
                 + "items. An item with published true may be switched off but not left out of the next publish; one with cannotBeSwitchedOff may only be relabelled. "
                 + "agencies says, by the region's own labels, what publishing the list as it stands would still do to each (hasList is true when nothing is left) and what each keeps of its own. "
                 + "What an agency's own labels and items are is never shown, only how many.");
