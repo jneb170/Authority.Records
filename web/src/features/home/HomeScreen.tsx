@@ -144,7 +144,7 @@ function AreaTiles({ user }: { user: CurrentUser }) {
       read: Permissions.incidentRead,
       write: Permissions.incidentWrite,
       list: (
-        <Link className={styles.secondaryLink} to="/incidents" search={{}}>
+        <Link className={styles.secondaryLink} to="/incidents" search={{ everything: true }}>
           View all <span className="sr-only">incidents</span>
         </Link>
       ),
@@ -163,7 +163,7 @@ function AreaTiles({ user }: { user: CurrentUser }) {
       read: Permissions.arrestRead,
       write: Permissions.arrestWrite,
       list: (
-        <Link className={styles.secondaryLink} to="/arrests" search={{}}>
+        <Link className={styles.secondaryLink} to="/arrests" search={{ everything: true }}>
           View all <span className="sr-only">arrests</span>
         </Link>
       ),
@@ -182,7 +182,7 @@ function AreaTiles({ user }: { user: CurrentUser }) {
       read: Permissions.citationRead,
       write: Permissions.citationWrite,
       list: (
-        <Link className={styles.secondaryLink} to="/citations" search={{}}>
+        <Link className={styles.secondaryLink} to="/citations" search={{ everything: true }}>
           View all <span className="sr-only">citations</span>
         </Link>
       ),

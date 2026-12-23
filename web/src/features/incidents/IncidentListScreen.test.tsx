@@ -121,6 +121,13 @@ describe('IncidentListScreen starting filter', () => {
       everything: true,
     });
   });
+
+  it('is not taken to the deleted list, where every report was a draft', () => {
+    mockUser.permissions = ['incident.read', 'incident.delete'];
+    show({ ...base, status: 'Open' }, mySettingsOf({ IncidentListFilter: 'Open' }));
+    const link = screen.getByRole('link', { name: 'Show deleted reports' });
+    expect(searchOf(link, { status: 'Open', sort: 'created' })).toEqual({ sort: 'created', deleted: true, page: 1 });
+  });
 });
 
 describe('IncidentListScreen columns', () => {

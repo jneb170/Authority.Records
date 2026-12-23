@@ -38,6 +38,16 @@ it('leaves a hidden column out, and shows it again when it is no longer hidden',
   expect(screen.getByText('Monday')).toBeInTheDocument();
 });
 
+it('shows "Sort by" over a table that lacks a header to sort by, and only there', () => {
+  const { container, rerender } = render(table(['created']));
+  const wrapper = container.firstElementChild;
+  expect(wrapper).toHaveAttribute('data-layout', 'table');
+  expect(wrapper).toHaveAttribute('data-sort-control');
+  expect(screen.getByRole('button', { name: /Sort by/ })).toHaveTextContent('Created, descending');
+  rerender(table(['lock']));
+  expect(wrapper).not.toHaveAttribute('data-sort-control');
+});
+
 it('still offers a hidden column to sort by, since the list may be sorted by it now', async () => {
   const onSortChange = vi.fn();
   const user = userEvent.setup();

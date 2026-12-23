@@ -25,10 +25,12 @@ export function StartingFilterNote({ list: id, params }: { list: RecordListId; p
   return (
     <p className={styles.note} data-testid="starting-filter">
       Showing your starting filter: {start.label}.{' '}
-      <Link to={list.to as never} search={without as never} state={true}>
+      <Link className="standaloneLink" to={list.to as never} search={without as never} state={true}>
         Show {everything.charAt(0).toLowerCase() + everything.slice(1)}
       </Link>{' '}
-      <Link to="/settings">Change it in My settings</Link>
+      <Link className="standaloneLink" to="/settings">
+        Change it in My settings
+      </Link>
     </p>
   );
 }

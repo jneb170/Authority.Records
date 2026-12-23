@@ -165,7 +165,8 @@
 }
 
 /* The cards: no room for every column, so each row is a card (title, badge, labelled detail lines). */
-.wrapper[data-layout='cards'] .phoneSort {
+.wrapper[data-layout='cards'] .phoneSort,
+.wrapper[data-sort-control] .phoneSort {
   display: block;
   padding: var(--space-3) var(--space-4);
   border-bottom: var(--border-width) solid var(--color-border);

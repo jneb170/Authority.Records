@@ -96,7 +96,7 @@ export interface DataTableProps<T> {
   /** Names the table for assistive technology (its caption). */
   label: string;
   columns: DataColumn<T>[];
-  /** Ids of columns the user left out (roadmap 3.11 PR 9b). The list can still be sorted by one from the cards' "Sort by". */
+  /** Ids of columns the user left out (roadmap 3.11 PR 9b). "Sort by" still offers them, and shows over the table too. */
   hidden?: ReadonlySet<string>;
   rows: T[];
   rowKey: (row: T) => string;
@@ -129,6 +129,8 @@ export function DataTable<T>({
     ? { column: sortColumn.id, direction: sort.descending ? 'descending' : 'ascending' }
     : undefined;
   const sortable = all.filter((c) => c.sortKey);
+  // The list may be sorted by a column that is left out, and its headers can neither say so nor go back to it.
+  const sortsByHidden = hidden !== undefined && sortable.some((c) => hidden.has(c.id));
   const widths = columns.map(columnWidth);
   const needRem = widths.reduce((sum, w) => sum + w, 0);
   const { ref, layout, twoColumnCards } = useMeasuredLayout(needRem, forcedLayout);
@@ -140,11 +142,12 @@ export function DataTable<T>({
       ref={ref}
       className={styles.wrapper}
       data-layout={layout}
+      data-sort-control={sortsByHidden || undefined}
       data-card-columns={twoColumnCards ? 2 : undefined}
       aria-busy={isLoading || undefined}
     >
       {onSortChange && sortable.length > 0 && (
-        // The cards hide the headers, so sorting gets its own control there.
+        // The cards hide the headers, so sorting gets its own control there; so does a table that lacks a header to sort by.
         <div className={styles.phoneSort}>
           <SelectField
             label="Sort by"

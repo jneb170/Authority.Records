@@ -207,7 +207,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
               </Link>
             </>
           ) : (
-            <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: true, page: 1 })}>
+            // Without the status: only drafts are deleted, so one of the current list, a starting filter above all, would hide them.
+            <Link
+              to="/incidents"
+              search={(prev: IncidentListSearch) => ({ ...prev, status: undefined, deleted: true, page: 1 })}
+            >
               Show deleted reports
             </Link>
           )}
