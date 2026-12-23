@@ -9,7 +9,7 @@ namespace Shared.Infrastructure.Interfaces.Simulators;
 /// Northline CAD (roadmap 1G.0 PR 10, item 4.6): an invented dispatch system, for the demo, the end-to-end tests and a developer's
 /// own machine. It hands in one call for service a message, in JSON with field names of its own, and the connection's mapping makes
 /// our call of it, as a real system's would. What plays the dispatch system runs inside the host (the demo's
-/// <c>NorthlineCadSimulator</c>), so nothing reaches another system and going live needs no agreement (D3, D5).
+/// <c>NorthlineCadSimulator</c>) and calls in with the connection's key, so nothing reaches another system and going live needs no agreement (D3, D5).
 /// </summary>
 /// <remarks>
 /// Registered only where the demo is on (<see cref="InterfaceConnectorRegistration.AddInterfaceSimulators"/>): a host
@@ -26,9 +26,9 @@ public sealed class NorthlineCadConnector(IInterfaceFileReader files) : IInterfa
     {
         Key = ConnectorKey,
         Name = "Northline CAD (simulated)",
-        Description = "An invented dispatch system that runs inside this server, to show a dispatch interface at work. It sends made-up "
-            + "calls for service by itself as soon as its connection is in test or on. You match its fields and codes once, as you would "
-            + "for a real system.",
+        Description = "An invented dispatch system that runs inside this server, to show a dispatch interface at work. It calls in with "
+            + "the connection's key, as a real system would, and sends made-up calls for service by itself while its connection is in test "
+            + "or on. You match its fields and codes once, as you would for a real system.",
         SystemKind = InterfaceSystemKind.Dispatch,
         Direction = InterfaceDirection.Inbound,
         MessageTypes = [InterfaceMessageTypes.CallForService],

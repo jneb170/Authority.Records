@@ -71,6 +71,10 @@ public sealed class InterfaceKeyAuthenticator(
             return InterfaceKeyCheck.Refused(InterfaceKeyRefusalReason.ConnectorUnavailable, key);
         if (connector.ReachesRealSystem && !host.Value.LiveTraffic)
             return InterfaceKeyCheck.Refused(InterfaceKeyRefusalReason.LiveTrafficOff, key);
+        // A practice system is inside this server, needs no agreement and works with real traffic off. Its key in a real system's
+        // hands would be a way around both (D3, D5), so it opens nothing from elsewhere.
+        if (connector.Transport == InterfaceTransport.InProcess && (address is null || !IPAddress.IsLoopback(address)))
+            return InterfaceKeyCheck.Refused(InterfaceKeyRefusalReason.NotThisServer, key);
         if (!scope.ServiceProvider.GetRequiredService<IAgencyModules>().IsEnabled(key.AgencyId, ModuleCatalog.Interfaces))
             return InterfaceKeyCheck.Refused(InterfaceKeyRefusalReason.ModuleOff, key);
         var agency = await scope.ServiceProvider.GetRequiredService<IAgencyDirectory>().FindAsync(key.AgencyId, cancellationToken);

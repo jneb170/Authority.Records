@@ -236,9 +236,12 @@ in "To screen" too.
 
 **Dispatch** (`Demo/DemoInterfaces.cs`, roadmap 1G.0 PR 10): two connections to a simulated dispatch system, "Northline CAD" (live) and
 "Northline CAD upgrade" (in test, two of its four messages held for a code nobody matched). Its calls come from a background service
-(`Demo/NorthlineCadSimulator.cs`) some seconds after the start, not from the seeder: twelve in `/app/calls` (`N104401` on), five
+(`Demo/NorthlineCadSimulator.cs`) that calls `/api/v1/systems` at the host's own address with the connection's key, some seconds after the start, not from the seeder: twelve in `/app/calls` (`N104401` on), five
 waiting in `/app/incoming`, topped up to five within about 20 seconds once fewer than three wait. A test that needs one to be there waits for it. A visitor holds
 `interface.read` and `interface.review`. `scripts/demo-assets/northline-cad-sample.json` is the sample to set another connection up with.
+An administrator makes, replaces and revokes keys on a connection's `/keys` page; a Northline one is handed to the simulator by itself, and a revoked one leaves it
+silent until another is made. To play an outside system yourself, set up a **Loopback (test bench)** connection, start testing, make a test key and
+`curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/systems/ping` (its key, and plain http, work from this machine alone).
 
 **Public outputs (1.21):** the demo's Supervisor role holds `reports.public` and the restricted permissions agency-wide,
 and the agency names Supervisor beside Command as a preparer (`Demo/DemoPublicOutputs.cs`), so a visitor prepares a media

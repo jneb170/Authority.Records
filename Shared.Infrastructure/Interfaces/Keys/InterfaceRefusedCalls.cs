@@ -63,8 +63,8 @@ public sealed class InterfaceRefusedCalls(int refusedPerMinute, TimeProvider clo
             if (minute is null)
                 _minutes[from] = minute = new Minute(now);
 
-            // The address's limit is for calls without a key that works; a key past its own limit has been told so already.
-            if (refusal.Reason != InterfaceKeyRefusalReason.TooManyCalls)
+            // The address's limit is for calls without a key that works; a key past a limit of its own has been told so already.
+            if (!refusal.KeyWorks)
                 minute.Calls++;
             // Past the limit too: a caller cannot hide its use of an agency's key behind calls that name none. Nor can it flood
             // the trail with keys, since only one that exists is named, and nobody can guess those.

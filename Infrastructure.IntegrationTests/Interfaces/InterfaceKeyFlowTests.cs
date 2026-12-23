@@ -62,14 +62,14 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceKeyGraceHours, "48"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceKeyLifetimeDays, "30"));
         var connection = await ConnectionAsync();
-        var first = await MakeAsync(connection, InterfaceKeyMode.Test, "203.0.113.0/24");
+        var first = await MakeAsync(connection, InterfaceKeyMode.Test, "127.0.113.0/24");
         Assert.Equal(Now.AddDays(30), first.Key.ExpiresUtc);
         await UseAsync(first);
 
         var second = await Send(new ReplaceInterfaceKeyCommand(connection.Id, first.Key.Id));
 
         Assert.NotEqual(first.Secret, second.Secret);
-        Assert.Equal(["203.0.113.0/24"], second.Key.Networks);
+        Assert.Equal(["127.0.113.0/24"], second.Key.Networks);
         var keys = (await KeysAsync(connection)).Keys;
         var old = Assert.Single(keys, k => k.Id == first.Key.Id);
         Assert.Equal((InterfaceKeyState.WorkingUntilReplaced, Now.AddHours(48), true, false, true), (old.State, old.StopsUtc, old.Works, old.CanReplace, old.CanRevoke));
@@ -129,6 +129,47 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         await Send(new RevokeInterfaceKeyCommand(real.Id, made.Key.Id));
 
         static (bool, string, bool) Shown(InterfaceKeyDto key) => (key.Works, key.StateLabel, key.CanReplace);
+    }
+
+    [Fact]
+    public async Task The_agency_is_told_a_month_before_its_live_key_ends_and_after_it_has()
+    {
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live);
+        async Task<DateTime?> EndsAsync() =>
+            Assert.Single(await Send(new GetInterfaceActivityQuery()), a => a.ConnectionId == connection.Id).KeyEndsUtc;
+
+        Assert.Null(await EndsAsync()); // no key was ever made
+        var made = await MakeAsync(connection, InterfaceKeyMode.Live);
+        Assert.Null(await EndsAsync());
+
+        // Never used: it ends after ninety days, long before its year is over.
+        Time.Advance(TimeSpan.FromDays(60));
+        Assert.Equal(made.Key.MadeUtc.AddDays(InterfaceKey.UnusedDays), await EndsAsync());
+        await Door.NoteUseAsync((await CallAsync(made.Secret)).Call!, CancellationToken.None);
+        Assert.Null(await EndsAsync());
+        Time.Advance(TimeSpan.FromDays(InterfaceKey.UnusedDays + 1));
+        await DisableUnusedAsync();
+        Assert.True(await EndsAsync() <= Now);
+
+        // A new key has its own year, and one a person stopped is not news to them.
+        var next = await MakeAsync(connection, InterfaceKeyMode.Live);
+        Assert.Null(await EndsAsync());
+        Time.Advance(TimeSpan.FromDays(70));
+        Assert.NotNull(await EndsAsync());
+        await Send(new RevokeInterfaceKeyCommand(connection.Id, next.Key.Id));
+        Assert.Null(await EndsAsync());
+
+        // Revoked while the one it replaced still works: that one's end is what they are told, before it and after.
+        var old = await MakeAsync(connection, InterfaceKeyMode.Live);
+        var other = await Send(new ReplaceInterfaceKeyCommand(connection.Id, old.Key.Id));
+        Assert.Null(await EndsAsync());
+        await Send(new RevokeInterfaceKeyCommand(connection.Id, other.Key.Id));
+        var ends = await EndsAsync();
+        Assert.InRange(ends!.Value, Now.AddMinutes(1), Now.AddDays(4));
+        Assert.NotNull((await CallAsync(old.Secret)).Call);
+        Time.Advance(TimeSpan.FromDays(5));
+        Assert.Equal(ends, await EndsAsync());
+        Assert.Null((await CallAsync(old.Secret)).Call);
     }
 
     [Fact]

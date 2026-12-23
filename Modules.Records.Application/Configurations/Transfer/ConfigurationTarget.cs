@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Picklists.Ncic;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
@@ -23,8 +24,12 @@ internal sealed record ConfigurationTarget(
     IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles,
     bool NibrsCargoTheftLocked = false,
     IReadOnlySet<string>? RetiredRoles = null,
-    bool HoldsEvidence = false)
+    bool HoldsEvidence = false,
+    IReadOnlySet<string>? RegionLockedPicklists = null)
 {
+    /// <summary>The picklists the agency's region has locked (roadmap 3.11, D31): an import changes none of their items.</summary>
+    public IReadOnlySet<string> LockedPicklists { get; } = RegionLockedPicklists ?? new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>
     /// The default roles the agency retired (roadmap 1.3R, R5): an import leaves them as they are, since a retired role grants
     /// nothing and keeps its grants until reinstated, and reinstating it is held to D37 and R10 for whoever holds it.
@@ -64,7 +69,8 @@ internal sealed record ConfigurationTarget(
             await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken),
             retired,
             // Roadmap 1.11, D27: changing the state then needs evidence.manage.
-            await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken));
+            await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
+            await RegionPicklists.LockedTypesAsync(db, cancellationToken));
     }
 
     /// <summary>
@@ -105,6 +111,8 @@ internal sealed record ConfigurationTarget(
         foreach (var setting in SettingsCatalog.All.Where(d => d.Layers.HasFlag(SettingLayers.Region)))
             if (Settings.Region(setting) is { } region)
                 Part("region", region.Key, region.Value, region.Locked);
+        foreach (var type in LockedPicklists.Order(StringComparer.Ordinal))
+            Part("region-picklist", type);
         foreach (var item in PicklistItems)
             Part("item", item.Type, item.Value, item.Label, item.SortOrder, item.IsActive);
         foreach (var (type, isRequired) in PicklistRequired.OrderBy(p => p.Key, StringComparer.Ordinal))

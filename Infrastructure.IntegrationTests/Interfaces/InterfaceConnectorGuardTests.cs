@@ -151,6 +151,8 @@ public sealed class InterfaceConnectorGuardTests
         Assert.Contains(turned.Problems(), p => p.Contains("differs from the catalog"));
         Assert.Contains((LoopbackConnector.Declared with { ReachesRealSystem = true, NeedsAgreement = true }).Problems(),
             p => p.Contains("runs inside this server"));
+        // Its key would be taken from anywhere with real traffic switched off, and without an agreement.
+        Assert.Contains((CadHttpsConnector.Declared with { ReachesRealSystem = false }).Problems(), p => p.Contains("called over HTTPS from outside"));
     }
 
     [Fact]

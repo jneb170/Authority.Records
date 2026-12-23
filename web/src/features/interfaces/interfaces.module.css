@@ -446,3 +446,42 @@
 .outcomes .outcomeHeld svg {
   color: var(--color-warning);
 }
+
+/* A connection's keys: the one just made, shown this once. */
+.newKey {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+}
+
+.newKey h2,
+.newKey p {
+  margin: 0;
+}
+
+.newKey h2 {
+  font-size: var(--font-size-400);
+}
+
+.newKeyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.newKeyText {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  user-select: all;
+  overflow-wrap: anywhere;
+}

@@ -48,6 +48,8 @@ public sealed partial class RequestAuditCoverageTests
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
         [typeof(Modules.Records.Application.Evidence.Inventories.OpenEvidenceInventoryCommand)] =
             "a new count of a storage location, which is the agency's set-up and not a record; the count's own change row names the location",
+        [typeof(Modules.Records.Application.Interfaces.Systems.ReceiveInterfaceMessageCommand)] =
+            "a new message of an outside system; its answer names it (IAuditSubjects), and a refused one stored nothing",
     };
 
     [Theory]

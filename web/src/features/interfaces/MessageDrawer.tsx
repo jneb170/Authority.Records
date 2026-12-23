@@ -159,6 +159,8 @@ function Body({
             ['Connection', item.connectionName],
             ['Received', when(item.receivedUtc)],
             ['From', m.handedInBy],
+            // What a system that calls in was answered with, and asks after it by: the two agencies' people name it by this.
+            ['Message id', <code key="id">{item.id}</code>],
             ['Place in its file', item.batchPosition === null ? null : item.batchPosition.toLocaleString('en-US')],
             ['Finished', m.processedUtc && when(m.processedUtc)],
             [

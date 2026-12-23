@@ -1,4 +1,6 @@
 using MediatR;
+using Modules.Records.Application.Picklists;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
@@ -61,6 +63,12 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         var jurisdictionState = UsStates.Normalize(await agencies.GetJurisdictionStateAsync(jurisdictionId, cancellationToken));
         var state = StateProfile.FromConfigValue(jurisdictionState ?? ConfigurationKeys.DefaultAgencyState);
+        // The picklists the region publishes, whose items a new agency starts with (D31).
+        var published = await db.JurisdictionPicklists.AsNoTracking()
+            .Where(l => l.JurisdictionId == jurisdictionId)
+            .Select(l => l.PicklistType)
+            .OrderBy(type => type)
+            .ToListAsync(cancellationToken);
 
         var start = (await AgencySettings.ReadForNewAsync(db, jurisdictionId, state, cancellationToken)).LayersByState();
 
@@ -92,12 +100,14 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
             fromRegion,
             [
                 "The state and time zone, and any clock or number format you chose that the agency would not have anyway. Every other setting follows the region's value, or its recommended default where the region has none, and the settings page says which.",
-                "The default items of every picklist that is not an official code table.",
+                published.Count == 0
+                    ? "The default items of every picklist that is not an official code table."
+                    : $"The region's own items for {string.Join(", ", published.Select(PicklistAdminMetadata.GetDisplayName))}, and the default items of every other picklist that is not an official code table.",
                 "The default roles and their permissions. Change them on the Roles page.",
             ],
             [
                 "The agency's first administrator: add them on the Users page.",
-                "Courts (the Court picklist), needed before a citation can be issued.",
+                .. published.Contains(PicklistTypes.Court) ? (string[])[] : ["Courts (the Court picklist), needed before a citation can be issued."],
                 "The licence-state choices (State) and name suffixes (Suffix) picklists.",
                 "The official code tables (NCIC and NIBRS), loaded from the Picklists page.",
                 "For an agency in Texas, the DPS offense code list, loaded from the Charges screen.",

@@ -25,6 +25,11 @@ namespace Modules.Records.Application.Interfaces.Connections;
 /// <param name="Held">Held for a person (D9).</param>
 /// <param name="Failed">Failed after every try, or failed for good.</param>
 /// <param name="CodesToAnswer">Values of theirs that no one has answered in the connection's crosswalks: a count, whoever reads it.</param>
+/// <param name="KeyEndsUtc">
+/// When the live key the connection's calls come in with stops, or stopped, by its age or for want of use, once that is within
+/// <see cref="GetInterfaceActivityHandler.KeyNoticeDays"/> days: from then on nothing the other system sends is let in. Null
+/// while there is longer to go, for a connection that is not live or paused, and where a person revoked the last one that worked.
+/// </param>
 public sealed record InterfaceConnectionActivityDto(
     Guid ConnectionId,
     bool TestMode,
@@ -34,7 +39,8 @@ public sealed record InterfaceConnectionActivityDto(
     int Waiting,
     int Held,
     int Failed,
-    int CodesToAnswer);
+    int CodesToAnswer,
+    DateTime? KeyEndsUtc);
 
 /// <summary>
 /// The traffic of each of the agency's connections, retired ones included, in counts. Counts only, so <c>interface.read</c>
@@ -53,6 +59,9 @@ public sealed record GetInterfaceActivityQuery : IRequest<IReadOnlyList<Interfac
 public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
     : IRequestHandler<GetInterfaceActivityQuery, IReadOnlyList<InterfaceConnectionActivityDto>>
 {
+    /// <summary>From this many days before a live key ends, people are told: another agency's change takes weeks.</summary>
+    public const int KeyNoticeDays = 30;
+
     public async Task<IReadOnlyList<InterfaceConnectionActivityDto>> Handle(GetInterfaceActivityQuery request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
@@ -88,6 +97,9 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
             .GroupBy(e => e.ConnectionOrProjectId)
             .Select(g => new { ConnectionId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.ConnectionId, g => g.Count, cancellationToken);
+        var liveKeys = await db.InterfaceKeys.AsNoTracking()
+            .Where(k => k.AgencyId == agencyId && k.Mode == InterfaceKeyMode.Live)
+            .ToListAsync(cancellationToken);
 
         return connections
             .OrderBy(c => c.Id)
@@ -96,9 +108,19 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
                 var test = c.Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
                 var t = traffic.FirstOrDefault(m => m.ConnectionId == c.Id && m.TestMode == test);
                 return new InterfaceConnectionActivityDto(c.Id, test, test ? testDays : days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
-                    t?.Failed ?? 0, codes.GetValueOrDefault(c.Id));
+                    t?.Failed ?? 0, codes.GetValueOrDefault(c.Id), KeyEnds(c.Id, c.Status));
             })
             .ToList();
+
+        DateTime? KeyEnds(Guid connectionId, InterfaceConnectionStatus status)
+        {
+            if (status is not (InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused))
+                return null;
+            // The last to stop, which is not always the newest: a key that was replaced goes on for its grace period, though the one in
+            // its place be revoked meanwhile.
+            var last = liveKeys.Where(k => k.ConnectionId == connectionId).MaxBy(k => k.EndsUtc);
+            return last is not null && last.StopReason != InterfaceKeyStop.Revoked && last.EndsUtc <= now.AddDays(KeyNoticeDays) ? last.EndsUtc : null;
+        }
     }
 
     /// <summary>The day's first instant in the zone; where the clocks skip midnight, the first one they show.</summary>

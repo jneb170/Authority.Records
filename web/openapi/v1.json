@@ -618,6 +618,55 @@
         ],
         "type": "object"
       },
+      "AgencyRegionItemDto": {
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "ownLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "label",
+          "isActive",
+          "ownLabel"
+        ],
+        "type": "object"
+      },
+      "AgencyRegionPicklistDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgencyRegionItemDto"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "published",
+          "locked",
+          "items"
+        ],
+        "type": "object"
+      },
       "AgencyRoleDto": {
         "properties": {
           "basedOn": {
@@ -19788,6 +19837,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "keyEndsUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastMessageUtc": {
             "format": "date-time",
             "type": [
@@ -19816,7 +19872,8 @@
           "waiting",
           "held",
           "failed",
-          "codesToAnswer"
+          "codesToAnswer",
+          "keyEndsUtc"
         ],
         "type": "object"
       },
@@ -20038,6 +20095,9 @@
           "systemKind": {
             "$ref": "#/components/schemas/InterfaceSystemKind"
           },
+          "takesKeys": {
+            "type": "boolean"
+          },
           "transport": {
             "$ref": "#/components/schemas/InterfaceTransport"
           }
@@ -20057,7 +20117,8 @@
           "needsAgreement",
           "canGoLive",
           "carries",
-          "mapped"
+          "mapped",
+          "takesKeys"
         ],
         "type": "object"
       },
@@ -32039,6 +32100,9 @@
           "displayName": {
             "type": "string"
           },
+          "fromRegion": {
+            "type": "boolean"
+          },
           "groupDescription": {
             "type": "string"
           },
@@ -32061,6 +32125,9 @@
               }
             ]
           },
+          "regionLocked": {
+            "type": "boolean"
+          },
           "type": {
             "type": "string"
           }
@@ -32073,7 +32140,9 @@
           "groupName",
           "groupDescription",
           "groupTag",
-          "ncicTable"
+          "ncicTable",
+          "fromRegion",
+          "regionLocked"
         ],
         "type": "object"
       },
@@ -32750,6 +32819,30 @@
         },
         "required": [
           "document"
+        ],
+        "type": "object"
+      },
+      "PreviewRegionPicklistRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "locked"
         ],
         "type": "object"
       },
@@ -35813,6 +35906,38 @@
         ],
         "type": "object"
       },
+      "PublishRegionPicklistRequest": {
+        "properties": {
+          "edition": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "locked",
+          "edition"
+        ],
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -37187,6 +37312,280 @@
           "Fixed",
           "Limit"
         ]
+      },
+      "RegionPicklistAgencyDto": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/RegionPicklistEffect"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyId",
+          "name",
+          "effect"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistDto": {
+        "properties": {
+          "agencies": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistAgencyDto"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "edition": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemDto"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "description",
+          "published",
+          "locked",
+          "edition",
+          "items",
+          "agencies"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistEffect": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasList": {
+            "type": "boolean"
+          },
+          "keepsOwnLabel": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keptOff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notForItsState": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ownItems": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownItemsStop": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownResumes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownStops": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stillOffered": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "switchedOff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hasList",
+          "added",
+          "changed",
+          "switchedOff",
+          "keepsOwnLabel",
+          "stillOffered",
+          "keptOff",
+          "notForItsState",
+          "ownStops",
+          "ownItems",
+          "ownItemsStop",
+          "ownResumes"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistItemDto": {
+        "properties": {
+          "cannotBeSwitchedOff": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "isActive",
+          "published",
+          "cannotBeSwitchedOff"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistItemRequest": {
+        "properties": {
+          "isActive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistPublishedDto": {
+        "properties": {
+          "copiedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "edition": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notCopiedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edition",
+          "copiedTo",
+          "notCopiedTo"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistSummaryDto": {
+        "properties": {
+          "agenciesWithout": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "groupKey": {
+            "type": "string"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "description",
+          "groupKey",
+          "groupName",
+          "published",
+          "locked",
+          "itemCount",
+          "agenciesWithout"
+        ],
+        "type": "object"
       },
       "RegionSettingDto": {
         "properties": {
@@ -51339,7 +51738,7 @@
     },
     "/api/v1/admin/picklists": {
       "get": {
-        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. The same for every agency. Needs picklist.read, as the lookups do.",
+        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. Needs picklist.read, as the lookups do.",
         "responses": {
           "200": {
             "content": {
@@ -51460,6 +51859,37 @@
           }
         },
         "summary": "Load the NCIC code table into one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/region": {
+      "get": {
+        "description": "published is false where the region publishes no such list, and items is then empty. Each item is one the region gave, by the agency's item id: label and isActive are the region's, which the agency's own may differ from; ownLabel is the agency's label a lock keeps out of use, back when it is lifted. While locked is true, adding, changing, switching on or off an item of the list is a 422 with the code picklist.region-locked. Needs picklist.read, as the lookups do.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRegionPicklistDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the agency's region gave this picklist, and whether the region has locked it",
         "tags": [
           "Picklist administration"
         ]
@@ -76415,6 +76845,181 @@
         "summary": "Lift Sensitive or Internal from a record, with the reason",
         "tags": [
           "Restrictions"
+        ]
+      }
+    },
+    "/api/v1/region/picklists": {
+      "get": {
+        "description": "Every list but the official code tables (NCIC and NIBRS), in group order, then by name. itemCount counts the published items that are switched on. agenciesWithout counts the active agencies whose own list does not have what the region published: publish it again to finish them.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegionPicklistSummaryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every picklist the region may publish, and which it does",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/picklists/{type}": {
+      "delete": {
+        "description": "Each agency keeps its items and gets back what a lock had put aside, and a new agency starts from the product's defaults again. The region's list is kept for publishing it again. edition is the one it was read at. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "edition",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistPublishedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Stop publishing a picklist, and lift its lock",
+        "tags": [
+          "Region"
+        ]
+      },
+      "get": {
+        "description": "A list the region never published comes with edition 0 and the default items its agencies started with; one it stopped publishing with its last items. An item with published true may be switched off but not left out of the next publish; one with cannotBeSwitchedOff may only be relabelled. agencies says, by the region's own labels, what publishing the list as it stands would still do to each (hasList is true when nothing is left) and what each keeps of its own. What an agency's own labels and items are is never shown, only how many.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One picklist as the region publishes it, with what each agency has of it",
+        "tags": [
+          "Region"
+        ]
+      },
+      "put": {
+        "description": "Send the whole list in order (at most 500 items, at least one switched on), whether it is locked, and the edition it was read at. In each active agency, items it lacks are added, matched by code in any letter case; a label or place it has not changed follows the region's; its own changes and items stay. An item switched off here is switched off in an agency only where the list is locked. A locked list is the same in every agency: their own labels are put aside and their own items switched off, coming back when the lock is lifted, and an agency's changes to it are refused. Nothing is deleted. Each agency is saved on its own: notCopiedTo names those that could not be, and the same request, with the new edition, finishes them. An edition that has moved on is a 409; an item left out that was published, or a fixed item switched off, is a 422. Audited: once for the region, for every agency to see, and each changed item in its agency's trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRegionPicklistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistPublishedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Publish a picklist: keep it as the region's, and copy it into each agency's own list",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/picklists/{type}/preview": {
+      "post": {
+        "description": "Send items and locked as PUT takes them, or no items to preview withdrawing the list. Items are named by the region's labels: added, changed, switchedOff, keepsOwnLabel, stillOffered (switched off by the region, still on in the agency), keptOff (switched off by the agency itself), notForItsState (for agencies of another state), ownStops (the agency's own label, or its switching the item off, put aside by the lock). ownItems counts the agency's items the region's list does not have that it goes on offering, ownItemsStop those a lock switches off, and ownResumes the items that lifting one gives back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRegionPicklistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegionPicklistAgencyDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What publishing a picklist, locked or not, would do to each agency's list, without changing anything",
+        "tags": [
+          "Region"
         ]
       }
     },
