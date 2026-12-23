@@ -2,6 +2,7 @@ using Modules.Records.Application.Picklists;
 using Microsoft.EntityFrameworkCore;
 using MediatR;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -24,6 +25,7 @@ public sealed class CreatePicklistItemHandler : IRequestHandler<CreatePicklistIt
     public async Task<Guid> Handle(CreatePicklistItemCommand request, CancellationToken cancellationToken)
     {
         PicklistItemRules.EnsureNotRetired(request.PicklistType);
+        await RegionPicklists.EnsureNotLockedAsync(_dbContext, _tenantProvider.GetJurisdictionId(), request.PicklistType, cancellationToken);
 
         // A list's defaults are seeded when it is first read; an item added to a list nobody has read yet would otherwise
         // stand alone, and the defaults would never come (a read seeds them only while the list is empty). The Picklists page

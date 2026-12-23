@@ -1,0 +1,244 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Commands;
+using Modules.Records.Application.Configurations.Region;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Picklists.Region;
+
+/// <summary>
+/// Publishes a picklist of the region (roadmap 3.11, D31): keeps <paramref name="Items"/>, in their order, as the region's
+/// list, then copies it into each active agency's own list, one save an agency (<see cref="CopyRegionPicklistCommand"/>). An
+/// agency whose list could not be saved is named in the answer and stays marked on the region's page; publishing the same
+/// list again finishes it and changes nothing elsewhere.
+/// </summary>
+/// <param name="Items">The whole list. An item published before may be switched off but not left out.</param>
+/// <param name="Locked">Said each time, never assumed, as a region's setting's lock is.</param>
+/// <param name="Edition">The <see cref="RegionPicklistDto.Edition"/> the list was edited from: refused when it has moved on.</param>
+[RequiresPermission(Permissions.JurisdictionSettings)]
+[Audited(AuditKind.Admin)]
+public sealed record PublishRegionPicklistCommand(
+    string PicklistType,
+    // The change row names each item that changed, from and to.
+    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<RegionPicklistEntry> Items,
+    bool? Locked,
+    int? Edition) : IRequest<RegionPicklistPublishedDto>;
+
+/// <param name="Edition">The list's edition now.</param>
+/// <param name="CopiedTo">The agencies whose list changed.</param>
+/// <param name="NotCopiedTo">The agencies whose list could not be saved, for publishing again.</param>
+public sealed record RegionPicklistPublishedDto(int Edition, IReadOnlyList<string> CopiedTo, IReadOnlyList<string> NotCopiedTo);
+
+/// <summary>
+/// Stops publishing a picklist (roadmap 3.11, D31): its lock is lifted, each agency gets back what the lock had put aside and
+/// keeps every item it has, and a new agency starts from the product's defaults again. The region's list is kept for
+/// publishing it again. Asked again, it finishes the agencies whose list could not be saved.
+/// </summary>
+[RequiresPermission(Permissions.JurisdictionSettings)]
+[Audited(AuditKind.Admin)]
+public sealed record WithdrawRegionPicklistCommand(string PicklistType, int? Edition) : IRequest<RegionPicklistPublishedDto>;
+
+public sealed class PublishRegionPicklistValidator : AbstractValidator<PublishRegionPicklistCommand>
+{
+    public PublishRegionPicklistValidator()
+    {
+        RuleFor(x => x.PicklistType).IsPublishable();
+        RuleFor(x => x.Items).AreAList();
+        RuleFor(x => x.Locked).NotNull().WithMessage("Say whether the list is locked.");
+        RuleFor(x => x.Edition).NotNull().WithMessage("Say which edition of the list was changed.");
+    }
+}
+
+public sealed class WithdrawRegionPicklistValidator : AbstractValidator<WithdrawRegionPicklistCommand>
+{
+    public WithdrawRegionPicklistValidator()
+    {
+        RuleFor(x => x.PicklistType).IsPublishable();
+        RuleFor(x => x.Edition).NotNull().WithMessage("Say which edition of the list is withdrawn.");
+    }
+}
+
+/// <summary>What the region's picklist requests share about the lists and items they take.</summary>
+internal static class RegionPicklistRules
+{
+    /// <summary>More than any list the product starts with, and few enough to copy into each agency in one save.</summary>
+    public const int MaxItems = 500;
+
+    public static IRuleBuilderOptions<T, string> IsPublishable<T>(this IRuleBuilder<T, string> rule) =>
+        rule.Must(type => type is not null && RegionPicklists.Publishable.Contains(type))
+            .WithMessage((_, type) => Domain.Common.PicklistTypes.All.Contains(type ?? "")
+                ? $"{PicklistAdminMetadata.GetDisplayName(type!)} is an official code table, which no region changes."
+                : $"{type} is not a picklist.");
+
+    public static void AreAList<T>(this IRuleBuilder<T, IReadOnlyList<RegionPicklistEntry>> rule) =>
+        rule.Custom((items, context) =>
+        {
+            if (items is null || items.Count == 0 || items.Any(i => i is null) || !items.Any(i => i.IsActive))
+                context.AddFailure("The list needs at least one item that is switched on.");
+            else if (items.Count > MaxItems)
+                context.AddFailure($"The list can have at most {MaxItems} items.");
+            else if (items.FirstOrDefault(i => string.IsNullOrWhiteSpace(i.Value) || i.Value.Length > PicklistItemRules.ValueMaxLength || i.Value != i.Value.Trim()) is not null)
+                context.AddFailure($"Each item needs a code of at most {PicklistItemRules.ValueMaxLength} characters, with no space before or after it.");
+            else if (items.FirstOrDefault(i => string.IsNullOrWhiteSpace(i.Label) || i.Label.Length > PicklistItemRules.LabelMaxLength || i.Label != i.Label.Trim()) is { } badLabel)
+                context.AddFailure($"The item {badLabel.Value} needs a label of at most {PicklistItemRules.LabelMaxLength} characters, with no space before or after it.");
+            else if (items.GroupBy(i => i.Value, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                context.AddFailure($"The code {twice.Key} is in the list twice.");
+        });
+}
+
+public sealed class PublishRegionPicklistHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyDirectory directory, IAuditIdentifierTokenizer tokenizer, ISender sender,
+    ILogger<PublishRegionPicklistHandler> logger) : IRequestHandler<PublishRegionPicklistCommand, RegionPicklistPublishedDto>
+{
+    public async Task<RegionPicklistPublishedDto> Handle(PublishRegionPicklistCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = RegionSettingWrites.RegionOf(tenant);
+        var list = await RegionPicklistWrites.LoadAsync(db, jurisdictionId, request.PicklistType, request.Edition, cancellationToken);
+        var before = RegionList.Of(list);
+        if (list is null)
+            db.JurisdictionPicklists.Add(list = new JurisdictionPicklist(jurisdictionId, request.PicklistType));
+
+        if (list.Publish(request.Items, request.Locked == true, tenant.GetUserId(), DateTime.UtcNow))
+        {
+            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), tenant, tokenizer));
+            await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
+        }
+        return await RegionPicklistWrites.CopyToAgenciesAsync(list, jurisdictionId, directory, sender, logger, cancellationToken);
+    }
+}
+
+public sealed class WithdrawRegionPicklistHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyDirectory directory, IAuditIdentifierTokenizer tokenizer, ISender sender,
+    ILogger<WithdrawRegionPicklistHandler> logger) : IRequestHandler<WithdrawRegionPicklistCommand, RegionPicklistPublishedDto>
+{
+    public async Task<RegionPicklistPublishedDto> Handle(WithdrawRegionPicklistCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = RegionSettingWrites.RegionOf(tenant);
+        if (await RegionPicklistWrites.LoadAsync(db, jurisdictionId, request.PicklistType, request.Edition, cancellationToken) is not { } list)
+            return new RegionPicklistPublishedDto(0, [], []);
+
+        if (!list.IsDeleted)
+        {
+            var before = RegionList.Of(list);
+            list.SoftDelete(tenant.GetUserId());
+            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.None, tenant, tokenizer));
+            await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
+        }
+        return await RegionPicklistWrites.CopyToAgenciesAsync(list, jurisdictionId, directory, sender, logger, cancellationToken);
+    }
+}
+
+/// <summary>The one path a region's picklist changes by, with the change row every agency of the region can read (D16).</summary>
+internal static class RegionPicklistWrites
+{
+    public const string EventType = "RegionPicklistPublished";
+
+    /// <summary>The region's list to change, a withdrawn one included, or null when it never published one.</summary>
+    public static async Task<JurisdictionPicklist?> LoadAsync(
+        IApplicationDbContext db, Guid jurisdictionId, string picklistType, int? edition, CancellationToken cancellationToken)
+    {
+        var list = await db.JurisdictionPicklists.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Include(l => l.Items)
+            .FirstOrDefaultAsync(l => l.JurisdictionId == jurisdictionId && l.PicklistType == picklistType, cancellationToken);
+        return (list?.Edition ?? 0) == edition ? list : throw new DbUpdateConcurrencyException(ChangedMeanwhile);
+    }
+
+    private const string ChangedMeanwhile = "Someone else published this list since you opened it. Reload the page and make your changes again.";
+
+    /// <summary>
+    /// Two administrators publishing at once: the second's save meets the first's new row or its new version, nothing of it
+    /// is kept, and the person is told so in words. Any other failure stays what it is.
+    /// </summary>
+    public static async Task SaveAsync(IApplicationDbContext db, JurisdictionPicklist list, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new DbUpdateConcurrencyException(ChangedMeanwhile, ex);
+        }
+        catch (DbUpdateException ex)
+        {
+            if (!await db.JurisdictionPicklists.AsNoTracking().AnyAsync(
+                    l => l.JurisdictionId == list.JurisdictionId && l.PicklistType == list.PicklistType && l.Id != list.Id, cancellationToken))
+                throw;
+            throw new DbUpdateConcurrencyException(ChangedMeanwhile, ex);
+        }
+    }
+
+    /// <summary>
+    /// Copies the list, as saved, into each active agency's own. One that can't be saved (an administrator there changed an
+    /// item at the same moment) is named and passed over: the others get theirs, and publishing again finishes it.
+    /// </summary>
+    public static async Task<RegionPicklistPublishedDto> CopyToAgenciesAsync(
+        JurisdictionPicklist list, Guid jurisdictionId, IAgencyDirectory directory, ISender sender, ILogger logger, CancellationToken cancellationToken)
+    {
+        var (copied, failed) = (new List<string>(), new List<string>());
+        foreach (var agency in await directory.ListActiveAsync(jurisdictionId, cancellationToken))
+        {
+            try
+            {
+                if (await sender.Send(new CopyRegionPicklistCommand(list.PicklistType, agency.Id), cancellationToken))
+                    copied.Add(agency.Name);
+            }
+            catch (DbUpdateException ex)
+            {
+                logger.LogWarning(ex, "The region's {PicklistType} list was not copied to agency {AgencyId}.", list.PicklistType, agency.Id);
+                failed.Add(agency.Name);
+            }
+        }
+        return new RegionPicklistPublishedDto(list.Edition, copied, failed);
+    }
+
+    public static ReadModels.AuditLogReadModel ChangeRow(
+        JurisdictionPicklist list, RegionList before, RegionList after, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer)
+    {
+        string Kept(string text) => JurisdictionSettingChangeRows.Kept(text, tokenizer);
+        var old = before.Items.ToDictionary(i => i.Value, StringComparer.OrdinalIgnoreCase);
+        var withdrawn = after == RegionList.None;
+        var added = after.Items.Where(i => !old.ContainsKey(i.Value)).ToList();
+        var relabelled = after.Items.Where(i => old.GetValueOrDefault(i.Value) is { } was && was.Label != i.Label).ToList();
+        var switched = after.Items.Where(i => old.GetValueOrDefault(i.Value) is { } was && was.IsActive != i.IsActive).ToList();
+        var moved = after.Items.Count(i => old.GetValueOrDefault(i.Value) is { } was && was.SortOrder != i.SortOrder);
+
+        var parts = new[]
+        {
+            Counted(added.Count, "added"), Counted(relabelled.Count, "relabelled"), Counted(switched.Count(i => i.IsActive), "switched on"),
+            Counted(switched.Count(i => !i.IsActive), "switched off"), moved > 0 ? "the order changed" : null,
+            before.Locked == after.Locked ? after.Locked ? "still locked" : null : after.Locked ? "locked" : "unlocked",
+        }.OfType<string>();
+        var name = PicklistAdminMetadata.GetDisplayName(list.PicklistType);
+        return JurisdictionSettingChangeRows.Create(
+            tenant.GetJurisdictionId(), list.Id, tenant,
+            eventType: EventType,
+            severity: "Warning",
+            message: withdrawn
+                ? $"The region stopped publishing the {name} picklist{(before.Locked ? ", and its lock was lifted" : "")}. Each agency keeps its items."
+                : $"Region picklist \"{name}\" published to the region's agencies: {string.Join(", ", parts)}.",
+            payload: new
+            {
+                list.PicklistType,
+                list.Edition,
+                Withdrawn = withdrawn,
+                WasLocked = before.Locked,
+                after.Locked,
+                Added = added.Select(i => new { i.Value, Label = Kept(i.Label), On = i.IsActive }),
+                Relabelled = relabelled.Select(i => new { i.Value, From = Kept(old[i.Value].Label), To = Kept(i.Label) }),
+                Switched = switched.Select(i => new { i.Value, On = i.IsActive }),
+                Order = moved > 0 ? after.Items.Select(i => i.Value) : null,
+            });
+    }
+
+    private static string? Counted(int items, string what) => items switch
+    {
+        0 => null,
+        1 => $"1 item {what}",
+        _ => $"{items} items {what}",
+    };
+}

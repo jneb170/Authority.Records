@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Picklists.Queries.GetPicklistLists;
 /// <summary>
 /// Every picklist type as the Picklists screen lists it (classic retirement B5): its name, description and group
 /// (<see cref="PicklistAdminMetadata"/>), and the NCIC code table that can be loaded into it, if any. In group order, then
-/// by name. Fixed reference data: nothing an agency keeps, so the same for every caller.
+/// by name. The same for every agency of a region: fixed reference data, and which lists the region publishes and has locked.
 /// </summary>
 [RequiresPermission(Permissions.PicklistRead)]
 [Audited(AuditKind.Reference)]
@@ -20,6 +20,8 @@ public sealed record GetPicklistListsQuery : IRequest<IReadOnlyList<PicklistList
 /// <param name="GroupKey">The group's key, stable: <c>records</c>, <c>mni</c>, <c>mli</c> and so on.</param>
 /// <param name="GroupTag">A short tag for the group, such as MNI.</param>
 /// <param name="NcicTable">The NCIC code table that can be loaded into it, or null when there is none.</param>
+/// <param name="FromRegion">Whether the agency's region publishes the list to its agencies (roadmap 3.11, D31).</param>
+/// <param name="RegionLocked">Whether the region has locked it, so no agency changes its items.</param>
 public sealed record PicklistListDto(
     string Type,
     string DisplayName,
@@ -28,7 +30,9 @@ public sealed record PicklistListDto(
     string GroupName,
     string GroupDescription,
     string GroupTag,
-    PicklistNcicTableDto? NcicTable);
+    PicklistNcicTableDto? NcicTable,
+    bool FromRegion,
+    bool RegionLocked);
 
 /// <summary>An NCIC code table built into the application (<see cref="NcicCodeTables"/>).</summary>
 /// <param name="Field">The NCIC field, such as VMA.</param>

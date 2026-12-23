@@ -334,6 +334,8 @@ public sealed class GetAuditLogsHandlerTests
         public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
         public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();

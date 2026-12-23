@@ -11,6 +11,12 @@ export type RegionSetting = components['schemas']['RegionSettingDto'];
 export type RegionAgency = components['schemas']['RegionAgencyDto'];
 export type RegionSettingEffect = components['schemas']['RegionSettingEffectDto'];
 
+export type RegionPicklistSummary = components['schemas']['RegionPicklistSummaryDto'];
+export type RegionPicklist = components['schemas']['RegionPicklistDto'];
+export type RegionPicklistItem = components['schemas']['RegionPicklistItemDto'];
+export type RegionPicklistAgency = components['schemas']['RegionPicklistAgencyDto'];
+export type RegionPicklistEffect = components['schemas']['RegionPicklistEffect'];
+
 export const regionSettingsQuery = queryOptions({
   queryKey: ['region', 'settings'] as const,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/region/settings', { signal })),
@@ -38,4 +44,50 @@ export const refreshRegionSettings = (client: QueryClient) =>
     client.invalidateQueries({ queryKey: regionSettingsQuery.queryKey }),
     client.invalidateQueries({ queryKey: agencySettingsQuery.queryKey }),
     client.invalidateQueries({ queryKey: mySettingsQuery.queryKey }),
+  ]);
+
+// The picklists the region publishes to its agencies (roadmap 3.11, PR 12, D31).
+
+export const regionPicklistKeys = {
+  root: ['region', 'picklists'] as const,
+  list: (type: string) => ['region', 'picklists', type] as const,
+};
+
+export const regionPicklistsQuery = queryOptions({
+  queryKey: [...regionPicklistKeys.root, 'all'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/region/picklists', { signal })),
+});
+
+export const regionPicklistQuery = (type: string) =>
+  queryOptions({
+    queryKey: regionPicklistKeys.list(type),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/region/picklists/{type}', { signal, params: { path: { type } } })),
+  });
+
+const sent = (items: RegionPicklistItem[]) => items.map(({ value, label, isActive }) => ({ value, label, isActive }));
+
+/** What publishing the list would do to each agency's own, changing nothing; no list, what withdrawing it would. */
+export const previewRegionPicklist = (type: string, change: { items: RegionPicklistItem[]; locked: boolean } | undefined) =>
+  unwrap(() =>
+    api.POST('/api/v1/region/picklists/{type}/preview', {
+      params: { path: { type } },
+      body: { items: change ? sent(change.items) : null, locked: change?.locked ?? null },
+    }),
+  );
+
+/** The edition is the one the list was read at: the server refuses a publish made from an older one. */
+export const publishRegionPicklist = (type: string, items: RegionPicklistItem[], locked: boolean, edition: number) =>
+  unwrap(() =>
+    api.PUT('/api/v1/region/picklists/{type}', { params: { path: { type } }, body: { items: sent(items), locked, edition } }),
+  );
+
+export const withdrawRegionPicklist = (type: string, edition: number) =>
+  unwrap(() => api.DELETE('/api/v1/region/picklists/{type}', { params: { path: { type }, query: { edition } } }));
+
+/** After a publish: the region's lists, and every picklist of the agency the administrator works in. */
+export const refreshRegionPicklists = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: regionPicklistKeys.root }),
+    client.invalidateQueries({ queryKey: ['picklists'] }),
   ]);

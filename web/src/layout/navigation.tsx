@@ -239,6 +239,12 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.jurisdictionSettings],
         to: '/region/settings',
       },
+      {
+        label: 'Region picklists',
+        icon: icon(ListChecks),
+        anyOf: [Permissions.jurisdictionSettings],
+        to: '/region/picklists',
+      },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
