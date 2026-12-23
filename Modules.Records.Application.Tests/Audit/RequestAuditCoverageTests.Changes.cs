@@ -42,6 +42,12 @@ public sealed partial class RequestAuditCoverageTests
             "a scan of the whole name index, about no one record",
         [typeof(Modules.Records.Application.Configurations.Mine.SetMySettingsCommand)] =
             "the user's own theme, density, keyboard shortcuts and starting screen, not a record",
+        [typeof(Modules.Records.Application.Narratives.Templates.SaveMyNarrativeTemplateCommand)] =
+            "the user's own narrative template, which is a choice of theirs and not a record",
+        [typeof(Modules.Records.Application.Narratives.Templates.DeleteMyNarrativeTemplateCommand)] =
+            "the user's own narrative template, which is a choice of theirs and not a record",
+        [typeof(Modules.Records.Application.Narratives.Templates.HideNarrativeTemplateFromMeCommand)] =
+            "which narrative templates the user is offered, not a record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
         [typeof(Modules.Records.Application.Evidence.Inventories.OpenEvidenceInventoryCommand)] =

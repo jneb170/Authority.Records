@@ -23,7 +23,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - sign-in
 - incidents
 - narratives
-- narrative-templates
+- narrative-templates (2.4; 3.11 PR 13a: a role's beside the agency's and `/narrative-templates/{id}/hidden`, the region's at `/region/narrative-templates`, a person's own at `/me/narrative-templates`; 422 `narrative-template.own-not-allowed`)
 - arrests
 - citations
 - cases

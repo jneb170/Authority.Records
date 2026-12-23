@@ -14,10 +14,19 @@ test('an administrator adds a template, and a writer inserts one into a new narr
   await page.getByRole('button', { name: 'New template' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox', { name: /^Name/ }).fill(name);
-  await dialog.getByRole('textbox', { name: /^Text/ }).fill('Reason for the check:\n[who asked, and why]');
+  await dialog.getByRole('textbox', { name: /^Text/ }).fill('Reason for the check:');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(`"${name}" is saved.`)).toBeVisible();
   await expect(page.getByRole('heading', { name })).toBeVisible();
+
+  // Changed twice: each change is made from the edition the one before it left.
+  for (const asked of ['[who called]', '[who asked, and why]']) {
+    await page.getByRole('button', { name: `Change ${name}` }).click();
+    await dialog.getByRole('textbox', { name: /^Text/ }).fill(`Reason for the check:\n${asked}`);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(asked);
+  }
 
   await page.goto('/app/incidents/new');
   await page.getByRole('textbox', { name: 'Description' }).fill(`Template ${Date.now()}`);
