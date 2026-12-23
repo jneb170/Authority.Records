@@ -235,8 +235,9 @@ public sealed partial class CourtOrderRestoreCheck(
         var toHide = unknown.Where(e => e.Copies.Count > 0).Concat(marks.Where(e => doubted.Contains(e.Id))).ToList();
         var (set, notSet, failed) = await SetMarksAsync(marks, toHide, CanRepeat, apply, cancellationToken);
         unresolved += notSet;
-        if (failed.Count > 0)
-            held += (await HideAsync(failed, isBack: true)).Hidden;
+        // Each order by itself: what is hidden, and who is told, is of one order's agency.
+        foreach (var order in failed.GroupBy(e => e.Entry!.OrderId).Select(g => g.ToList()))
+            held += (await HideAsync(order, isBack: true)).Hidden;
         var accounted = await AccountedForAsync(toHide.Where(e => e.IsOfMark).ToList(), cancellationToken);
         foreach (var order in toHide.Where(e => !accounted.Contains(e.Id)).GroupBy(e => e.Copies[0].OrderId).Select(g => g.ToList()))
             if (await HideAsync(order, isBack: false) is { AnyBack: true } kept)
@@ -749,7 +750,7 @@ public sealed partial class CourtOrderRestoreCheck(
             kept = await HoldAsync(entries, apply, cancellationToken);
             if (kept.Hidden > 0)
                 left = isOfMark
-                    ? "Records under an order that keeps them from the public are without its mark, and the journal cannot be relied on. They are hidden until somebody has dealt with them."
+                    ? "Records under an order that keeps them from the public are without its mark, and it could not be put on again. They are hidden until it can. The log says why."
                     : "Records a court order had removed are back and could not be removed again. They are hidden until somebody has dealt with them.";
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

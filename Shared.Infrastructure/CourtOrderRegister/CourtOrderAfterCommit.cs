@@ -262,10 +262,16 @@ public sealed class CourtOrderAfterCommit(
             }
         }
         foreach (var entry in open.Where(e => !carriedOut.Contains(e.Id) && e.WrittenAtUtc < now - IntentGrace && _reported.TryAdd(e.Id, true)))
-            logger.LogWarning(
-                "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "
-                + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not carried out, "
-                + "somebody has to do it again.", entry.Id, entry.OrderId);
+            if (entry.Disposition == CourtOrderJournalEntry.Lifted)
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to lift the order did not finish, "
+                    + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not lifted, "
+                    + "its lift has to be confirmed again.", entry.Id, entry.OrderId);
+            else
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "
+                    + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not carried out, "
+                    + "somebody has to do it again.", entry.Id, entry.OrderId);
         return [.. again, .. open.Where(e => carriedOut.Contains(e.Id) && TakeAway.Contains(e.Disposition)).Select(e => e.OrderId).Distinct()];
     }
 

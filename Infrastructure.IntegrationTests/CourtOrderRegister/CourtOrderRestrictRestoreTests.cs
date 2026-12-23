@@ -319,6 +319,37 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(Marked, await MarksOfAsync(r.ArrestId));
     }
 
+    /// <summary>Two agencies' orders whose marks cannot be put on: each has its own records hidden, in its own agency's name, until they can.</summary>
+    [Fact]
+    public async Task Records_whose_marks_cannot_be_put_on_again_are_hidden_order_by_order_until_they_can()
+    {
+        var (first, firstOrder) = await ConfirmedAsync();
+        ActAs(UserB, AgencyB);
+        var (second, secondOrder) = await ConfirmedAsync();
+        BackUp();
+        await CarryOutAsync(secondOrder);
+        ActAs(UserA, AgencyA);
+        await CarryOutAsync(firstOrder);
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER no_mark_is_told BEFORE INSERT ON AuditTrailEntries WHEN NEW.ActionType = 'RestoredMarksSet' BEGIN SELECT RAISE(ABORT, 'not now'); END");
+
+        Assert.Equal(new CourtOrderRestoreReport(4, 0, Unresolved: 4, Held: 4, 0), await CheckAsync());
+
+        const RecordRestrictions hidden = RecordRestrictions.HeldForCourtOrder;
+        Assert.Equal((hidden, hidden, hidden, hidden), (await MarksOfAsync(first.ArrestId), await MarksOfAsync(first.IncidentId),
+            await MarksOfAsync(second.ArrestId), await MarksOfAsync(second.IncidentId)));
+        var told = await RowsOfTheCheckAsync();
+        Assert.All(told, a => Assert.Equal(IntegrityActions.RestoredRecordsHeld, a.ActionType));
+        Assert.Equal(new[] { (firstOrder, (Guid?)AgencyA), (secondOrder, AgencyB) }.Order(), told.Select(a => (a.AggregateId, a.AgencyId)).Order());
+
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER no_mark_is_told");
+        Assert.Equal(new CourtOrderRestoreReport(4, 0, 0, 0, 0, MarksSet: 2), await CheckAsync());
+        Assert.Equal(((Marked, Marked), (Marked, Marked)), (await MarksAsync(first), await MarksAsync(second)));
+    }
+
     [Fact]
     public async Task What_an_older_version_hid_because_it_did_not_know_such_an_order_is_shown_again()
     {
@@ -417,6 +448,26 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
 
         Assert.Equal(None, await MarksOfAsync(r.ArrestId));
         Assert.Equal(CourtOrders.Confirmed, (await OrderAsync(orderId))!.Status);
+    }
+
+    /// <summary>The pass after a commit tells a person what did not finish: the order is carried out, and it is the lift that has to be done again.</summary>
+    [Fact]
+    public async Task A_lift_that_did_not_finish_is_told_as_a_lift()
+    {
+        var (_, orderId) = await ConfirmedAsync();
+        await CarryOutAsync(orderId);
+        BackUp();
+        await LiftAsync(orderId);
+        await RestoreAsync();
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.Where(e => e.Disposition == CourtOrderJournalEntry.Lifted).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.CompletedAtUtc, (DateTime?)null).SetProperty(e => e.WrittenAtUtc, DateTime.UtcNow.AddHours(-1)));
+
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        var said = Assert.Single(Executor.Said.Lines, l => l.Message.Contains("was never completed", StringComparison.Ordinal)).Message;
+        Assert.Contains("its lift has to be confirmed again", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("carry the order out", said, StringComparison.Ordinal);
     }
 
     [Fact]

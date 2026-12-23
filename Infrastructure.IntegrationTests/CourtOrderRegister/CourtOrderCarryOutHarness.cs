@@ -117,7 +117,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
             await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, undecided, CourtOrders.DifferentPerson));
         await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
         var clerk = Acting;
-        ActAs(Supervisor, AgencyA);
+        ActAs(Supervisor, clerk.AgencyId);
         await Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
         ActAs(clerk.UserId, clerk.AgencyId);
     }
