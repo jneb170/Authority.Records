@@ -42,13 +42,15 @@ public static class CourtOrderStoreRules
         disposition switch
         {
             CourtOrders.Remove => OfRemove(store),
+            // The person is taken out of a record that stays (D14): what goes, goes as with a removed record, and no whole record does.
+            CourtOrders.Obliterate => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
             CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
             _ => null,
         };
 
     /// <summary>True when a line with this disposition can be carried out at all.</summary>
     public static bool IsBuilt(string disposition, bool? retainClosed) =>
-        disposition == CourtOrders.Remove || (disposition == CourtOrders.Retain && retainClosed == false);
+        CourtOrders.TakesAway(disposition) || (disposition == CourtOrders.Retain && retainClosed == false);
 
     private static CourtOrderStoreEffect? OfRemove(CourtOrderStore store)
     {

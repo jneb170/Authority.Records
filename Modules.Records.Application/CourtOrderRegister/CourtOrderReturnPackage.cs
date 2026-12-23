@@ -132,7 +132,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 && (ModuleCatalog.ForPermission(need) is not { } module || modules.IsEnabled(agencyId, module.Key))))
             throw new UnauthorizedAccessException(
                 "Printing the return package needs permission, for the whole agency, to print records and to read every kind of record and every part of a report.");
-        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         if (readable.Count != order.ScopeLines.Count)
             throw Unreadable();
 

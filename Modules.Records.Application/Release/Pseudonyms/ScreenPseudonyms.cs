@@ -560,6 +560,18 @@ internal sealed class ScreenSubstitution
         return Text(text);
     }
 
+    /// <summary>
+    /// Something that can tell of any victim here without a word of theirs to find, a file, was shown: each is recorded, for a user who sees the
+    /// true names, as <c>AttachmentWithholding.RecordShown</c> does.
+    /// </summary>
+    public void RecordAllShown()
+    {
+        if (!SeesTrueName)
+            return;
+        foreach (var victim in _substitution.Victims)
+            Record(victim);
+    }
+
     /// <summary>Records each victim whose own details <paramref name="text"/> holds: only they were shown.</summary>
     private void RecordShownIn(string text)
     {

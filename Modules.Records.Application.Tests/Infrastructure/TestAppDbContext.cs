@@ -137,6 +137,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+        modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);
