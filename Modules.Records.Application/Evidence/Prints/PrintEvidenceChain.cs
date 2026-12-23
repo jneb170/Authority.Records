@@ -147,9 +147,9 @@ public sealed class PrintEvidenceChainHandler(
     /// page the caller must be able to tell a hold they can lift from one they cannot (D24); a paper that leaves the agency has no such need.
     /// </summary>
     private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken) =>
-        ((await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [])
-            .Select(h => h.CourtOrderId is not null || h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold) : h)
-            .Distinct().ToList();
+        // In the order of what is printed: an order's hold left where its own reason had put it would be told by its place.
+        EvidenceHoldViews.InOrder(((await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [])
+            .Select(h => h.CourtOrderId is not null || h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold) : h));
 
     /// <summary>
     /// The other times the agency took the same property in, of those the caller may see: a thing written off and found, or given back and taken
@@ -269,11 +269,11 @@ public sealed class PrintEvidenceChainHandler(
         if (content.Item.Notes is not null)
             left.Add("The property room's note on the item, which is no part of its chain");
         left.Add(currentUser.HasPermission(Permissions.EvidenceHold)
-            ? "Particulars of legal holds in force"
+            ? "Particulars of legal holds in force, and of any hold on a report that is not in the printing person's sight, one since lifted included"
             : "Particulars of holds, and holds since lifted (no permission)");
         if (content.Requests.Any(r => r.WordsWithheld))
             left.Add("Part of what was written on a disposition request (no permission)");
-        left.Add("Whom a disposition request asked to return the item to, and the grounds and notices it gives under the law of the state");
+        left.Add("Whom a disposition request named for a return that was not carried out, and the grounds and notices it gives under the law of the state");
         if (!currentUser.HasPermission(Permissions.EvidenceAudit))
         {
             left.Add("Audits (no permission)");

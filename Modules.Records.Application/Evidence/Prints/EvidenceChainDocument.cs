@@ -51,7 +51,10 @@ internal sealed record EvidenceChainFindings(EvidenceChainCheck Trail, EvidenceC
 
     public EvidenceEventCheck this[EvidenceCustodyEvent e] => Trail.Events.GetValueOrDefault(e.Id, EvidenceEventCheck.NoEntry);
 
-    public bool HasFailed => State is null || ItemDiffers || Trail.EntriesWithoutEvent.Count > 0 || Chain.Any(e => EvidenceChainCheck.IsFailure(this[e]));
+    /// <summary>Whether an entry and the trail say different things, or one has what the other has not.</summary>
+    public bool DiffersFromTrail => Trail.EntriesWithoutEvent.Count > 0 || Chain.Any(e => EvidenceChainCheck.IsFailure(this[e]));
+
+    public bool HasFailed => State is null || ItemDiffers || DiffersFromTrail;
 
     /// <summary>The entries that could be neither verified nor failed.</summary>
     public IReadOnlyList<int> NotChecked => Chain.Where(e => this[e] == EvidenceEventCheck.NotChecked).Select(e => e.Sequence).ToList();
@@ -126,12 +129,13 @@ internal sealed class EvidenceChainDocument(
         ];
         string[] trail = log.HasOpenFindings ? [] : [TrailsOwnCheck(log), .. log.Settled is { } settled ? [FoundBefore(settled)] : Array.Empty<string>()];
         if (check.HasFailed)
-            return new ReportText("NOT VERIFIED", null, string.Join("\n", ["This chain of custody does not agree with the audit trail:", .. Failures().Select(f => $"- {f}"), .. open, scope]));
+            return new ReportText("NOT VERIFIED", null, string.Join("\n",
+                [check.DiffersFromTrail ? "This chain of custody does not agree with the audit trail:" : "No entry below was found to differ from the audit trail, but the chain of custody does not hold together:", .. Failures().Select(f => $"- {f}"), .. open, scope]));
         if (check.NotChecked.Count == _chain.Count)
             return new ReportText("Could not be checked", null, string.Join("\n", ["No entry below could be compared with its record in the audit trail.", .. open, .. trail, scope]));
         if (open.Length > 0)
             return new ReportText("Could not be checked in full", null,
-                string.Join("\n", [$"Nothing was found wrong with the {(check.NotChecked.Count > 0 ? "other " : "")}entries below.", .. open, .. trail, scope]));
+                string.Join("\n", [$"Nothing was found wrong with the {(check.NotChecked.Count > 0 ? "other " : "")}{(_chain.Count - check.NotChecked.Count == 1 ? "entry" : "entries")} below.", .. open, .. trail, scope]));
         return new ReportText("Verified against the audit trail", null, string.Join("\n",
         [
             $"When this was printed, {(_chain.Count == 1 ? "the one entry" : $"each of the {Number(_chain.Count)} entries")} below agreed with the record of it that the agency's tamper-evident audit trail "
@@ -154,7 +158,7 @@ internal sealed class EvidenceChainDocument(
     private string FoundBefore(EvidenceTrailFindings found)
     {
         var unsettled = found.Count - found.Accepted;
-        return $"It has found something in that log before: {Number(found.Count)} {(found.Count == 1 ? "finding" : "findings")}, the latest first found {Time(found.LastFoundAtUtc)}."
+        return $"It has found something in that log before: {(found.Count == 1 ? "1 finding, first made" : $"{Number(found.Count)} findings, the latest first made")} {Time(found.LastFoundAtUtc)}."
             + (found.LastAcceptedAtUtc is { } accepted
                 ? $" A person accepted {(found.Accepted == found.Count ? found.Count == 1 ? "it" : "them" : $"{Number(found.Accepted)} of them")} as known, the last time {Time(accepted)}. That puts nothing "
                     + "back: what was found may still be so."
@@ -184,10 +188,10 @@ internal sealed class EvidenceChainDocument(
             yield return entry.EntryAltered
                 ? $"A record of this item's custody in the audit trail{(entry.WrittenAtUtc is { } at ? $", written {Time(at)}," : "")} was altered and matches no entry below."
                 : $"The audit trail recorded an entry that is not below: {(entry.Sequence is { } sequence ? $"entry {Number(sequence)}, " : "")}"
-                    + $"{(Enum.TryParse<EvidenceCustodyKind>(entry.Kind, out var kind) ? $"{Kind(kind)}, " : "")}{(entry.WrittenAtUtc is { } on ? Time(on) : "time unknown")}.";
+                    + $"{(Enum.TryParse<EvidenceCustodyKind>(entry.Kind, out var kind) ? $"{Kind(kind)}, " : "")}its record written {(entry.WrittenAtUtc is { } on ? Time(on) : "at a time not known")}.";
         if (check.State is null)
             yield return (_chain.Count == 0 ? "The item has no chain of custody."
-                    : $"The entries cannot be followed past entry {Number(check.BreaksAt ?? 1)}: one before it is missing, or it could not have been recorded as it stands.")
+                    : $"The entries cannot be followed as far as entry {Number(check.BreaksAt ?? 1)}: one before it is missing, or it could not have been recorded as it stands.")
                 + " What this paper says of what the item is held as, where it is and who has it is then the item's own record, which no chain bears out.";
         if (check.ItemDiffers)
             yield return "The item's own record of its values, or of where it is and who has it, is not what its chain says. This paper prints what the chain says.";
@@ -217,7 +221,7 @@ internal sealed class EvidenceChainDocument(
         new("Category", Word(PicklistTypes.EvidenceCategory, _state.Classification.CategoryCode)),
         new("Retention class", EvidenceRetentionClasses.Label(_state.Classification.RetentionClass)),
         new("Taken in by", EvidencePrintRules.Person(_state.SubmittedBy)),
-        new("Taken in", _chain.Count > 0 ? Time(_chain[0].OccurredAtUtc) : null),
+        new("Taken in", _chain is [{ Kind: EvidenceCustodyKind.Submitted } submitted, ..] ? Time(submitted.OccurredAtUtc) : "Not known"),
         new("Status when printed", Status()),
         new("Where it was", _state.Status == EvidenceStatus.Disposed ? null : Endpoint(_state.Whereabouts) ?? "Not known"),
         new("Due back", Day(_state.DueOn)),
@@ -328,8 +332,9 @@ internal sealed class EvidenceChainDocument(
         if (_correctedBy.TryGetValue(e.Id, out var correction))
             yield return IsSetAside(e)
                 ? $"SET ASIDE by entry {Number(correction.Sequence)}"
-                : $"CORRECTED by entry {Number(correction.Sequence)}, which says where it went from and to";
-        else if (Waits(e) is { } waits)
+                : $"CORRECTED by entry {Number(correction.Sequence)}, which says where it went {(correction.To is null ? "from" : correction.From is null ? "to" : "from and to")}";
+        // What its correction left standing still waits.
+        if (!IsSetAside(e) && Waits(e) is { } waits)
             yield return waits;
         if (e.CorrectsEventId is { } corrects)
             yield return $"Corrects {EntryOf(corrects)}";
@@ -349,7 +354,7 @@ internal sealed class EvidenceChainDocument(
         if (e.NewClassification is { } classification && (e.OldClassification is null || e.OldClassification != classification))
             yield return $"Held as: {Classification(classification)}{(e.OldClassification is { } was ? $". Before: {Classification(was)}" : "")}";
         if (e.Witness is { } witness)
-            yield return $"Witness: {EvidencePrintRules.Person(witness)}{(ConfirmedBy(e) is { } confirmed ? $", confirmed by entry {Number(confirmed.Sequence)}" : "")}";
+            yield return $"Witness: {EvidencePrintRules.Person(witness)}, {(ConfirmedBy(e) is { } confirmed ? $"confirmed by entry {Number(confirmed.Sequence)}" : "NOT CONFIRMED by them in any entry below")}";
         if (e.DispositionRequestId is { } request)
             yield return content.Requests.FirstOrDefault(r => r.Id == request) is { } known ? $"On disposition request {Number(known.RecordNumber)}" : "On a disposition request";
         if (e.DestructionMethodCode is { } method)

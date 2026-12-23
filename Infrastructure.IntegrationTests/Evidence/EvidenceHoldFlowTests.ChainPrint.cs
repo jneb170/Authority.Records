@@ -119,7 +119,8 @@ public sealed partial class EvidenceHoldFlowTests
             AsCommander(without);
             chain = await PrintAsync(held);
             AssertVerified(chain);
-            Assert.Equal(["Court order", "Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+            // Nor by its place: the order's own reason comes before the one it is printed with.
+            Assert.Equal(["Court order", "Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]));
             // One somebody placed for an order they name is no secret of the register's.
             Assert.Equal("County Court 2\nPR-26-7", RowsOf(chain, "holds").Single(r => r[0] == "Court order")[3]);
             var lifted = RowsOf(chain, "holds").Single(r => r[0] == "Prosecutor's hold");
@@ -129,7 +130,7 @@ public sealed partial class EvidenceHoldFlowTests
             var bare = RowsOf(chain, "holds").Single(r => r[0] == "Legal hold");
             Assert.All(bare.Skip(1), Assert.Null);
             Assert.DoesNotContain("Quokka", Words(chain), StringComparison.Ordinal);
-            Assert.Contains("Particulars of legal holds in force", chain.NotIncluded);
+            Assert.Contains("Particulars of legal holds in force, and of any hold on a report that is not in the printing person's sight, one since lifted included", chain.NotIncluded);
             foreach (var word in new[] { "Quill", $"CR-{_orders}", CourtOrders.FormatNumber(2026, _orders), "register" })
                 Assert.DoesNotContain(word, Words(chain), StringComparison.OrdinalIgnoreCase);
         }
@@ -137,7 +138,7 @@ public sealed partial class EvidenceHoldFlowTests
         // Without evidence.hold: why, and no more; what was lifted is named as left out.
         AsCommander(Permissions.CourtOrderRead, Permissions.EvidenceHold);
         chain = await PrintAsync(held);
-        Assert.Equal(["Court order", "Legal hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+        Assert.Equal(["Court order", "Legal hold"], RowsOf(chain, "holds").Select(r => r[0]));
         Assert.DoesNotContain("PR-26-7", Words(chain), StringComparison.Ordinal);
         Assert.Contains(chain.NotIncluded, n => n.StartsWith("Particulars of holds", StringComparison.Ordinal));
     }

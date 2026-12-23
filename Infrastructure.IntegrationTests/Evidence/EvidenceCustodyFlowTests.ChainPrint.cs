@@ -117,7 +117,7 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal(Verified, CheckOf(chain).Heading);
         // What no such paper says is named on each, whether or not there is any.
         Assert.Equal(["Any custody of the same property under a tag that is not in the printing person's sight",
-            "Whom a disposition request asked to return the item to, and the grounds and notices it gives under the law of the state"], chain.NotIncluded.Where(n => !n.Contains("no permission")));
+            "Whom a disposition request named for a return that was not carried out, and the grounds and notices it gives under the law of the state"], chain.NotIncluded.Where(n => !n.Contains("no permission")));
         Assert.StartsWith($"When this was printed, each of the {events.Count} entries below agreed", CheckOf(chain).Body);
         var rows = RowsOf(chain, "chain");
         Assert.Equal(Enumerable.Range(1, events.Count).Select(n => n.ToString()), rows.Select(r => r[0]));
@@ -132,7 +132,7 @@ public sealed partial class EvidenceCustodyFlowTests
 
         // The move as it was recorded, and what the correction says of it.
         int At(EvidenceCustodyKind kind) => events.ToList().FindIndex(e => e.Kind == kind);
-        Assert.Contains($"CORRECTED by entry {At(EvidenceCustodyKind.Corrected) + 1}, which says where it went from and to", rows[At(EvidenceCustodyKind.Moved)][2]);
+        Assert.Contains($"CORRECTED by entry {At(EvidenceCustodyKind.Corrected) + 1}, which says where it went to", rows[At(EvidenceCustodyKind.Moved)][2]);
         Assert.Contains("MAIN-GEN", rows[At(EvidenceCustodyKind.Moved)][4]);
         Assert.Contains($"Corrects entry {At(EvidenceCustodyKind.Moved) + 1}", rows[At(EvidenceCustodyKind.Corrected)][2]);
         Assert.Contains("MAIN-BULK", rows[At(EvidenceCustodyKind.Corrected)][4]);
@@ -219,6 +219,24 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal(Verified, CheckOf(chain).Heading);
         Assert.Contains("SET ASIDE by entry 4", Entry(chain, 3).Said);
         Assert.Equal(["As submitted"], RowsOf(chain, "values").Select(r => r[2]));
+
+        // Handed to one person and corrected to another, who has yet to receive it.
+        var handed = await InStorageAsync(locations);
+        var toSergeant = await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, handed) with { UserId = Sergeant, PurposeCode = "Court", DueOn = DueOn });
+        As(Tech);
+        await Send(new CorrectCustodyEventCommand(handed, toSergeant.Items[0].EventId, "It is for the detective", To: new EvidenceEndpointInput(UserId: Detective)));
+        chain = await PrintChainAsync(Tech, handed);
+        Assert.Contains("CORRECTED by entry 4, which says where it went to\nWaiting to be received", Entry(chain, 3).Said);
+
+        // A witness who was named, and never asked again once the item was sent back.
+        (incident, entry) = await IncidentItemAsync();
+        var unseen = (await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"], EvidenceCategories.Currency, values: new EvidenceValuesInput(1, "TamperEvidentBag", "S-9", 20m)) with { WitnessUserId = Detective },
+            Investigator)).Id;
+        Assert.Contains("Witness: Det. Moss, NOT CONFIRMED by them in any entry below", Entry(await PrintChainAsync(Tech, unseen), 1).Said);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Rejected, unseen) with { Reason = "Seal number not on the bag" });
+        chain = await PrintChainAsync(Tech, unseen);
+        Assert.Contains("Witness: Det. Moss, NOT CONFIRMED by them in any entry below", Entry(chain, 1).Said);
+        Assert.DoesNotContain("Waiting for its witness", Entry(chain, 1).Said);
     }
 
     [Fact]
@@ -371,7 +389,7 @@ public sealed partial class EvidenceCustodyFlowTests
         // An event altered: only it fails.
         var altered = await MovedAsync();
         await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE EvidenceCustodyEvents SET ToLocationPath = 'Elsewhere' WHERE EvidenceItemId = {0} AND Sequence = 3", altered));
-        var chain = await FailedAsync(altered, "- Entry 3 (Moved, recorded ", ") is not as the audit trail recorded it.");
+        var chain = await FailedAsync(altered, "This chain of custody does not agree with the audit trail:\n- Entry 3 (Moved, recorded ", ") is not as the audit trail recorded it.");
         Assert.Equal(["Verified", "Verified", "FAILED: differs from the audit trail", "Verified"], RowsOf(chain, "chain").Select(r => r[^1]));
 
         // The last event gone: the trail still has it, and the item is where no entry put it.
@@ -383,7 +401,7 @@ public sealed partial class EvidenceCustodyFlowTests
         // One before the last gone: the chain cannot be followed over the gap, and where the item is now is only the item's word.
         var broken = await MovedAsync();
         await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE EvidenceItemId = {0} AND Sequence = 3", broken));
-        chain = await FailedAsync(broken, "- The audit trail recorded an entry that is not below: entry 3, Moved, ", "- The entries cannot be followed past entry ",
+        chain = await FailedAsync(broken, "- The audit trail recorded an entry that is not below: entry 3, Moved, ", "- The entries cannot be followed as far as entry 4: ",
             "where it is and who has it is then the item's own record, which no chain bears out.");
         Assert.EndsWith("MAIN-GEN General shelving", Field(chain, "Where it was"), StringComparison.Ordinal);
 
@@ -395,7 +413,7 @@ public sealed partial class EvidenceCustodyFlowTests
         // The values the item says it has now.
         var recounted = await MovedAsync();
         await AtTheConsoleAsync(db => db.EvidenceItems.Where(i => i.Id == recounted).ExecuteUpdateAsync(s => s.SetProperty(i => i.Quantity, 9)));
-        chain = await FailedAsync(recounted, "- The item's own record of its values");
+        chain = await FailedAsync(recounted, "No entry below was found to differ from the audit trail, but the chain of custody does not hold together:\n- The item's own record of its values");
         Assert.All(RowsOf(chain, "chain"), r => Assert.Equal("Verified", r[^1]));
 
         // The audit trail's own entry altered, to agree with nothing or with what was done to the event: neither is believed.
@@ -493,7 +511,7 @@ public sealed partial class EvidenceCustodyFlowTests
             Assert.True(Regex.IsMatch(check.Body, said), $"{said}\ndoes not match:\n{check.Body}");
         }
         foreach (var item in new[] { robbed, other })
-            await SaysAsync(item, $@"It has found something in that log before: 1 finding, the latest first found {time}\. A person accepted it as known, the last time {time}\. That puts nothing back: "
+            await SaysAsync(item, $@"It has found something in that log before: 1 finding, first made {time}\. A person accepted it as known, the last time {time}\. That puts nothing back: "
                 + "what was found may still be so. Whether any of it had to do with this item is not said by the check made here.");
 
         // And of an epoch before this one, which nobody accepted.
@@ -503,7 +521,7 @@ public sealed partial class EvidenceCustodyFlowTests
             db.AuditChainBreaks.Add(AuditChainBreak.Detected(AuditChains.For(AuditCategories.Change, JurisdictionId, null), 0, 1, AuditBreakKinds.MissingRows, null, DateTime.UtcNow, key));
             await db.SaveChangesAsync();
         });
-        await SaysAsync(other, $@"before: 2 findings, the latest first found {time}\. A person accepted 1 of them as known, .* 1 of them is from before that check was begun again, and nobody accepted it\. Whether");
+        await SaysAsync(other, $@"before: 2 findings, the latest first made {time}\. A person accepted 1 of them as known, .* 1 of them is from before that check was begun again, and nobody accepted it\. Whether");
     }
 
     /// <summary>
@@ -597,13 +615,13 @@ public sealed partial class EvidenceCustodyFlowTests
         }
         var chain = await PrintChainAsync(Tech, emptied);
         Assert.Equal("Could not be checked in full", CheckOf(chain).Heading);
-        Assert.StartsWith("Nothing was found wrong with the other entries below.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now. Whether it was changed is not known.\n",
+        Assert.StartsWith("Nothing was found wrong with the other entry below.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now. Whether it was changed is not known.\n",
             CheckOf(chain).Body);
         Assert.Equal(["Verified", "Could not be checked"], RowsOf(chain, "chain").Select(r => r[^1]));
 
-        // With its event gone too there is nothing for the emptied record to answer to: it is found, and which it was is not known.
+        // With its event gone too there is nothing for the emptied record to answer to: it is found, and which it was is not known, only when it was written.
         await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE Id = {0}", second));
-        await FailedAsync(emptied, "- The audit trail recorded an entry that is not below: ");
+        await FailedAsync(emptied, "- The audit trail recorded an entry that is not below: its record written ");
 
         // The keys of this installation lost: nothing can be verified, and nothing is called altered.
         _keys.LoseDataProtectionKeys();

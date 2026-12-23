@@ -897,6 +897,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
             Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            // The chain for court (PR 7b-1), whose check reads the accounts database as well.
+            using (var printed = await tech.PostAsync($"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" }))
+            {
+                Assert.True(printed.StatusCode == HttpStatusCode.OK, $"POST /api/v1/evidence/{{id}}/print answered {(int)printed.StatusCode}.");
+                Assert.Equal("application/pdf", printed.Content.Headers.ContentType?.MediaType);
+            }
             // The recordings the report names (PR 8): one withdrawn and one in force, both read.
             foreach (var recording in new[] { "SWEEP-1", "SWEEP-2" })
                 await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence",
