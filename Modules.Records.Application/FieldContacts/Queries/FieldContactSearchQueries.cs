@@ -37,7 +37,7 @@ namespace Modules.Records.Application.FieldContacts.Queries;
 /// <param name="PlateStateCode">Narrows the plate; one recorded with its state unknown still fits.</param>
 /// <param name="VehicleId">A vehicle record. Needs <see cref="Permissions.VehicleRead"/>.</param>
 /// <param name="LocationId">A location record. Needs <see cref="Permissions.LocationRead"/>, as <paramref name="AddressContains"/> does.</param>
-/// <param name="AddressContains">Typed as in the search box: the start of each word of a street address, city or ZIP code.</param>
+/// <param name="AddressContains">Typed as in the search box: words of a street address, a city, a ZIP code or a place's common name.</param>
 /// <param name="From">Contacts on or after this day in the agency's time zone.</param>
 /// <param name="To">Contacts on or before this day.</param>
 /// <param name="Purpose">Why the search is made, kept readable with it in the audit log; the agency may require it (D21).</param>
@@ -348,8 +348,9 @@ public sealed class FieldContactSearchHandlers(
         if (!string.IsNullOrWhiteSpace(request.Name))
         {
             var term = NameSearchTerm.Read(request.Name, match.Today);
-            // A date still to come is no date of birth: nothing is left to look for.
-            names = term.IsEmpty ? names.Where(_ => false) : names.Matching(match, term, NameTypes.Person);
+            // A date still to come is nobody's date of birth. Reading leaves it out, and what is left of the term would find more than was asked.
+            var asked = NameSearchTerm.Read(request.Name, DateOnly.MaxValue).DateOfBirth;
+            names = term.IsEmpty || asked != term.DateOfBirth ? names.Where(_ => false) : names.Matching(match, term, NameTypes.Person);
         }
         return request.DateOfBirth is { } born
             ? names.Matching(match, new NameSearchTerm([], born, null, null), NameTypes.Person)

@@ -241,6 +241,17 @@ public abstract class FieldContactHarness : MasterIndexHarness
         return vehicle.Id;
     }
 
+    /// <summary>A report of <paramref name="author"/>'s, a supervisor, on which <paramref name="victim"/> has the pseudonym A.B.</summary>
+    protected async Task<(Guid Incident, Guid Pseudonym)> ReportOfVictimAsync(Guid author, Guid victim, bool draft = false)
+    {
+        As(author);
+        ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
+        var incident = await CreateIncidentAsync(open: !draft);
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        return (incident, await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+    }
+
     /// <summary>
     /// The officer's contact with a victim who has the pseudonym A.B. on a linked incident, first on it and named in each text,
     /// and someone else, with a vehicle.
@@ -250,12 +261,8 @@ public abstract class FieldContactHarness : MasterIndexHarness
     protected async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync(bool victimFirst = true, bool draftReport = false)
     {
         As(Supervisor);
-        ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
-        var incident = await CreateIncidentAsync(open: !draftReport);
         var victim = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20), phone: "9725550144");
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        var pseudonym = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var (incident, pseudonym) = await ReportOfVictimAsync(Supervisor, victim, draftReport);
 
         As(Officer);
         var other = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));

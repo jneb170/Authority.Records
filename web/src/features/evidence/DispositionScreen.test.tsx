@@ -477,9 +477,23 @@ describe('DispositionScreen', () => {
       aRequest({ status: 'Approved', items: [aRequestItem({ ...waiting, signOffsNeeded: ['Prosecutor'] })] }),
     );
     expect(await steps()).toEqual([]);
-    expect(screen.getByText(/It needs a sign-off first/)).toBeInTheDocument();
+    expect(screen.getByText(/An item that still needs a sign-off cannot be confirmed/)).toBeInTheDocument();
     expect(screen.queryByText(/Confirm what you saw/)).not.toBeInTheDocument();
     lacking.unmount();
+    // Of two, the one that can be is, and the other is said to wait.
+    const both = show(
+      aRequest({
+        status: 'Approved',
+        items: [
+          aRequestItem(waiting),
+          aRequestItem({ ...waiting, itemId: 'item-2', tagNumber: 'E26-00043', signOffsNeeded: ['Prosecutor'] }),
+        ],
+      }),
+    );
+    expect(await steps()).toEqual([]);
+    const told = screen.getByText(/Confirm what you saw/);
+    expect(told).toHaveTextContent(/An item that still needs a sign-off cannot be confirmed/);
+    both.unmount();
     show(
       aRequest({
         status: 'Approved',

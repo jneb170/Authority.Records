@@ -90,6 +90,7 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
       !i.blockers.includes('evidence.disposition.not-approved'),
   );
   const mayConfirm = mine.some((i) => i.signOffsNeeded.length === 0);
+  const lacksSignOff = mine.some((i) => i.signOffsNeeded.length > 0);
 
   useEffect(() => {
     document.title = `Disposition request ${request.recordNumber} — Authority Records`;
@@ -129,13 +130,13 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
       {mine.length > 0 && (
         <StatusMessage kind="info">
           You are named as the witness of a destruction here.{' '}
-          {mayConfirm ? (
+          {mayConfirm && (
             <>
               Confirm what you saw on <Link to="/evidence/mine">My evidence</Link>.
             </>
-          ) : (
-            'It needs a sign-off first; once that is recorded, you confirm what you saw.'
           )}
+          {mayConfirm && lacksSignOff && ' '}
+          {lacksSignOff && 'An item that still needs a sign-off cannot be confirmed until it is recorded.'}
         </StatusMessage>
       )}
       {setAside && (
