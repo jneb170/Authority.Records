@@ -2,6 +2,8 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -104,5 +106,25 @@ public abstract class ArrestCustodyHarness : MasterIndexHarness
         // A save of the arrest works its restriction out again.
         db.Arrests.Single(a => a.Id == arrestId).UpdateNibrsArrestee(new NibrsArresteeDetails { Age = (2026 - born.Year).ToString() }, new UserModificationContext(UserA));
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>Saves the arrest's page as it is, but for its primary incident and the links it removes.</summary>
+    protected async Task SavePageAsync(Guid arrestId, Guid? primaryIncidentId, params Guid[] remove)
+    {
+        await using var db = CreateDb();
+        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+            PrimaryIncidentId: primaryIncidentId, IncidentIdsToRemove: remove, ExpectedVersion: arrest.ContentVersion));
+    }
+
+    /// <summary>Takes the arrest off the one incident it is linked to, by either request that does it.</summary>
+    protected async Task UnlinkAsync(Guid arrestId, bool byThePage)
+    {
+        await using var db = CreateDb();
+        var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
+        if (byThePage)
+            await SavePageAsync(arrestId, null, incidentId);
+        else
+            await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
     }
 }

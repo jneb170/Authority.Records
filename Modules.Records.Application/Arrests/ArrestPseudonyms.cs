@@ -1,0 +1,92 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Application.Arrests;
+
+/// <summary>
+/// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). What an arrest holds is shown under the pseudonyms of the
+/// incidents it is linked to: its narratives and a juvenile's custody record with the victim's details replaced, its files not at all. Off
+/// the incident it is shown in full, so one from whom something is kept may not take it off, as with a field contact
+/// (<c>FieldContactPseudonyms.EnsureMayUnlinkAsync</c>). Every request that takes an arrest off an incident asks here.
+/// </summary>
+/// <remarks>
+/// Asked of what the arrest holds, not of the incident alone: an arrest that holds nothing of the victim's is taken off by whoever may
+/// change it. Its people, vehicles and property are screened too, but no route puts any on an arrest
+/// (<see cref="IncidentEntryVersions"/>); before one does, they are asked about here as well.
+/// </remarks>
+internal static class ArrestPseudonyms
+{
+    /// <summary>The code of <see cref="NarrativeHeldMessage"/> and <see cref="FileHeldMessage"/>.</summary>
+    public const string HeldCode = "arrest.pseudonym";
+
+    public const string NarrativeHeldMessage =
+        "A narrative of this arrest (it may be a deleted one) names a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    public const string FileHeldMessage =
+        "This arrest has a file (it may be a removed one) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    /// <summary>
+    /// What taking the arrest off <paramref name="incidentIds"/> asks, before the caller saves: refused for one from whom something of the
+    /// arrest's is kept under a pseudonym of those incidents. For anybody else a form that shows a replacement is stale from here on.
+    /// </summary>
+    public static async Task LeaveIncidentsAsync(
+        IApplicationDbContext db, ICurrentUserContext? user, Guid arrestId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return;
+        var custodyNames = await JuvenileCustody.NamesRecordedAsync(db, arrestId, cancellationToken);
+        var narrativeIds = await db.NarrativeLinks.AsNoTracking()
+            .Where(l => l.OwnerType == NarrativeOwnerTypes.Arrest && l.OwnerId == arrestId)
+            .Select(l => l.NarrativeId).Distinct().ToListAsync(cancellationToken);
+        // A removed file too: whoever may remove one may restore it.
+        var hasFiles = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+            .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken);
+        if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles)
+            return;
+
+        var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
+        var incidents = incidentIds.Select(id => (Guid?)id).ToList();
+        var screen = (await ScreenPseudonyms.LoadAsync(db, caller, incidents, cancellationToken)).For(incidents);
+        // With no pseudonym on them, nothing was replaced and no form is stale.
+        if (!screen.IsNothing)
+        {
+            if (custodyNames is not null)
+                await JuvenileCustody.LeaveAsync(db, screen, arrestId, custodyNames, cancellationToken);
+            await LeaveNarrativesAsync(db, screen, narrativeIds, cancellationToken);
+        }
+
+        // No code reads a name in a file, so each is withheld while an incident has a pseudonym: what would withhold one added to the
+        // incident now is what withholds the arrest's, which are never cleared.
+        if (hasFiles)
+        {
+            var files = await AttachmentWithholding.ForOwnersAsync(
+                db, caller, incidentIds.Select(id => (AttachmentOwnerTypes.Incident, id)), cancellationToken);
+            if (incidentIds.Any(id => files.WithholdsNewFile(AttachmentOwnerTypes.Incident, id)))
+                throw new DomainException(HeldCode, FileHeldMessage);
+        }
+    }
+
+    /// <summary>
+    /// The narratives whose title or text names a victim: a new version for each, which the caller saves, or refused where the caller is
+    /// shown the replacement. A deleted one too: whoever may delete it may restore it.
+    /// </summary>
+    private static async Task LeaveNarrativesAsync(
+        IApplicationDbContext db, ScreenSubstitution screen, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken)
+    {
+        if (narrativeIds.Count == 0)
+            return;
+        // Whatever this caller can read: a narrative carries no visibility filter of its own, and the tenant filters stay.
+        var naming = (await db.Narratives.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(n => narrativeIds.Contains(n.Id)).ToListAsync(cancellationToken))
+            .Where(n => screen.MatchesText(n.Title) || screen.MatchesText(n.Content)).ToList();
+        if (naming.Count > 0 && !screen.SeesTrueName)
+            throw new DomainException(HeldCode, NarrativeHeldMessage);
+        foreach (var narrative in naming)
+            narrative.MarkContentChanged();
+    }
+}

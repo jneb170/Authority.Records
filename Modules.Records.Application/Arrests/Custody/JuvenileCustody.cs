@@ -317,25 +317,19 @@ internal static class JuvenileCustody
         return VictimIn(screen, recorded).FirstOrDefault(field => !kept.Contains(field));
     }
 
+    /// <summary>The juvenile's parts of the arrest's custody record where they hold a name or the note, or null.</summary>
+    public static async Task<JuvenileCustodyEntry?> NamesRecordedAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken) =>
+        (await db.ArrestCustodies.AsNoTracking().FirstOrDefaultAsync(c => c.ArrestId == arrestId, cancellationToken))?.Entry.Juvenile is { } recorded
+        && HasNames(recorded) ? recorded : null;
+
     /// <summary>
-    /// What taking an arrest off <paramref name="incidentIds"/> asks of its custody record, before the caller saves. The pseudonyms of those
-    /// incidents would no longer replace a name in it, so one who is shown the replacement may not take them away, as with a field contact
-    /// (<c>FieldContactPseudonyms.EnsureMayUnlinkAsync</c>). For anybody else a form that shows a replacement is stale from here on.
+    /// What taking the arrest off the incidents of <paramref name="screen"/> asks of its custody record, before the caller saves
+    /// (<see cref="ArrestPseudonyms.LeaveIncidentsAsync"/>). The pseudonyms of those incidents would no longer replace a name in it, so one who is
+    /// shown the replacement may not take them away. For anybody else a form that shows a replacement is stale from here on.
     /// </summary>
-    public static async Task LeaveIncidentsAsync(
-        IApplicationDbContext db, ICurrentUserContext? user, Guid arrestId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    public static async Task LeaveAsync(
+        IApplicationDbContext db, ScreenSubstitution screen, Guid arrestId, JuvenileCustodyEntry recorded, CancellationToken cancellationToken)
     {
-        if (incidentIds.Count == 0)
-            return;
-        var recorded = (await db.ArrestCustodies.AsNoTracking().FirstOrDefaultAsync(c => c.ArrestId == arrestId, cancellationToken))?.Entry.Juvenile;
-        if (recorded is null || !HasNames(recorded))
-            return;
-        var incidents = incidentIds.Select(id => (Guid?)id).ToList();
-        var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
-        var screen = (await ScreenPseudonyms.LoadAsync(db, caller, incidents, cancellationToken)).For(incidents);
-        // With no pseudonym on them, nothing was replaced and no form is stale.
-        if (screen.IsNothing)
-            return;
         if (!screen.SeesTrueName && VictimIn(screen, recorded).Count > 0)
             throw new DomainException(LinkHeldCode, LinkHeldMessage);
         await ScreenPseudonyms.MoveCustodyVersionsAsync(db, [arrestId], cancellationToken);

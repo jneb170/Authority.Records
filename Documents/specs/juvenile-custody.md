@@ -134,7 +134,7 @@ juveniles' arrests they took part in, and nothing else.
 
 **The API.** `juvenile.victimWithheldIn` names the texts shown with a victim's details replaced; a save sends them back as shown and they stay as recorded,
 any other text is a 400 on its field, a right guess and an emptied one alike, and the record cannot be taken back over them, nor "Released to" by another
-answer, by a reader from whom all the names are withheld (D4) either. Nor can such a reader take the arrest off the incident whose pseudonym replaces a name in the record (`arrest.custody.pseudonym`), as with a field contact. `GET /agency/settings` gained
+answer, by a reader from whom all the names are withheld (D4) either. Nor can such a reader take the arrest off the incident whose pseudonym replaces a name in the record (`arrest.custody.pseudonym`), as with a field contact, nor one whose pseudonym hides a narrative's words or a file of the arrest's (`arrest.pseudonym`, 1.19's 1.27 follow-up). `GET /agency/settings` gained
 `juvenileCustodyUnderAge`. A pseudonym withdrawn on a linked incident, or the arrest taken off one, gives the custody record a new version, so a form opened before
 it cannot save the replacement as the name. The arrest report's print is unchanged: it puts the pseudonym in itself, whoever prints it.
 

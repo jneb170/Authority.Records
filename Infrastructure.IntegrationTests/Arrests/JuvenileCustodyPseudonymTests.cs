@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
@@ -266,24 +265,6 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         await SavePageAsync(arrestId, null);
         await SavePageAsync(arrestId, null, ordinary);
         Assert.Equal(loaded, (await ReadAsync(arrestId)).Version);
-    }
-
-    private async Task SavePageAsync(Guid arrestId, Guid? primaryIncidentId, params Guid[] remove)
-    {
-        await using var db = CreateDb();
-        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
-        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
-            PrimaryIncidentId: primaryIncidentId, IncidentIdsToRemove: remove, ExpectedVersion: arrest.ContentVersion));
-    }
-
-    private async Task UnlinkAsync(Guid arrestId, bool byThePage)
-    {
-        await using var db = CreateDb();
-        var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
-        if (byThePage)
-            await SavePageAsync(arrestId, null, incidentId);
-        else
-            await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
     }
 
     /// <summary>The print puts the pseudonym in itself, for everybody, so nobody is recorded as shown the true name by it.</summary>

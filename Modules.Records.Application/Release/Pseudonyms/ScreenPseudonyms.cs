@@ -611,6 +611,9 @@ internal sealed class ScreenSubstitution
     /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
     public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
 
+    /// <summary>The text holds a victim's details here, whoever asks: <see cref="Text"/> would replace some of it for one who may not see them. Nothing is recorded.</summary>
+    public bool MatchesText(string? text) => text is not null && !string.Equals(_substitution.Text(text), text, StringComparison.Ordinal);
+
     /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
     public Shown? PersonWithoutReveal(Guid? nameId) =>
         _substitution.VictimOf(nameId) is { } victim ? ShownAs(victim) : null;
