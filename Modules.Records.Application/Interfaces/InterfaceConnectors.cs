@@ -144,6 +144,8 @@ public sealed record InterfaceConnectorDescriptor
             problems.Add("it reaches a real system, so going live needs the agreement");
         if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsOut)
             problems.Add("it calls out over HTTPS, so it reaches a real system");
+        if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsIn)
+            problems.Add("it is called over HTTPS from outside, so it reaches a real system");
         if (ReachesRealSystem && Transport == InterfaceTransport.InProcess)
             problems.Add("it runs inside this server, so it reaches no real system");
         if (State is not null && !UsStates.All.Any(s => s.Code == State))

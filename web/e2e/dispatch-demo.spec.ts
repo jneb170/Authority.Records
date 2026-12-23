@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
-import { answer, retire, setUp } from './interfaceHelpers';
+import { answer, makeKey, retire, setUp } from './interfaceHelpers';
 
 /** What the demo script has a presenter upload: every field and code Northline sends, in made-up calls. */
 const sample = path.join(
@@ -65,10 +65,12 @@ test('connects the simulated dispatch system from a sample, and its calls arrive
   await page.getByRole('alertdialog').getByRole('button', { name: 'Put it live' }).click();
   await expect(page.getByText('Version 1 is live.', { exact: false })).toBeVisible();
 
+  // It calls in with a key, as any other system would, and the host hands it the one just made (PR 11).
   // In test it sends four calls at once, two of a type nobody has matched: the monitor says so, and no call is added.
   await toConnection(page, name);
   await page.getByRole('button', { name: 'Start testing' }).click();
   await expect(page.getByText(`${name} is in test.`, { exact: false })).toBeVisible();
+  await makeKey(page, name, 'test');
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(async () => {
     await page.goto('/app/admin/interfaces');
@@ -82,10 +84,11 @@ test('connects the simulated dispatch system from a sample, and its calls arrive
   await page.getByRole('button', { name: 'Save answers' }).click();
   await expect(page.getByText('1 answer is saved.')).toBeVisible();
 
-  // Turned on, it sends the day's calls, and what needs a report waits in the queue.
+  // Turned on and given its live key, it sends the day's calls, and what needs a report waits in the queue.
   await toConnection(page, name);
   await answer(page, 'Turn on', `Turn on ${name}?`);
   await expect(page.getByText(`${name} is on.`)).toBeVisible();
+  await makeKey(page, name, 'live');
   // It is in the queue once the worker has read it, which can be a moment after it was received.
   await expect(async () => {
     await page.goto('/app/incoming');

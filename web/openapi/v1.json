@@ -19788,6 +19788,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "keyEndsUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastMessageUtc": {
             "format": "date-time",
             "type": [
@@ -19816,7 +19823,8 @@
           "waiting",
           "held",
           "failed",
-          "codesToAnswer"
+          "codesToAnswer",
+          "keyEndsUtc"
         ],
         "type": "object"
       },
@@ -20038,6 +20046,9 @@
           "systemKind": {
             "$ref": "#/components/schemas/InterfaceSystemKind"
           },
+          "takesKeys": {
+            "type": "boolean"
+          },
           "transport": {
             "$ref": "#/components/schemas/InterfaceTransport"
           }
@@ -20057,7 +20068,8 @@
           "needsAgreement",
           "canGoLive",
           "carries",
-          "mapped"
+          "mapped",
+          "takesKeys"
         ],
         "type": "object"
       },

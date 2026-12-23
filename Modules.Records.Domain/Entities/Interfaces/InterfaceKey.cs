@@ -194,7 +194,12 @@ public sealed class InterfaceKey : IMultiTenant, IAgencyOwned
                 or InterfaceKeyState.WaitingForConnection or InterfaceKeyState.ReplacedWaiting;
 
     /// <summary>Not used for <see cref="UnusedDays"/> days, counted from when it was made while it never was.</summary>
-    public bool IsUnusedAt(DateTime nowUtc) => (LastUsedUtc ?? MadeUtc).AddDays(UnusedDays) <= nowUtc;
+    public bool IsUnusedAt(DateTime nowUtc) => UnusedFromUtc <= nowUtc;
+
+    private DateTime UnusedFromUtc => (LastUsedUtc ?? MadeUtc).AddDays(UnusedDays);
+
+    /// <summary>When it stops, or stopped, if nothing more happens to it: at its end, or sooner where nothing calls with it.</summary>
+    public DateTime EndsUtc => StopsUtc ?? (UnusedFromUtc < ExpiresUtc ? UnusedFromUtc : ExpiresUtc);
 
     internal void Stop(InterfaceKeyStop why, DateTime stopsUtc)
     {

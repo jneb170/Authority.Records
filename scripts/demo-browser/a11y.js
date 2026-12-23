@@ -256,6 +256,8 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Manage its keys")', 'button:has-text("Replace")'], waitFor: '[role="dialog"]', as: 'replace key dialog' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Messages by day")'], waitFor: '#traffic-days', as: 'connection messages by day' },
     { route: '/app/admin/interfaces/messages', admin: true, waitFor: 'h3:has-text("a code nobody has matched")' },
     { route: '/app/admin/interfaces/messages', admin: true, clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'interface message' },
