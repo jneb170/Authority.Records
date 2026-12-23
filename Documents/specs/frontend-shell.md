@@ -518,3 +518,10 @@ session:
 Moving name search (the next item), offline entry (3.10), saved views,
 autosaved drafts, enrolment and password change in React, a SignalR hub, per-agency client
 credentials, and removing any Blazor page.
+
+## As built: the Help page
+
+`/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).
+It shows the guides listed in `guides.ts`, one file each; the officer guide (`officerGuide.ts`) is the first, and the
+records clerk and administrator guides follow. A step marks a screen label with `**…**`, shown in bold: check those
+when a screen changes. The page asks the server for nothing and shows no agency's data.

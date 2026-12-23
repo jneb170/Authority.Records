@@ -119,7 +119,7 @@ Every reader shows a time in the incident's own zone, with its stored offset (#1
 - Reported on for old reports (no backfill, decision 2).
 - The juvenile restriction still dates an incident with no occurred time by its creation, not its report time
   (`RecordRestrictionStamper`). The two are minutes apart for a report started when the call came in. Moving it is an
-  access-control change, so it is left for queue item 6 (juvenile custody) or its own PR.
+  access-control change, so it needs its own PR (queue item 6, juvenile custody, left it alone too).
 - The incident list on the screen and the case list still show the start only, and the case search still gives the
   start's UTC date (`CaseReadModel` keeps no offset or zone, so an evening incident's case is a day late there). The
   duplicate check still compares the start.

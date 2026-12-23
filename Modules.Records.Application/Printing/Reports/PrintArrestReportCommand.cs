@@ -117,10 +117,11 @@ internal sealed class ArrestReportBuilder(
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
-        // name's), at the arrest, the primary incident's occurred date or a charge's offense date.
+        // name's), at the arrest, the primary incident's occurred date or a charge's offense date; or restricted as a juvenile's,
+        // which counts every linked incident.
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
-        var juvenile = Export.ExportContext.WasJuvenile(
+        var juvenile = facts.IsRestrictedAsJuvenile(arrest.Id) || Export.ExportContext.WasJuvenile(
             [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
@@ -142,7 +143,9 @@ internal sealed class ArrestReportBuilder(
         // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
         var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
         var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id), cancellationToken);
-        var custodyLabel = await ReportParts.LabelsAsync(db, tenant, [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId], cancellationToken);
+        var custodyLabel = await ReportParts.LabelsAsync(db, tenant,
+            [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId, custody?.Juvenile?.ProcessingOfficeId, custody?.Juvenile?.FacilityId],
+            cancellationToken);
         ReportField[] Number(string label, string? value) =>
             value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
 
@@ -268,6 +271,6 @@ internal sealed class ArrestReportBuilder(
         var printed = built.Select(s => s.Code).Where(c => c != PrintSections.Front).ToList();
         return new RecordReportBody(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber, "Arrest report", $"Arrest {number}",
             arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, printed, notIncluded, juvenile,
-            attachedFiles, photosNotPrinted, filesWithheld);
+            attachedFiles, photosNotPrinted, filesWithheld, NamesWithheld: custody?.Juvenile?.NamesWithheld ?? false);
     }
 }

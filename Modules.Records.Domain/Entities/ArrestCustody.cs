@@ -12,8 +12,9 @@ namespace Modules.Records.Domain.Entities;
 /// hours after the report and from the jail, so it stands beside the arrest as <see cref="ArrestTracking"/> does and is no part of
 /// what the report says: no lock, no amendment and no new approval. One row per arrest, made by the first save that answers where the
 /// person went. The clocks that run from the arrest are worked out from it and never stored (<see cref="ArrestCustodyClocks"/>).
+/// A juvenile's record has parts of its own (<c>ArrestCustody.Juvenile.cs</c>, post-MVP item 6).
 /// </summary>
-public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
+public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
 {
     public const string CodePrefix = "arrest.custody.";
 
@@ -86,19 +87,20 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>What the record says now, as a save gives it.</summary>
     public ArrestCustodyEntry Entry => new(
         Answer, FacilityId, PlaceName, Utc(BookedAtUtc), Utc(MedicalReleaseAtUtc), Utc(MagistrateAtUtc), MagistrateName, Utc(ProbableCauseAtUtc),
-        Utc(ReleasedAtUtc), ReleaseMethodId, AffidavitWritten, ForeignNational, CountryId, Utc(ConsularRightsAtUtc), Utc(ConsulateToldAtUtc));
+        Utc(ReleasedAtUtc), ReleaseMethodId, AffidavitWritten, ForeignNational, CountryId, Utc(ConsularRightsAtUtc), Utc(ConsulateToldAtUtc), JuvenileEntry);
 
     /// <summary>Sets the whole record.</summary>
     /// <param name="arrestedAtUtc">The arrest, or the start of its day where its time is not known: nothing here came before it.</param>
+    /// <param name="juvenile">Whether the person was taken into custody as a juvenile, which decides the answers and what each asks.</param>
     /// <returns>False when nothing changed.</returns>
-    public bool Set(ArrestCustodyEntry typed, DateTime arrestedAtUtc, DateTime nowUtc, Guid userId)
+    public bool Set(ArrestCustodyEntry typed, DateTime arrestedAtUtc, DateTime nowUtc, Guid userId, bool juvenile = false)
     {
-        var entry = typed with { PlaceName = Text(typed.PlaceName), MagistrateName = Text(typed.MagistrateName) };
+        var entry = typed with { PlaceName = Text(typed.PlaceName), MagistrateName = Text(typed.MagistrateName), Juvenile = Normalized(typed.Juvenile) };
         var before = Entry;
         var changed = Changes(before, entry);
         if (changed.Count == 0)
             return false;
-        Check(entry, changed, arrestedAtUtc, nowUtc);
+        Check(entry, changed, arrestedAtUtc, nowUtc, juvenile);
 
         Answer = entry.Answer;
         FacilityId = entry.FacilityId;
@@ -115,6 +117,7 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
         CountryId = entry.CountryId;
         ConsularRightsAtUtc = entry.ConsularRightsAtUtc;
         ConsulateToldAtUtc = entry.ConsulateToldAtUtc;
+        SetJuvenile(entry.Juvenile ?? JuvenileCustodyEntry.Empty);
 
         CustodyVersion = Guid.NewGuid();
         AddDomainEvent(new ArrestCustodyUpdatedDomainEvent(
@@ -122,26 +125,40 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
         return true;
     }
 
-    private static void Check(ArrestCustodyEntry entry, IReadOnlyList<string> changed, DateTime arrestedAtUtc, DateTime nowUtc)
+    private static void Check(ArrestCustodyEntry entry, IReadOnlyList<string> changed, DateTime arrestedAtUtc, DateTime nowUtc, bool juvenile)
     {
         if (entry.Answer is null)
         {
             // Taking the answer back takes the record back, so a record always says where the person went.
-            if (Changes(ArrestCustodyEntry.Empty, entry).Count > 0)
+            if (Recorded(entry).Count > 0)
                 throw Refused(ArrestCustodyFields.Answer, "Say where the arrested person went first.");
             return;
         }
         if (!ArrestCustodyAnswers.IsKnown(entry.Answer))
             throw Refused(ArrestCustodyFields.Answer, "Where the arrested person went is not one of the answers.");
 
-        var asked = ArrestCustodyAnswers.FieldsOf(entry.Answer);
         var label = ArrestCustodyAnswers.Label(entry.Answer);
-        foreach (var field in Changes(ArrestCustodyEntry.Empty, entry))
-            if (field != ArrestCustodyFields.Answer && !ArrestCustodyFields.Always.Contains(field) && !asked.Contains(field))
-                throw Refused(field, $"\"{ArrestCustodyFields.Label(field)}\" is not asked for a person \"{label}\". Clear it, or change where they went.");
+        var newAnswer = changed.Contains(ArrestCustodyFields.Answer);
+        // An answer saved before stands: the person's date of birth, or the offense date, may have been corrected since.
+        if (newAnswer && ArrestCustodyAnswers.For(juvenile).All(a => a.Code != entry.Answer))
+            throw Refused(ArrestCustodyFields.Answer, juvenile
+                ? $"This is a juvenile's arrest, and \"{label}\" is for an adult's. Choose where the juvenile went."
+                : $"\"{label}\" is for a person taken into custody as a juvenile, and by the dates on file this one was not. If a date is wrong, correct it first.");
+
+        IReadOnlyList<string> asked = [.. ArrestCustodyAnswers.FieldsOf(entry.Answer, juvenile), .. ArrestCustodyFields.AlwaysFor(juvenile)];
+        foreach (var field in Recorded(entry))
+        {
+            if (field == ArrestCustodyFields.Answer || asked.Contains(field))
+                continue;
+            // What was recorded of a juvenile stays when a corrected date of birth makes the arrest an adult's, until somebody clears it.
+            if (changed.Contains(field) || (newAnswer && !ArrestCustodyFields.AlwaysOfJuvenile.Contains(field)))
+                throw Refused(field, !juvenile && ArrestCustodyFields.OfJuvenile.Contains(field)
+                    ? $"\"{ArrestCustodyFields.Label(field)}\" is for a juvenile's arrest only."
+                    : $"\"{ArrestCustodyFields.Label(field)}\" is not asked for a person \"{label}\". Clear it, or change where they went.");
+        }
 
         if (entry.PlaceName?.Length > MaxPlaceLength)
-            throw Refused(ArrestCustodyFields.Place, $"The hospital or agency takes at most {MaxPlaceLength} characters.");
+            throw Refused(ArrestCustodyFields.Place, $"The {(entry.Answer == ArrestCustodyAnswers.School ? "school" : "hospital or agency")} takes at most {MaxPlaceLength} characters.");
         if (entry.MagistrateName?.Length > MaxMagistrateNameLength)
             throw Refused(ArrestCustodyFields.MagistrateName, $"The magistrate's name takes at most {MaxMagistrateNameLength} characters.");
         if (entry.MagistrateName is not null && entry.MagistrateAtUtc is null)
@@ -159,6 +176,8 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
                 if (given)
                     throw Refused(field, $"\"{ArrestCustodyFields.Label(field)}\" is for a foreign national only.");
         }
+
+        CheckJuvenile(entry, changed);
 
         // A time saved before is not measured again: the arrest's own time may have been corrected since, and a save of something
         // else must not be stopped by it.
@@ -186,6 +205,7 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
         (ArrestCustodyFields.ReleasedAt, entry.ReleasedAtUtc),
         (ArrestCustodyFields.ConsularRightsAt, entry.ConsularRightsAtUtc),
         (ArrestCustodyFields.ConsulateToldAt, entry.ConsulateToldAtUtc),
+        .. JuvenileTimes(entry.Juvenile ?? JuvenileCustodyEntry.Empty),
     ];
 
     private static List<string> Changes(ArrestCustodyEntry before, ArrestCustodyEntry after)
@@ -199,15 +219,29 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
         Compare(ArrestCustodyFields.Answer, before.Answer, after.Answer);
         Compare(ArrestCustodyFields.Facility, before.FacilityId, after.FacilityId);
         Compare(ArrestCustodyFields.Place, before.PlaceName, after.PlaceName);
-        foreach (var (was, now) in Times(before).Zip(Times(after)))
-            Compare(was.Field, was.At, now.At);
+        foreach (var (earlier, later) in Times(before).Zip(Times(after)))
+            Compare(earlier.Field, earlier.At, later.At);
         Compare(ArrestCustodyFields.MagistrateName, before.MagistrateName, after.MagistrateName);
         Compare(ArrestCustodyFields.ReleaseMethod, before.ReleaseMethodId, after.ReleaseMethodId);
         Compare(ArrestCustodyFields.Affidavit, before.AffidavitWritten, after.AffidavitWritten);
         Compare(ArrestCustodyFields.ForeignNational, before.ForeignNational, after.ForeignNational);
         Compare(ArrestCustodyFields.Country, before.CountryId, after.CountryId);
+        JuvenileCustodyEntry was = before.Juvenile ?? JuvenileCustodyEntry.Empty, now = after.Juvenile ?? JuvenileCustodyEntry.Empty;
+        Compare(ArrestCustodyFields.ProcessingOffice, was.ProcessingOfficeId, now.ProcessingOfficeId);
+        Compare(ArrestCustodyFields.ParentName, was.ParentName, now.ParentName);
+        Compare(ArrestCustodyFields.ParentRelation, was.ParentRelation, now.ParentRelation);
+        Compare(ArrestCustodyFields.ParentNote, was.ParentNote, now.ParentNote);
+        Compare(ArrestCustodyFields.StatementWarnedBy, was.StatementWarnedBy, now.StatementWarnedBy);
+        Compare(ArrestCustodyFields.ReleasedToName, was.ReleasedToName, now.ReleasedToName);
+        Compare(ArrestCustodyFields.ReleasedToRelation, was.ReleasedToRelation, now.ReleasedToRelation);
+        Compare(ArrestCustodyFields.ReturnPromised, was.ReturnPromised, now.ReturnPromised);
+        Compare(ArrestCustodyFields.JuvenileFacility, was.FacilityId, now.FacilityId);
+        Compare(ArrestCustodyFields.CaseHandling, was.CaseHandling, now.CaseHandling);
         return changed;
     }
+
+    /// <summary>The fields that hold something in <paramref name="entry"/> (<see cref="ArrestCustodyFields"/>).</summary>
+    public static IReadOnlyList<string> Recorded(ArrestCustodyEntry entry) => Changes(ArrestCustodyEntry.Empty, entry);
 
     private static DomainException Refused(string field, string message) => new(CodePrefix + field, message);
 
@@ -217,6 +251,7 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
 }
 
 /// <summary>A whole custody record, as a save gives it: a part left out is cleared.</summary>
+/// <param name="Juvenile">The parts a juvenile's record alone has; null where none is recorded.</param>
 public sealed record ArrestCustodyEntry(
     string? Answer = null,
     Guid? FacilityId = null,
@@ -232,7 +267,8 @@ public sealed record ArrestCustodyEntry(
     bool? ForeignNational = null,
     Guid? CountryId = null,
     DateTime? ConsularRightsAtUtc = null,
-    DateTime? ConsulateToldAtUtc = null)
+    DateTime? ConsulateToldAtUtc = null,
+    JuvenileCustodyEntry? Juvenile = null)
 {
     public static ArrestCustodyEntry Empty { get; } = new();
 }

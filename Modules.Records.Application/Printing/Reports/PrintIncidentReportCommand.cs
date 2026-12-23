@@ -233,7 +233,7 @@ internal sealed class IncidentReportBuilder(
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
                     persons.Arrestees.Select(a =>
                     {
-                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
+                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null) || arresteeFacts.IsRestrictedAsJuvenile(a.RecordId)
                             || Export.ExportContext.WasJuvenile(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
                                 [a.Date.Date, occurredDate, arresteeFacts.ConductOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
@@ -354,8 +354,8 @@ internal sealed class IncidentReportBuilder(
                     arrests.Select(a =>
                     {
                         // The exports' rule: either known date of birth, at the arrest, this incident or the arrest's
-                        // own primary incident (which may be another, earlier one).
-                        var isJuvenile = Export.ExportContext.WasJuvenile(
+                        // own primary incident (which may be another, earlier one); or restricted as a juvenile's.
+                        var isJuvenile = facts.IsRestrictedAsJuvenile(a.Id) || Export.ExportContext.WasJuvenile(
                             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
                             [a.ArrestedAt.Date, occurredDate, facts.ConductOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;

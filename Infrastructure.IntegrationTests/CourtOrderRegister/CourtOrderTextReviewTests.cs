@@ -548,6 +548,28 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal("[redacted] ran.", await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == r.IncidentId).Select(i => i.Description).SingleAsync());
     }
 
+    /// <summary>
+    /// An arrest that proved an adult's keeps the names of the relatives of the child it was thought to be about, and anybody who reads arrests can open
+    /// it: its page keeps those names from whoever may not see juveniles' records (juvenile custody, D4), and so does this.
+    /// </summary>
+    [Fact]
+    public async Task A_childs_relatives_on_an_arrest_that_stays_are_shown_only_to_who_may_see_juveniles_records()
+    {
+        var r = await WithoutTextArrestAsync();
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("Answer", ArrestCustodyAnswers.ReleasedToAdult), ("MagistrateName", "Hon. R. Ortiz"),
+            ("ParentName", "Quillon Parentname"), ("ParentNote", "Quillon called back."), ("ReleasedToName", "Quillon Adultname"));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        async Task<(IReadOnlyList<string> Shown, int Hidden)> CustodyAsync() => await TextsAsync(orderId) is var review
+            ? ([.. review.Texts.Where(t => t.Store == "ArrestCustodies").Select(t => t.Field).Order()], review.HiddenUnread) : default;
+
+        ActWith(Clerk);
+        Assert.Equal(["MagistrateName", "ParentName", "ParentNote", "ReleasedToName"], (await CustodyAsync()).Shown);
+        ActWith(Clerk.Where(p => p != Permissions.RestrictedJuvenile).ToHashSet());
+        var (shown, hidden) = await CustodyAsync();
+        Assert.Equal("MagistrateName", Assert.Single(shown));
+        Assert.Equal(3, hidden);
+    }
+
     private const string Coat = "In the lining of Quillfeather's coat.";
 
     /// <summary>What happened to a piece of evidence is written once: PR 4d decides about those texts. One that says nothing of the person does not wait for it.</summary>

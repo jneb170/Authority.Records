@@ -115,4 +115,20 @@ public static class JuvenileRule
 
         return ageHigh is { } high && high < juvenileAge;
     }
+
+    /// <summary>The age from which a person is held as an adult whatever their age when they did it, where the state sets no later one.</summary>
+    public const int HeldAsAdultFrom = 18;
+
+    /// <summary>
+    /// Whether the person was taken into custody as a juvenile (post-MVP item 6, D2): a juvenile for the conduct, and not grown up since.
+    /// A person arrested at eighteen or older for what they did as a child is still a matter for the juvenile court, and their record is
+    /// still restricted, but no rule on a child in custody (a parent told, the processing office) is about them.
+    /// </summary>
+    public static bool IsInCustodyAsOne(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> conductDates, DateTime arrestedOn, int juvenileAge)
+    {
+        var births = datesOfBirth.OfType<DateTime>().ToList();
+        return IsJuvenile(births.Cast<DateTime?>(), null, [arrestedOn, .. conductDates], juvenileAge)
+            // The youngest they can be decides, as it does for the conduct; an arrest before the birth is bad data about a known juvenile.
+            && births.Any(birth => PersonAge.On(birth, arrestedOn) is not { } age || age < Math.Max(HeldAsAdultFrom, juvenileAge));
+    }
 }

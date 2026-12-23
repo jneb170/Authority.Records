@@ -18,6 +18,7 @@ import {
   Building2,
   Car,
   ChartNoAxesColumn,
+  CircleQuestionMark,
   CircleUserRound,
   Database,
   FileLock,
@@ -309,6 +310,8 @@ export const navigation: NavSection[] = [
         to: '/settings',
         neverLanding: true,
       },
+      // The guides (roadmap 1.6, SA-5): React only, and for anybody signed in.
+      { label: 'Help', icon: icon(CircleQuestionMark), anyOf: [], everyone: true, to: '/help', neverLanding: true },
     ],
   },
   {
