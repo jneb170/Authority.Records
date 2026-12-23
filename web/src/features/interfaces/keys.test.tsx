@@ -188,7 +188,9 @@ describe('Keys', () => {
 
   it('says that a practice connection’s key works on this server alone', async () => {
     makeKey.mockResolvedValue({ secret, key: aKey() });
-    await open(aConnection({ status: 'Test' }), { canMake: ['Test'] });
+    await open(aConnection({ status: 'Test' }), { canMake: ['Test'], keys: [aKey({ state: 'Revoked' })] });
+    expect(screen.queryByText('Anywhere')).toBeNull();
+    expect(screen.getByText('This server')).toBeInTheDocument();
     expect(screen.getByText(/refused to anything that calls from outside/)).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Make a test key' }));

@@ -165,7 +165,7 @@ function Keys({
     {
       id: 'networks',
       header: 'Calls from',
-      cell: (k) => (k.networks.length ? k.networks.join(', ') : 'Anywhere'),
+      cell: (k) => (k.networks.length ? k.networks.join(', ') : inside ? 'This server' : 'Anywhere'),
       wraps: true,
       width: 9,
     },
@@ -265,6 +265,7 @@ function Keys({
           asking={asking}
           other={other}
           practice={practice}
+          inside={inside}
           onCancel={() => setAsking(undefined)}
           onSubmit={(networks) => submit(asking, networks)}
         />
@@ -343,12 +344,14 @@ function KeyDialog({
   asking: { mode, replaces },
   other,
   practice,
+  inside,
   onSubmit,
   onCancel,
 }: {
   asking: Asking;
   other: string;
   practice: boolean;
+  inside: boolean;
   /** Makes the key and leaves the dialog; a refusal is shown here with what was typed kept. */
   onSubmit: (networks: string[]) => Promise<void>;
   onCancel: () => void;
@@ -398,7 +401,7 @@ function KeyDialog({
           rows={3}
           spellCheck={false}
           placeholder="203.0.113.0/24"
-          description={`One a line, at most ${networksMax}. Left blank, it works from anywhere.`}
+          description={`One a line, at most ${networksMax}. Left blank, it works from ${inside ? 'this server' : 'anywhere'}.`}
           help={`The public address or range ${other} calls from. Ask whoever runs its network. A key somebody copies is then of no use elsewhere.`}
           value={networks}
           onChange={setNetworks}
