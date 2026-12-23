@@ -353,7 +353,10 @@ is covered by its incident's unit or by the unit it is assigned to (`RecordAcces
 December 2026), its incident by its own unit only (a reader who sees the case but not its incident may not name
 themselves to it or a task on it, `CaseVisibility.EnsureNotSelfGrantedAsync`, owner's ruling of 7 December 2026), while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
-output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
+output) still needs it agency-wide. `restricted.nondisclosure` (1.20 PR 6a; Records and Records supervisor by default,
+agency scope only) opens a record a court ordered restricted from the public, and only where the agency's
+`NondisclosureAccess` setting is `PermissionOnly`: then nobody's part in the record opens it, its writer's included. At the
+default, `AllReaders`, everybody qualifies for the mark (`IUserOrganization.NondisclosureByPermissionOnly`). Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
 records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
 record it names (a record the user cannot see is "not found" first), except the incident an arrest or citation is linked
