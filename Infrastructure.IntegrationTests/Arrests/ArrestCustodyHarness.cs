@@ -6,6 +6,8 @@ using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.Arrests;

@@ -245,12 +245,9 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
-        // Nobody's pseudonym: whom they were released to goes with the answer, as for everybody.
-        ActWith(Holder);
-        await SaveAsync(arrestId, Home(Mother, Note, "Cole Grandfather"));
-        ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
-        await SaveAsync(arrestId, jail);
-        Assert.Equal((Mother, Note, null), await StoredAsync(arrestId));
+        // Under the answer that keeps it, the rest is saved; a name that is no victim's goes with another answer (JuvenileCustodyFlowTests).
+        await SaveAsync(arrestId, Home(null, null, null));
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
     }
 
     /// <summary>Only what a form was shown replaced makes it stale: not a save that keeps the incident, nor one that leaves an ordinary one.</summary>
