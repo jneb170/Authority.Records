@@ -1,7 +1,7 @@
 // The sign-in screen with the API replaced: an account that must set a new password first (roadmap 1.5, D14) is told so,
 // with no session, and sent to the web app's sign-in, which confines it to /account/set-password and comes back here.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -49,6 +49,17 @@ beforeEach(() => {
 });
 
 describe('the sign-in screen', () => {
+  it.each([
+    [undefined, '/start'],
+    ['/app/', '/start'],
+    ['/app/names?q=lopez', '/names?q=lopez'],
+  ])('goes to the page asked for, or to where the user starts: %s', async (returnTo, to) => {
+    mock.signIn.mockResolvedValue({ status: 'signed-in' });
+    show(returnTo);
+    await submit('officer@example.test', 'a-password');
+    await waitFor(() => expect(mock.navigate).toHaveBeenCalledWith({ to }));
+  });
+
   it('tells an account that must set a new password where to set it, and passes axe', async () => {
     mock.signIn.mockRejectedValue(
       new ApiProblem(403, { status: 403, code: 'password-change-required', title: 'New password required' }),

@@ -55,13 +55,20 @@ describe('visibleNavigation', () => {
     }
   });
 
-  it('shows Modules in Administration to a holder of admin.roles only (1.3R, R23)', () => {
-    expect(labels(['admin.roles'])).toEqual(['Roles', 'Modules']);
+  it('shows Modules and Settings by role in Administration to a holder of admin.roles only (1.3R, R23)', () => {
+    expect(labels(['admin.roles'])).toEqual(['Roles', 'Settings by role', 'Modules']);
     for (const other of ['admin.org', 'admin.users', 'admin.config', 'config.read']) {
-      expect(labels([other])).not.toContain('Modules');
+      for (const entry of ['Settings by role', 'Modules']) expect(labels([other])).not.toContain(entry);
     }
-    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Modules']);
-    expect(labels(['admin.org', 'admin.roles'])).toEqual(['Roles', 'Units', 'Shifts', 'Personnel', 'Modules']);
+    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Settings by role', 'Modules']);
+    expect(labels(['admin.org', 'admin.roles'])).toEqual([
+      'Roles',
+      'Settings by role',
+      'Units',
+      'Shifts',
+      'Personnel',
+      'Modules',
+    ]);
   });
 
   it('shows Installation notice under System to Super only (roadmap 1.6, D32)', () => {

@@ -1,5 +1,5 @@
 // My settings (roadmap 3.11 PR 9a) mounted with the API replaced: the user's default theme and density beside what this
-// device uses, and their shortcuts: whose they have without one of their own, what a lock and another action's keys do to
+// device uses, where they start, and their shortcuts: whose they have without one of their own, what a lock and another action's keys do to
 // theirs, what is sent (only what changed), and where a refusal lands.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -8,6 +8,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { MySettingChange, MySettings } from '../../api/mySettings';
+import type { CurrentUser } from '../../auth/session';
 import { unsavedChanges } from '../../components/useUnsavedGuard';
 import { mySettingsOf } from '../../test/mySettings';
 
@@ -23,6 +24,11 @@ vi.hoisted(() => {
 const mock = vi.hoisted(() => ({
   read: vi.fn<() => Promise<MySettings>>(),
   save: vi.fn<(changes: MySettingChange[]) => Promise<MySettings>>(),
+  permissions: [] as string[],
+}));
+vi.mock('../../auth/session', async (original) => ({
+  ...(await original<typeof import('../../auth/session')>()),
+  useCurrentUser: () => ({ userId: 'me', permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
 }));
 vi.mock('../../api/mySettings', async (original) => ({
   ...(await original<typeof import('../../api/mySettings')>()),
@@ -52,6 +58,7 @@ const field = (label: string) => screen.findByRole('textbox', { name: label });
 const press = (name: string | RegExp) => user.click(screen.getByRole('button', { name }));
 
 beforeEach(() => {
+  mock.permissions = ['records.read', 'name.read'];
   mock.read.mockReset().mockResolvedValue(mySettingsOf());
   mock.save.mockReset().mockResolvedValue(mySettingsOf());
   act(() => {
@@ -302,4 +309,79 @@ it('says so when the settings cannot be loaded', async () => {
   mock.read.mockRejectedValue(new ApiProblem(500, { status: 500, code: 'server-error', title: 'Boom' }));
   show();
   expect(await screen.findByText(/Could not load your settings|Something went wrong/)).toBeInTheDocument();
+});
+
+describe('the starting screen', () => {
+  const start = () => screen.findByRole('button', { name: /Start on/ });
+  const options = async () => {
+    await user.click(await start());
+    return (await screen.findAllByRole('option')).map((o) => o.textContent);
+  };
+
+  it('offers what the agency gives and the screens the user can open, and saves the one chosen', async () => {
+    mock.save.mockResolvedValue(mySettingsOf({ StartingScreen: 'FirstList' }));
+    const { container } = show();
+    expect(await options()).toEqual([
+      'What my agency gives me: Home',
+      'Home',
+      'First list you can read (Names)',
+      'Search',
+    ]);
+
+    await user.click(screen.getByRole('option', { name: 'First list you can read (Names)' }));
+
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'StartingScreen', value: 'FirstList' }]]]);
+    expect(await screen.findByText('Your starting screen is saved.')).toBeInTheDocument();
+    expect(await start()).toHaveTextContent('First list you can read (Names)');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('goes back to what the agency gives by taking the user’s own away', async () => {
+    mock.read.mockResolvedValue(mySettingsOf({ StartingScreen: 'Search' }));
+    show();
+    await user.click(await start());
+    await user.click(await screen.findByRole('option', { name: 'What my agency gives me: Home' }));
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'StartingScreen', value: null }]]]);
+  });
+
+  it('leaves out a screen the user can’t open, and says a choice that stopped opening is not used', async () => {
+    mock.permissions = ['records.read'];
+    mock.read.mockResolvedValue(mySettingsOf({ StartingScreen: { ownValue: 'FirstList' } }));
+    show();
+    expect(await start()).toHaveTextContent('What my agency gives me: Home');
+    expect(screen.getByText(/You chose First list you can read, which you can’t open any more/)).toBeInTheDocument();
+    expect(await options()).toEqual(['What my agency gives me: Home', 'Home', 'Search']);
+  });
+
+  it('shows a lock with the user’s own kept, which can be cleared', async () => {
+    mock.read.mockResolvedValue(
+      mySettingsOf({
+        StartingScreen: { value: 'Search', inheritedValue: 'Search', lockedBy: 'Role', ownValue: 'Home' },
+      }),
+    );
+    const { container } = show();
+    expect(await screen.findByText('You start on Search.')).toBeInTheDocument();
+    expect(screen.getByText('Your own, Home, is kept and comes back when the lock is lifted.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Start on/ })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await press('Clear your own starting screen');
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'StartingScreen', value: null }]]]);
+  });
+
+  it('is not shown to somebody who can open none of the screens', async () => {
+    mock.permissions = ['super.jurisdictions'];
+    show();
+    expect(await screen.findByRole('group', { name: 'Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Starting screen' })).toBeNull();
+  });
+
+  it('says so when it is not saved, and shows the one that stands', async () => {
+    mock.save.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
+    show();
+    await user.click(await start());
+    await user.click(await screen.findByRole('option', { name: 'Search' }));
+    expect(await screen.findByText(/Could not save your starting screen/)).toBeInTheDocument();
+    expect(await start()).toHaveTextContent('What my agency gives me: Home');
+  });
 });
