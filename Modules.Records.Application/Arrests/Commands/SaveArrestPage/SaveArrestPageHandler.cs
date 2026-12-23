@@ -13,7 +13,7 @@ using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Holds;
-using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -232,6 +232,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             // Not from a voided or archived incident (1.25 PR 8).
             await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id,
                 linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [.. linksToRemove.Select(l => l.IncidentId)], cancellationToken);
 
             foreach (var link in linksToRemove)
             {
@@ -239,9 +240,6 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
 
             _dbContext.IncidentArrestLinks.RemoveRange(linksToRemove);
-            // As UnlinkArrestFromIncident: a custody form that shows a pseudonym of such an incident is stale.
-            if (linksToRemove.Count > 0)
-                await ScreenPseudonyms.MoveCustodyVersionsAsync(_dbContext, [arrest.Id], cancellationToken);
             besideChanged |= linksToRemove.Count > 0;
             linksChanged |= linksToRemove.Count > 0;
         }

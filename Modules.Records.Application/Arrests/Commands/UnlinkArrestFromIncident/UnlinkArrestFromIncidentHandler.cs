@@ -4,8 +4,8 @@ using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Evidence.Holds;
-using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
@@ -16,14 +16,17 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly EvidenceLinkHolds? _linkHolds;
+    private readonly ICurrentUserContext? _currentUser;
 
     public UnlinkArrestFromIncidentHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, EvidenceLinkHolds? linkHolds = null)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _linkHolds = linkHolds;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(UnlinkArrestFromIncidentCommand request, CancellationToken cancellationToken)
@@ -52,11 +55,10 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
         // A link to a voided or archived incident stays as it is (1.25 PR 8), as the incident's own records do.
         await IncidentLinkRules.EndLinksAsync(
             _dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id, [request.IncidentId], cancellationToken);
+        await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);
-        // The incident's pseudonyms no longer replace a name in the custody record: a form that shows one is stale.
-        await ScreenPseudonyms.MoveCustodyVersionsAsync(_dbContext, [arrest.Id], cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

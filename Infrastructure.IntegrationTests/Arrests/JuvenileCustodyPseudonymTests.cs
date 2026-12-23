@@ -122,8 +122,13 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ReleasedToAdult, ReleasedAt: At(ArrestedAt.AddHours(4))));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
-        // Whom the juvenile was released to goes with the answer that asks it.
-        await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ProcessingOffice, Juvenile: new(ParentName: "[A.B.]", ParentNote: "Reached [A.B.] at work.")));
+        // Whom the juvenile was released to goes with the answer that asks it, so another answer waits for one who may see the name.
+        foreach (var parts in (JuvenileCustodyInput?[])[new(ParentName: "[A.B.]", ParentNote: "Reached [A.B.] at work."), null])
+            Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<DomainException>(() =>
+                SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ProcessingOffice, Juvenile: parts)))).Code);
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+        ActWith(Holder);
+        await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ProcessingOffice, Juvenile: new(ParentName: Mother, ParentNote: Note)));
         Assert.Equal((Mother, Note, null), await StoredAsync(arrestId));
     }
 
@@ -163,20 +168,43 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         ActWith(NonHolder);
         var loaded = (await ReadAsync(arrestId)).Version;
         ActWith(Holder);
-        await using (var db = CreateDb())
-        {
-            var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
-            var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
-            if (byThePage)
-                await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
-                    IncidentIdsToRemove: [incidentId], ExpectedVersion: arrest.ContentVersion));
-            else
-                await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
-        }
+        await UnlinkAsync(arrestId, byThePage);
         ActWith(NonHolder);
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
             Send(Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]") with { ArrestId = arrestId, ExpectedVersion = loaded }));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>One who is shown the pseudonym would read the name once the arrest is off the incident, so they cannot take it off.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_one_who_may_see_the_name_takes_the_arrest_off_the_incident(bool byThePage)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        ActWith(NonHolder);
+        Assert.Equal(JuvenileCustody.LinkHeldCode, (await Assert.ThrowsAsync<DomainException>(() => UnlinkAsync(arrestId, byThePage))).Code);
+        Assert.Equal("[A.B.]", (await ReadAsync(arrestId)).Juvenile!.ParentName);
+
+        // With nothing of the victim's in the record, nothing is taken away.
+        ActWith(Holder);
+        await SaveAsync(arrestId, Home("Cole Grandfather", null, "Cole Grandfather"));
+        ActWith(NonHolder);
+        await UnlinkAsync(arrestId, byThePage);
+        await using var db = CreateDb();
+        Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
+    }
+
+    private async Task UnlinkAsync(Guid arrestId, bool byThePage)
+    {
+        await using var db = CreateDb();
+        var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
+        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+        if (byThePage)
+            await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+                IncidentIdsToRemove: [incidentId], ExpectedVersion: arrest.ContentVersion));
+        else
+            await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
     }
 
     /// <summary>The print puts the pseudonym in itself, for everybody, so nobody is recorded as shown the true name by it.</summary>
