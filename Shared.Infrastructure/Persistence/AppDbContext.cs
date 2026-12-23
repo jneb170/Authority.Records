@@ -109,6 +109,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<LocationPlaceName> LocationPlaceNames => Set<LocationPlaceName>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
@@ -1797,7 +1798,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
         modelBuilder.Entity<VehiclePlate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
-        // So do its person links (D5).
+        // So do a location's names (1.12, D6).
+        modelBuilder.Entity<LocationPlaceName>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        // So do a vehicle's person links (D5).
         modelBuilder.Entity<VehiclePersonLink>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
         // The register of vehicle numbers on reports (D13) is not an aggregate either: it gets the jurisdiction and agency

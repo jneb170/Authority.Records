@@ -69,7 +69,7 @@ internal static class ReportParts
     public static async Task<string?> PlaceAsync(ISender sender, ReportPrinter p, Guid? locationId, CancellationToken cancellationToken) =>
         locationId is { } id && p.Can(Permissions.LocationRead)
         && await sender.Send(new GetLocationByIdQuery(id), cancellationToken) is { } place
-            ? $"{LocationAddressFormatter.StreetLine(place)}, {place.City}"
+            ? LocationAddressFormatter.ShortAddress(place)
             : null;
 
     /// <summary>The labels of the picklist items a record carries, retired ones included: it was written with them.</summary>

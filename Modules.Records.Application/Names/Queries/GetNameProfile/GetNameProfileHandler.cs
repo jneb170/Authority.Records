@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -117,7 +118,6 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         var locations = await _dbContext.LocationReadModels.AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
             .Where(l => locationIds.Contains(l.Id))
-            .Select(l => new { l.Id, l.RecordNumber, l.Address, l.StreetNumber, l.StreetAddress, l.City })
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
         var employerIds = employersList.Where(e => e.EmployerNameId.HasValue).Select(e => e.EmployerNameId!.Value).Distinct().ToList();
@@ -200,11 +200,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 .Select(a =>
                 {
                     locations.TryGetValue(a.LocationId, out var loc);
-                    var text = loc is null ? null
-                        : !string.IsNullOrWhiteSpace(loc.Address) ? loc.Address
-                        : string.Join(", ", new[] { $"{loc.StreetNumber} {loc.StreetAddress}".Trim(), loc.City }
-                            .Where(p => !string.IsNullOrWhiteSpace(p)));
-                    return new NameAddressDto(a.Id, a.LocationId, loc?.RecordNumber, text,
+                    return new NameAddressDto(a.Id, a.LocationId, loc?.RecordNumber, LocationAddressText.Format(loc),
                         a.AddressTypeId, Label(a.AddressTypeId), a.FromDate, a.ToDate, Of(a));
                 })
                 .ToList(),

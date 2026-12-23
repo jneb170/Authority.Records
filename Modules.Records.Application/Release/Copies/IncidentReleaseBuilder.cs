@@ -300,11 +300,24 @@ public sealed class IncidentReleaseBuilder(
         if (protections.HasProtectedPerson && !p.Can(Permissions.RecordsRead))
             return Unreadable("incident.location", OffenseReport, "Location", basic: true);
 
-        var street = LocationAddressFormatter.StreetLine(location);
+        // A copy gives the street or streets and the city, never a place's name, its description or its coordinates (roadmap 1.12,
+        // D24), unless they are all that says where it was: that is text somebody typed, so the clerk reads and decides it.
+        var street = location.Streets ?? LocationAddressFormatter.StreetLine(location);
+        var place = LocationAddressFormatter.PlaceText(location);
         // D14: withheld at a protected person's recorded address; otherwise confirmed by the clerk when anyone is protected.
-        if (protections.IsProtectedAddress(locationId, street, out var under))
+        if (protections.IsProtectedAddress(locationId, street, out var under)
+            || (place is not null && protections.IsProtectedAddress(locationId, place, out under)))
             return Plain("incident.location", OffenseReport, "Location", null, basic: true, ReleaseProtection.Withheld,
                 note: "The incident location is a protected person's recorded address.", withheldUnder: under);
+        if (street.Length == 0)
+            return new ReleaseElement("incident.location", OffenseReport, "Location", LocationAddressFormatter.ShortAddress(location),
+                IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true,
+                protections.HasProtectedPerson ? ReleaseProtection.NeedsLocationConfirmation : ReleaseProtection.None,
+                protections.HasProtectedPerson ? protections.LocationConfirmationKey(locationId) : null,
+                protections.HasProtectedPerson
+                    ? "A protected person is on this report, and this place has no street: confirm the location is not their residence or a shelter."
+                    : "This place has no street. Read its name or description before you include it.",
+                []);
         return protections.HasProtectedPerson
             ? Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
@@ -1502,6 +1515,11 @@ internal static class ReleaseDecideReads
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// How each location is written, for finding it in text and comparing it with another: its street line, or an intersection's
+    /// streets, and the names, description or coordinates of a place that is known by those (roadmap 1.12). A location can have
+    /// several.
+    /// </summary>
     public static async Task<IReadOnlyList<(Guid Id, string StreetLine)>> StreetLinesAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> locationIds, CancellationToken cancellationToken)
     {
@@ -1509,10 +1527,28 @@ internal static class ReleaseDecideReads
             return [];
         var rows = await db.Locations.AsNoTracking().ReadToDecide(access)
             .Where(l => locationIds.Contains(l.Id))
-            .Select(l => new { l.Id, l.StreetNumber, l.StreetAddress })
+            .Select(l => new
+            {
+                l.Id, l.Kind, l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.Address, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
+            })
             .ToListAsync(cancellationToken);
-        return rows.Select(l => (l.Id, string.Join(' ', new[] { l.StreetNumber, l.StreetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()))))
-            .Where(l => l.Item2.Length > 0)
+        return rows.SelectMany(l =>
+            {
+                var street = LocationAddressFormatter.Intersection(
+                    string.Join(' ', new[] { l.StreetNumber, l.StreetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())),
+                    l.CrossStreetName);
+                IEnumerable<string?> lines = l.Kind switch
+                {
+                    LocationKinds.Address => [street],
+                    // Its one-line address, which the server writes, has the street types that the names alone lack.
+                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
+                    LocationKinds.NamedPlace => [street, l.CommonPlaceName, .. l.OtherNames],
+                    LocationKinds.DescribedPlace => [street, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null)],
+                    _ => [l.Coordinates],
+                };
+                return lines.Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => (l.Id, line!.Trim())).Distinct();
+            })
             .ToList();
     }
 }

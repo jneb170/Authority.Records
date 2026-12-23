@@ -198,7 +198,7 @@ internal sealed class PrintPseudonyms
         var victimLocations = victimPeople.Select(p => names.GetValueOrDefault(p)).OfType<ReleaseDecideReads.NameFacts>()
             .SelectMany(n => n.AddressLocationIds).Distinct().ToList();
         var streetOf = (await ReleaseDecideReads.StreetLinesAsync(db, access, victimLocations, cancellationToken))
-            .ToDictionary(x => x.Id, x => x.StreetLine);
+            .ToLookup(x => x.Id, x => x.StreetLine);
 
         // The pseudonym itself is shown only on an output about an incident the caller can see, as the screens show it.
         var visible = (await db.Incidents.AsNoTracking().WhereVisibleTo(access)
@@ -324,7 +324,7 @@ internal sealed class PrintPseudonyms
                     foreach (var location in name.AddressLocationIds)
                     {
                         locations.Add(location);
-                        if (streetOf.TryGetValue(location, out var street))
+                        foreach (var street in streetOf[location])
                             Street(street);
                     }
                 }

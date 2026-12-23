@@ -119,8 +119,18 @@ public static class LocationApiEndpoints
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = location.Id }), location);
     }
 
-    private static Task<IResult> SaveAsync(Guid id, UpdateLocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChangeAsync(request.ToCommand(id), id, sender, users, user, ct);
+    /// <summary>
+    /// A body that says the location's kind saves it whole; one that does not saves what a street address form has always sent
+    /// (roadmap 1.12, D9).
+    /// </summary>
+    private static async Task<IResult> SaveAsync(Guid id, UpdateLocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (request.Kind is not null)
+            return await ChangeAsync(request.ToSaveCommand(id), id, sender, users, user, ct);
+        return request.HasFieldsOfAWholeSave()
+            ? ApiProblems.Invalid(nameof(request.Kind), "Send the location's kind with these fields, or the save would leave them out.")
+            : await ChangeAsync(request.ToCommand(id), id, sender, users, user, ct);
+    }
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreLocationCommand(id), id, sender, users, user, ct);

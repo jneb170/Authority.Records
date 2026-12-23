@@ -127,7 +127,7 @@ internal sealed class ArrestReportBuilder(
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
             && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
-            location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
+            location = LocationAddressFormatter.ShortAddress(loc);
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
         var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);

@@ -557,12 +557,17 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
     /// </summary>
     internal static string FormatLocation(LocationDto location)
     {
+        // A place that is not found by its street (roadmap 1.12) is named or described first, unless its address already says it.
+        var place = Modules.Records.Application.Locations.LocationAddressFormatter.PlaceText(location);
         if (!string.IsNullOrWhiteSpace(location.Address))
-            return TrimCountry(location.Address.Trim());
+        {
+            var address = TrimCountry(location.Address.Trim());
+            return place is null || address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? address : $"{place}, {address}";
+        }
 
         var street = Modules.Records.Application.Locations.LocationAddressFormatter.StreetLine(location); // #135
         if (!string.IsNullOrWhiteSpace(location.AptSuite))
-            street = $"{street} {location.AptSuite.Trim()}".Trim();
+            street = $"{street} {Modules.Records.Application.Locations.LocationAddressFormatter.Unit(location.UnitType, location.AptSuite)}".Trim();
 
         return string.Join(", ", new[] { street, location.City }.Where(p => !string.IsNullOrWhiteSpace(p)));
     }

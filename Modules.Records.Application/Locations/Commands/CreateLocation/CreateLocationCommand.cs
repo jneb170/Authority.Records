@@ -5,6 +5,11 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.CreateLocation;
 
+/// <summary>
+/// Adds a location to the master index. <see cref="Kind"/> and what follows it are roadmap 1.12's: a caller that sends no kind
+/// makes a street address, and is never asked for what the agency requires of a location (<c>LocationRequiredFields</c>), which
+/// its form may not show.
+/// </summary>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change)]
 public sealed record CreateLocationCommand(
@@ -21,4 +26,15 @@ public sealed record CreateLocationCommand(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    [property: AuditRedact(AuditMask.Omit)] string? Address = null) : IRequest<long>, IRateLimitedCommand;
+    [property: AuditRedact(AuditMask.Omit)] string? Address = null,
+    string? Kind = null,
+    Guid? CrossPreDirectionId = null,
+    [property: AuditRedact(AuditMask.Omit)] string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null) : IRequest<long>, IRateLimitedCommand, ILocationContentFields;

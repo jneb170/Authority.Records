@@ -136,7 +136,7 @@ internal sealed class IncidentReportBuilder(
         string? location = null;
         if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
             && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
-            location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
+            location = LocationAddressFormatter.ShortAddress(loc);
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.
         var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)

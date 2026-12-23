@@ -13,6 +13,7 @@ using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Organizations;
@@ -453,6 +454,15 @@ public sealed record FindNameMatchesRequest(
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
 /// <param name="Coordinates">"latitude, longitude".</param>
+/// <param name="Kind">What the location is: Address, Intersection (two streets and a city, no number or unit), NamedPlace (a name, with a
+/// city or coordinates), DescribedPlace (a description, with a city or coordinates) or CoordinatesOnly. Left out, it is an Address.</param>
+/// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
+/// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
+/// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
+/// <param name="PlaceNames">Every name the location is known by, in order, at most ten. The first is the common place name: leave
+/// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
+/// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
+/// <param name="Floors">From 0 to 200.</param>
 public sealed record LocationRequest(
     string? StreetAddress,
     string? City,
@@ -467,21 +477,45 @@ public sealed record LocationRequest(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null)
+    string? Address = null,
+    string? Kind = null,
+    Guid? CrossPreDirectionId = null,
+    string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null)
 {
     public CreateLocationCommand ToCommand() => new(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address,
+        Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
+        UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors);
 }
 
 /// <summary>
 /// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
-/// (a field left out is cleared), and the version the location was read with.
+/// (a field left out is cleared), and the version the location was read with. Which fields that is depends on
+/// <paramref name="Kind"/>.
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+/// <param name="Kind">Sent, the location is saved whole: every field is replaced, the ones below included. Left out, only the fields
+/// above are, the location's others stay as they are, and a location that is not a street address is refused (422
+/// <c>location.kind-not-address</c>); a field below sent without it is a 400 <c>validation</c> naming <c>Kind</c>.</param>
+/// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
+/// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
+/// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
+/// <param name="PlaceNames">Every name the location is known by, in order, at most ten. The first is the common place name: leave
+/// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
+/// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
+/// <param name="Floors">From 0 to 200.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -497,13 +531,42 @@ public sealed record UpdateLocationRequest(
     string? CommonPlaceName = null,
     string? Comments = null,
     string? Address = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    string? Kind = null,
+    Guid? CrossPreDirectionId = null,
+    string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
+
+    /// <summary>The save of the whole location, for a body that says its <see cref="Kind"/>.</summary>
+    public SaveLocationCommand ToSaveCommand(Guid id) => new(
+        id, Kind, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
+        PreDirectionId, StreetTypeId, PostDirectionId,
+        CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
+        UnitType, AptSuite, County, StateId, CountryId, Zip, Coordinates,
+        PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
+        Comments, Address, ExpectedVersion);
+
+    /// <summary>
+    /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
+    /// it had been kept.
+    /// </summary>
+    public bool HasFieldsOfAWholeSave() =>
+        CrossPreDirectionId is not null || CrossStreetName is not null || CrossStreetTypeId is not null || CrossPostDirectionId is not null
+        || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
+        || PremiseTypeCode is not null || Floors is not null;
 }
 
 /// <summary>

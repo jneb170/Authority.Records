@@ -1,0 +1,85 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// Everything a save says about a location (roadmap 1.12): what it leaves out is cleared. What each kind needs is in
+/// <see cref="LocationRules"/>.
+/// </summary>
+public sealed record LocationContent
+{
+    /// <summary>One of <see cref="LocationKinds"/>.</summary>
+    public string Kind { get; init; } = LocationKinds.Address;
+
+    public string? StreetNumber { get; init; }
+    public Guid? PreDirectionId { get; init; }
+
+    /// <summary>The street's name; empty for a kind that has none.</summary>
+    public string StreetAddress { get; init; } = string.Empty;
+
+    public Guid? StreetTypeId { get; init; }
+    public Guid? PostDirectionId { get; init; }
+
+    public Guid? CrossPreDirectionId { get; init; }
+
+    /// <summary>The second street of an intersection.</summary>
+    public string? CrossStreetName { get; init; }
+
+    public Guid? CrossStreetTypeId { get; init; }
+    public Guid? CrossPostDirectionId { get; init; }
+
+    /// <summary>One of <see cref="LocationUnitTypes"/>; the unit's number is <see cref="AptSuite"/>.</summary>
+    public string? UnitType { get; init; }
+
+    public string? AptSuite { get; init; }
+
+    /// <summary>Empty for a place given by its coordinates alone.</summary>
+    public string City { get; init; } = string.Empty;
+
+    public string? County { get; init; }
+    public Guid? StateId { get; init; }
+    public Guid? CountryId { get; init; }
+    public string? Zip { get; init; }
+    public string? Coordinates { get; init; }
+
+    /// <summary>Where it is, in words, for a place with no address.</summary>
+    public string? PlaceDescription { get; init; }
+
+    /// <summary>What it is known as, in order; the first is the location's common place name.</summary>
+    public IReadOnlyList<string> PlaceNames { get; init; } = [];
+
+    /// <summary>A code of <see cref="Common.Nibrs.NibrsCodes.LocationType"/>.</summary>
+    public string? PremiseTypeCode { get; init; }
+
+    public int? Floors { get; init; }
+    public string? Comments { get; init; }
+
+    /// <summary>The one-line address.</summary>
+    public string? Address { get; init; }
+
+    /// <summary>
+    /// The content as it is stored: trimmed, blanks as null (or empty for the street and the city, whose columns are required),
+    /// codes as they are spelled, and each place name once, whatever its case. A code that is not one stays as it was given, for
+    /// <see cref="LocationRules.Check"/> to refuse.
+    /// </summary>
+    public LocationContent Normalized() => this with
+    {
+        Kind = LocationKinds.Find(Kind) ?? Kind,
+        StreetNumber = Text(StreetNumber),
+        StreetAddress = Text(StreetAddress) ?? string.Empty,
+        CrossStreetName = Text(CrossStreetName),
+        UnitType = LocationUnitTypes.Find(UnitType) ?? Text(UnitType),
+        AptSuite = Text(AptSuite),
+        City = Text(City) ?? string.Empty,
+        County = Text(County),
+        Zip = Text(Zip),
+        Coordinates = Text(Coordinates),
+        PlaceDescription = Text(PlaceDescription),
+        PlaceNames = PlaceNames.Select(Text).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        PremiseTypeCode = Text(PremiseTypeCode),
+        Comments = Text(Comments),
+        Address = Text(Address),
+    };
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
