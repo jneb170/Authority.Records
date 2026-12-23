@@ -15804,6 +15804,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrder", b =>
                 {
+                    b.OwnsOne("Modules.Records.Domain.Entities.CourtOrderLift", "Lift", b1 =>
+                        {
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime?>("AskedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("AskedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Authority")
+                                .HasMaxLength(300)
+                                .HasColumnType("character varying(300)");
+
+                            b1.Property<DateTime?>("ConfirmedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("ConfirmedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid?>("JournalEntryId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("OrderId");
+
+                            b1.ToTable("CourtOrderLifts", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderMatter", "Matters", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -16011,6 +16043,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.WithOwner()
                                 .HasForeignKey("OrderId");
                         });
+
+                    b.Navigation("Lift");
 
                     b.Navigation("Matters");
 

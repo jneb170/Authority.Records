@@ -127,6 +127,17 @@ public sealed class SetNarrativeTemplateHiddenCommandValidator : AbstractValidat
 [Audited(AuditKind.Reference)]
 public sealed record GetNarrativeTemplatesQuery : IRequest<IReadOnlyList<NarrativeTemplateDto>>;
 
+/// <summary>A role a template can be for or be hidden from: its key, and what people read for it.</summary>
+public sealed record NarrativeTemplateRoleDto(string Role, string Name);
+
+/// <summary>
+/// The agency's active roles by key and name, for choosing whom a template is for: whoever manages templates need not hold
+/// <c>admin.roles</c>, which reads what each role grants. A retired role is not among them, since nothing is given to one.
+/// </summary>
+[RequiresPermission(Permissions.AdminPicklists)]
+[Audited(AuditKind.Reference)]
+public sealed record GetNarrativeTemplateRolesQuery : IRequest<IReadOnlyList<NarrativeTemplateRoleDto>>;
+
 /// <summary>
 /// The templates a writer is offered for a report whose offense codes are <paramref name="OffenseCodes"/>: of the active ones they
 /// have (their own, their roles', the agency's and the region's, less what is hidden: <see cref="TemplateLayers.ReadMineAsync"/>), those for none in
@@ -307,6 +318,17 @@ public sealed class GetNarrativeTemplatesHandler(IApplicationDbContext db, ITena
         ];
 
         IReadOnlyList<string> RolesHiding(Guid id) => [.. byRole[id].Order(StringComparer.Ordinal)];
+    }
+}
+
+public sealed class GetNarrativeTemplateRolesHandler(ITenantProvider tenant, IAgencyRolePermissions roles)
+    : IRequestHandler<GetNarrativeTemplateRolesQuery, IReadOnlyList<NarrativeTemplateRoleDto>>
+{
+    public Task<IReadOnlyList<NarrativeTemplateRoleDto>> Handle(GetNarrativeTemplateRolesQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = TemplateLayers.AgencyOf(tenant);
+        return Task.FromResult<IReadOnlyList<NarrativeTemplateRoleDto>>(
+            [.. roles.ActiveRoles(agencyId).Select(role => new NarrativeTemplateRoleDto(role, roles.NameOf(agencyId, role)))]);
     }
 }
 

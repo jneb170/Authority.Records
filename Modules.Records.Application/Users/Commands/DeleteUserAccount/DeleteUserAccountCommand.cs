@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles;
 
 namespace Modules.Records.Application.Users.Commands.DeleteUserAccount;
@@ -11,7 +12,8 @@ namespace Modules.Records.Application.Users.Commands.DeleteUserAccount;
 /// delete does, for a user the administrator manages. A demo account is not deleted while the demo runs (the owner's
 /// ruling of 12 December). Refused too (roadmap 1.3 PR 7b, the owner's ruling of 13 December, #702): one's own account (Q6),
 /// a user whose roles grant more than the administrator holds in their agencies (Q2, restricted access aside, D27), and
-/// the last administrator of one of the user's agencies (<see cref="LastAdministratorRule"/>).
+/// the last administrator of one of the user's agencies (<see cref="LastAdministratorRule"/>). The narrative templates the person
+/// kept for themselves go with the account (roadmap 3.11, D32): nobody else can read or delete them.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -27,7 +29,8 @@ public sealed class DeleteUserAccountHandler(
     IUserRoleStore store,
     UserRoleAssignment assignment,
     IAgencyRolePermissions roles,
-    IAgencyDirectory agencies) : IRequestHandler<DeleteUserAccountCommand, Unit>
+    IAgencyDirectory agencies,
+    IPeoplesOwnTemplates templates) : IRequestHandler<DeleteUserAccountCommand, Unit>
 {
     public async Task<Unit> Handle(DeleteUserAccountCommand request, CancellationToken cancellationToken)
     {
@@ -42,6 +45,9 @@ public sealed class DeleteUserAccountHandler(
         await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMore, cancellationToken);
         await LastAdministratorRule.ThrowIfLeftWithoutAsync(store, roles, agencies, account, after: null, cancellationToken);
 
+        // Before the account, which is in another database: were it the other way round, a failure between the two would leave
+        // templates that name nobody, and no one could reach them. This way the administrator deletes the account again.
+        await templates.DeleteAllAsync(request.UserId, cancellationToken);
         UserAccountRefusals.ThrowIfAny(await users.DeleteAsync(request.UserId), UserAccountRefusals.OutsideAgency.IsTheUsers);
         return Unit.Value;
     }
