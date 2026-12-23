@@ -211,6 +211,24 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task What_one_agency_and_its_role_hide_the_same_role_in_another_agency_keeps()
+    {
+        var id = await RegionsAsync("Region");
+        ActAs(UserB, AgencyB);
+        await AdminAsync(new SetNarrativeTemplateHiddenCommand(id, Hidden: true, Role: Officer));
+        Assert.Empty(await OfferedAsync(Officer));
+
+        ActAs(UserA, AgencyA);
+        Assert.Equal([("Region", From.Region)], await OfferedAsync(Officer));
+        Assert.Empty((await AdminListAsync()).Single().HiddenForRoles);
+
+        ActAs(UserB, AgencyB);
+        await AdminAsync(new SetNarrativeTemplateHiddenCommand(id, Hidden: true));
+        ActAs(UserA, AgencyA);
+        Assert.False((await AdminListAsync()).Single().Hidden);
+    }
+
+    [Fact]
     public async Task What_cannot_be_hidden_is_refused()
     {
         var agencys = await AgencysAsync("Agency");
@@ -265,8 +283,12 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SetNarrativeTemplateActiveCommand(id, false)));
         await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SaveNarrativeTemplateCommand(null, "X", [], Prompt, Reserve)));
 
+        // Nor does it start hiding what the agency gives everybody.
+        var agencys = await AgencysAsync("Agency");
+        await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SetNarrativeTemplateHiddenCommand(agencys, true, Reserve)));
+
         await RetireAsync(Reserve, retired: false);
-        Assert.Equal([("Reserve report", From.Role)], await OfferedAsync(Reserve));
+        Assert.Equal([("Reserve report", From.Role), ("Agency", From.Agency)], await OfferedAsync(Reserve));
     }
 
     // ---- A person's own ----
