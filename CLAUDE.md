@@ -49,7 +49,7 @@ Make slow commands finish sooner. Still run every test and check you normally wo
 In this repository:
 
 - **Can run together:** a .NET test run, the front end's checks as one chain (`npm run lint && npm run typecheck && npm test` in `web/`), `scripts/check-area-maps.py` and `scripts/check-cjis-evidence.py`.
-- **Keep one at a time:** two .NET builds in the same working tree (they write the same output folders), `npm run typecheck` and `npm test` (both write the generated API types), a build and a `--no-build` test run that reads its output, and several whole .NET test projects at once (a loaded machine makes timing-sensitive tests fail).
+- **Keep one at a time:** two .NET builds in the same working tree (they write the same output folders), `npm run typecheck`, `npm test` and `npm run build` (each writes the generated API types), a build and a `--no-build` test run that reads its output, and several whole .NET test projects at once (a loaded machine makes timing-sensitive tests fail).
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 
