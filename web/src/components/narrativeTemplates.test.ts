@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertTemplate } from './narrativeTemplates';
+import { insertTemplate, templateLabel } from './narrativeTemplates';
 
 describe('insertTemplate', () => {
   it('becomes the text of an empty narrative', () => {
@@ -26,5 +26,17 @@ describe('insertTemplate', () => {
 
   it('puts the template at the end when the cursor is outside the text', () => {
     expect(insertTemplate('abc', 'T', 99, 99).content).toBe('abc\n\nT');
+  });
+});
+
+describe('templateLabel', () => {
+  it('says whose a template is, unless it is the agency’s', () => {
+    const label = (from: 'Agency' | 'Role' | 'Region' | 'User', roleName: string | null = null) =>
+      templateLabel({ name: 'Burglary', from, roleName });
+    expect(label('Agency')).toBe('Burglary');
+    expect(label('User')).toBe('Burglary (my own)');
+    expect(label('Role', 'Patrol officer')).toBe('Burglary (Patrol officer)');
+    expect(label('Role')).toBe('Burglary (my role)');
+    expect(label('Region')).toBe('Burglary (from the region)');
   });
 });

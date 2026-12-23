@@ -23,7 +23,8 @@ vi.mock('../../auth/session', async (original) => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  narrativeTemplatesQuery: { queryKey: ['narrative-templates', 'admin'], queryFn: () => mock.list() },
+  // The real one but for its read, so what it leaves out is what the screen leaves out.
+  narrativeTemplatesQuery: { ...(await original<typeof import('./api')>()).narrativeTemplatesQuery, queryFn: () => mock.list() },
   createNarrativeTemplate: (...args: unknown[]) => mock.create(...args) as unknown,
   updateNarrativeTemplate: (...args: unknown[]) => mock.update(...args) as unknown,
   setNarrativeTemplateActive: (...args: unknown[]) => mock.active(...args) as unknown,
@@ -38,6 +39,11 @@ const template = (over: Partial<NarrativeTemplate> = {}): NarrativeTemplate => (
   text: 'Entry:\n[how]',
   isActive: true,
   lastChangedUtc: '2026-12-01T10:00:00',
+  from: 'Agency',
+  role: null,
+  roleName: null,
+  hidden: false,
+  hiddenForRoles: [],
   ...over,
 });
 
@@ -69,6 +75,17 @@ describe('the narrative templates screen', () => {
     expect(burglary).toHaveTextContent('On · Offense codes: 220');
     expect(general).toHaveTextContent('Off · Offered for every report');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('lists the agency’s own and leaves out its roles’ and the region’s, which it cannot tell apart yet', async () => {
+    mock.list.mockResolvedValue([
+      template(),
+      template({ id: 'r', name: 'Follow-up', from: 'Role', role: 'Investigator', roleName: 'Investigator' }),
+      template({ id: 'j', name: 'Region’s', from: 'Region' }),
+    ]);
+    show();
+    const list = await screen.findByRole('list', { name: 'Narrative templates' });
+    expect(within(list).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Burglary']);
   });
 
   it('shows a template written with markup as text, never as markup', async () => {
