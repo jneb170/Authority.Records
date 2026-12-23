@@ -64,7 +64,7 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
 
     protected override void ConfigureServices(IServiceCollection services)
     {
-        services.AddSingleton(_keys.Ring);
+        _keys.AddTo(services);
         services.AddSingleton<IAuditWriter>(_audit);
         services.AddSingleton<IUserDirectory>(new Directory(_directory, _roles)); // an act can name another person
         services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead, _atSave));

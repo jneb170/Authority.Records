@@ -419,6 +419,19 @@ public static class EvidenceApiEndpoints
                 + "The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by "
                 + "the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before "
                 + "(422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.");
+        items.MapPost("/{id:guid}/print", async (Guid id, PrintEvidenceChainRequest? body, ISender sender, CancellationToken ct) =>
+            {
+                var chain = await sender.Send(new PrintEvidenceChainCommand(id, body?.Recipient), ct);
+                return TypedResults.File(new RecordReportPdfDocument(chain).GeneratePdf(), Pdf, chain.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print an evidence item's chain of custody for court (records.print and evidence.read)")
+            .WithDescription("Its intake description, the values fixed at acceptance and what changed them, every entry of the chain with corrections and "
+                + "late entries marked, its holds, disposition requests with their sign-offs and decisions, and the completed audits and inventories that "
+                + "covered it. It first says whether the chain agrees with the tamper-evident audit trail, checked as it is printed: verified, not "
+                + "verified with each entry that failed, or could not be checked. It is printed whatever the answer. Everything is as its own page "
+                + "shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. The optional recipient, who "
+                + $"the copy is for, is at most {RecordOutputs.RecipientMaxLength} characters. Answers the PDF, logged under the output number it carries.");
     }
 
     private static void MapItems(RouteGroupBuilder items)

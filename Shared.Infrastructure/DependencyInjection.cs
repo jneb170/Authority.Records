@@ -71,6 +71,8 @@ public static class DependencyInjection
         services.AddHostedService<Audit.Integrity.AuditRetentionService>();
         // Roadmap 1.20 PR 9: the content of entries about a record that is gone, replaced by a backed tombstone.
         services.AddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditTombstones, Audit.Integrity.AuditTombstoner>();
+        // Roadmap 1.11, D21: the chain-of-custody print is checked against the audit trail with 1.4's keys and the custody key.
+        services.Replace(ServiceDescriptor.Singleton<Modules.Records.Application.Abstractions.Audit.IEvidenceChainVerification, Audit.Integrity.EvidenceChainVerifier>());
         // Roadmap 1.4 PR 5e: alerts (a failed write, the sealer behind, a break, a key that cannot be read, the verifier
         // overdue) in the accounts database, posted to Audit:AlertWebhookUrl when the host sets one; the status, on-demand
         // verification and acknowledgement the audit requests use.

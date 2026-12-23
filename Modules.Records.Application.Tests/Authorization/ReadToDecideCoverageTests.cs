@@ -209,6 +209,9 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Prints/EvidencePrintRequests.cs"] = (1,
                 "The date of birth of whom an item went back to (roadmap 1.11, D17): whether they are a victim with a pseudonym on the item's "
                 + "report, so that the receipt prints the pseudonym. The receipt prints no date of birth."),
+            ["Evidence/Prints/PrintEvidenceChain.cs"] = (1,
+                "The date of birth of whom the chain says an item went back to (roadmap 1.11, D21): the pseudonym, as on the receipt, and whether the "
+                + "print is marked as naming a juvenile. The chain prints no date of birth."),
             ["Evidence/Items/EvidenceReportGuard.cs"] = (3,
                 "Whether the report an item written off was taken in from is still there: the item is refused as found, in words that name no report "
                 + "(roadmap 1.11, D16)."),

@@ -7,7 +7,7 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
 
-// Labels and receipts over HTTP (roadmap 1.11 PR 7a, D20 and D7): each a logged PDF attachment, refused with nothing logged. The
+// Labels, receipts and the chain of custody over HTTP (roadmap 1.11 PRs 7a and 7b-1, D7, D20 and D21): each a logged PDF attachment, refused with nothing logged. The
 // 401s, the antiforgery token and the module's switch are with every other item route's.
 public sealed partial class EvidenceItemApiTests
 {
@@ -67,6 +67,24 @@ public sealed partial class EvidenceItemApiTests
     }
 
     [Fact]
+    public async Task A_chain_of_custody_is_a_logged_pdf_checked_against_the_audit_trail_the_host_keeps()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AcceptedAsync(agency);
+        var item = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{id}"));
+        var (tag, report) = (item.GetProperty("tagNumber").GetString()!, item.GetProperty("ownerId").GetGuid());
+
+        // For the prosecutor, and with no body at all.
+        var chain = await PdfAsync(await agency.Tech.PostAsync($"/api/v1/evidence/{id}/print", new { recipient = "Example County District Attorney" }));
+        foreach (var words in (string[])["Chain of custody", tag, "Verified against the audit trail", "each of the 2 entries below agreed", "Accepted into storage",
+                     "Fixed at acceptance", "MAIN-GEN", "Example County District Attorney", "(UTC-0", "Page 1 of"])
+            Assert.Contains(words, chain);
+        Assert.Equal(new HashSet<Guid?> { id, report }, await NamedAsync(agency.TechAccount, "PrintEvidenceChainCommand"));
+        Assert.Contains(tag, await PdfAsync(await agency.Tech.PostAsync($"/api/v1/evidence/{id}/print")));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceChain));
+    }
+
+    [Fact]
     public async Task A_print_without_its_permissions_is_403_and_of_what_the_caller_cannot_see_404_with_nothing_logged()
     {
         using var agency = await NewAgencyAsync();
@@ -85,6 +103,10 @@ public sealed partial class EvidenceItemApiTests
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/evidence-locations/labels", new { locationIds = new[] { agency.Shelving } })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } })).StatusCode);
         }
+        // The chain is for whoever prints and reads evidence: the commander, and not a dispatcher, who prints records.
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id));
+        foreach (var client in new[] { noPrint, dispatcher })
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/v1/evidence/{id}/print")).StatusCode);
 
         foreach (var response in new[]
                  {
@@ -92,6 +114,8 @@ public sealed partial class EvidenceItemApiTests
                      await agency.Tech.PostAsync("/api/v1/evidence/labels", new { tags = new[] { "EV-1999-999999" } }),
                      await agency.Tech.PostAsync("/api/v1/evidence-locations/labels", new { locationIds = new[] { agency.Shelving, theirs.Shelving } }),
                      await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = theirId, eventId = theirEvent } } }),
+                     await agency.Tech.PostAsync($"/api/v1/evidence/{theirId}/print"),
+                     await agency.Tech.PostAsync($"/api/v1/evidence/{Guid.NewGuid()}/print"),
                  })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
 
@@ -105,12 +129,13 @@ public sealed partial class EvidenceItemApiTests
                      ("/api/v1/evidence/receipts", new { }),
                      ("/api/v1/evidence/receipts", new { handOffs = new object?[] { null } }),
                      ("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId }, new { itemId = id, eventId = Guid.NewGuid() } } }),
+                     ($"/api/v1/evidence/{id}/print", new { recipient = new string('x', RecordOutputs.RecipientMaxLength + 1) }),
                  })
             Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await agency.Tech.PostAsync(path, body), HttpStatusCode.BadRequest)));
         Assert.Equal("evidence.receipt.not-a-hand-off", Problem.Code(await Problem.ReadAsync(
             await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = id, eventId } } }), (HttpStatusCode)422)));
 
-        foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt])
+        foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt, RecordOutputs.EvidenceChain])
             Assert.Equal(0, await host.RecordOutputCountAsync(agency.Id, type));
     }
 }

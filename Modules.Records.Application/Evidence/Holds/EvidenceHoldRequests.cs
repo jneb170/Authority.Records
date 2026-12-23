@@ -297,11 +297,14 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
     /// hold only with its lift: without it, it would read as one in force.
     /// </summary>
     public IReadOnlyList<EvidenceHoldDto> Show(IEnumerable<EvidenceHoldFact> facts, IReadOnlyDictionary<Guid, EvidenceHoldRelease>? lifts = null) =>
-        facts.Select(f => (Lift: lifts is not null && f.Placed is { } placed ? lifts.GetValueOrDefault(placed.Id) : null, Fact: f))
+        InOrder(facts.Select(f => (Lift: lifts is not null && f.Placed is { } placed ? lifts.GetValueOrDefault(placed.Id) : null, Fact: f))
             .Select(f => (f.Lift, Shown: Show(f.Fact, f.Lift)))
             .Where(f => f.Lift is null || f.Shown.Lift is not null)
-            .Select(f => f.Shown)
-            .Distinct()
+            .Select(f => f.Shown));
+
+    /// <summary>Holds as a reader is told them, those that read alike once, in the order of what they are told.</summary>
+    public static IReadOnlyList<EvidenceHoldDto> InOrder(IEnumerable<EvidenceHoldDto> shown) =>
+        shown.Distinct()
             .OrderBy(h => h.Lift is not null)
             .ThenBy(h => h.Reason)
             .ThenBy(h => h.OnUnseenReport)
@@ -343,7 +346,8 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
             : dto;
     }
 
-    private static EvidenceHoldDto Bare(EvidenceHoldReason reason) =>
+    /// <summary>That there is such a hold, and nothing else of it.</summary>
+    public static EvidenceHoldDto Bare(EvidenceHoldReason reason) =>
         new(reason, null, null, null, false, null, null, null, null, null, null, null, null);
 }
 

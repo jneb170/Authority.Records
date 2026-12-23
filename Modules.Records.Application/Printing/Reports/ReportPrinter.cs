@@ -99,6 +99,13 @@ internal sealed class ReportPrinter(
         return $"{TimeZoneInfo.ConvertTimeFromUtc(instant, Zone).ToString(_dateTimePattern, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(Zone, instant)}";
     }
 
+    /// <summary>As <see cref="Time"/>, with the zone's offset from UTC then as well, for a paper that has to stand by itself: "11/26/2026 10:15 CST (UTC-06:00)".</summary>
+    public string TimeWithOffset(DateTime utc)
+    {
+        var offset = Zone.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+        return $"{Time(utc)} (UTC{(offset < TimeSpan.Zero ? '-' : '+')}{offset.ToString("hh\\:mm", CultureInfo.InvariantCulture)})";
+    }
+
     /// <summary>A record's own local time (stored with its zone, #134), e.g. an incident's occurred time.</summary>
     public string RecordTime(DateTime utc, short? offsetMinutes, string? timeZoneId)
     {
