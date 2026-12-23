@@ -90,7 +90,7 @@ def validate_classes(classes: list[str]) -> None:
 # PostgreSQL databases or builds a volume fixture, so those have rows. A multiplier is roughly the class's
 # seconds a test over an ordinary test's (about 0.8 s on 4 cores). Measured 22 Dec 2026 with a trx logger,
 # AUTHORITY_TEST_POSTGRES set; time the classes again if a shard climbs towards the job's timeout-minutes.
-# A class of 30 s or more at twice the ordinary rate, or much over 100 s in all, is worth a row.
+# Rows are for the classes that move the balance: the slow-to-start and the long-running ones.
 # NIBRS submission on PostgreSQL turns parallel running off, so its minutes add to a shard's wall time on
 # top of everything else there: its weight is four times its own time (one per thread it holds idle).
 # The first matching prefix wins, so a class's own row stays above its namespace's.
