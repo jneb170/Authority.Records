@@ -49,7 +49,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.EyeColor => "Master Name Index descriptors for physical description entry.",
         PicklistTypes.Direction => "Pre- and post-direction values for address formatting.",
         PicklistTypes.StreetType => "Street suffix values such as St, Ave, Blvd, and Rd.",
-        PicklistTypes.Country => "Country values used on address records and location entry.",
+        PicklistTypes.Country => "Countries, used on addresses and for an arrested person who is a foreign national.",
         PicklistTypes.ViolationSourceType => "Citation violation sources such as state statute and local ordinance.",
         PicklistTypes.ViolationGroup => "Primary citation offense groupings used to print the citation form.",
         PicklistTypes.SpeedBand => "Citation speeding ranges used when a speed violation is recorded.",
