@@ -12,6 +12,7 @@ export type NameSnapshot = components['schemas']['NameSnapshotDto'];
 export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
+export type ArrestTrackingNumbers = components['schemas']['ArrestTrackingDto'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
 export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
@@ -23,6 +24,8 @@ export interface ArrestListParams {
   status?: string | undefined;
   /** From a motor vehicle stop whose stop data is missing (1.17, A5). */
   stopDataMissing?: boolean | undefined;
+  /** The state's tracking number is missing (post-MVP item 5). */
+  trackingMissing?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -57,6 +60,8 @@ export const arrestKeys = {
   byNumber: (n: number) => ['arrests', 'by-number', n] as const,
   charges: (id: string) => ['arrests', 'detail', id, 'charges'] as const,
   incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
+  /** The booking and tracking numbers: under the detail key, so a change of the charges reads them again. */
+  tracking: (id: string) => ['arrests', 'detail', id, 'tracking'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
   /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
@@ -98,6 +103,7 @@ export const arrestListQuery = (params: ArrestListParams) =>
             arrestedTo: params.to || undefined,
             status: params.status || undefined,
             stopDataMissing: params.stopDataMissing || undefined,
+            trackingMissing: params.trackingMissing || undefined,
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -127,6 +133,17 @@ export const arrestChargesQuery = (id: string) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/charges', { signal, params: { path: { id } } })),
   });
+
+export const arrestTrackingQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.tracking(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/tracking', { signal, params: { path: { id } } })),
+  });
+
+/** Saves the numbers by themselves, over the version they were read with; no lock is taken (D4). */
+export const saveArrestTracking = (id: string, body: components['schemas']['ArrestTrackingRequest']) =>
+  unwrap(() => api.PUT('/api/v1/arrests/{id}/tracking', { params: { path: { id } }, body }));
 
 export const arrestIncidentsQuery = (id: string) =>
   queryOptions({
@@ -278,6 +295,7 @@ export const exportArrestList = (params: ArrestListParams) => () =>
       arrestedTo: params.to || undefined,
       status: params.status || undefined,
       stopDataMissing: params.stopDataMissing || undefined,
+      trackingMissing: params.trackingMissing || undefined,
       sort: params.sort,
       descending: params.desc,
     },

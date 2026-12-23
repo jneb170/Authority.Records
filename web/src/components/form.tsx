@@ -70,8 +70,14 @@ export function ErrorSummary<T extends FieldValues>({
   ) as [string, { message: string }][];
   const count = entries.length + other.length;
 
+  // Once for each failed submit (its errors may come after it, from the server): never as errors come and go while a field
+  // is being corrected, which would take the focus out of it mid-word.
+  const focusedFor = useRef(0);
   useEffect(() => {
-    if (submitCount > 0 && count > 0) ref.current?.focus();
+    if (submitCount === 0) focusedFor.current = 0;
+    if (submitCount === focusedFor.current || count === 0) return;
+    focusedFor.current = submitCount;
+    ref.current?.focus();
   }, [submitCount, count]);
 
   if (count === 0) return null;

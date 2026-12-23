@@ -2,7 +2,7 @@
 // the facts, and one press that creates the arrest and saves what the create cannot take (createArrest.ts). From an
 // incident (?incident=), that incident is the primary, and Cancel and the save go back to it.
 import { useEffect, useRef, useState } from 'react';
-import { useController, useForm, useWatch } from 'react-hook-form';
+import { useController, useForm, useWatch, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -13,7 +13,6 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
   ErrorSummary,
@@ -32,7 +31,6 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { resolveLocal } from '../../time/zonedTime';
-import { useChargesInEffect } from '../../api/useChargesInEffect';
 import { typedSearchState } from '../../components/typedSearch';
 import { typedArrestList } from './listSearch';
 import {
@@ -61,10 +59,12 @@ import {
 } from './createArrest';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
-import { type IncidentRef, type StagedCharge } from './links';
+import { ArrestChargeLines } from './ArrestChargeLines';
+import type { ChargeLine } from './chargeLines';
+import { type IncidentRef } from './links';
+import { useChargeLineErrors } from './useChargeLineErrors';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
-import { formatWallDate } from './wallClock';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
@@ -144,7 +144,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const [creatingName, setCreatingName] = useState(false);
   const [primary, setPrimary] = useState<IncidentRef>();
   const [others, setOthers] = useState<IncidentRef[]>([]);
-  const [charges, setCharges] = useState<StagedCharge[]>([]);
+  const [charges, setCharges] = useState<ChargeLine[]>([]);
+  // Another number for each arrest entered here, so the next one's charges start with an empty form.
+  const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
   const chooseArrestee = (n: { id: string; label: string }) => {
     setArrestee(n);
@@ -180,6 +182,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     Boolean(primary && primary.id !== incidentId) ||
     others.length > 0 ||
     charges.length > 0;
+
+  const typed = useWatch({ control, name: 'arrestedAt' });
+  const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
+  const lineCheck = useChargeLineErrors(picks.charges, arrestedOn);
 
   // Where Cancel and the save lead: back to the incident, or to the list.
   const back = () =>
@@ -257,6 +263,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setArrestee(undefined);
       setOthers([]);
       setCharges([]);
+      setChargesFor((n) => n + 1);
+      lineCheck.clear();
       setLeaving(false);
       inFlight.current = false;
       const kept = 'The time, place and arrest type are kept from it: check them for this arrest.';
@@ -305,7 +313,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Which press this is is set on every press, so a failed "Create and start another" does not carry over.
   const submit = (e?: React.BaseSyntheticEvent, andNew = false) => {
     if (!inFlight.current) saveAndNew.current = andNew;
-    return handleSubmit(onValid, () => setFailedSubmits((n) => n + 1))(e);
+    // The charges are held beside the form, so they are checked with it: every field that needs attention is said at once.
+    const linesOk = lineCheck.check();
+    const failed = () => setFailedSubmits((n) => n + 1);
+    return handleSubmit(async (values) => (linesOk ? onValid(values) : failed()), failed)(e);
   };
 
   // Escape with data entered asks first; Escape a picker or a dialog handles is left to it (layout/shortcuts.ts).
@@ -327,7 +338,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     beforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
   });
 
-  const typed = useWatch({ control, name: 'arrestedAt' });
   // A retyped time drops the answer given for the time before it, as on the record (an old answer never applies to
   // another time).
   const answeredFor = useRef(typed);
@@ -338,12 +348,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   }, [typed, setValue]);
   const repeated = !timeUnknown.value && typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   const askChoice = repeated && (settings.ambiguousLocalTime ?? 'Ask') === 'Ask';
-  const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
-  // The server says whether each charge was in effect on the arrest date; asked only where the charges are shown.
-  const chargeEffect = useChargesInEffect(
-    can.charges && can.followUp ? arrestedOn : undefined,
-    charges.map((c) => c.id),
-  );
   const onArrest = (id: string) => primary?.id === id || others.some((o) => o.id === id);
 
   const chooseIncident = (i: IncidentRef) => {
@@ -406,8 +410,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       )}
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={newArrestLabels}
+        errors={{ ...formState.errors, ...lineCheck.summary.errors } as FieldErrors<NewArrestValues>}
+        labels={{ ...newArrestLabels, ...lineCheck.summary.labels }}
         other={unplaced}
         submitCount={failedSubmits}
       />
@@ -621,57 +625,15 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         )}
 
         {can.charges && can.followUp && (
-          <section className={styles.card} aria-labelledby={`${formId}-sec-charges`}>
-            <h2 id={`${formId}-sec-charges`} className={styles.cardTitle}>
-              Charges
-            </h2>
-            {chargeEffect.checkFailed && charges.length > 0 && (
-              <p className={styles.muted}>Could not check the charges against the arrest date.</p>
-            )}
-            {charges.length === 0 ? (
-              <p className={styles.muted}>No charges yet.</p>
-            ) : (
-              <ul className={styles.rows} aria-label="Charges the arrest will have">
-                {charges.map((c) => (
-                  <li key={c.id}>
-                    <span className={styles.rowTitle}>{c.offenseName}</span>
-                    <span className={styles.rowMeta}>
-                      {chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }) || '—'}
-                    </span>
-                    {chargeEffect.inEffect(c.id) === false && arrestedOn && (
-                      <span className={styles.rowMeta}>
-                        Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
-                      </span>
-                    )}
-                    <span className={styles.linkRow}>
-                      <Button
-                        variant="quiet"
-                        onPress={() => {
-                          setCharges((cs) => cs.filter((x) => x.id !== c.id));
-                          say(`${c.offenseName} will not be added.`);
-                          focusWhenPresent(() => document.getElementById(`${formId}-charge-search`));
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        Remove {c.offenseName}
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <ChargePicker
-              id={`${formId}-charge-search`}
-              label="Add a charge"
-              effectiveOn={arrestedOn}
-              isChosen={(id) => charges.some((c) => c.id === id)}
-              onChoose={(charge) => {
-                if (charges.some((c) => c.id === charge.id)) return say(`${charge.offenseName} is already added.`);
-                setCharges((cs) => [...cs, charge]);
-                say(`${charge.offenseName} will be added.`);
-              }}
-            />
-          </section>
+          <ArrestChargeLines
+            key={chargesFor}
+            formId={formId}
+            lines={charges}
+            editing
+            onChange={setCharges}
+            arrestedOn={arrestedOn}
+            errors={lineCheck.errors}
+          />
         )}
 
         <div className={styles.linkRow}>
