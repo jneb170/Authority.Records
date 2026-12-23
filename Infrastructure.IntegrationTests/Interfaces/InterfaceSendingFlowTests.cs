@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -325,19 +326,85 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Time.Advance(TimeSpan.FromHours(5));
 
         Host.Approve(connection.Id);
+        await StartAndStopAsync();
+
+        Time.Advance(TimeSpan.FromMinutes(14));
+        Assert.Equal((0, 0), await LateAsync(connection));
+        // One that still nobody looks at by then is a worker that does not work: that is told.
+        Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((2, 2), await LateAsync(connection));
+    }
+
+    /// <summary>What the module being off, or the agency inactive, held up goes in the first moments after: told as late before that, the count would tell of the one that is held back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_module_or_an_inactive_agency_held_up_is_not_told_as_late_before_the_worker_has_had_its_time(bool module)
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15"));
+        var connection = await CountyAsync();
+        Allow(false);
+        await ArrestAsync("AR-26-0712");
+        await MarkAsync(await ArrestAsync("AR-26-0713", last: "Held"), RecordRestrictions.HeldForCourtOrder);
+        Assert.Equal(0, await DeliverAsync(TimeSpan.FromHours(5))); // the worker comes by and passes it over
+
+        Allow(true);
+        Time.Advance(TimeSpan.FromMinutes(14));
+        Assert.Equal((0, 0), await LateAsync(connection));
+        Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((2, 2), await LateAsync(connection)); // nobody came since
+
+        await DeliverAsync();
+        Assert.Equal((0, 0), await LateAsync(connection));
+        Assert.Single(Jail.Arrests(connection.Id));
+
+        void Allow(bool on)
+        {
+            if (module)
+                SwitchInterfaces(on);
+            else
+                SetAgencyActive(on);
+        }
+    }
+
+    /// <summary>What the server lacks came with its start, so an alert dismissed before that is news again.</summary>
+    [Fact]
+    public async Task What_the_server_lacks_is_told_since_it_started_or_the_connection_last_changed()
+    {
+        Host.LiveTraffic = true;
+        var connection = await SendingAsync(RealJail);
+        var changed = Now;
+        Host.ApprovedAddresses.Clear();
+        Assert.Equal((changed, changed), await SinceAsync());
+
+        Time.Advance(TimeSpan.FromDays(2));
+        var started = Now;
+        await StartAndStopAsync();
+        Assert.Equal((started, started), await SinceAsync());
+
+        Time.Advance(TimeSpan.FromDays(1));
+        await ElsewhereAsync(() => ChangeAsync(connection, c => c.Rename("Another name", UserA, Now)));
+        Assert.Equal((Now, Now), await SinceAsync());
+
+        async Task<(DateTime, DateTime)> SinceAsync()
+        {
+            var problem = Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems);
+            Assert.NotEmpty(problem.SendNeeds);
+            return (problem.SinceUtc, problem.LatestUtc);
+        }
+    }
+
+    /// <summary>A worker that starts as with its server and sends nothing.</summary>
+    private async Task StartAndStopAsync()
+    {
         using var worker = Deliverer(new OutboundDeliveryWorkerOptions { PollInterval = TimeSpan.FromDays(1), Quiet = TimeSpan.FromDays(1), LongestQuietWait = TimeSpan.FromDays(1) });
         await worker.StartAsync(CancellationToken.None);
         await worker.StopAsync(CancellationToken.None);
-
-        Time.Advance(TimeSpan.FromMinutes(14));
-        Assert.Equal((0, 0), await LateAsync());
-        // One that still nobody looks at by then is a worker that does not work: that is told.
-        Time.Advance(TimeSpan.FromMinutes(1));
-        Assert.Equal((2, 2), await LateAsync());
-
-        async Task<(int, int)> LateAsync() =>
-            ((await DeliveriesAsync(connection)).Late, (await Send(new GetInterfaceAlertQuery())).Problems.SingleOrDefault(p => p.ConnectionId == connection.Id)?.SendLate ?? 0);
     }
+
+    /// <summary>How many are late by the Messages page, and by the alert.</summary>
+    private async Task<(int, int)> LateAsync(InterfaceConnection connection) =>
+        ((await DeliveriesAsync(connection)).Late, (await Send(new GetInterfaceAlertQuery())).Problems.SingleOrDefault(p => p.ConnectionId == connection.Id)?.SendLate ?? 0);
 
     private async Task<InterfaceDeliveryDto> DeliveriesAsync(InterfaceConnection connection) =>
         Assert.Single((await Send(new GetInterfaceDeliveriesQuery())).Connections, c => c.ConnectionId == connection.Id);
@@ -431,6 +498,27 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
 
         Assert.Equal([$"Interface connection \"{connection.Name}\" checked: the other system refused our credential.",
                 $"Interface connection \"{connection.Name}\" checked: the other system answered and took our signature."],
+            (await AuditedAsync(connection)).Where(m => m.Contains(" checked: ", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The call was made, so the audit log tells of it whatever became of the person who asked or of the call.</summary>
+    [Fact]
+    public async Task A_check_that_ends_before_an_answer_is_in_the_audit_log_too()
+    {
+        var connection = await CountyAsync();
+        using var left = new CancellationTokenSource();
+        Jail.AnswerNext(connection.Id, () =>
+        {
+            left.Cancel();
+            throw new TaskCanceledException();
+        });
+        using (var scope = Provider.CreateScope())
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                scope.ServiceProvider.GetRequiredService<ISender>().Send(new CheckInterfaceConnectionCommand(connection.Id), left.Token));
+        Jail.AnswerNext(connection.Id, () => throw new InvalidOperationException("An error on our side."));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CheckAsync(connection));
+
+        Assert.Equal(Enumerable.Repeat($"Interface connection \"{connection.Name}\" checked: the check ended before an answer was known.", 2),
             (await AuditedAsync(connection)).Where(m => m.Contains(" checked: ", StringComparison.Ordinal)));
     }
 

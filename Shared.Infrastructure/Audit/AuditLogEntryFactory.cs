@@ -638,7 +638,7 @@ internal static partial class AuditLogEntryFactory
             case InterfaceConnectionCheckedDomainEvent asked:
                 var came = asked.Cause switch
                 {
-                    InterfaceFailureCause.None => "the other system answered and took our signature",
+                    InterfaceFailureCause.None => asked.Answered ? "the other system answered and took our signature" : "the check ended before an answer was known",
                     InterfaceFailureCause.RecordRefused => "the other system refused the message", // a check tells of no record
                     _ => LowerFirst(InterfaceKindLabels.Of(asked.Cause)),
                 };

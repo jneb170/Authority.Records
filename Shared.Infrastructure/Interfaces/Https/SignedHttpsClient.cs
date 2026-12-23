@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -31,6 +32,9 @@ public static class SignedHttpsClient
 
     /// <summary>How long an answer's content may take once its status has come: the status is what counts.</summary>
     private static readonly TimeSpan ReadTime = TimeSpan.FromSeconds(5);
+
+    /// <summary>What reading leaves of the whole call's time, for the caller to be told the status before it gives up on the call.</summary>
+    private static readonly TimeSpan Spare = TimeSpan.FromSeconds(1);
 
     private const int MaxReference = 64;
 
@@ -74,10 +78,12 @@ public static class SignedHttpsClient
             request.Headers.Add(name, value);
 
         using var invoker = new HttpMessageInvoker(line, disposeHandler: false);
+        var started = Stopwatch.GetTimestamp();
         try
         {
             using var response = await invoker.SendAsync(request, cancellationToken);
-            return await OutcomeAsync(response, head, cancellationToken);
+            var left = context.Timeout - Stopwatch.GetElapsedTime(started) - Spare;
+            return await OutcomeAsync(response, head, left < ReadTime ? left : ReadTime, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -113,13 +119,13 @@ public static class SignedHttpsClient
         };
     }
 
-    private static async Task<InterfaceDeliveryOutcome> OutcomeAsync(HttpResponseMessage response, InterfaceRequestHead head, CancellationToken cancellationToken)
+    private static async Task<InterfaceDeliveryOutcome> OutcomeAsync(HttpResponseMessage response, InterfaceRequestHead head, TimeSpan readFor, CancellationToken cancellationToken)
     {
         var status = (int)response.StatusCode;
         switch (status)
         {
             case >= 200 and < 300:
-                return InterfaceDeliveryOutcome.Delivered(Reference(await TextOfAsync(response, "reference", cancellationToken)), alreadyHad: status == 208);
+                return InterfaceDeliveryOutcome.Delivered(Reference(await TextOfAsync(response, "reference", readFor, cancellationToken)), alreadyHad: status == 208);
             case 401 or 403:
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.CredentialRefused, $"The other system refused our signature (it answered {status}).");
             case 429:
@@ -130,7 +136,7 @@ public static class SignedHttpsClient
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.ServerError, $"The other system takes no messages at the approved address (it answered {status}).");
             case >= 400 and < 500:
                 return InterfaceDeliveryOutcome.Person(
-                    await TextOfAsync(response, "code", cancellationToken) is { } code && Refusals.TryGetValue(code, out var known)
+                    await TextOfAsync(response, "code", readFor, cancellationToken) is { } code && Refusals.TryGetValue(code, out var known)
                         ? known
                         : $"The other system refused the {(head.Record.Length > 0 ? "record" : "message")} (it answered {status}).");
             case >= 300 and < 400:
@@ -157,12 +163,12 @@ public static class SignedHttpsClient
         text is { Length: > 0 and <= MaxReference } && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '/' or ':' or '#') && text.Any(char.IsAsciiDigit) ? text : null;
 
     /// <summary>One text value of the answer's JSON object; null where there is none, or the answer is anything else. An answer that cannot be read changes nothing of what its status says.</summary>
-    private static async Task<string?> TextOfAsync(HttpResponseMessage response, string name, CancellationToken cancellationToken)
+    private static async Task<string?> TextOfAsync(HttpResponseMessage response, string name, TimeSpan readFor, CancellationToken cancellationToken)
     {
-        if (response.Content.Headers.ContentLength is > MaxAnswerBytes)
+        if (response.Content.Headers.ContentLength is > MaxAnswerBytes || readFor <= TimeSpan.Zero)
             return null;
         using var enough = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        enough.CancelAfter(ReadTime);
+        enough.CancelAfter(readFor);
         try
         {
             await using var body = await response.Content.ReadAsStreamAsync(enough.Token);

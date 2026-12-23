@@ -160,7 +160,7 @@ function DeliveryCard({
         {d.status === 'Paused' && <p>The connection is paused. What is due goes when it is turned on.</p>}
         {d.problem && d.status !== 'Paused' && (
           <p>
-            {d.problem.label}, since {when(d.problem.sinceUtc)}. {whatWaits(d, d.problem, when)}
+            {d.problem.label}, since {when(d.problem.sinceUtc)}. {!cannotSend(d) && whatWaits(d, d.problem, when)}
           </p>
         )}
         {cannotSend(d) && (

@@ -155,6 +155,20 @@ public sealed class SignedHttpsClientTests
         Assert.All([large, broken, endless], o => Assert.Equal((InterfaceOutcomeKind.Delivered, null), (o.Kind, o.OtherSystemReference)));
     }
 
+    /// <summary>An answer that comes at the end of the call's time is what its status says: reading what else it holds must not use up the rest, or the engine books the try as one that ran out.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, InterfaceOutcomeKind.Delivered)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, InterfaceOutcomeKind.NeedsPerson)]
+    public async Task With_no_time_left_an_answer_is_taken_by_its_status_and_not_read(HttpStatusCode status, InterfaceOutcomeKind kind)
+    {
+        var body = new NeverComes();
+
+        var outcome = await SendAsync(new Line(_ => new HttpResponseMessage(status) { Content = new StreamContent(body) }), Context() with { Timeout = TimeSpan.FromSeconds(1) });
+
+        Assert.Equal((kind, null), (outcome.Kind, outcome.OtherSystemReference));
+        Assert.False(body.WasRead);
+    }
+
     [Fact]
     public async Task Nothing_goes_unsigned_or_unencrypted()
     {
@@ -245,6 +259,18 @@ public sealed class SignedHttpsClientTests
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class NeverComes : Endless
+    {
+        public bool WasRead { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            WasRead = true;
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
     }
 
     private sealed class BreaksOff : Endless

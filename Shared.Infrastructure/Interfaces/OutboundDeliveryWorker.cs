@@ -88,7 +88,7 @@ public sealed class OutboundDeliveryWorker(
     IOptions<OutboundDeliveryWorkerOptions> options,
     IOptionsMonitor<InterfaceHostOptions> host,
     CourtOrderRestoreStatus restored,
-    InterfaceDeliveryStart start,
+    InterfaceDeliveryWatch watch,
     TimeProvider time,
     ILogger<OutboundDeliveryWorker> logger) : BackgroundService
 {
@@ -110,11 +110,11 @@ public sealed class OutboundDeliveryWorker(
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    /// <summary>Notes the start before the host takes its first request: until the alert's minutes after it nothing is told as late (<see cref="InterfaceDeliveryStart"/>).</summary>
+    /// <summary>Notes the start before the host takes its first request: until the alert's minutes after it nothing is told as late (<see cref="InterfaceDeliveryWatch"/>).</summary>
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         if (_options.Enabled)
-            start.Set(Now);
+            watch.Started(Now);
         return base.StartAsync(cancellationToken);
     }
 
@@ -201,7 +201,10 @@ public sealed class OutboundDeliveryWorker(
             using var scope = ScopeOf(connection);
             using var system = SystemAccess.Begin();
             if (await MaySendAsync(scope.ServiceProvider, connection, cancellationToken) is null)
+            {
+                watch.HeldUp(connection.Id, Now);
                 return 0;
+            }
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             if (await HealthAsync(db.InterfaceConnectionHealth.AsNoTracking(), connection, cancellationToken) is { HasProblem: true } health)
             {

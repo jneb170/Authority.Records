@@ -169,6 +169,9 @@ public sealed class CheckInterfaceConnectionHandler(
 
     public const string TimedOutReason = "The other system did not answer in time.";
 
+    /// <summary>What saving the audit row has, however the check ended: the call was made, whether or not the person waited for it.</summary>
+    private static readonly TimeSpan SayTime = TimeSpan.FromSeconds(5);
+
     public async Task<InterfaceCheckDto> Handle(CheckInterfaceConnectionCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
@@ -184,8 +187,15 @@ public sealed class CheckInterfaceConnectionHandler(
         if (InterfaceSendingRules.CheckRefusal(connector, connection.Status, host.CurrentValue.LiveTraffic, setUp.Needs) is { } refusal)
             throw new DomainException("interface.check", refusal);
 
-        var outcome = await AskAsync((IInterfaceChecker)connector!, setUp.Context(connection, Timeout), cancellationToken);
-        await SayAsync(agencyId, connection.Id, outcome, cancellationToken);
+        InterfaceDeliveryOutcome? outcome = null;
+        try
+        {
+            outcome = await AskAsync((IInterfaceChecker)connector!, setUp.Context(connection, Timeout), cancellationToken);
+        }
+        finally
+        {
+            await SayAsync(agencyId, connection.Id, outcome);
+        }
         if (outcome.Kind != InterfaceOutcomeKind.Delivered)
             return new InterfaceCheckDto(false, outcome.Cause, outcome.Reason);
         await EndProblemAsync(connection, cancellationToken);
@@ -207,12 +217,13 @@ public sealed class CheckInterfaceConnectionHandler(
     }
 
     /// <summary>Its audit row: which connection called its other system, and what came of it. The request's own row cannot say either.</summary>
-    private async Task SayAsync(Guid agencyId, Guid connectionId, InterfaceDeliveryOutcome outcome, CancellationToken cancellationToken)
+    private async Task SayAsync(Guid agencyId, Guid connectionId, InterfaceDeliveryOutcome? outcome)
     {
-        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, connectionId, cancellationToken);
-        connection.Checked(outcome.Kind == InterfaceOutcomeKind.Delivered ? InterfaceFailureCause.None : outcome.Cause);
+        using var enough = new CancellationTokenSource(SayTime);
+        var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, connectionId, enough.Token);
+        connection.Checked(outcome is { Kind: InterfaceOutcomeKind.Delivered } ? InterfaceFailureCause.None : outcome?.Cause);
         db.TouchConcurrencyToken(connection);
-        await db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(enough.Token);
     }
 
     private async Task EndProblemAsync(InterfaceConnection connection, CancellationToken cancellationToken)

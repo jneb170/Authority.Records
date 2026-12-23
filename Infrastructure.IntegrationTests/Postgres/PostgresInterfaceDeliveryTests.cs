@@ -112,6 +112,35 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
             .Except([Modules.Records.Application.Abstractions.Permissions.CourtOrderCarryOut, Modules.Records.Application.Abstractions.Permissions.CourtOrderRead]).ToHashSet());
         Assert.Equal(2, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
     }
+
+    /// <summary>Two people who store a connection's signing secret at once (PR 13): the second is told to read it again, for the first secret as for a later one.</summary>
+    [PostgresFact]
+    public async Task Of_two_secrets_stored_at_once_one_is_kept_and_the_other_is_a_conflict()
+    {
+        var connection = await SendingAsync();
+        foreach (var kept in new byte[] { 1, 3 })
+        {
+            await using var first = CreateDb();
+            await using var second = CreateDb();
+            await StoreAsync(first, kept);
+            await StoreAsync(second, 2);
+            await first.SaveChangesAsync();
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+            await using var db = CreateDb();
+            Assert.Equal([kept], (await db.InterfaceSigningSecrets.AsNoTracking().SingleAsync(s => s.ConnectionId == connection.Id)).Protected);
+        }
+
+        async Task StoreAsync(AppDbContext context, byte secret)
+        {
+            var held = await context.InterfaceSigningSecrets.SingleOrDefaultAsync(s => s.ConnectionId == connection.Id);
+            var stored = (await context.InterfaceConnections.SingleAsync(c => c.Id == connection.Id)).StoreSigningSecret(held, [secret], 365, UserA, Now);
+            if (held is null)
+                context.InterfaceSigningSecrets.Add(stored);
+        }
+    }
+
     /// <summary>
     /// The whole of PR 12b-2 on PostgreSQL: tries that fail at the same moment are each counted, the monitor and the alert read it, a person sends the
     /// failures and a period again, and what was sent opens and is deleted.

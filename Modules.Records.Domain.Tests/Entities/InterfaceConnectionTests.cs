@@ -364,7 +364,8 @@ public sealed class InterfaceConnectionTests
     [Theory]
     [InlineData(InterfaceFailureCause.None, true)]
     [InlineData(InterfaceFailureCause.CredentialRefused, false)]
-    public void A_check_is_one_event_that_says_what_came_of_it_and_no_change_of_the_connection(InterfaceFailureCause cause, bool answered)
+    [InlineData(null, false)] // it ended before that was known
+    public void A_check_is_one_event_that_says_what_came_of_it_and_no_change_of_the_connection(InterfaceFailureCause? cause, bool answered)
     {
         var connection = InTest();
         connection.ClearDomainEvents();
@@ -372,7 +373,7 @@ public sealed class InterfaceConnectionTests
         var (changes, version) = (connection.Changes.Count, connection.Version);
         connection.Checked(cause);
         var asked = Assert.IsType<InterfaceConnectionCheckedDomainEvent>(Assert.Single(connection.DomainEvents));
-        Assert.Equal((connection.Id, connection.AgencyId, answered, cause), (asked.ConnectionId, asked.AgencyId, asked.Answered, asked.Cause));
+        Assert.Equal((connection.Id, connection.AgencyId, answered, cause ?? InterfaceFailureCause.None), (asked.ConnectionId, asked.AgencyId, asked.Answered, asked.Cause));
         Assert.Equal((changes, version), (connection.Changes.Count, connection.Version));
     }
 

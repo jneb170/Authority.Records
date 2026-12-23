@@ -200,7 +200,8 @@ function SecretDialog({
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
           Whoever runs {other} gives it to you. Each record is signed with it, so they know that it comes from your
-          agency and arrived unchanged. Nobody can read it here again.
+          agency and arrived unchanged. Nobody can read it here again. It works for as many days as your agency lets a
+          key work, and this page says when it ends.
           {replaces &&
             ' It takes the place of the old one at once: agree on the moment with them, or what is sent is refused until they change too.'}
         </p>

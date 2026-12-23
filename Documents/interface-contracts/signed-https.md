@@ -181,7 +181,9 @@ Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33
 
 ## Keeping it once, and the newest
 
-- **The same `Idempotency-Key` again** means that your answer did not reach us. Keep nothing twice, and answer `208`.
+- **The same `Idempotency-Key` again** is the same message, tried again: your answer did not reach us in time, or it was one after which we try again (`401`, `403`, `404`,
+  `405`, `408`, `410`, `429`, any `3xx` or `5xx`). Answer `208` only if you have kept that message, and keep nothing twice. If you have not, take it as a new one: after a `208` it
+  is not sent again.
 - **A lower `Interface-Sequence` than you hold for that `Interface-Record`** is an older message that came late. Keep yours, and answer `208`.
 - After we restore a backup a record's numbers can begin again lower than you hold. The agency tells you when that happened; the newest message is then the
   one sent last.
@@ -193,7 +195,7 @@ Answer within 30 seconds (a check, 10), and only once you have the message safe.
 | You answer | What we do |
 | --- | --- |
 | Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept |
-| `208` | It arrived before |
+| `208` | You had it already, and it is safe with you. It is not sent again |
 | `401`, `403` | You do not take our signature. Everything for you waits, one message at a time is tried to see, and the agency is told |
 | `429` | You ask us to slow down. We wait, at least as long as `Retry-After` says, up to an hour |
 | `408`, any `5xx`, no answer | You are not working now. We try again, waiting longer each time; `Retry-After` is heeded with a `5xx` too |

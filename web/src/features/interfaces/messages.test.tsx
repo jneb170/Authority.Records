@@ -757,12 +757,21 @@ it('tells who may not know of court orders that it is not everything, and nothin
 
 it('says that nothing can be sent on a connection that lacks its secret, unless it is paused', async () => {
   const needs = ['its signing secret has expired, and a new one must be stored'];
-  deliveries.connections = [delivery({ needs })];
+  const problem = {
+    cause: 'CredentialRefused',
+    label: 'The other system refused our credential',
+    sinceUtc: '2026-12-21T15:00:00',
+    failuresInRow: 4,
+    nextTryUtc: '2026-12-21T18:30:00',
+  } as const;
+  deliveries.connections = [delivery({ needs, problem, waiting: 2 })];
   const { unmount } = monitor();
   const section = await sendingSection();
   expect(section).toHaveTextContent(
     'Nothing can be sent now: its signing secret has expired, and a new one must be stored.',
   );
+  expect(section).toHaveTextContent('The other system refused our credential, since');
+  expect(section).not.toHaveTextContent('one is sent');
   unmount();
   deliveries.connections = [delivery({ needs, status: 'Paused' })];
   monitor();

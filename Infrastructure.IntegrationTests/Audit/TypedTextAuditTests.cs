@@ -284,6 +284,8 @@ public sealed class TypedTextAuditTests
             Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of a period", null)));
         Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered and took our signature.",
             Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, true, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.None)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the check ended before an answer was known.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.None)));
         Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered too late.",
             Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.TimedOut)));
         Assert.Equal($"Interface connection \"{Masked}\" checked: the other system refused the message.",

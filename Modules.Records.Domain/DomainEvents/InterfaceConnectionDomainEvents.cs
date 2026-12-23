@@ -45,7 +45,8 @@ public sealed record InterfaceKeyStoppedDomainEvent(
 
 /// <summary>
 /// A person had the other system asked whether it answers and takes our signature (PR 13; CJIS AU-3): a call out of this server that names no record.
-/// <paramref name="Cause"/> is what was wrong where it did not, by our kinds: never its words.
+/// <paramref name="Cause"/> is what was wrong where it did not, by our kinds: never its words. Not answered with no cause is a check that ended before that was known: the
+/// person left, or an error on our side.
 /// </summary>
 public sealed record InterfaceConnectionCheckedDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, bool Answered, InterfaceFailureCause Cause) : DomainEvent;

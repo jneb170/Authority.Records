@@ -64,7 +64,7 @@ public static class InterfaceConnectorRegistration
         services.TryAddSingleton<JailHttpsConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<JailHttpsConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
-        services.TryAddSingleton<InterfaceDeliveryStart>(); // the delivery worker sets it, the monitor and the alert read it
+        services.TryAddSingleton<InterfaceDeliveryWatch>(); // the delivery worker keeps it, the monitor and the alert read it
         return services;
     }
 

@@ -33,7 +33,7 @@ public sealed partial class InterfaceConnection
     /// Says that a person had the other system asked whether it answers, and what came of it: one audit row. As <see cref="MessagesSentBack"/>, it changes
     /// nothing of the connection, and the caller marks its row changed so that the event is saved.
     /// </summary>
-    /// <param name="cause">What was wrong; <see cref="InterfaceFailureCause.None"/> when it answered.</param>
-    public void Checked(InterfaceFailureCause cause) =>
-        AddEventWithoutChange(new InterfaceConnectionCheckedDomainEvent(Id, AgencyId, Name, cause == InterfaceFailureCause.None, cause));
+    /// <param name="cause">What was wrong; <see cref="InterfaceFailureCause.None"/> when it answered, and null when the check ended before that was known.</param>
+    public void Checked(InterfaceFailureCause? cause) =>
+        AddEventWithoutChange(new InterfaceConnectionCheckedDomainEvent(Id, AgencyId, Name, cause == InterfaceFailureCause.None, cause ?? InterfaceFailureCause.None));
 }
