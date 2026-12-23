@@ -1,18 +1,28 @@
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.ByRole;
 using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
-/// The demo agency's own role (roadmap 1.3R PR 3a, "How the demo keeps working"): "Reserve officer", a copy of Patrol officer
+/// What the demo agency did with its roles: a role of its own, and one role's starting screen.
+/// <para>
+/// The role (roadmap 1.3R PR 3a, "How the demo keeps working"): "Reserve officer", a copy of Patrol officer
 /// without <c>case.work</c> (a reserve officer writes their own reports, arrests and citations, at own scope as Patrol officer
 /// does, and is assigned no cases), based on Officer, held by nobody, so the roles screens show a custom role. The nightly
 /// reset empties the records database, so the seeder makes it again with a new key; nothing points at the old one, because
 /// nobody is given it. Written to the role's row directly, as the demo's other role rows are, and audited all the same (its
 /// <c>Role</c> <c>Created</c> row).
+/// </para>
+/// <para>
+/// The records clerks start on Search (roadmap 3.11 PR 11), so "Settings by role" shows a role with a value: somebody at the
+/// counter asks for a record before anything else. The visitors' role has none, so a visitor starts on the home page.
+/// </para>
 /// </summary>
 internal static class DemoRoles
 {
@@ -34,6 +44,29 @@ internal static class DemoRoles
         {
             logger.LogWarning(ex, "Demo dataset: could not add the reserve officer role.");
         }
+
+        try
+        {
+            await EnsureStartingScreenAsync(sp, db, agencyId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not give the records clerks their starting screen.");
+        }
+    }
+
+    /// <summary>
+    /// Gives the records clerks their starting screen once: what an administrator changed or took away since stays so. The scope's
+    /// user is the demo admin, and the handler is called directly, outside the request pipeline, as <see cref="DemoRegion"/> does.
+    /// </summary>
+    internal static async Task EnsureStartingScreenAsync(IServiceProvider sp, AppDbContext db, Guid agencyId)
+    {
+        const string role = RoleNames.Records, screen = ConfigurationKeys.StartingScreen;
+        // A value taken away is a deleted row.
+        if (await db.AgencyRoleSettings.IgnoreQueryFilters().AnyAsync(s => s.AgencyId == agencyId && s.RoleName == role && s.Key == screen))
+            return;
+        await sp.GetRequiredService<IRequestHandler<SetRoleSettingCommand>>()
+            .Handle(new SetRoleSettingCommand(role, screen, StartingScreens.Search, Locked: false), CancellationToken.None);
     }
 
     /// <summary>

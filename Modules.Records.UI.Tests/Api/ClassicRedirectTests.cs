@@ -35,7 +35,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
 
     public static TheoryData<string, string> Rows() => new()
     {
-        { "/", "/app/" },
+        { "/", "/app/start" },
         { "/incidents", "/app/incidents" },
         { "/incidents/create", "/app/incidents/new" },
         { "/arrests", "/app/arrests" },
@@ -122,7 +122,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         // jurisdictions page, which asks for exactly the permission the row decides by.
         var root = Assert.Single(ClassicRedirects.Rows, r => r.Route == "/");
         Assert.Empty(root.Policies);
-        Assert.Equal(("/super/jurisdictions", Permissions.SuperJurisdictions, WebAppEndpoints.BasePath + "/"), (root.Target, root.TargetNeeds, root.Otherwise));
+        Assert.Equal(("/super/jurisdictions", Permissions.SuperJurisdictions, WebAppEndpoints.StartPath), (root.Target, root.TargetNeeds, root.Otherwise));
         var jurisdictions = Assert.Single(typeof(Modules.Records.UI.Shared.NavMenu).Assembly.GetTypes(),
             t => t.GetCustomAttributes<RouteAttribute>().Any(a => a.Template == root.Target));
         Assert.Equal([root.TargetNeeds], jurisdictions.GetCustomAttributes<AuthorizeAttribute>(inherit: true).Select(a => a.Policy).OfType<string>());
@@ -158,7 +158,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents?returnUrl=https://example.org", "/app/incidents")]
     [InlineData("/incidents?returnUrl=//example.org&status=Open", "/app/incidents")]
     [InlineData("/arrests/create?incident=//example.org", "/app/arrests/new")]
-    [InlineData("/?returnUrl=https://example.org&utm_source=x", "/app/")]
+    [InlineData("/?returnUrl=https://example.org&utm_source=x", "/app/start")]
     [InlineData("/cases?queue=tasks", "/app/cases?queue=tasks")]
     [InlineData("/cases?queue=Screening&page=2", "/app/cases?queue=Screening")]
     [InlineData("/cases?queue=%2F%2Fexample.org", "/app/cases")]
@@ -410,19 +410,19 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
 
     [Theory]
     [InlineData(RoleNames.Super, false, "/super/jurisdictions")]
-    [InlineData(RoleNames.Auditor, true, "/app/")]
-    [InlineData(RoleNames.Officer, true, "/app/")]
-    [InlineData(RoleNames.Dispatcher, true, "/app/")]
-    [InlineData(RoleNames.Admin, true, "/app/")]
+    [InlineData(RoleNames.Auditor, true, "/app/start")]
+    [InlineData(RoleNames.Officer, true, "/app/start")]
+    [InlineData(RoleNames.Dispatcher, true, "/app/start")]
+    [InlineData(RoleNames.Admin, true, "/app/start")]
     // A jurisdiction administrator: an Admin with no home agency, whose jurisdiction-level permissions come from the other
     // branch of RolePermissions.IsGrantedInJurisdiction. Never the Super pages.
-    [InlineData(RoleNames.Admin, false, "/app/")]
-    public async Task The_root_sends_a_Super_user_to_the_jurisdictions_page_and_every_other_role_to_the_React_home(
+    [InlineData(RoleNames.Admin, false, "/app/start")]
+    public async Task The_root_sends_a_Super_user_to_the_jurisdictions_page_and_every_other_role_to_the_React_apps_start(
         string role, bool homeAgency, string landing)
     {
         // Finding 9: the classic layout sent a Super user from the home (and any page outside /super) to the jurisdictions
         // page; a Super user has no agency, and the React app has no screen for them. Every other role, whatever it reads,
-        // lands on the React home, which shows the first screen it can read.
+        // goes to the React app's start: their starting screen (roadmap 3.11), or the first screen it can read.
         var account = await host.CreateUserAsync(role, homeAgency ? await NewAgencyAsync() : Guid.Empty);
         using var client = await host.SignedInAsync(account);
 
@@ -439,7 +439,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
 
     [Theory]
     [InlineData(RoleNames.Super, "/super/jurisdictions")]
-    [InlineData(RoleNames.Auditor, "/app/")]
+    [InlineData(RoleNames.Auditor, "/app/start")]
     public async Task A_sign_in_without_a_return_address_lands_through_the_root(string role, string landing)
     {
         // The sign-in form's own landing is the site's root (Login.OnPostAsync, LoginMfa); the root decides from there.
@@ -809,7 +809,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         context.Request.QueryString = new QueryString("?autoModify=true&edit=%2F%2Fexample.org");
         Assert.Equal("/rms/app/incidents/by-number/42?edit=1", ClassicRedirects.LocationOf(context.Request, incident, incident.Target));
         Assert.Equal("/rms/super/jurisdictions", ClassicRedirects.LocationOf(context.Request, root, root.Target));
-        Assert.Equal("/rms/app/", ClassicRedirects.LocationOf(context.Request, root, root.Otherwise!));
+        Assert.Equal("/rms/app/start", ClassicRedirects.LocationOf(context.Request, root, root.Otherwise!));
         Assert.Throws<InvalidOperationException>(() => ClassicRedirects.Fill("/app/incidents/by-number/{IncidentRecordNumber}",
             new RouteValueDictionary { ["IncidentRecordNumber"] = "//example.org" }));
         Assert.Throws<InvalidOperationException>(() => ClassicRedirects.Fill("/app/incidents/by-number/{IncidentRecordNumber}", []));

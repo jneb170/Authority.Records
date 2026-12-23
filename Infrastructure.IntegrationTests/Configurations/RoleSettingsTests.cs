@@ -317,10 +317,6 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.Contains($"{Cadet} is not a role of this agency.", Messages(refused));
         foreach (var wrong in new string[][] { [], [RoleNames.Super], ["Night shift"], [RoleNames.Admin, RoleNames.Admin], [null!, RoleNames.Admin] })
             await Assert.ThrowsAsync<ValidationException>(() => OrderAsync(wrong));
-        // PostgreSQL's column holds 500 characters and SQLite's any number, so the length is refused before either.
-        var tooMany = await Assert.ThrowsAsync<ValidationException>(
-            () => OrderAsync([.. RoleNames.Agency, .. Enumerable.Range(0, 20).Select(i => $"custom-{i:d12}")]));
-        Assert.Contains("more roles than an order can name", Assert.Single(Messages(tooMany)), StringComparison.Ordinal);
 
         ActInRoles(RolePermissions.For(RoleNames.Admin).Except([Permissions.AdminRoles]).ToHashSet(), RoleNames.Admin);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetRoleOrderCommand([RoleNames.Admin])));
@@ -330,6 +326,28 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RoleOrder, RoleNames.Admin)));
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new ResetAgencySettingCommand(ConfigurationKeys.RoleOrder)));
         Assert.Empty(await RowsAsync());
+    }
+
+    /// <summary>
+    /// A page sends every role, and the column holds 500 characters on PostgreSQL (any number on SQLite, so the length is judged
+    /// here): the roles at the end that rank there unnamed are left out, and an order that can't be kept that way is refused.
+    /// </summary>
+    [Fact]
+    public async Task An_order_too_long_to_keep_whole_leaves_out_the_roles_that_rank_there_unnamed()
+    {
+        var own = Enumerable.Range(0, 25).Select(i => $"custom-{i:d12}").ToList();
+        foreach (var key in own)
+            await CustomAsync(key, "Post " + key[^2..]);
+
+        string[] wanted = [own[3], RoleNames.Command, own[0], .. RoleNames.Agency.Where(r => r != RoleNames.Command), .. own.Where(k => k != own[3] && k != own[0])];
+        await OrderAsync(wanted);
+        Assert.Equal(wanted, (await RoleSettingsAsync()).Order.Select(r => r.Role));
+        await using (var db = CreateDb())
+            Assert.InRange((await db.AgencyConfigurations.SingleAsync(c => c.Key == ConfigurationKeys.RoleOrder)).Value.Length, 1, ConfigurationKeys.MaxValueLength);
+
+        var tooMany = await Assert.ThrowsAsync<ValidationException>(() => OrderAsync([.. RoleNames.Agency, .. own.AsEnumerable().Reverse()]));
+        Assert.Contains("more roles than an order can name", Assert.Single(Messages(tooMany)), StringComparison.Ordinal);
+        Assert.Equal(wanted, (await RoleSettingsAsync()).Order.Select(r => r.Role));
     }
 
     /// <summary>D24: every role's order, value and lock leave every role's permissions, and who counts as holding one, as they were.</summary>
@@ -433,9 +451,15 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.Equal([RoleNames.Records, Reserve, .. RoleNames.Agency.Where(r => r != RoleNames.Records)], seen.Order.Select(r => r.Role));
         var setting = Assert.Single(seen.Settings);
         Assert.Equal((Screen, FirstList, SettingSource.Agency, true), (setting.Key, setting.AgencyValue, setting.AgencySource, setting.MayLock));
+        Assert.Equal((FirstList, false), (setting.AgencyOwnValue, setting.AgencyLocked));
+        Assert.Equal((null, false), (standard.Settings[0].AgencyOwnValue, standard.Settings[0].AgencyLocked));
         Assert.Equal(seen.Order.Select(r => r.Role), setting.Roles.Select(r => r.Role));
         Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Search, SettingSource.Role, null, true), setting.Roles[0]);
         Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, FirstList, SettingSource.Agency, null, true), setting.Roles.Single(r => r.Role == RoleNames.Officer));
+        await AgencyAsync(Screen, Home, locked: true);
+        var lockedForAll = Assert.Single((await RoleSettingsAsync()).Settings);
+        Assert.Equal((Home, true), (lockedForAll.AgencyOwnValue, lockedForAll.AgencyLocked));
+        Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Home, SettingSource.Agency, SettingSource.Agency, true), lockedForAll.Roles[0]);
         // An auditor can't open the search, so theirs is passed over for anyone who is only that, and they have the agency's.
         Assert.Equal(new RoleSettingDto(RoleNames.Auditor, Search, false, FirstList, SettingSource.Agency, null, false), setting.Roles.Single(r => r.Role == RoleNames.Auditor));
     }
