@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -526,6 +527,7 @@ public sealed class ActivateInterfaceConnectionHandler(
             InterfaceConnectionRules.AgencyToday(settings, clock),
             clock.GetUtcNow().UtcDateTime));
         await db.SaveChangesAsync(cancellationToken);
+        await InterfaceSendAgain.TryNowAsync(db, connection.Id, clock.GetUtcNow().UtcDateTime, cancellationToken);
         return connection.Version;
     }
 }

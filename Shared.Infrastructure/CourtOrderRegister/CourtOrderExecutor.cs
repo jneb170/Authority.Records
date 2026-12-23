@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
@@ -16,11 +17,23 @@ public sealed class CourtOrderExecutor(
 {
     public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken)
     {
+        var (context, transaction) = await BeginTransactionAsync(db, cancellationToken);
+        return new CourtOrderRemoval(context, transaction, CourtOrderSubject.Of(order, onlyLook), scopes, journal, afterCommit, tombstones, logger);
+    }
+
+    public async Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var (context, transaction) = await BeginTransactionAsync(db, cancellationToken);
+        return new CourtOrderMarking(context, transaction, order, scopes, journal, afterCommit, logger);
+    }
+
+    private static async Task<(AppDbContext Context, IDbContextTransaction Transaction)> BeginTransactionAsync(
+        IApplicationDbContext db, CancellationToken cancellationToken)
+    {
         var context = db as AppDbContext
             ?? throw new InvalidOperationException("A court order is carried out on the records database's own context.");
         if (context.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("A court order is carried out in a transaction of its own.");
-        var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        return new CourtOrderRemoval(context, transaction, CourtOrderSubject.Of(order, onlyLook), scopes, journal, afterCommit, tombstones, logger);
+        return (context, await context.Database.BeginTransactionAsync(cancellationToken));
     }
 }

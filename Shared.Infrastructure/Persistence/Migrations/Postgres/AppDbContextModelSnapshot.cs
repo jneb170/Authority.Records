@@ -8486,6 +8486,43 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("InterfaceConnectionChanges", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionHealth", b =>
+                {
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AnsweredAgainUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("FailingSinceUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailuresInRow")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("NextProbeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ConnectionId");
+
+                    b.ToTable("InterfaceConnectionHealth", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceCrosswalkEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9343,6 +9380,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("BehindOthers")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("ConnectionId")
                         .HasColumnType("uuid");
 
@@ -9465,11 +9505,56 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasDatabaseName("IX_InterfaceSendStates_Due")
                         .HasFilter("\"DueSinceUtc\" IS NOT NULL");
 
+                    b.HasIndex("ConnectionId", "OutcomeUtc")
+                        .HasDatabaseName("IX_InterfaceSendStates_Failed")
+                        .HasFilter("\"Outcome\" = 'Failed' AND \"DueSinceUtc\" IS NULL");
+
                     b.HasIndex("ConnectionId", "MessageTypeKey", "RecordType", "RecordId")
                         .IsUnique()
                         .HasDatabaseName("IX_InterfaceSendStates_Connection_Type_Record");
 
                     b.ToTable("InterfaceSendStates", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceSentContent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("HandedOverUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Protected")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("AgencyId", "HandedOverUtc");
+
+                    b.ToTable("InterfaceSentContents", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceSuggestion", b =>
@@ -15719,6 +15804,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.CourtOrder", b =>
                 {
+                    b.OwnsOne("Modules.Records.Domain.Entities.CourtOrderLift", "Lift", b1 =>
+                        {
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime?>("AskedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("AskedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Authority")
+                                .HasMaxLength(300)
+                                .HasColumnType("character varying(300)");
+
+                            b1.Property<DateTime?>("ConfirmedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("ConfirmedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid?>("JournalEntryId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("OrderId");
+
+                            b1.ToTable("CourtOrderLifts", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderMatter", "Matters", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -15926,6 +16043,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.WithOwner()
                                 .HasForeignKey("OrderId");
                         });
+
+                    b.Navigation("Lift");
 
                     b.Navigation("Matters");
 
@@ -17237,6 +17356,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
                         .WithMany("Changes")
                         .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionHealth", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
+                        .WithOne()
+                        .HasForeignKey("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionHealth", "ConnectionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

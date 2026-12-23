@@ -177,13 +177,13 @@ public sealed class CourtOrderScopeLine
     public DateTime AddedAtUtc { get; private set; }
 
     /// <summary>
-    /// When the line was carried out: its record is gone, or the person is out of it, or it was left alone because the order keeps it in ordinary use. Every
-    /// line of an order is done together (D31).
+    /// When the line was carried out: its record is gone, or the person is out of it, or it is marked, or it was left alone because the order keeps it in
+    /// ordinary use. Every line of an order is done together (D31).
     /// </summary>
     public DateTime? DoneAtUtc { get; private set; }
 
     /// <summary>
-    /// The entry of the carried-out journal (D29) that says which rows went with this line. The journal is written before the
+    /// The entry of the carried-out journal (D29) that says which rows went with this line, or that its record was marked. The journal is written before the
     /// records are deleted for good, so only the entry named here was carried out: another entry of the same line was left by
     /// an attempt that was rolled back, and nothing it names may be deleted on its word.
     /// </summary>
@@ -208,6 +208,21 @@ public sealed class CourtOrderScopeLine
         RecordNumber = recordNumber;
         AddedByUserId = byUserId;
         AddedAtUtc = nowUtc;
+    }
+
+    /// <summary>A line of an order that is written again after a restore (<see cref="CourtOrder.WriteAgain"/>), carried out as it was.</summary>
+    internal static CourtOrderScopeLine WrittenAgain(Guid orderId, CourtOrderMarkedLine line, DateTime carriedOutAtUtc) => new()
+    {
+        Id = line.LineId, OrderId = orderId, RecordType = line.RecordType, RecordId = line.RecordId, Disposition = CourtOrders.Restrict,
+        PersonNameId = line.PersonNameId, AddedAtUtc = carriedOutAtUtc, DoneAtUtc = carriedOutAtUtc, JournalEntryId = line.Marked.JournalEntryId,
+        WasRestricted = line.Marked.WasRestricted,
+    };
+
+    /// <summary>As the carried-out journal has it, whatever a restored backup had decided of it (<see cref="CourtOrder.MarkAgain"/>).</summary>
+    internal void MarkedAgain(CourtOrderMarkedLine line, DateTime carriedOutAtUtc)
+    {
+        Decide(CourtOrders.Restrict, line.PersonNameId, Note, retainClosed: null, Instruction, [], identity: null);
+        (DoneAtUtc, JournalEntryId, WasRestricted) = (carriedOutAtUtc, line.Marked.JournalEntryId, line.Marked.WasRestricted);
     }
 
     internal void Decide(
@@ -339,7 +354,7 @@ public sealed record CourtOrderRecordRef(string RecordType, Guid RecordId, long?
 /// (<c>CO-2026-000012</c>). The register is itself a record about the person, so it holds the least that lets two people
 /// check the scope against the paper (D4), and its events carry numbers and statuses only (D25).
 /// </summary>
-public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
+public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -888,7 +903,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureReadyToCarryOut(today);
         EnsureScopeAsShown(scopeVersion);
         if (_scopeLines.Any(l => l.Disposition != CourtOrders.Retain && !removals.ContainsKey(l.Id)))
-            throw new InvalidOperationException("A line that takes a record away, or a person out of one, needs its journal entry.");
+            throw new InvalidOperationException("A line that takes a record away, or a person out of one, or marks one, needs its journal entry.");
         foreach (var line in _scopeLines)
             line.Done(removals.GetValueOrDefault(line.Id), nowUtc);
         ClearProposedClose();

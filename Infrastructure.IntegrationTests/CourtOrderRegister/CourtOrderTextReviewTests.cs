@@ -270,7 +270,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal("[redacted] ran.", await after.CaseReadModels.Where(c => c.Id == caseId).Select(c => c.IncidentSummary).SingleAsync());
     }
 
-    /// <summary>The copy of the report that was given out before says it as it was, so its file goes. What dispatch sent does too: the order says that it found that and did not clear it.</summary>
+    /// <summary>The copy of the report that was given out before says it as it was, so its file goes, and so does what we sent another system of it. What dispatch sent does too: the order says that it found that and did not clear it.</summary>
     [Fact]
     public async Task What_still_says_the_text_as_it_was_goes_or_is_counted_as_not_cleared()
     {
@@ -282,12 +282,16 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await PlantAsync("InterfaceMessages", ("Id", message));
         await PlantAsync("InterfaceMessageContents", ("MessageId", message));
         await PlantAsync("InterfaceMessageRecords", ("MessageId", message), ("RecordType", InterfaceMessageRecord.CallForServiceType), ("RecordId", call));
+        await PlantAsync("InterfaceSentContents", ("MessageId", Guid.NewGuid()), ("RecordType", RestrictableRecordTypes.Incident), ("RecordId", r.IncidentId));
+        await PlantAsync("InterfaceSentContents", ("MessageId", Guid.NewGuid()), ("RecordType", RestrictableRecordTypes.Incident), ("RecordId", Guid.NewGuid()));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "The heron man");
         await CarryOutAsync(orderId);
 
         await using var db = CreateDb();
         Assert.Equal(0, await db.ReleaseCopyFiles.CountAsync());
+        Assert.NotEqual(r.IncidentId, (await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().SingleAsync()).RecordId);
+        Assert.Equal((1, 1), await CountAsync(orderId, "InterfaceSentContents"));
         Assert.Equal(ReleaseCopies.Issued, await db.ReleaseCopies.Select(c => c.Status).SingleAsync());
         Assert.Equal((1, 1), await CountAsync(orderId, "ReleaseCopyFiles"));
         Assert.Equal((1, 0), await CountAsync(orderId, "InterfaceMessageContents"));

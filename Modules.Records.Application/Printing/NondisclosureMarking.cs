@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Printing;
@@ -62,7 +63,7 @@ internal static class NondisclosureMarking
         if (restricted.Count == 0)
             return null;
 
-        var orders = await db.CourtOrders.AsNoTracking().ReadToDecide(access)
+        var orders = await db.CourtOrders.AsNoTracking().ReadToDecide(access).WhereNotLifted()
             .Where(o => o.ScopeLines.Any(l => l.Disposition == CourtOrders.Restrict && l.DoneAtUtc != null && restricted.Contains(l.RecordId)))
             .Select(o => new { o.KindCode, o.Authority })
             .Distinct()

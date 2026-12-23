@@ -9059,6 +9059,16 @@
           "kindLabel": {
             "type": "string"
           },
+          "lift": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderLiftDto"
+              }
+            ]
+          },
           "logged": {
             "$ref": "#/components/schemas/CourtOrderStepDto"
           },
@@ -9240,6 +9250,7 @@
           "undecidedCandidates",
           "scopeVersion",
           "canBeConfirmedByCaller",
+          "lift",
           "version"
         ],
         "type": "object"
@@ -9286,6 +9297,54 @@
           "dateRule",
           "dateIsStatutory",
           "returnOnlyHelp"
+        ],
+        "type": "object"
+      },
+      "CourtOrderLiftDto": {
+        "properties": {
+          "asked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canBeConfirmedByCaller": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "liftedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "authority",
+          "asked",
+          "liftedAtUtc",
+          "confirmed",
+          "canBeConfirmedByCaller"
         ],
         "type": "object"
       },
@@ -21058,6 +21117,198 @@
           null
         ]
       },
+      "InterfaceDeliveriesDto": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceDeliveryDto"
+            },
+            "type": "array"
+          },
+          "courtOrdersLeftOut": {
+            "type": "boolean"
+          },
+          "mayListRecords": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connections",
+          "courtOrdersLeftOut",
+          "mayListRecords"
+        ],
+        "type": "object"
+      },
+      "InterfaceDeliveryDto": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSendFailureDto"
+            },
+            "type": "array"
+          },
+          "lastSentUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "late": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceSendProblemDto"
+              }
+            ]
+          },
+          "sendAgainRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/InterfaceConnectionStatus"
+          },
+          "waiting": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "connectionName",
+          "status",
+          "problem",
+          "waiting",
+          "late",
+          "failures",
+          "lastSentUtc",
+          "sendAgainRefusal"
+        ],
+        "type": "object"
+      },
+      "InterfaceDeliveryRecordDto": {
+        "properties": {
+          "cause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceFailureCause"
+              }
+            ]
+          },
+          "messageType": {
+            "type": "string"
+          },
+          "nextTryUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "sentUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sinceUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tries": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "messageType",
+          "sinceUtc",
+          "tries",
+          "cause",
+          "reason",
+          "nextTryUtc",
+          "sentUtc"
+        ],
+        "type": "object"
+      },
+      "InterfaceDeliveryRecordPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceDeliveryRecordDto"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "InterfaceDeliveryView": {
+        "enum": [
+          "Failed",
+          "Waiting",
+          null
+        ]
+      },
       "InterfaceDestinationKind": {
         "enum": [
           "Unspecified",
@@ -21084,6 +21335,19 @@
           "Inbound",
           "Outbound",
           "Both"
+        ]
+      },
+      "InterfaceFailureCause": {
+        "enum": [
+          "None",
+          "NoAnswer",
+          "TimedOut",
+          "ServerError",
+          "CredentialRefused",
+          "SlowDown",
+          "RecordRefused",
+          "OurError",
+          null
         ]
       },
       "InterfaceFieldKind": {
@@ -21316,6 +21580,13 @@
           "connectionName": {
             "type": "string"
           },
+          "contentKeptUntilUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "destinationKind": {
             "$ref": "#/components/schemas/InterfaceDestinationKind"
           },
@@ -21401,7 +21672,8 @@
           "changes",
           "fields",
           "releaseTable",
-          "sentBefore"
+          "sentBefore",
+          "contentKeptUntilUtc"
         ],
         "type": "object"
       },
@@ -22513,6 +22785,24 @@
             "format": "int32",
             "type": "integer"
           },
+          "notSent": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sendLate": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sendProblem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceFailureCause"
+              }
+            ]
+          },
           "sinceUtc": {
             "format": "date-time",
             "type": "string"
@@ -22525,7 +22815,10 @@
           "failed",
           "notProcessed",
           "sinceUtc",
-          "latestUtc"
+          "latestUtc",
+          "sendProblem",
+          "notSent",
+          "sendLate"
         ],
         "type": "object"
       },
@@ -22728,6 +23021,139 @@
         ],
         "type": "object"
       },
+      "InterfaceSendAgainDto": {
+        "properties": {
+          "left": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "records",
+          "left"
+        ],
+        "type": "object"
+      },
+      "InterfaceSendFailureDto": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/InterfaceFailureCause"
+          },
+          "firstUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lastUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonKey": {
+            "type": "string"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cause",
+          "label",
+          "reason",
+          "reasonKey",
+          "records",
+          "firstUtc",
+          "lastUtc"
+        ],
+        "type": "object"
+      },
+      "InterfaceSendProblemDto": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/InterfaceFailureCause"
+          },
+          "failuresInRow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "nextTryUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sinceUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "label",
+          "sinceUtc",
+          "failuresInRow",
+          "nextTryUtc"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentContentDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentValueDto"
+            },
+            "type": "array"
+          },
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentListDto"
+            },
+            "type": "array"
+          },
+          "messageType": {
+            "type": "string"
+          },
+          "party": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entryId",
+          "messageType",
+          "party",
+          "atUtc",
+          "fields",
+          "lists"
+        ],
+        "type": "object"
+      },
       "InterfaceSentFieldDto": {
         "properties": {
           "key": {
@@ -22744,6 +23170,27 @@
           "key",
           "name",
           "required"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentListDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/InterfaceSentValueDto"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
         ],
         "type": "object"
       },
@@ -22782,6 +23229,24 @@
           "description",
           "triggers",
           "fields"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentValueDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
@@ -28848,6 +29313,21 @@
           "Role",
           "User"
         ]
+      },
+      "NarrativeTemplateRoleDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name"
+        ],
+        "type": "object"
       },
       "NcicCodeNotInTable": {
         "properties": {
@@ -44551,6 +45031,67 @@
         ],
         "type": "object"
       },
+      "SendFailuresAgainRequest": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/InterfaceFailureCause"
+          },
+          "reasonKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "cause",
+          "reasonKey"
+        ],
+        "type": "object"
+      },
+      "SendPeriodAgainRequest": {
+        "properties": {
+          "alsoWhatTheyHave": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "alsoWhatTheyHave"
+        ],
+        "type": "object"
+      },
+      "SendRecordAgainRequest": {
+        "properties": {
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId"
+        ],
+        "type": "object"
+      },
       "SeparationRoleConflictDto": {
         "properties": {
           "displayName": {
@@ -49315,6 +49856,21 @@
           "code",
           "isActive",
           "canGrant"
+        ],
+        "type": "object"
+      },
+      "UserNarrativeTemplatesDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "count"
         ],
         "type": "object"
       },
@@ -69604,7 +70160,7 @@
     },
     "/api/v1/interfaces/alert": {
       "get": {
-        "description": "Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than the agency's minutes before an alert; held and failed ones only for its days in the alert. For the menu's count and the banner. Counts only.",
+        "description": "Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than the agency's minutes before an alert; held and failed ones only for its days in the alert. sendProblem while its other system has not been answering, or has refused us, for that long, notSent for records that could not be sent and sendLate for those that should have been. For the menu's count and the banner. Counts only.",
         "responses": {
           "200": {
             "content": {
@@ -69920,6 +70476,85 @@
           }
         },
         "summary": "Answer a value of theirs in a crosswalk",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/deliveries/records": {
+      "get": {
+        "description": "Needs interface.read, and to both carry court orders out (court-order.carry-out) and read the register of them: 403 otherwise, whatever there is. view is Failed (the default) or Waiting; cause and reasonKey narrow the failed ones to one of GET /interfaces/deliveries. The longest first, and only records the caller may see.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceDeliveryView"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cause",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceFailureCause"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reasonKey",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceDeliveryRecordPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "The records of a connection that could not be sent, or wait",
         "tags": [
           "Interfaces"
         ]
@@ -71117,6 +71752,155 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/send-again/failed": {
+      "post": {
+        "description": "Needs interface.replay. cause and reasonKey are one of the failures of GET /interfaces/deliveries. The longest failed go first, 5,000 at most: left says how many are still to send. Records that change now go before them. 422 interface.send-again.connection as for one record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendFailuresAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSendAgainDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Send every record of one failure again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/send-again/period": {
+      "post": {
+        "description": "Needs interface.replay, and the two court order permissions as for one record. Up to 31 days of the agency's calendar, by when the arrest was made. Records that never went (they changed before the rule was live, or were held back for something that is gone) are sent; with alsoWhatTheyHave=true those that the other system has already go again too. records counts those looked at, without any that a court sealed or that is held for an order, whoever asks. 422 interface.send-again.connection as for one record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendPeriodAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSendAgainDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Look at every record of some days again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/send-again/record": {
+      "post": {
+        "description": "Needs interface.replay, to both carry court orders out (court-order.carry-out) and read the register of them (403 otherwise, whatever there is), and to see the record (recordType: Arrest). It is looked at again as it is now, though the other system refused it or has it already: a live rule must be for it, and what may not leave is held back as ever. The answer is the same whatever becomes of it. 422 interface.send-again.connection when the connection is not live or no live rule sends records on it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRecordAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Send one record again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/start-testing": {
       "post": {
         "description": "Needs interface.configure. Refused while outstandingSteps lists anything.",
@@ -71465,6 +72249,37 @@
         ]
       }
     },
+    "/api/v1/interfaces/deliveries": {
+      "get": {
+        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "connectionId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceDeliveriesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How sending stands on each connection",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/file-connections": {
       "get": {
         "description": "Needs interface.review. The daily import's choices, with the most a file of each may hold.",
@@ -71578,6 +72393,55 @@
           }
         },
         "summary": "What was sent to other systems and what was held back, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/ledger/{entryId}/content": {
+      "get": {
+        "description": "Needs interface.content, and to see the record now. entryId, recordType and recordId are a line of GET /interfaces/ledger that names its record. 404 for a line or a record the caller may not see; 403 when the message names a person they may not see. Each opening is recorded in the audit log as a view of the record. 422 for a record that was held back (interface.ledger.not-sent), and when what it said is no longer kept (interface.message.content-gone) or cannot be read (interface.message.unreadable, interface.message.unopened).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSentContentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a message to another system said",
         "tags": [
           "Interfaces"
         ]
@@ -76184,6 +77048,30 @@
           }
         },
         "summary": "The templates to offer for a new narrative on a report with these offense codes",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
+    "/api/v1/narrative-templates/roles": {
+      "get": {
+        "description": "Needs admin.picklists. What a role grants is not said: that is GET /roles, with admin.roles.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeTemplateRoleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's active roles, by key and name, a template can be for or be hidden from",
         "tags": [
           "Narrative templates"
         ]
@@ -83213,7 +84101,7 @@
     },
     "/api/v1/users/{id}": {
       "delete": {
-        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. 404 as for GET.",
+        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -83351,6 +84239,61 @@
           }
         },
         "summary": "Turn off a user's authenticator app, for a lost or replaced phone",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/narrative-templates": {
+      "delete": {
+        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete, unread and for good, the narrative templates somebody who has left kept for themselves",
+        "tags": [
+          "Users"
+        ]
+      },
+      "get": {
+        "description": "count is null while the person still writes reports: their account is active and a role of theirs grants records.write in one of their agencies, so the templates are theirs to keep. No name or text is ever part of it. Needs admin.users. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserNarrativeTemplatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How many narrative templates of their own somebody who has left still has",
         "tags": [
           "Users"
         ]

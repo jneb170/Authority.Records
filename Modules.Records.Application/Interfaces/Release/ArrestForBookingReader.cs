@@ -74,9 +74,12 @@ internal static class ArrestForBookingReader
             _ => true,
         };
 
-    /// <summary>Whether an order's line puts the record under nondisclosure: in hand or finished, which changes nothing about what it says.</summary>
-    internal static bool Restricts(string status, string disposition) =>
-        !OrdersNothing.Contains(status) && disposition == CourtOrders.Restrict;
+    /// <summary>
+    /// Whether an order's line puts the record under nondisclosure: in hand or finished, which changes nothing about what it says, until a later
+    /// order has lifted it (3.3, D20). A lift that waits for its second person lifts nothing yet.
+    /// </summary>
+    internal static bool Restricts(string status, string disposition, bool isLifted) =>
+        !OrdersNothing.Contains(status) && disposition == CourtOrders.Restrict && !isLifted;
 
     /// <summary>The agency's arrests among <paramref name="arrestIds"/>, deleted ones included.</summary>
     public static async Task<IReadOnlyList<ArrestForBookingState>> StatesAsync(
@@ -107,7 +110,10 @@ internal static class ArrestForBookingReader
             .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
         var ordered = (await db.CourtOrders.AsNoTracking()
                 .Where(o => !OrdersNothing.Contains(o.Status))
-                .SelectMany(o => o.ScopeLines, (o, line) => new { o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed })
+                .SelectMany(o => o.ScopeLines, (o, line) => new
+                {
+                    o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed, IsLifted = o.Lift != null && o.Lift.ConfirmedAtUtc != null,
+                })
                 .Where(l => l.RecordType == CourtOrders.ArrestRecord && ids.Contains(l.RecordId))
                 .ToListAsync(cancellationToken))
             .ToLookup(l => l.RecordId);
@@ -139,7 +145,7 @@ internal static class ArrestForBookingReader
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
                     OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
                     // By the mark, or from the day an order names it, before the order is carried out.
-                    UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
+                    UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition, l.IsLifted)),
                     MarkedNondisclosed = marks.HasFlag(RecordRestrictions.Nondisclosed),
                     // By what an approved report is, not by what waits: a review status that comes later is not approved until somebody decides.
                     Approved = a.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.NotRequired,

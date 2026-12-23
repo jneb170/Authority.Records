@@ -63,9 +63,10 @@ public sealed class OpensRecordCoverageTests
 
         // Every marked view answers with a whole record, is a print or export, or is one of the hand-marked views.
         // The release workbench (1.19), a file's content view (roadmap 1.8, D24: the record's content leaving the screen), and a name
-        // record, which carries no restriction but the mark of one held for a court order (roadmap 1.20, D29).
+        // record, which carries no restriction but the mark of one held for a court order (roadmap 1.20, D29). What a message to another
+        // system said (roadmap 1G.0, PR 12b) is the record as it left.
         var handMarked = new HashSet<string>(StringComparer.Ordinal)
-            { "GetReleaseCopyQuery", "GetAttachmentContentQuery", "GetNameByIdQuery", "GetNameByRecordNumberQuery" };
+            { "GetReleaseCopyQuery", "GetAttachmentContentQuery", "GetNameByIdQuery", "GetNameByRecordNumberQuery", "GetInterfaceSentContentQuery" };
         var marked = all.Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind == AuditKind.View)
             .Where(t => AuditRequestRule.For(t).OpensRecord)
             .Where(t => !(ResponseType(t) is { } r && WholeRecords.Contains(r.Name)) && !handMarked.Contains(t.Name))
@@ -88,6 +89,7 @@ public sealed class OpensRecordCoverageTests
     [InlineData("GetReleaseCopyQuery")]
     [InlineData("GetAttachmentContentQuery")]
     [InlineData("DownloadAttachmentCommand")]
+    [InlineData("GetInterfaceSentContentQuery")]
     [InlineData("GetNameByIdQuery")]
     [InlineData("GetNameByRecordNumberQuery")]
     [InlineData("PrintNameReportCommand")]
