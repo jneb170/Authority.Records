@@ -1,0 +1,219 @@
+// The key page with the router and the API replaced: what it shows of each key and to whom, that a new key is shown once and
+// then forgotten, that a refusal keeps what was typed, and that stopping one asks first.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { Connection } from './api';
+import { typedNetworks, type ConnectionKeys } from './connectionKeys';
+import { aCadConnection, aConnection, aKey, cadFile, cadHttps, signed } from './testConnection';
+
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => vi.fn(),
+  useBlocker: () => ({ status: 'idle' }),
+}));
+let permissions: string[] = [];
+vi.mock('../../auth/session', async (original) => ({
+  ...(await original<typeof import('../../auth/session')>()),
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', hotkeys: [] } }),
+}));
+
+let connection: Connection;
+let keys: ConnectionKeys;
+vi.mock('./api', async (original) => {
+  const real = await original<typeof import('./api')>();
+  return {
+    ...real,
+    connectionQuery: (id: string) => ({
+      queryKey: real.interfaceKeys.detail(id),
+      queryFn: () => Promise.resolve(connection),
+    }),
+  };
+});
+const makeKey = vi.fn();
+const replaceKey = vi.fn();
+const revokeKey = vi.fn();
+vi.mock('./connectionKeys', async (original) => ({
+  ...(await original<typeof import('./connectionKeys')>()),
+  connectionKeysQuery: (id: string) => ({ queryKey: ['keys', id], queryFn: () => Promise.resolve(keys) }),
+  makeKey: (...args: unknown[]) => makeKey(...args) as unknown,
+  replaceKey: (...args: unknown[]) => replaceKey(...args) as unknown,
+  revokeKey: (...args: unknown[]) => revokeKey(...args) as unknown,
+}));
+
+const { KeysScreen } = await import('./KeysScreen');
+const { ApiProblem } = await import('../../api/problems');
+
+const secret = `ar_test_0123456789abcdef_${'0'.repeat(60)}9f3a`;
+let client: QueryClient;
+
+async function open(change: Connection, held: Partial<ConnectionKeys> = {}) {
+  connection = change;
+  keys = { takesKeys: true, canMake: [], keys: [], ...held };
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <KeysScreen connectionId={change.id} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { level: 1, name: 'Keys' });
+  return view;
+}
+
+const cad = (change: Partial<Connection> = {}) =>
+  aCadConnection({ connectorKey: 'cad-https', connector: cadHttps, agreement: signed, status: 'Test', ...change });
+
+beforeEach(() => {
+  permissions = ['interface.read', 'interface.keys'];
+  vi.clearAllMocks();
+});
+
+describe('Keys', () => {
+  it('shows what each key is good for and what to tell the other side, and is accessible', async () => {
+    const { container } = await open(cad(), {
+      keys: [
+        aKey({ networks: ['203.0.113.0/24'] }),
+        aKey({
+          id: 'k0',
+          lastFour: '1111',
+          state: 'Revoked',
+          stateLabel: 'Revoked',
+          works: false,
+          canReplace: false,
+          canRevoke: false,
+          stopsUtc: '2026-12-01T14:00:00',
+        }),
+      ],
+    });
+    expect(screen.getByText(/ar_test_0123456789abcdef, ending 9f3a/)).toBeInTheDocument();
+    expect(screen.getByText('203.0.113.0/24')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Revoke/ })).toHaveLength(1);
+    expect(
+      screen.getByText(`POST ${window.location.origin}/api/v1/systems/messages/call-for-service`),
+    ).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('makes a key for the networks typed, shows it once, and forgets it', async () => {
+    makeKey.mockResolvedValue({ secret, key: aKey() });
+    await open(cad(), { canMake: ['Test', 'Live'] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    await user.type(screen.getByRole('textbox', { name: /Networks/ }), '203.0.113.0/24{enter}198.51.100.7');
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+
+    const made = await screen.findByRole('region', { name: 'The new test key' });
+    expect(makeKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'Test', ['203.0.113.0/24', '198.51.100.7']);
+    expect(within(made).getByText(secret)).toBeInTheDocument();
+    expect(within(made).getByText(/Collin County dispatch/)).toBeInTheDocument();
+    await user.click(within(made).getByRole('button', { name: 'Copy' }));
+    expect(await navigator.clipboard.readText()).toBe(secret);
+    // Nowhere but on the page: not in the query cache, which outlives it.
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data),
+      ),
+    ).not.toContain(secret);
+    expect(JSON.stringify(client.getMutationCache().getAll())).not.toContain(secret);
+
+    await user.click(within(made).getByRole('button', { name: 'Done' }));
+    expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it('keeps what was typed when the server refuses a network', async () => {
+    makeKey.mockRejectedValue(
+      new ApiProblem(422, { status: 422, code: 'rule', title: 'Refused', detail: '“10.1” is not a network range.' }),
+    );
+    await open(cad(), { canMake: ['Test'] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    await user.type(screen.getByRole('textbox', { name: /Networks/ }), '10.1');
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    expect(await screen.findByText(/is not a network range/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Networks/ })).toHaveValue('10.1');
+  });
+
+  it('replaces a key with its networks filled in, and says when the old one stops', async () => {
+    replaceKey.mockResolvedValue({ secret, key: aKey({ id: 'k2' }) });
+    const used = aKey({ networks: ['203.0.113.0/24'], lastUsedUtc: '2026-12-02T15:00:00' });
+    const { unmount } = await open(cad(), { keys: [used] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Replace/ }));
+    expect(screen.getByText(/old key keeps working for the time/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Replace the key' }));
+    expect(await screen.findByRole('region', { name: 'The new test key' })).toBeInTheDocument();
+    expect(replaceKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'k1', ['203.0.113.0/24']);
+    unmount();
+
+    await open(cad(), { keys: [aKey()] });
+    await user.click(screen.getByRole('button', { name: /^Replace/ }));
+    expect(screen.getByText(/never used, so it stops now/)).toBeInTheDocument();
+  });
+
+  it('asks before it stops a key, and says a refusal', async () => {
+    revokeKey.mockResolvedValueOnce(aKey({ state: 'Revoked' }));
+    await open(cad(), { keys: [aKey()] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Revoke/ }));
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(revokeKey).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /^Revoke/ }));
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    const done = await screen.findByText('The test key ending 9f3a is stopped.');
+    expect(revokeKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'k1');
+    // The button that asked goes with the key it was for.
+    await waitFor(() => expect(document.activeElement).toContainElement(done));
+
+    revokeKey.mockRejectedValueOnce(
+      new ApiProblem(422, { status: 422, code: 'rule', title: 'Refused', detail: 'It has stopped.' }),
+    );
+    await user.click(screen.getByRole('button', { name: /^Revoke/ }));
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('It has stopped.')).toBeInTheDocument();
+  });
+
+  it('offers a reader nothing to change', async () => {
+    permissions = ['interface.read'];
+    await open(cad(), { canMake: ['Live'], keys: [aKey()] });
+    expect(screen.queryByRole('button', { name: /key/ })).toBeNull();
+  });
+
+  it('says why there is no key to make', async () => {
+    const off = await open(cad({ connector: { ...cadHttps, canGoLive: false } }));
+    expect(screen.getByText('This server allows no real traffic with other systems')).toBeInTheDocument();
+    off.unmount();
+
+    const file = await open(aCadConnection({ connector: cadFile }), { takesKeys: false });
+    expect(screen.getByText('This connection takes no keys')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /What to tell/ })).toBeNull();
+    file.unmount();
+
+    await open(cad({ status: 'Live' }), { canMake: ['Live'], keys: [aKey({ state: 'TestingIsOver' })] });
+    expect(screen.getByText('It has no live key that works')).toBeInTheDocument();
+  });
+
+  it('says that the practice dispatch system has the key already', async () => {
+    makeKey.mockResolvedValue({ secret, key: aKey() });
+    await open(aConnection({ connectorKey: 'northline-cad' }), { canMake: ['Test'] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    expect(await screen.findByText(/on this server has it already/)).toBeInTheDocument();
+  });
+
+  it('reads networks one a line or parted by commas, and nothing from blanks', () => {
+    expect(typedNetworks(' 203.0.113.0/24,\n198.51.100.7 \n\n')).toEqual(['203.0.113.0/24', '198.51.100.7']);
+    expect(typedNetworks('  \n')).toEqual([]);
+  });
+});

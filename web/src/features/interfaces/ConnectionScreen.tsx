@@ -3,7 +3,8 @@
 // steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
-// connection that takes files links to the import screen. Its messages, and their counts by day (PR 9), open from the counts.
+// connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
+// key that is about to end is told here. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -39,9 +40,18 @@ import {
   type ConnectionStatus,
   type StatusChange,
 } from './api';
+import { connectionKeysQuery } from './connectionKeys';
 import { ConnectionNameDialog } from './ConnectionNameDialog';
 import { ConnectionStatusMark, DirectionLine, TestModeBanner } from './InterfaceParts';
-import { callForService, destinationLabels, inTestMode, otherSystem, reviewIsComing, takesFiles } from './labels';
+import {
+  callForService,
+  destinationLabels,
+  inTestMode,
+  keyHasEnded,
+  otherSystem,
+  reviewIsComing,
+  takesFiles,
+} from './labels';
 import { setUpSteps, type StepKey } from './steps';
 import styles from './interfaces.module.css';
 
@@ -99,6 +109,8 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const activity = useQuery(activityQuery);
   const mapped = connection.connector?.mapped === true;
   const mappings = useQuery({ ...mappingsQuery(connection.id), enabled: mapped });
+  const takesKeys = connection.connector?.takesKeys === true;
+  const keys = useQuery({ ...connectionKeysQuery(connection.id), enabled: takesKeys });
   // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
   const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
@@ -121,6 +133,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const retired = status === 'Retired';
   const other = otherSystem(connection);
   const traffic = activity.data?.find((a) => a.connectionId === connection.id);
+  const keyEndsUtc = traffic?.keyEndsUtc;
   const dateOf = (utc: string) => toLocalInput(utcInstant(utc), settings.timeZoneId).slice(0, 10);
   const readAgain = () => void queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(connection.id) });
 
@@ -235,6 +248,20 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
           title={`The agreement is due for review by ${formatDate(connection.agreement.reviewDue)}`}
         />
       )}
+      {keyEndsUtc && (
+        <StatusMessage
+          kind="warning"
+          title={`${keyHasEnded(keyEndsUtc) ? 'Its live key stopped' : 'Its live key stops'} on ${formatDate(dateOf(keyEndsUtc))}`}
+        >
+          <p>
+            {keyHasEnded(keyEndsUtc) ? 'Nothing' : 'From then on nothing'} {other} sends is let in. Make a new key and
+            give it to them.{' '}
+            <Link to="/admin/interfaces/connections/$connectionId/keys" params={{ connectionId: connection.id }}>
+              See its keys
+            </Link>
+          </p>
+        </StatusMessage>
+      )}
       {status === 'Paused' && connection.beforeLive.length > 0 && (
         <StatusMessage kind="info" title={`Before it can be turned on again: ${connection.beforeLive.join('; ')}`} />
       )}
@@ -252,8 +279,12 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
 
       {!retired && (
         <SetUp
-          steps={setUpSteps(connection, mappings.data, traffic, dateOf)}
-          problem={mappings.error}
+          steps={setUpSteps(connection, mappings.data, traffic, keys.data, dateOf)}
+          problems={[
+            { error: mappings.error, action: 'Could not load the field matching' },
+            { error: keys.error, action: 'Could not load its keys' },
+          ]}
+          canChangeKeys={hasPermission(user, Permissions.interfaceKeys)}
           matching={{
             connectionId: connection.id,
             canChange: canConfigure && connection.connectorAvailable,
@@ -483,12 +514,14 @@ function Traffic({
 
 function SetUp({
   steps,
-  problem,
+  problems,
+  canChangeKeys,
   matching,
   testAction,
 }: {
   steps: ReturnType<typeof setUpSteps>;
-  problem: unknown;
+  problems: { error: unknown; action: string }[];
+  canChangeKeys: boolean;
   /** What the two matching steps link to: worded as a change, or only to see it. */
   matching: { connectionId: string; canChange: boolean; canTest: boolean };
   testAction: ReactNode;
@@ -520,6 +553,11 @@ function SetUp({
         {matching.canChange ? 'Match codes' : 'See the codes'}
       </Link>
     ),
+    key: (
+      <Link className={styles.secondaryLink} to="/admin/interfaces/connections/$connectionId/keys" params={params}>
+        {canChangeKeys ? 'Manage its keys' : 'See its keys'}
+      </Link>
+    ),
   };
   return (
     <section aria-labelledby="setup-title" className={styles.section}>
@@ -529,9 +567,11 @@ function SetUp({
           {steps.filter((s) => s.isDone).length} of {steps.length} steps done
         </p>
       )}
-      {problem !== undefined && problem !== null && (
-        <ProblemMessage error={problem} action="Could not load the field matching" />
-      )}
+      {problems
+        .filter((p) => p.error)
+        .map((p) => (
+          <ProblemMessage key={p.action} error={p.error} action={p.action} />
+        ))}
       <ol className={styles.steps}>
         {steps.map((s, i) => {
           const Icon = s.isDone ? CheckCircle2 : s.key === next ? CircleArrowRight : CircleDashed;

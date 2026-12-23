@@ -1,11 +1,12 @@
 // A connection's set-up as steps (the owner's Flow A: "six steps, always visible"), worked out from what the server says
-// of it. The steps a connector has no use for are left out: an agreement where it needs none, and the fields and codes
-// where its messages are not mapped. The first step not done is the one to do next.
+// of it. The steps a connector has no use for are left out: an agreement where it needs none, the fields and codes where its
+// messages are not mapped, and a key where its system does not call in. The first step not done is the one to do next.
 import { formatDate } from '../admin/dates';
 import type { Connection, ConnectionActivity, MappingVersion } from './api';
+import { keyStep, type ConnectionKeys } from './connectionKeys';
 import { inTestMode } from './labels';
 
-export type StepKey = 'name' | 'agreement' | 'fields' | 'codes' | 'test' | 'live';
+export type StepKey = 'name' | 'agreement' | 'fields' | 'codes' | 'test' | 'key' | 'live';
 
 export interface SetUpStep {
   key: StepKey;
@@ -34,6 +35,8 @@ export function setUpSteps(
   /** Undefined while they load, or where they could not be read. */
   mappings: readonly MappingVersion[] | undefined,
   activity: ConnectionActivity | undefined,
+  /** Undefined while they load, where they could not be read, and for a connector whose system does not call in. */
+  keys: ConnectionKeys | undefined,
   /** The agency's calendar date (`yyyy-MM-dd`) of an instant the API gave. */
   dateOf: (utc: string) => string,
 ): SetUpStep[] {
@@ -97,6 +100,14 @@ export function setUpSteps(
           : 'It was in test before it was turned on',
     ],
   });
+
+  if (connector?.takesKeys)
+    steps.push({
+      key: 'key',
+      title: 'Give the other system its key',
+      isUnknown: keys === undefined,
+      ...(keys ? keyStep(connection, keys, dateOf) : { isDone: false, details: [] }),
+    });
 
   const blocked = inTestMode(status) ? connection.beforeLive : [];
   steps.push({

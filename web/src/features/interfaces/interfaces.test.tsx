@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Connection, ConnectionActivity, MappingVersion } from './api';
+import type { ConnectionKeys } from './connectionKeys';
 import { aCadConnection, aConnection, cadFile, loopback, mapping, signed, traffic } from './testConnection';
 
 const navigate = vi.fn(() => Promise.resolve());
@@ -78,6 +79,12 @@ vi.mock('./api', async (original) => {
   };
 });
 
+let keys: ConnectionKeys;
+vi.mock('./connectionKeys', async (original) => ({
+  ...(await original<typeof import('./connectionKeys')>()),
+  connectionKeysQuery: (id: string) => ({ queryKey: ['keys', id], queryFn: () => Promise.resolve(keys) }),
+}));
+
 const { InterfacesScreen } = await import('./InterfacesScreen');
 const { CatalogScreen } = await import('./CatalogScreen');
 const { ConnectionScreen } = await import('./ConnectionScreen');
@@ -104,6 +111,7 @@ beforeEach(() => {
   mappings = [];
   mappingsFail = false;
   connectionFails = undefined;
+  keys = { takesKeys: true, canMake: ['Test'], keys: [] };
   vi.clearAllMocks();
 });
 
@@ -306,6 +314,19 @@ describe('a connection', () => {
     expect(screen.queryByRole('region', { name: 'Set-up' })).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/Who sees the calls/)).toBeNull();
+  });
+
+  it('says that a live key is about to stop, and that one has', async () => {
+    activity = [traffic({ testMode: false, keyEndsUtc: '2120-01-02T18:00:00' })];
+    const { unmount } = await open(aConnection({ status: 'Live' }));
+    expect(await screen.findByText('Its live key stops on Jan 2, 2120')).toBeInTheDocument();
+    unmount();
+    activity = [traffic({ testMode: false, keyEndsUtc: '2020-01-02T18:00:00' })];
+    await open(aConnection({ status: 'Live' }));
+    expect(await screen.findByText('Its live key stopped on Jan 2, 2020')).toBeInTheDocument();
+    expect(
+      await within(step(/Give the other system its key/)).findByText(/nothing they send is let in/),
+    ).toBeInTheDocument();
   });
 
   it('leads a retired connection that brought calls to its codes, and one that brought none nowhere', async () => {
