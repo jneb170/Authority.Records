@@ -148,6 +148,14 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.Equal(before, await AskAsAdminAsync(carriesOut: false));
         Assert.Equal(before, await AskAsAdminAsync(carriesOut: true));
         Assert.Contains("AR-26-0134", before);
+        // Who reads the register and carries nothing out is told of a nondisclosure, and of no order that takes the arrest away (D23).
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        var reads = await AskAsync(connection);
+        if (disposition == CourtOrders.Restrict)
+            Assert.Equal([(InterfaceWithheldReason.UnderNondisclosure, 1)], reads.Reasons.Select(r => (r.Reason, r.Records)));
+        else
+            Assert.Equal(before, JsonSerializer.Serialize(reads));
+        Assert.True(reads.CourtOrdersLeftOut);
         // Who carries orders out is told, and the decision itself never leaves the order out.
         AsCustodian();
         var all = await AskAsync(connection);
@@ -243,6 +251,10 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         var later = await ArrestAsync("AR-26-0161", last: "Later");
         await SentAsync(connection, later, Guid.NewGuid());
         await MarkAsync(later, RecordRestrictions.Sealed);
+        // Sent before a restored backup brought it back: the mark hides the arrest, and so its older line.
+        var restored = await ArrestAsync("AR-26-0163", last: "Restored");
+        await SentAsync(connection, restored, Guid.NewGuid());
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, restored);
         var undisclosed = await ArrestAsync("AR-26-0162", last: "Undisclosed");
         await using (var db = CreateDb())
         {
@@ -253,7 +265,7 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
 
         AsCustodian();
         var all = await LedgerPageAsync();
-        Assert.Equal((3, false), (all.TotalCount, all.CourtOrdersLeftOut));
+        Assert.Equal((4, false), (all.TotalCount, all.CourtOrdersLeftOut));
         // The audit row of this look keeps the reason asked for, so it names no arrest beside it: the audit log has other readers.
         foreach (var reason in new[] { InterfaceWithheldReason.HeldForCourtOrder, InterfaceWithheldReason.UnderNondisclosure })
         {
