@@ -270,8 +270,8 @@ public sealed class LocationKindTests
 
     private static void UpdateDetails(
         Location location, string street = "K", string city = "Plano", string? number = "1520", string? commonPlaceName = null,
-        string? coordinates = null, string? comments = null, string? address = null, string? zip = null) =>
-        location.UpdateDetails(street, city, number, null, null, null, null, null, zip, location.AptSuite, coordinates, commonPlaceName, comments, address, Context);
+        string? coordinates = null, string? comments = null, string? address = null, string? zip = null, string? unit = "") =>
+        location.UpdateDetails(street, city, number, null, null, null, null, null, zip, unit == "" ? location.AptSuite : unit, coordinates, commonPlaceName, comments, address, Context);
 
     [Fact]
     public void A_street_address_forms_save_leaves_what_it_does_not_know()
@@ -289,6 +289,20 @@ public sealed class LocationKindTests
         var saved = location.DomainEvents.OfType<LocationDetailsUpdatedDomainEvent>().Single();
         Assert.Equal(("STE", "Collin", "Loading dock", "05", 3),
             (saved.UnitType, saved.County, saved.PlaceDescription, saved.PremiseTypeCode, saved.Floors));
+    }
+
+    /// <summary>The form's box can hold the type too, and the form does not show the one that is saved: "STE Ste 200" would print.</summary>
+    [Theory]
+    [InlineData(" 400 ", "STE")]
+    [InlineData("Ste 200", null)]
+    [InlineData(null, null)]
+    public void A_street_address_forms_save_keeps_the_units_type_only_with_its_number(string? unit, string? type)
+    {
+        var location = Create(Address with { UnitType = "STE", AptSuite = "400" });
+
+        UpdateDetails(location, unit: unit);
+
+        Assert.Equal((type, unit), (location.UnitType, location.AptSuite));
     }
 
     [Theory]

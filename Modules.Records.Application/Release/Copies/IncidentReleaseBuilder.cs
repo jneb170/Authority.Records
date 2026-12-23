@@ -383,9 +383,12 @@ public sealed class IncidentReleaseBuilder(
                 basic: isComplainant, identifying.Item1, identifying.Item2, identifying.Item3));
             elements.Add(Plain($"{key}.dob", Persons, $"{label}, date of birth", ReportPrinter.Date(s?.DateOfBirth) is { Length: > 0 } dob ? dob : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
+            // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
+            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads.
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
-                basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
+                basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
+                { IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address) });
         }
         return elements;
     }
@@ -1531,26 +1534,37 @@ internal static class ReleaseDecideReads
             .Where(l => locationIds.Contains(l.Id))
             .Select(l => new
             {
-                l.Id, l.Kind, l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+            return [];
+        var labelOf = await LocationAddressFormatter.LabelsAsync(
+            db, rows[0].JurisdictionId, rows.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }), cancellationToken);
         return rows.SelectMany(l =>
             {
                 var street = LocationAddressFormatter.Intersection(
                     string.Join(' ', new[] { l.StreetNumber, l.StreetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())),
                     l.CrossStreetName);
+                // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
+                var written = LocationAddressFormatter.StreetLine(
+                    l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
                 IEnumerable<string?> lines = l.Kind switch
                 {
-                    LocationKinds.Address => [street],
+                    LocationKinds.Address => [street, written],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
                     LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
-                    LocationKinds.NamedPlace => [street, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
                     LocationKinds.DescribedPlace =>
-                        [street, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
+                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
                     _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
                 };
-                return lines.Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => (l.Id, line!.Trim())).Distinct();
+                // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
+                return lines.Where(line => !string.IsNullOrWhiteSpace(line))
+                    .Select(line => AddressLines.TellsAPlace(line!) ? line!.Trim() : $"{line!.Trim()}, {l.City}".TrimEnd(',', ' '))
+                    .Where(line => AddressLines.TellsAPlace(line)).Distinct().Select(line => (l.Id, line));
             })
             .ToList();
 

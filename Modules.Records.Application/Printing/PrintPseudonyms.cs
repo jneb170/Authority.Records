@@ -555,21 +555,33 @@ internal sealed class PrintPseudonyms
 
 /// <summary>A record's location as an output prints it.</summary>
 /// <param name="IsTyped">It leads with a place's name or description, which somebody typed and which can name a person (roadmap 1.12).</param>
-internal readonly record struct PrintedPlace(string Text, bool IsTyped)
+/// <param name="OneLine">
+/// The one-line address of a place that is not found by its street. The text leaves it out, but it can be the only part of the
+/// record that gives the street, and so says whose home the place is.
+/// </param>
+internal readonly record struct PrintedPlace(string Text, bool IsTyped, string? OneLine = null)
 {
-    public static PrintedPlace Of(LocationDto location) => new(LocationAddressFormatter.ShortAddress(location), IsTypedKind(location.Kind));
+    public static PrintedPlace Of(LocationDto location) =>
+        new(LocationAddressFormatter.ShortAddress(location), IsTypedKind(location.Kind), OneLineOf(location.Kind, location.Address));
 
     private static bool IsTypedKind(string kind) => kind is LocationKinds.NamedPlace or LocationKinds.DescribedPlace;
 
-    /// <summary>Which of the locations lead with typed text, for an output whose rows hold only their text.</summary>
-    public static async Task<IReadOnlySet<Guid>> TypedAsync(IApplicationDbContext db, IEnumerable<Guid?> locationIds, CancellationToken cancellationToken)
+    private static string? OneLineOf(string kind, string? address) => kind == LocationKinds.Address ? null : address;
+
+    /// <summary>How to print the locations whose text an output's rows hold without saying what kind of place each is.</summary>
+    public static async Task<Func<Guid?, string, PrintedPlace>> ReaderAsync(
+        IApplicationDbContext db, IEnumerable<Guid?> locationIds, CancellationToken cancellationToken)
     {
         var ids = locationIds.OfType<Guid>().Distinct().ToList();
-        return ids.Count == 0
-            ? new HashSet<Guid>()
-            : (await db.Locations.AsNoTracking().ReadToDecide(db.Access)
-                .Where(l => ids.Contains(l.Id) && (l.Kind == LocationKinds.NamedPlace || l.Kind == LocationKinds.DescribedPlace))
-                .Select(l => l.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var places = ids.Count == 0
+            ? []
+            : await db.Locations.AsNoTracking().ReadToDecide(db.Access)
+                .Where(l => ids.Contains(l.Id) && l.Kind != LocationKinds.Address)
+                .Select(l => new { l.Id, l.Kind, l.Address })
+                .ToDictionaryAsync(l => l.Id, l => (l.Kind, l.Address), cancellationToken);
+        return (id, text) => id is { } known && places.TryGetValue(known, out var place)
+            ? new PrintedPlace(text, IsTypedKind(place.Kind), place.Address)
+            : new PrintedPlace(text, IsTyped: false);
     }
 }
 
@@ -652,14 +664,38 @@ internal sealed class PseudonymSubstitution
     /// somebody typed about the place (roadmap 1.12: "Trailer behind Rhea Complainanta's house"). Null stays null.
     /// </summary>
     public string? PlaceCell(Guid? locationId, PrintedPlace? place) =>
-        IsVictimAddress(locationId, place?.Text) ? WithheldCell : place is { IsTyped: true } typed ? Text(typed.Text) : place?.Text;
+        IsVictimAddress(locationId, place?.Text) || IsVictimAddress(null, place?.OneLine)
+            ? WithheldCell
+            : place is { IsTyped: true } typed ? Text(typed.Text) : place?.Text;
 
     /// <summary>
-    /// As <see cref="PlaceCell"/>, for an address a report copied, which does not say what kind of place it was: anything that does
-    /// not plainly begin with a street has the victims' names replaced.
+    /// As <see cref="PlaceCell"/>, for an address a report copied, which does not say what kind of place it was
+    /// (<see cref="Address"/>).
     /// </summary>
-    public string? AddressCell(Guid? locationId, string? address) =>
-        IsVictimAddress(locationId, address) ? WithheldCell : AddressLines.MayLeadWithTypedText(address) ? Text(address) : address;
+    public string? AddressCell(Guid? locationId, string? address) => IsVictimAddress(locationId, address) ? WithheldCell : Address(address);
+
+    /// <summary>
+    /// An address that is not a victim's, with what it tells of one replaced: their full name wherever it is, and as
+    /// <see cref="Text"/> except where the address is plainly a street, a unit or the city
+    /// (<see cref="AddressLines.PlainStretches"/>). There a word of the name is the street's ("12 Oak St"), and a pseudonym in its
+    /// place would say that the victim is called Oak.
+    /// </summary>
+    public string? Address(string? address) =>
+        address is null || _terms.Count == 0 ? address : AddressWithout(address, _terms, _kept, _victims.Values.SelectMany(v => v.FullNames).ToHashSet());
+
+    /// <summary>As <see cref="Address"/>, for the terms of one victim.</summary>
+    internal static string AddressWithout(PrintPseudonyms.Victim victim, string address) =>
+        AddressWithout(address, victim.Terms, victim.Kept, victim.FullNames);
+
+    private static string AddressWithout(
+        string address, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string> kept, IReadOnlySet<string> fullNames)
+    {
+        var plain = AddressLines.PlainStretches(address);
+        return PseudonymText.Substitute(address, terms, kept, (term, start, end) =>
+            plain.FirstOrDefault(p => p.Start <= start && end <= p.End) is { End: > 0 } stretch
+            // A name, or the victim's own street without the number: "Larkspur Ln" in somebody else's "4521 Larkspur Ln".
+            && (term.IsExact ? !fullNames.Contains(PrintPseudonyms.NameKey(term.Text)) : start != stretch.Start));
+    }
 
     /// <summary>The phone number is one recorded for a victim here (by its last seven digits).</summary>
     public bool IsVictimPhone(string? phone) => VictimsWithPhone(phone).Count > 0;

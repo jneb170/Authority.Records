@@ -217,7 +217,9 @@ function LocationEditor({
     reset(newest ? locationValues(newest) : defaults);
     setOutdated(false);
   };
-  const canModify = canEdit && !outdated;
+  // The form knows a street address only, so the server refuses its save of any other kind (roadmap 1.12; PR 8 shows them all).
+  const isStreetAddress = location.kind === 'Address';
+  const canModify = canEdit && isStreetAddress && !outdated;
 
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -392,6 +394,9 @@ function LocationEditor({
         />
       )}
       {!canEdit && <StatusMessage kind="info">You can read this location but not edit it.</StatusMessage>}
+      {canEdit && !isStreetAddress && (
+        <StatusMessage kind="info">This location is not a street address, so it cannot be edited here yet.</StatusMessage>
+      )}
       {outdated && (
         <StatusMessage
           kind="error"

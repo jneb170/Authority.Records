@@ -663,11 +663,23 @@ internal sealed class ScreenSubstitution
     public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
 
     /// <summary>
-    /// Someone else's address as the screen shows it: null when it is a victim's here (<see cref="HidesAddress"/>), and otherwise as
-    /// <see cref="Text"/> where it may lead with words somebody typed about the place (roadmap 1.12).
+    /// Someone else's address as the screen shows it: null when it is a victim's here (<see cref="HidesAddress"/>), and otherwise with
+    /// what it tells of one replaced (<see cref="PseudonymSubstitution.Address"/>; roadmap 1.12), or, for a user who sees the true
+    /// name, as written, each victim it tells of recorded.
     /// </summary>
-    public string? Address(string? address) =>
-        HidesAddress(null, address) ? null : AddressLines.MayLeadWithTypedText(address) ? Text(address) : address;
+    public string? Address(string? address)
+    {
+        if (address is null || _substitution.IsNothing)
+            return address;
+        if (HidesAddress(null, address))
+            return null;
+        if (!SeesTrueName)
+            return _substitution.Address(address);
+        foreach (var victim in _substitution.Victims)
+            if (!string.Equals(PseudonymSubstitution.AddressWithout(victim, address), address, StringComparison.Ordinal))
+                Record(victim);
+        return address;
+    }
 
     /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
     public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));

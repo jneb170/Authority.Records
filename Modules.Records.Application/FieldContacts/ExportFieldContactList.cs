@@ -86,7 +86,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         private readonly ExportPseudonyms _pseudonyms = new(db);
         private Dictionary<Guid, FieldContactPerson> _people = [];
         private Dictionary<Guid, Guid?> _places = [];
-        private IReadOnlySet<Guid> _typedPlaces = new HashSet<Guid>();
+        private Func<Guid?, string, PrintedPlace> _placeOf = (_, text) => new PrintedPlace(text, IsTyped: false);
         private HashSet<Guid> _juveniles = [];
 
         public async Task LoadAsync(IReadOnlyList<FieldContactListItemDto> rows, CancellationToken cancellationToken)
@@ -98,7 +98,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
             _people = await contacts.SelectMany(c => c.Persons, (c, p) => p).Where(p => p.Sequence == 1)
                 .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
             _places = await contacts.Select(c => new { c.Id, c.LocationId }).ToDictionaryAsync(c => c.Id, c => c.LocationId, cancellationToken);
-            _typedPlaces = await PrintedPlace.TypedAsync(db, _places.Values, cancellationToken);
+            _placeOf = await PrintedPlace.ReaderAsync(db, _places.Values, cancellationToken);
             var incidents = await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
                 .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken);
             await _pseudonyms.LoadAsync(incidents.Select(l => (l.FieldContactId, l.RecordId)), cancellationToken);
@@ -132,6 +132,6 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         public string? PlaceCell(FieldContactListItemDto row) =>
             row.Place is not { } place ? null
             : !_places.TryGetValue(row.Id, out var at) ? PseudonymSubstitution.WithheldCell
-            : _pseudonyms.For(row.Id).PlaceCell(at, new PrintedPlace(place, at is { } id && _typedPlaces.Contains(id)));
+            : _pseudonyms.For(row.Id).PlaceCell(at, _placeOf(at, place));
     }
 }

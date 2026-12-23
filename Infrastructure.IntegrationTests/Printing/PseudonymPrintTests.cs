@@ -608,6 +608,58 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal("Trailer behind [A.B.]'s shop, Austin", Assert.Single(given.Incidents!).Address);
     }
 
+    /// <summary>
+    /// Roadmap 1.12: the home is an address whose street type is a picklist's, and the scene a second record of it: with the type in
+    /// its street, or a named place that gives its street in its one-line address alone, which the print leaves out.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_victims_home_is_withheld_when_only_one_record_of_it_has_its_street_type_or_its_street_line(bool named)
+    {
+        var lane = await RoleAsync(PicklistTypes.StreetType, "Ln");
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur", StreetTypeId = lane, City = "Austin" },
+            named
+                ? new LocationContent { Kind = LocationKinds.NamedPlace, PlaceNames = ["Quiet Pines"], Address = "100 Larkspur Ln, Austin, TX 78701", City = "Austin" }
+                : new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" });
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(await Send(new PrintIncidentReportCommand(incidentId))));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: another person's address can name the victim in any part of it. A street or a city that only shares a word with
+    /// the name stays: a pseudonym in its place would tell the word.
+    /// </summary>
+    [Theory]
+    [InlineData("Trailer behind Alma Pseudovictim's shop, Austin", "Trailer behind [A.B.]'s shop, Austin")]
+    [InlineData("2 miles south, behind Alma Pseudovictim's barn, Austin", "2 miles south, behind [A.B.]'s barn, Austin")]
+    [InlineData("Oak St, trailer behind Pseudovictim, Austin", "Oak St, trailer behind [A.B.], Austin")]
+    [InlineData("Behind Alma's Place, Austin", "Behind [A.B.]'s Place, Austin")]
+    [InlineData("12 Alma Pseudovictim Ln, Austin", "12 [A.B.] Ln, Austin")]
+    [InlineData("12 Pseudovictim Ln, Alma, TX", "12 Pseudovictim Ln, Alma, TX")]
+    [InlineData("4521 Larkspur Ln, Austin", "4521 Larkspur Ln, Austin")]
+    [InlineData("Shady Pines, 100 Larkspur Lane, Austin", "Shady Pines, [Withheld], Austin")]
+    public async Task Another_persons_address_names_the_victim_nowhere(string written, string printed)
+    {
+        var home = new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" };
+        var incidentId = await ReportAtAsync(home, new LocationContent { StreetNumber = "7", StreetAddress = "Marigold Ct", City = "Austin" });
+        var witness = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Kinsdottir", "Bea", Adult),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await using (var db = CreateDb())
+        {
+            var involvement = await db.NameInvolvements.SingleAsync(x => x.Id == witness);
+            db.Entry(involvement.Snapshot!).Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = written;
+            await db.SaveChangesAsync();
+        }
+
+        var text = Printed(await Send(new PrintIncidentReportCommand(incidentId)));
+
+        Assert.Contains(printed, text);
+        if (written != printed)
+            Assert.DoesNotContain(written, text);
+    }
+
     /// <summary>Roadmap 1.12: a home whose description holds a comma is found by its record, which the day's rows do not carry.</summary>
     [Fact]
     public async Task The_daily_activity_report_withholds_a_home_known_by_its_description()

@@ -224,6 +224,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             CountryId = countryId,
             Zip = zip,
             AptSuite = aptSuite,
+            // It said what the number it was saved with is. That form's box can hold the type too ("Ste 200").
+            UnitType = string.Equals((aptSuite ?? "").Trim(), (AptSuite ?? "").Trim(), StringComparison.Ordinal) ? UnitType : null,
             Coordinates = coordinates,
             Comments = comments,
             Address = address,

@@ -107,6 +107,7 @@ const base = {
   recordNumber: 5000,
   jurisdictionId: 'j',
   agencyId: 'a',
+  kind: 'Address',
   streetNumber: '100',
   streetAddress: 'Main',
   city: 'Austin',
@@ -164,6 +165,12 @@ describe('LocationScreen', () => {
     } finally {
       user.permissions = saved;
     }
+  });
+
+  it('does not offer to modify a location of a kind the form cannot save (1.12 PR 2)', async () => {
+    show({ ...base, kind: 'Intersection' } as Location);
+    expect(await screen.findByText(/not a street address, so it cannot be edited here yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Modify/ })).not.toBeInTheDocument();
   });
 
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {

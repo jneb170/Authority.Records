@@ -749,6 +749,38 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
+    /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
+    /// </summary>
+    [Fact]
+    public async Task An_address_in_words_is_text_whose_names_the_copy_withholds()
+    {
+        var report = await ReportAsync(("Littlewren", "Juniper", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"), ("Bystandersen", "Odd", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "Shed by the creek, Austin");
+            await AddressAsync(1, "2 miles south, behind Juniper Littlewren's house, Austin");
+            await AddressAsync(2, "4521 Marigold Ct, Austin, TX 78701");
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+
+        var words = Element(copy, $"person.{report.People[1]}.contact");
+        Assert.True(words.IsFreeText);
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.StartsWith("Juniper Littlewren", words.Value![span.Start..]);
+        Assert.InRange(span.Length, "Juniper Littlewren".Length, "Juniper Littlewren's".Length);
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(copyId, [Include(words.Key)]))).Code);
+        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        var theirs = Element(copy, $"person.{report.People[0]}.contact");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null, false), (theirs.Protection, theirs.Value, theirs.IsFreeText));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
     /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
     /// </summary>

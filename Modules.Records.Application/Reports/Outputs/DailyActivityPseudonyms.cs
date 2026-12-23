@@ -91,7 +91,7 @@ internal static class DailyActivityPseudonyms
             .Where(i => incidentIds.Contains(i.Id))
             .Select(i => new { i.Id, i.LocationId })
             .ToDictionaryAsync(i => i.Id, i => i.LocationId, cancellationToken);
-        var typed = await PrintedPlace.TypedAsync(db, placeOf.Values, cancellationToken);
+        var printed = await PrintedPlace.ReaderAsync(db, placeOf.Values, cancellationToken);
         PseudonymSubstitution For(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, Guid recordId) =>
             pseudonyms.For(incidentsOf.GetValueOrDefault(recordId, []).Select(x => (Guid?)x));
 
@@ -100,7 +100,7 @@ internal static class DailyActivityPseudonyms
             Incidents = report.Incidents?.Select(i => i.Address is null ? i : i with
             {
                 Address = pseudonyms.For(i.IncidentId).PlaceCell(placeOf.GetValueOrDefault(i.IncidentId),
-                    new PrintedPlace(i.Address, placeOf.GetValueOrDefault(i.IncidentId) is { } place && typed.Contains(place))),
+                    printed(placeOf.GetValueOrDefault(i.IncidentId), i.Address)),
             }).ToList(),
             Arrests = report.Arrests?.Select(a =>
                 For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee, bornOf.GetValueOrDefault(a.ArrestId)) is { } name

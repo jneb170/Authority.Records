@@ -135,7 +135,10 @@ public static class FilingPacketBuilder
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
         var picklistIds = names.Values.SelectMany(n => new[] { n.SexId, n.RaceId, n.DriversLicenseStateId })
-            .Concat(locations.Values.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }))
+            .Concat(locations.Values.SelectMany(l => new[]
+            {
+                l.PreDirectionId, l.StreetTypeId, l.PostDirectionId, l.CrossPreDirectionId, l.CrossStreetTypeId, l.CrossPostDirectionId,
+            }))
             .Where(id => id is not null).Select(id => id!.Value)
             .Concat(involvements.Select(i => i.RoleId))
             .Append(filing.ProsecutorOfficeId)
