@@ -15122,6 +15122,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.WithOwner()
                                 .HasForeignKey("OrderId");
+
+                            b1.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLineInvolvement", "Involvements", b2 =>
+                                {
+                                    b2.Property<Guid>("LineId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid>("InvolvementId")
+                                        .HasColumnType("uuid");
+
+                                    b2.HasKey("LineId", "InvolvementId");
+
+                                    b2.ToTable("CourtOrderLineInvolvements", (string)null);
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("LineId");
+                                });
+
+                            b1.Navigation("Involvements");
                         });
 
                     b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderSetAside", "SetAsides", b1 =>

@@ -63,20 +63,25 @@ public sealed class CarryOutCourtOrderHandler(
 
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
-        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         var notBuilt = lines.Where(l => !CourtOrderStoreRules.IsBuilt(l.Disposition, l.RetainClosed))
             .Select(l => new CourtOrderObstacle(l.Id, "What it asks for cannot be carried out yet.")).ToList();
         var held = await CourtOrderEvidence.HeldAsync(db, lines, cancellationToken);
 
-        using var system = SystemAccess.Begin();
-        // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
-        var copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
-        var removed = lines.Where(l => l.Disposition == CourtOrders.Remove)
-            .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
-        var plan = await removal.PlanAsync(await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken), cancellationToken);
-        Refuse(lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles));
+        IReadOnlyList<CourtOrderCopy> copies;
+        CourtOrderRemovalPlan plan;
+        using (SystemAccess.Begin())
+        {
+            // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
+            copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
+            plan = await removal.PlanAsync(
+                await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken), cancellationToken);
+        }
+        // Outside system mode: what the caller is told is what they may open.
+        await RefuseAsync(db, access, lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles), "The order was not carried out, and nothing was deleted.", cancellationToken);
         RefuseUnread(lines, readable, plan.Texts ?? []);
 
+        using var system = SystemAccess.Begin();
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
 
@@ -106,19 +111,24 @@ public sealed class CarryOutCourtOrderHandler(
                 + $"read them, or they changed since. Texts to read: {string.Join(' ', unread)}");
     }
 
-    private const string HiddenReason = "Something stands in its way. Somebody who can open its record can see what it is.";
+    private const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";
 
     /// <summary>
     /// Refuses the order when anything stands in the way of any line: never part of it (D31). A line is named by its place on the
     /// order's page and by nothing else (D25); what stands in the way of a line whose record the caller cannot open is a fact about
-    /// that record, so they are told only that something does.
+    /// that record, so they are told only that something does, and so is what tells of another record they cannot open.
     /// </summary>
-    internal static void Refuse(
-        List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IEnumerable<CourtOrderObstacle> obstacles,
-        string said = "The order was not carried out, and nothing was deleted.")
+    internal static async Task RefuseAsync(
+        IApplicationDbContext db, RecordAccess access, List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable,
+        IEnumerable<CourtOrderObstacle> obstacles, string said, CancellationToken cancellationToken)
     {
-        var reasons = obstacles.Select(o => readable.Contains(o.LineId) ? o : o with { Reason = HiddenReason }).Distinct().Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, o.Reason))
-            .OrderBy(o => o.Line).Select(o => $"Line {o.Line}: {o.Reason}").ToList();
+        var found = obstacles.ToList();
+        var open = new HashSet<(string RecordType, Guid RecordId)>();
+        foreach (var group in found.SelectMany(o => o.About).Distinct().GroupBy(r => r.RecordType, r => r.RecordId))
+            open.UnionWith((await CourtOrderRules.ReadableIdsAsync(db, access, group.Key, group.ToList(), cancellationToken)).Select(id => (group.Key, id)));
+        var reasons = found
+            .Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, Reason: readable.Contains(o.LineId) && o.About.All(open.Contains) ? o.Reason : HiddenReason))
+            .Distinct().OrderBy(o => o.Line).Select(o => $"Line {o.Line}: {o.Reason}").ToList();
         if (reasons.Count > 0)
             throw new DomainException(CannotFinishCode, $"{said} {string.Join(' ', reasons)}");
     }

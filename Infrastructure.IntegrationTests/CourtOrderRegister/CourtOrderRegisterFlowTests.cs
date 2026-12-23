@@ -8,6 +8,7 @@ using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -219,6 +220,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
         // A person named on a line must be a name record the clerk can read.
         var incidentId = await CreateIncidentAsync();
+        await PutOnReportAsync(incidentId, nameId);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate,
                 Guid.NewGuid(), "It is also a victim's report.")));
@@ -291,6 +293,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(RedactCourtOrderTextCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(ConfirmCourtOrderTextCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(DeleteCourtOrderTextRequestCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(KeepCourtOrderFileCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(DeleteCourtOrderFileCommand)] = Permissions.CourtOrderCarryOut,
         };
         var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
             .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace
@@ -333,12 +337,16 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         ActWith(Clerk);
     }
 
+    private async Task PutOnReportAsync(Guid incidentId, Guid nameId) =>
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+
     [Fact]
     public async Task A_case_a_name_and_an_incident_are_in_reach_only_with_their_own_read()
     {
         var incidentId = await CreateIncidentAsync();
         var caseId = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
         var nameId = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        await PutOnReportAsync(incidentId, nameId);
         var logged = await LogAsync();
 
         async Task Refused(string permission, string recordType, Guid recordId, Guid? person = null)
@@ -402,6 +410,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
     {
         var (arrestId, nameId) = await ArrestAsync();
         var incidentId = await CreateIncidentAsync();
+        await PutOnReportAsync(incidentId, nameId);
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", true));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));

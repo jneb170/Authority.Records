@@ -271,9 +271,9 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal("[redacted] ran.", await after.CaseReadModels.Where(c => c.Id == caseId).Select(c => c.IncidentSummary).SingleAsync());
     }
 
-    /// <summary>What was given out before, and what dispatch sent, still say it as it was: the order says that it found them and did not clear them.</summary>
+    /// <summary>The copy of the report that was given out before says it as it was, so its file goes. What dispatch sent does too: the order says that it found that and did not clear it.</summary>
     [Fact]
-    public async Task What_still_says_the_text_as_it_was_is_counted_as_not_cleared()
+    public async Task What_still_says_the_text_as_it_was_goes_or_is_counted_as_not_cleared()
     {
         var r = await WithoutTextArrestAsync();
         await DescribeAsync(r.IncidentId, "The heron man ran.");
@@ -288,8 +288,9 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await CarryOutAsync(orderId);
 
         await using var db = CreateDb();
-        Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync());
-        Assert.Equal((1, 0), await CountAsync(orderId, "ReleaseCopyFiles"));
+        Assert.Equal(0, await db.ReleaseCopyFiles.CountAsync());
+        Assert.Equal(ReleaseCopies.Issued, await db.ReleaseCopies.Select(c => c.Status).SingleAsync());
+        Assert.Equal((1, 1), await CountAsync(orderId, "ReleaseCopyFiles"));
         Assert.Equal((1, 0), await CountAsync(orderId, "InterfaceMessageContents"));
     }
 

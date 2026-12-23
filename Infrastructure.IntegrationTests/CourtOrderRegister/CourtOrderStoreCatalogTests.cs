@@ -163,7 +163,11 @@ public sealed class CourtOrderStoreCatalogTests
 
         Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(CourtOrderStoreEffect.LeftAlone, CourtOrderStoreRules.For(s, CourtOrders.Retain)));
         Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, CourtOrders.Retain, retainClosed: true)));
-        foreach (var disposition in CourtOrders.Dispositions.Except([CourtOrders.Remove, CourtOrders.Retain]))
+        // Taking a person out of a record leaves the record, and does to every other table what removing one does.
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(
+            s.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : CourtOrderStoreRules.For(s, CourtOrders.Remove),
+            CourtOrderStoreRules.For(s, CourtOrders.Obliterate)));
+        foreach (var disposition in CourtOrders.Dispositions.Except([CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.Retain]))
         {
             Assert.False(CourtOrderStoreRules.IsBuilt(disposition, null));
             Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, disposition)));

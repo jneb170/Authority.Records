@@ -178,17 +178,20 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     }
 
     /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in, or only what <paramref name="included"/> says.</summary>
-    protected async Task<Guid> DraftReleaseCopyAsync(Guid incidentId, Func<string, bool>? included = null)
+    protected async Task<Guid> DraftReleaseCopyAsync(
+        Guid incidentId, Func<string, bool>? included = null, string requester = "Quentin Requesterly")
     {
-        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", "The Daily Example", null, ReleaseRequests.Media,
+        var request = await Send(new LogReleaseRequestCommand(requester, "The Daily Example", null, ReleaseRequests.Media,
             ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
         var copyId = await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report));
         var copy = (await Send(new GetReleaseCopyQuery(copyId)))!;
         await Send(new SetReleaseCopyDecisionsCommand(copyId, null, copy.Sections.SelectMany(s => s.Elements)
-            .Where(e => e.Protection is nameof(ReleaseProtection.None) or nameof(ReleaseProtection.Pseudonym))
-            .Select(e => included?.Invoke(e.Key) ?? true
+            .Select(e => e.Protection is not (nameof(ReleaseProtection.None) or nameof(ReleaseProtection.Pseudonym))
+                ? new ReleaseDecisionEntry(e.Key, ReleaseCopies.Withheld, e.Protection == nameof(ReleaseProtection.Withheld) ? ReleaseReasons.Protected : "Privacy", null, false, null)
+                : included?.Invoke(e.Key) ?? true
                 ? new ReleaseDecisionEntry(e.Key, ReleaseCopies.Included, null, null, e.IsFreeText, null)
-                : new ReleaseDecisionEntry(e.Key, ReleaseCopies.Withheld, "Privacy", null, false, null)).ToList(), null));
+                : new ReleaseDecisionEntry(e.Key, ReleaseCopies.Withheld, "Privacy", null, false, null)).ToList(),
+            copy.RequiredConfirmations.Select(c => new ReleaseConfirmationEntry(ReleaseCopies.AgeConfirmation, c.Key)).ToList()));
         return copyId;
     }
 
@@ -201,15 +204,15 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         ActAs(preparer.UserId, preparer.AgencyId);
     }
 
-    /// <summary>An issued media blotter with the arrest on it.</summary>
-    protected async Task IssueBlotterAsync(Guid arrestId)
+    /// <summary>An issued media blotter with the arrest, or another record, on it.</summary>
+    protected async Task IssueBlotterAsync(Guid recordId, string recordType = AuditSubjects.Arrest)
     {
         var now = DateTime.UtcNow;
         await using var db = CreateDb();
         var prepared = PreparedPublicOutput.PrepareBlotter(JurisdictionId, AgencyA, Today, "{}", new string('a', PublicOutputs.Sha256Length), 1, 0, [], UserA, now);
         db.PreparedPublicOutputs.Add(prepared);
         db.IssuedPublicOutputs.Add(IssuedPublicOutput.Issue(prepared, Guid.NewGuid(), "P-2026-000777", new string('a', PublicOutputs.Sha256Length),
-            [(AuditSubjects.Arrest, arrestId)], [], null, UserB, now));
+            [(recordType, recordId)], [], null, UserB, now));
         await db.SaveChangesAsync();
     }
 

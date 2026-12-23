@@ -72,6 +72,15 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });
+            // The person's entries on a report that stays which the line takes off it (PR 5b): ids only.
+            l.OwnsMany(x => x.Involvements, i =>
+            {
+                i.ToTable("CourtOrderLineInvolvements");
+                i.WithOwner().HasForeignKey(x => x.LineId);
+                i.HasKey(x => new { x.LineId, x.InvolvementId });
+                i.Property(x => x.InvolvementId).ValueGeneratedNever(); // set, and so new: otherwise one that is given is taken for one that is there
+            });
+            l.Navigation(x => x.Involvements).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
 
