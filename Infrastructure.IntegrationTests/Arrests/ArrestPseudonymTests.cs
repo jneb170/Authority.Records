@@ -11,7 +11,6 @@ using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.RestoreNarrative;
@@ -78,25 +77,6 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
     {
         var arrestId = await ArrestAsync();
         return (arrestId, await LinkedWithVictimAsync(arrestId, "Pseudovictim", "Alma", "A.B."));
-    }
-
-    private async Task<Guid> LinkedWithVictimAsync(Guid arrestId, string last, string first, string pseudonym)
-    {
-        var incidentId = await LinkedAsync(arrestId);
-        var victim = await CreateNameAsync(last, first, new DateTime(1980, 6, 1));
-        var involvement = await Send(new LinkNameInvolvementCommand(
-            InvolvementOwnerTypes.Incident, incidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new RecordVictimPseudonymCommand(involvement, pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
-        return incidentId;
-    }
-
-    private async Task<Guid> LinkedAsync(Guid arrestId)
-    {
-        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-APN"));
-        await using var db = CreateDb();
-        db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrestId, UserA));
-        await db.SaveChangesAsync();
-        return incidentId;
     }
 
     private async Task<Guid> NarrativeAsync(Guid arrestId, string title, string content)

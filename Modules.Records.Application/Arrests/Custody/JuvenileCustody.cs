@@ -355,7 +355,7 @@ internal static class JuvenileCustody
     public const string LinkHeldCode = "arrest.custody.pseudonym";
 
     public const string LinkHeldMessage =
-        "This arrest's custody record names a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "This arrest's custody record holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string NamesKeptLinkHeldMessage =
         "This arrest's custody record holds names kept from you, which could be of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";

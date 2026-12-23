@@ -194,6 +194,26 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
     }
 
+    /// <summary>One save can take the arrest off several incidents, and the record may name the victim of any of them.</summary>
+    [Theory]
+    [InlineData(Mother)]
+    [InlineData("Nora Othervictim")]
+    public async Task A_victim_of_either_incident_left_in_one_save_keeps_the_arrest_there(string named)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await LinkedWithVictimAsync(arrestId, "Othervictim", "Nora", "C.D.");
+        await SaveAsync(arrestId, Home(named, null, named));
+        await using var db = CreateDb();
+        var both = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).ToArrayAsync();
+        Assert.Equal(2, both.Length);
+
+        ActWith(NonHolder);
+        Assert.Equal(JuvenileCustody.LinkHeldCode, (await Assert.ThrowsAsync<DomainException>(() => SavePageAsync(arrestId, null, both))).Code);
+        ActWith(Holder);
+        await SavePageAsync(arrestId, null, both);
+        Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
+    }
+
     /// <summary>
     /// Unlinked, the primary incident stays the arrest's and its pseudonyms with it. A save that sets another or none is then what takes the arrest
     /// off the incident, with no link to remove.

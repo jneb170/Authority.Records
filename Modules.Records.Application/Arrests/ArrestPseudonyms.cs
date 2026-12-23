@@ -18,8 +18,8 @@ namespace Modules.Records.Application.Arrests;
 /// the unlink; a court order that removes the incident itself does not (roadmap 1.20).
 /// </summary>
 /// <remarks>
-/// Asked of what the arrest holds, not of the incident alone: an arrest that holds nothing of the victim's is taken off by whoever may
-/// change it. Its people, vehicles and property are screened too, but no route puts any on an arrest
+/// Asked of what the arrest holds, not of the incident alone: with no file, and texts this caller was shown that hold nothing of the
+/// victim's, it is taken off by whoever may change it. Its people, vehicles and property are screened too, but no route puts any on an arrest
 /// (<see cref="IncidentEntryVersions"/>); before one does, they are asked about here as well.
 /// </remarks>
 internal static class ArrestPseudonyms
@@ -28,7 +28,7 @@ internal static class ArrestPseudonyms
     public const string HeldCode = "arrest.pseudonym";
 
     public const string NarrativeHeldMessage =
-        "A narrative of this arrest (it may be a deleted one) names a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A narrative of this arrest (it may be a deleted one) holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string FileHeldMessage =
         "This arrest has a file (it may be a removed one) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
