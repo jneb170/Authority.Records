@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -103,12 +104,14 @@ public sealed record FieldContactLockDto(bool IsLocked, Guid? LockedByUserId);
 /// <summary>What a field contact form offers the agency (D24).</summary>
 /// <param name="Kinds">The fixed kinds (D2), each with whether the agency asks for its legal basis and reviews it.</param>
 /// <param name="PersonRoles">The fixed roles (D4) under the agency's labels.</param>
+/// <param name="SearchPurposeRequired">The agency asks why a search of the contacts is made (D21), which one without a purpose is refused for.</param>
 public sealed record FieldContactOptionsDto(
     IReadOnlyList<FieldContactKindOptionDto> Kinds,
     IReadOnlyList<FieldContactOptionDto> Reasons,
     IReadOnlyList<FieldContactRoleOptionDto> PersonRoles,
     IReadOnlyList<FieldContactActionOptionDto> Actions,
-    StopDataOptionsDto? StopData);
+    StopDataOptionsDto? StopData,
+    bool SearchPurposeRequired);
 
 /// <param name="GoesToReview">Every submitted contact of the kind waits for a reviewer.</param>
 /// <param name="GoesToReviewWhenNotable">Of the motor vehicle stops, those whose stop data has a search, force or an arrest do (A7 c).</param>
@@ -381,8 +384,9 @@ public sealed record FieldContactStepDto(bool Allowed, bool NeedsReason)
 }
 
 /// <summary>
-/// A contact in a list, in the review queue or on a report it is linked to: what it was, and one person, the first on it (D9). It
-/// never says that there are others.
+/// A contact in a list, in the review queue, in a search, or on a report, name, vehicle or location it is tied to: what it was,
+/// and one person (D9): the one searched for or whose contacts they are, otherwise the first on it. It never says that there are
+/// others.
 /// </summary>
 public sealed record FieldContactListItemDto : IAuditSubject
 {
@@ -404,7 +408,7 @@ public sealed record FieldContactListItemDto : IAuditSubject
     /// <summary>The place, for a reader of the location index.</summary>
     public string? Place { get; init; }
 
-    /// <summary>The first person on it; null when only a vehicle is.</summary>
+    /// <summary>The person the list is about, or the first on it; null when only a vehicle is.</summary>
     public FieldContactRowPersonDto? Person { get; init; }
 
     /// <summary>The reporting officer.</summary>
@@ -417,6 +421,16 @@ public sealed record FieldContactListItemDto : IAuditSubject
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.FieldContact, Id);
 
     public override string ToString() => $"{nameof(FieldContactListItemDto)} {{ RecordNumber = {RecordNumber} }}";
+}
+
+/// <summary>A page of the contacts a name is on (D22), each row this person as that contact has them.</summary>
+/// <param name="Withheld">
+/// They are on another that shows them to the reader only by a pseudonym, which is not listed or counted: it says only that
+/// there is something, as the name's links do.
+/// </param>
+public sealed record FieldContactsOnNameDto(PagedResult<FieldContactListItemDto> Contacts, bool Withheld) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Contacts.Items.Select(c => c.GetAuditSubject());
 }
 
 /// <param name="Name">"LAST, First Middle" as the contact keeps it, or the pseudonym in its place; null for someone not identified.</param>

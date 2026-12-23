@@ -161,6 +161,9 @@ const DEFAULT_PAGES = [
     // the arrest whose limit is past (the seeded burglary's, whose magistrate nobody recorded), found by the list's filter.
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the custody record")', '#arrest-custody [role="radiogroup"] label:has-text("Yes")'], waitFor: '#arrest-custody a[href*="travel.state.gov"]', as: 'arrest custody' },
     { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
+    // Juvenile custody PR 2: the seeded juvenile's record, found by the list's filter, read and then open for editing.
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody', as: 'arrest of a juvenile' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Edit the custody record")'], waitFor: '#arrest-custody', as: 'arrest custody of a juvenile' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },

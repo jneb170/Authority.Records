@@ -9,6 +9,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -130,8 +131,12 @@ public sealed record InterfaceMessageDto(
 /// <summary>A live connection with a problem a person should look at. <paramref name="SinceUtc"/> is when the oldest of it began.</summary>
 /// <param name="NotProcessed">Messages that should have been processed and were not: the engine's worker is behind or stopped.</param>
 /// <param name="LatestUtc">When the newest of it began, so a reader who hid the banner sees the next problem.</param>
+/// <param name="SendProblem">Why its records wait to be sent: the other system is not answering, or refuses us (PR 12b, D27). Null when they do not.</param>
+/// <param name="NotSent">Records that could not be sent and wait for a person.</param>
+/// <param name="SendLate">Records that should have been sent and were not, though the other system answers: the engine's worker is behind or stopped.</param>
 public sealed record InterfaceProblemDto(
-    Guid ConnectionId, string ConnectionName, int Held, int Failed, int NotProcessed, DateTime SinceUtc, DateTime LatestUtc);
+    Guid ConnectionId, string ConnectionName, int Held, int Failed, int NotProcessed, DateTime SinceUtc, DateTime LatestUtc,
+    InterfaceFailureCause? SendProblem, int NotSent, int SendLate);
 
 /// <summary>What the menu and the banner show: one line per connection, never one per message.</summary>
 public sealed record InterfaceAlertDto(IReadOnlyList<InterfaceProblemDto> Problems);
@@ -483,14 +488,16 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
                 Latest = g.Max(m => m.ProcessingStartedUtc ?? m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
+        var sending = await InterfaceSendReading.ProblemsAsync(db, agencyId, by, recent, cancellationToken);
 
         return new InterfaceAlertDto(live
-            .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id)))
-            .Where(p => p.Ended is not null || p.Late is not null)
+            .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id)))
+            .Where(p => p.Ended is not null || p.Late is not null || p.Sending is not null)
             .Select(p => new InterfaceProblemDto(
                 p.Connection.Id, p.Connection.Name, p.Ended?.Held ?? 0, p.Ended?.Failed ?? 0, p.Late?.Messages ?? 0,
-                new[] { p.Ended?.Since, p.Late?.Since }.Min()!.Value,
-                new[] { p.Ended?.Latest, p.Late?.Latest }.Max()!.Value))
+                new[] { p.Ended?.Since, p.Late?.Since, p.Sending?.SinceUtc }.Min()!.Value,
+                new[] { p.Ended?.Latest, p.Late?.Latest, p.Sending?.LatestUtc }.Max()!.Value,
+                p.Sending?.Cause, p.Sending?.NotSent ?? 0, p.Sending?.Late ?? 0))
             .OrderBy(p => p.SinceUtc).ThenBy(p => p.ConnectionId)
             .ToList());
     }

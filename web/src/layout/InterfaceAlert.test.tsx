@@ -28,6 +28,9 @@ const problem = (change: Partial<InterfaceProblem> = {}): InterfaceProblem => ({
   notProcessed: 0,
   sinceUtc: '2026-12-21T15:00:00',
   latestUtc: '2026-12-21T16:00:00',
+  sendProblem: null,
+  notSent: 0,
+  sendLate: 0,
   ...change,
 });
 const holding = (...permissions: string[]) => ({ permissions }) as unknown as CurrentUser;
@@ -122,4 +125,14 @@ it('shows nothing when no connection has a problem', async () => {
   await mount();
   expect(screen.getByRole('link')).toBeEmptyDOMElement();
   expect(screen.queryByTestId('interface-alert')).toBeNull();
+});
+
+it('says what is wrong with sending, alone or beside what came in', async () => {
+  const { problemText } = await import('./InterfaceAlert');
+  const quiet = { held: 0, failed: 0, notProcessed: 0 };
+  expect(problemText(problem({ ...quiet, sendProblem: 'TimedOut' }))).toBe('It is not answering, so nothing can be sent to it now.');
+  expect(problemText(problem({ ...quiet, sendProblem: 'CredentialRefused', notSent: 1 }))).toBe(
+    'It refuses our credential, so nothing can be sent to it now. 1 record could not be sent.',
+  );
+  expect(problemText(problem({ held: 1, sendLate: 2 }))).toBe('1 message is held. 2 records should have been sent by now.');
 });

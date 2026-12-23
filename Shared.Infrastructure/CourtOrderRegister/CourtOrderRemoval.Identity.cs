@@ -299,6 +299,9 @@ internal sealed partial class CourtOrderRemoval
         found.Rows.AddRange((await db.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.RecordId == record)
                 .SelectMany(e => e.People).Where(p => people.Contains(p.NameId)).Select(p => p.Id).ToListAsync(cancellationToken))
             .Select(id => ("InterfaceLedgerPeople", id)));
+        // What the message said names them as the person arrested, whoever is on the record now.
+        found.Rows.AddRange((await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().Where(c => c.RecordId == record)
+            .Select(c => c.Id).ToListAsync(cancellationToken)).Select(id => ("InterfaceSentContents", id)));
         // A blotter prints whoever was arrested or cited.
         if (identity.WasSubject)
             await FindIssuedAsync(record, found, cancellationToken);

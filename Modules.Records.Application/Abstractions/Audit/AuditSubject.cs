@@ -223,6 +223,9 @@ public interface IAuditSubjectSource
 public interface IAuditSubjects
 {
     IEnumerable<AuditSubject> GetAuditSubjects();
+
+    /// <summary>Whether the row says how many it named. False where the response names none on purpose and "0 results" would be untrue.</summary>
+    bool SaysHowMany() => true;
 }
 
 /// <summary>Implemented by an item a search or list returns, so the records a search returned are recorded (D12).</summary>

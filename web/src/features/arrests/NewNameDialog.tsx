@@ -43,12 +43,18 @@ const labels: Record<Field, string> = {
   raceId: 'Race',
 };
 
+export interface ChosenName {
+  id: string;
+  label: string;
+  dateOfBirth?: string | null | undefined;
+}
+
 export interface NewNameDialogProps {
   /** What was typed in the arrestee search, as the last name to start from (never an identifier: searchTerm.ts). */
   typed: string;
   onCancel: () => void;
-  /** The person chosen: a match from the index, or the name just created. */
-  onChosen: (name: { id: string; label: string }) => void;
+  /** The person chosen: a match from the index, or the name just created, with their date of birth where it is known. */
+  onChosen: (name: ChosenName) => void;
 }
 
 /**
@@ -85,7 +91,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   // A search or create is out: no other person can be chosen and nothing closes until it answers.
   const busyNow = useRef(false);
   const matchesRef = useRef<HTMLDivElement>(null);
-  const finish = (name: { id: string; label: string }) => {
+  const finish = (name: ChosenName) => {
     if (done.current) return;
     done.current = true;
     onChosen(name);
@@ -156,8 +162,10 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     const created = await createName(body);
     void queryClient.invalidateQueries({ queryKey: ['names'] });
     // 201 or 200 (the agency's automatic linking chose an existing record): either way, the name the server returned.
-    const name = (created as { name?: { id?: string } & Parameters<typeof nameLabel>[0] } | undefined)?.name;
-    if (name?.id) finish({ id: name.id, label: nameLabel(name) });
+    const name = (
+      created as { name?: { id?: string; dateOfBirth?: string | null } & Parameters<typeof nameLabel>[0] } | undefined
+    )?.name;
+    if (name?.id) finish({ id: name.id, label: nameLabel(name), dateOfBirth: name.dateOfBirth });
     else setUnreadable((created as { recordNumber?: number } | undefined)?.recordNumber ?? 0);
   };
 
@@ -282,7 +290,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
                         actions={
                           <Button
                             isDisabled={busy || settling}
-                            onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}
+                            onPress={() => finish({ id: m.nameId, label: nameLabel(m), dateOfBirth: m.dateOfBirth })}
                           >
                             Choose {nameLabel(m)}
                           </Button>
@@ -301,7 +309,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
                 onOpen={(nameId) => {
                   if (busyNow.current) return;
                   const m = duplicate.matches.find((x) => x.candidate.nameId === nameId)?.candidate;
-                  finish({ id: nameId, label: m ? nameLabel(m) : 'The chosen name' });
+                  finish({ id: nameId, label: m ? nameLabel(m) : 'The chosen name', dateOfBirth: m?.dateOfBirth });
                 }}
                 onConfirm={(review) => void run(() => create(review))}
               />

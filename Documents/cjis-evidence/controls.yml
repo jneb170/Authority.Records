@@ -816,13 +816,15 @@ controls:
     stops_at: >-
       Released copies and public outputs are logged with who asked and what left. The interface engine writes the
       recipient with its ORI, the record and the fields in its ledger and in the audit trail before a message leaves, and
-      what was held back. No connector to a real system is built (1G.0 PR 13 is the first). The application is
+      what was held back. What was sent is kept encrypted for the agency's period and opened under a permission of its own,
+      with an audit row. No connector to a real system is built (1G.0 PR 13 is the first). The application is
       connected to no state system, and validating the requestor is the agency's.
     closed_by: [1G.0 PR 13, 1G.1, O15]
     evidence:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
       - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
       - test: OutboundDeliveryWorkerTests.An_arrest_is_sent_once_it_is_quiet_with_a_line_in_the_ledger_and_an_audit_row_and_nothing_of_it_in_a_log
+      - test: InterfaceSentContentTests.Who_may_open_content_still_opens_only_what_they_may_see_now
 
   - id: "CA-5"
     title: A plan of action for known weaknesses, updated every six months
@@ -2443,8 +2445,8 @@ controls:
     hands: [application, hosting, vendor]
     status: partly
     stops_at: >-
-      The runbook covers installing and operating the demo. The app's Help page holds a short officer guide. There is no
-      administrator guide for an agency and no guide yet for records clerks or administrators.
+      The runbook covers installing and operating the demo. The app's Help page holds short guides for officers, records clerks and
+      administrators. They cover everyday tasks, not the whole of each job or screen.
     closed_by: [unplanned, 1.6 PR 12]
     evidence:
       - doc: .claude/skills/production-operations/references/runbook.md#Deploy

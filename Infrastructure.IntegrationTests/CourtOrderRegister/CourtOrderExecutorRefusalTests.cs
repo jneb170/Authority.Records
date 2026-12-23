@@ -154,12 +154,47 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await using (var db = CreateDb())
         {
             db.InterfaceLedgerEntries.Add(Left());
+            // What it said goes with the record too (PR 12b-2).
+            db.InterfaceSentContents.Add(InterfaceSentContent.For(
+                InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, r.ArrestId, DateTime.UtcNow), Guid.NewGuid(), [1, 2, 3], DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
         await CarryOutAsync(orderId);
         await using var after = CreateDb();
         Assert.Single(await after.CourtOrderCopiesLeft.IgnoreQueryFilters().Where(c => c.Kind == CourtOrders.InterfaceMessageCopy).ToListAsync());
         Assert.Empty(await after.InterfaceLedgerEntries.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await after.InterfaceSentContents.IgnoreQueryFilters().ToListAsync());
+    }
+
+    /// <summary>
+    /// An arrest that was sent under the wrong person and put right stays when that person's name record is removed. What the message said names them, and goes with
+    /// the line's own mention of them (roadmap 1G.0 PR 12b, D32); what was sent of it since stays.
+    /// </summary>
+    [Fact]
+    public async Task What_was_sent_of_a_record_that_stays_goes_with_the_person_it_named()
+    {
+        var r = await WithoutTextArrestAsync();
+        var wrongly = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        InterfaceLedgerEntry Left(Guid person) => InterfaceLedgerEntry.HandedOver(connection, new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail),
+            "arrest-for-booking", 1, Guid.NewGuid(), RestrictableRecordTypes.Arrest, r.ArrestId, 3, "TX-1", [], ["last-name"], [person], DateTime.UtcNow);
+        InterfaceSentContent Said(InterfaceLedgerEntry entry) => InterfaceSentContent.For(
+            InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, r.ArrestId, DateTime.UtcNow), entry.MessageId!.Value, [1, 2, 3], DateTime.UtcNow);
+        InterfaceLedgerEntry before = Left(wrongly), since = Left(r.NameId);
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            db.InterfaceLedgerEntries.AddRange(before, since);
+            db.InterfaceSentContents.AddRange(Said(before), Said(since));
+            await db.SaveChangesAsync();
+        }
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.NameRecord, wrongly)));
+
+        await using var after = CreateDb();
+        Assert.Equal(since.MessageId, (await after.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().SingleAsync()).MessageId);
+        var lines = await after.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Include(e => e.People).ToListAsync();
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(r.NameId, Assert.Single(lines.SelectMany(l => l.People)).NameId);
     }
 
     [Fact]

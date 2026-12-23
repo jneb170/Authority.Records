@@ -19,12 +19,15 @@ async function createArrest(page: Page, also: object = {}): Promise<{ id: string
     headerName: string;
     requestToken: string;
   };
-  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=1')).json()) as {
-    items: { id: string }[];
+  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=50')).json()) as {
+    items: { id: string; dateOfBirth: string | null }[];
   };
+  // An adult: the newest person may be a juvenile (the demo seeds one), whose arrest asks other custody questions.
+  const adult = names.items.find((n) => n.dateOfBirth && n.dateOfBirth < '2000');
+  expect(adult, 'an adult in the name index').toBeDefined();
   const response = await page.request.post('/api/v1/arrests', {
     headers: { [anti.headerName]: anti.requestToken },
-    data: { nameId: names.items[0]?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
+    data: { nameId: adult?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
   });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()) as { id: string; recordNumber: number };
@@ -433,6 +436,76 @@ for (const [width, height] of [
     await custody.getByRole('button', { name: 'Save the custody record' }).click();
     await expect(custody.getByText('Collin County Jail')).toHaveCount(0);
     await expect(limits).toHaveCount(0);
+    noErrors();
+  });
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const)
+  test(`records a juvenile's custody, from the processing office to the parent, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const noErrors = watchForErrors(page);
+    await signInAsVisitor(page);
+    const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+      headerName: string;
+      requestToken: string;
+    };
+    const born = new Date(Date.now() - 15.5 * 365.25 * 86_400_000).toISOString().slice(0, 10);
+    const createPerson = (reviewedMatchNameIds: string[] = []) =>
+      page.request.post('/api/v1/names', {
+        headers: { [anti.headerName]: anti.requestToken },
+        data: {
+          nameType: 'Person',
+          lastOrBusinessName: `Younger${Date.now()}`,
+          firstName: 'Riley',
+          dateOfBirth: born,
+          reviewedMatchNameIds,
+          notDuplicateReason: 'A person made by the arrests e2e test.',
+        },
+      });
+    let person = await createPerson();
+    // The other width, or a retry, already made a Riley Younger born that day: say this is another person.
+    if (person.status() === 409) {
+      const { matches } = (await person.json()) as { matches: { candidate: { nameId: string } }[] };
+      person = await createPerson(matches.map((m) => m.candidate.nameId));
+    }
+    expect(person.status(), await person.text()).toBe(201);
+    const { name } = (await person.json()) as { name: { id: string } };
+    const arrest = await createArrest(page, { nameId: name.id, arrestedAt: `${hoursAgo(5)}:00` });
+    await page.goto(`/app/arrests/${arrest.id}`);
+    const custody = page.getByRole('region', { name: 'Custody' });
+    const limits = custody.getByRole('list', { name: 'Time limits' });
+
+    // A juvenile's answers: no jail, and the office's hours run from the arrival there.
+    await custody.getByRole('button', { name: 'Edit the custody record' }).click();
+    await custody.getByRole('button', { name: /Where the person went/ }).click();
+    await expect(page.getByRole('option', { name: 'Taken to school' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Taken to jail' })).toHaveCount(0);
+    await page.getByRole('option', { name: 'At the juvenile processing office' }).click();
+    await custody.getByRole('button', { name: /Juvenile processing office$/ }).click();
+    await page.getByRole('option', { name: 'Demo PD Juvenile Office, Room 114' }).click();
+    await fillDateTime(custody, 'Brought to the processing office', hoursAgo(4));
+    await custody.getByRole('button', { name: 'Save the custody record' }).click();
+    await expect(custody.getByText('The custody record is saved.')).toBeVisible();
+    await expect(limits.getByText(/processing office by .* left\)/)).toBeVisible();
+    await expect(limits.getByText(/Not told yet/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // Released to the mother: that tells her, and both clocks end.
+    await custody.getByRole('button', { name: 'Edit the custody record' }).click();
+    await custody.getByRole('button', { name: /Where the person went/ }).click();
+    await page.getByRole('option', { name: 'Released to a parent or other adult' }).click();
+    await custody.getByRole('textbox', { name: 'Released to', exact: true }).fill('Morgan Younger');
+    // Only a parent, a guardian or the adult they live with counts as told by it.
+    await custody.getByRole('button', { name: /Who that is/ }).click();
+    await page.getByRole('option', { name: 'Parent', exact: true }).click();
+    await fillDateTime(custody, 'Released at', hoursAgo(1));
+    await fillDateTime(custody, 'Left the processing office', hoursAgo(1));
+    await custody.getByRole('button', { name: 'Save the custody record' }).click();
+    await expect(custody.getByText('The custody record is saved.')).toBeVisible();
+    await expect(custody.getByText('Morgan Younger')).toBeVisible();
+    await expect(limits.getByText(/Not told yet/)).toHaveCount(0);
     noErrors();
   });
 

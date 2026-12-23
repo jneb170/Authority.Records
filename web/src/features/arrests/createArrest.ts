@@ -17,7 +17,7 @@ import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, SaveArrestCustody, UpdateArrestRequest } from './api';
 import { AmbiguousChoice } from './arrestForm';
 import { toChargeInputs, type ChargeLine } from './chargeLines';
-import { custodyAnswers, custodyLimits } from './custodyForm';
+import { custodyAnswers, custodyLimits, juvenileCustodyAnswers } from './custodyForm';
 import type { IncidentRef } from './links';
 
 export type CreateArrestRequest = components['schemas']['CreateArrestRequest'];
@@ -44,7 +44,10 @@ export const newArrestSchema = (ctx: { zone: string; modes: TimeModes }) =>
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
       /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
       fromMotorVehicleStop: z.string(),
-      /** Where the person went (custodyAnswers), '' while not known, with the jail or the hospital or agency it asks for. */
+      /**
+       * Where the person went (custodyAnswers, or a juvenile's), '' while not known, with the one thing it asks for: the jail
+       * or a juvenile's office or facility, one field whose list is the answer's, or the hospital, agency or school.
+       */
       custodyAnswer: z.string(),
       custodyFacilityId: z.string(),
       custodyPlace: z.string().max(custodyLimits.place, `Must be ${custodyLimits.place} characters or fewer.`),
@@ -203,18 +206,71 @@ export function toFollowUpRequest(
   } satisfies Required<UpdateArrestRequest>;
 }
 
+/** What the answer chosen asks for here: the same for a juvenile as for an adult, where both have it. */
+export const custodyAsks = (answer: string) =>
+  [...custodyAnswers, ...juvenileCustodyAnswers].find((a) => a.code === answer)?.asks;
+
+/** The one thing asked under the answer, by the field of the record it belongs to; '' for the rest. */
+export function custodyDetails(v: NewArrestValues) {
+  const asks = custodyAsks(v.custodyAnswer);
+  const item = (kind: typeof asks) => (asks === kind ? v.custodyFacilityId : '');
+  return {
+    facilityId: item('facility'),
+    processingOfficeId: item('processingOffice'),
+    juvenileFacilityId: item('juvenileFacility'),
+    placeName: asks === 'place' ? v.custodyPlace.trim() : '',
+  };
+}
+
 /** The third step's PUT: where the person went, and the one thing asked under that answer here; nothing when not answered. */
 export function toCustodyRequest(v: NewArrestValues, zone: string): SaveArrestCustody | undefined {
-  const answer = custodyAnswers.find((a) => a.code === v.custodyAnswer);
-  if (!answer) return undefined;
+  if (!v.custodyAnswer) return undefined;
+  const { facilityId, processingOfficeId, juvenileFacilityId, placeName } = custodyDetails(v);
   return {
     expectedVersion: null,
-    answer: answer.code,
-    facilityId: (answer.asks === 'facility' && v.custodyFacilityId) || null,
-    placeName: (answer.asks === 'place' && v.custodyPlace.trim()) || null,
+    answer: v.custodyAnswer,
+    facilityId: facilityId || null,
+    placeName: placeName || null,
     affidavitWritten: false,
     entryTimeZoneId: zone,
+    juvenile:
+      processingOfficeId || juvenileFacilityId
+        ? { processingOfficeId: processingOfficeId || null, facilityId: juvenileFacilityId || null }
+        : null,
   };
+}
+
+/**
+ * Whole years between two dates ("2026-11-20"); negative for a day before the birth. One born on February 29 has their
+ * birthday on the 28th in other years, as PersonAge counts it.
+ */
+function ageOn(birth: string, on: string): number {
+  const year = Number(on.slice(0, 4));
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const birthday = birth.slice(5, 10) === '02-29' && !leap ? '02-28' : birth.slice(5, 10);
+  const years = year - Number(birth.slice(0, 4));
+  return on.slice(5, 10) < birthday ? years - 1 : years;
+}
+
+/** From this age a person is held as an adult whatever their age at the offense (JuvenileRule.HeldAsAdultFrom). */
+const heldAsAdultFrom = 18;
+
+/**
+ * Whether the person is taken into custody as a juvenile by what is entered so far, so that a juvenile's answers are
+ * offered: a child for the earliest of the dates, and not grown up since. As JuvenileRule.IsInCustodyAsOne has it, but the
+ * server decides, by every date on file: an answer it refuses is asked again on the arrest.
+ */
+export function isJuvenileArrest(
+  dateOfBirth: string | null | undefined,
+  arrestedOn: string | undefined,
+  offenseDates: readonly string[],
+  underAge: number,
+): boolean {
+  if (!dateOfBirth || !arrestedOn) return false;
+  const earliest = [arrestedOn, ...offenseDates.filter(Boolean)].reduce((a, b) => (b < a ? b : a));
+  return (
+    ageOn(dateOfBirth, earliest) < underAge && ageOn(dateOfBirth, arrestedOn) < Math.max(heldAsAdultFrom, underAge)
+  );
 }
 
 export type CreateOutcome =

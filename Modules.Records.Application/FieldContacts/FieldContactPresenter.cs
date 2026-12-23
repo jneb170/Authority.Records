@@ -235,10 +235,18 @@ public sealed class FieldContactPresenter(
     }
 
     /// <summary>
-    /// The rows of a list, in its order, one person on each (D9): the first on the contact, by the copy the contact keeps.
+    /// The rows of a list, in its order, one person on each (D9): the first on the contact, by the copy the contact keeps, or the
+    /// one the list is about.
     /// </summary>
     /// <param name="rows">Rows the caller may see (<c>WhereVisibleTo</c>).</param>
-    internal async Task<IReadOnlyList<FieldContactListItemDto>> RowsAsync(IReadOnlyList<FieldContactReadModel> rows, CancellationToken cancellationToken)
+    /// <param name="about">
+    /// For a list about people (a search by a person, a name's own contacts): each contact's line that a row names, by the
+    /// contact's id. A contact missing here is shown without anyone, never with someone the list is not about.
+    /// </param>
+    /// <param name="asRecorded">For a file that replaces a victim's name itself: the names as recorded, and none noted as shown.</param>
+    internal async Task<IReadOnlyList<FieldContactListItemDto>> RowsAsync(
+        IReadOnlyList<FieldContactReadModel> rows, CancellationToken cancellationToken, IReadOnlyDictionary<Guid, Guid>? about = null,
+        bool asRecorded = false)
     {
         if (rows.Count == 0)
             return [];
@@ -254,12 +262,16 @@ public sealed class FieldContactPresenter(
         // keeps the queries free of APPLY, which SQLite can't run.
         var contacts = db.FieldContacts.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
             .Where(c => ids.Contains(c.Id));
-        var first = await contacts.SelectMany(c => c.Persons, (c, p) => p).Where(p => p.Sequence == 1)
+        var people = contacts.SelectMany(c => c.Persons, (c, p) => p);
+        var lines = about?.Values.ToList();
+        var named = await (lines is null ? people.Where(p => p.Sequence == 1) : people.Where(p => lines.Contains(p.Id)))
             .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
         var incidents = (await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
                 .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken))
             .ToLookup(l => l.FieldContactId, l => (Guid?)l.RecordId);
-        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.SelectMany(i => i), cancellationToken);
+        var screens = asRecorded
+            ? ScreenPseudonyms.None
+            : await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.SelectMany(i => i), cancellationToken);
 
         var placeIds = rows.Select(r => r.LocationId).OfType<Guid>().Distinct().ToList();
         var places = placeIds.Count == 0 || !access.CanReadLocations
@@ -279,7 +291,7 @@ public sealed class FieldContactPresenter(
             AwaitsReview = FieldContactRules.AwaitsReview(r, reviewMode),
             ContactedAt = ContactedAt(r.ContactedAtUtc, r.ContactedAtOffsetMinutes),
             Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place)) : null,
-            Person = first.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents[r.Id])) : null,
+            Person = named.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents[r.Id])) : null,
             Officer = officers.GetValueOrDefault(r.Id)?.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting)?.Name,
             SubmittedAtUtc = r.SubmittedAtUtc,
             IsDeleted = r.IsDeleted,

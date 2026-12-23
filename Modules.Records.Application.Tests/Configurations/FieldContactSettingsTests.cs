@@ -104,9 +104,8 @@ public sealed class FieldContactSettingsTests
         ];
         Assert.All(Keys, k => Assert.Equal(
             removal.Contains(k) ? Permissions.FieldContactManage : Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
-        // Until the PR that reads each, the page says that nothing does.
-        Assert.All(removal.Append(ConfigurationKeys.FieldContactSearchPurpose),
-            k => Assert.Contains("Not acted on yet.", SettingsCatalog.Get(k).Description));
+        // Until the PR that reads each, the page says that nothing does, and of no other.
+        Assert.All(Keys, k => Assert.Equal(removal.Contains(k), SettingsCatalog.Get(k).Description.Contains("Not acted on yet.")));
     }
 
     [Fact]

@@ -129,6 +129,8 @@ public static class InterfaceApiEndpoints
         interfaces.MapInterfaceMessageApi(connections);
         interfaces.MapInterfaceReleaseApi(connections);
         connections.MapInterfaceRuleApi();
+        // How sending stands, "send again" and what a message said (PR 12b).
+        interfaces.MapInterfaceDeliveryApi(connections);
 
         return interfaces;
     }
@@ -154,6 +156,7 @@ public static class InterfaceApiEndpoints
         // The rules (PR 12b).
         options.Converters.Add(new JsonStringEnumConverter<InterfaceRuleStatus>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
+        InterfaceDeliveryApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }
 

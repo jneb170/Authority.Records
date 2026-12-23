@@ -84,6 +84,12 @@ public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgency
             throw new RecordVersionConflictException("arrest's custody record");
     }
 
+    /// <summary>
+    /// Refuses the saves of whoever has read the record: what they were shown of it is no longer what they would be shown (a victim's
+    /// pseudonym withdrawn, roadmap 1.27).
+    /// </summary>
+    public void MarkContentChanged() => CustodyVersion = Guid.NewGuid();
+
     /// <summary>What the record says now, as a save gives it.</summary>
     public ArrestCustodyEntry Entry => new(
         Answer, FacilityId, PlaceName, Utc(BookedAtUtc), Utc(MedicalReleaseAtUtc), Utc(MagistrateAtUtc), MagistrateName, Utc(ProbableCauseAtUtc),
