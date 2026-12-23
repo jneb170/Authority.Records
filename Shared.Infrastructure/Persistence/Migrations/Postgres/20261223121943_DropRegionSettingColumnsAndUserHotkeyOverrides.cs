@@ -32,11 +32,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// them. All that is wrong is said at once, with the way out. A region is named by its id and its settings by their titles
         /// on the page; no value and no person is, since this ends up in a log.
         /// <para>
-        /// A region's value counts where it is not the product's default, compared as the copy did. Without the copy's mark any such
-        /// value stops this. With it, one the region has never had a row for does, a reset row counted: it was too long to copy, or was
-        /// changed on a version from before the copy that was put back after it. Values are not compared, because the rows have changed
-        /// since and the columns have not. MustCloseAllCitations is not asked for then, since no page can set it, nor
-        /// MustCloseArrestsBeforeIncidentClose at all: nothing ever read it.
+        /// Without the copy's mark a region's value counts where it is not the product's default, compared as the copy did. With it, two do.
+        /// One is such a value the region has never had a row for, a reset row counted: it was too long to copy, or was changed on a version
+        /// from before the copy that was put back after it. The other was changed there too, where the copy had made the row: nobody has
+        /// touched the row since (<c>CreatedBy</c> nobody, never modified), and it says something else. Other rows are not compared, because
+        /// the region has chosen since and the columns have not followed. MustCloseAllCitations is not asked for once the copy ran, since no
+        /// page can set it, nor MustCloseArrestsBeforeIncidentClose at all: nothing ever read it.
         /// </para>
         /// <para>
         /// A person's shortcut counts where the copy has not run, or where it was set after it, on such a version put back. Some of the
@@ -44,7 +45,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// more: run again, the copy would pass over whoever has one for that action since, and bring back every shortcut somebody has
         /// given up since. So whoever set one chooses it again, and the administrator, not this migration, deletes it.
         /// </para>
-        /// The settings' names, titles and defaults are written out as they are today: this has to do the same for ever.
+        /// The settings' names, titles and defaults are written out as they are today: this has to do the same for ever. So is the version to
+        /// install: this migration stays in every later version, whose "version before" has neither copy.
         /// </summary>
         private const string Check =
             """
@@ -64,16 +66,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     SELECT c."JurisdictionId" AS region, string_agg(s.title, ', ' ORDER BY s.place) AS settings
                     FROM "JurisdictionConfigurations" AS c
                     CROSS JOIN LATERAL (VALUES
-                        (1, 'HotkeyNew', 'Shortcut: New', c."HotkeyNew" ~ '\S' AND c."HotkeyNew" <> 'Alt+N'),
-                        (2, 'HotkeyModify', 'Shortcut: Modify', c."HotkeyModify" ~ '\S' AND c."HotkeyModify" <> 'F2'),
-                        (3, 'HotkeySave', 'Shortcut: Save', c."HotkeySave" ~ '\S' AND c."HotkeySave" <> 'Alt+S'),
-                        (4, 'HotkeyRelease', 'Shortcut: Release', c."HotkeyRelease" ~ '\S' AND c."HotkeyRelease" <> 'Escape'),
-                        (5, 'AutoLinkNamesOnDefinitiveIdentifier', 'Link a new person with a matching FBI number', c."AutoLinkNamesOnDefinitiveIdentifier"),
-                        (6, 'MustCloseAllArrests', 'Arrests closed before the incident', c."MustCloseAllArrests"),
-                        (7, 'MustCloseAllCitations', 'Citation close rule', c."MustCloseAllCitations" AND NOT region_copied)
-                    ) AS s(place, key, title, chosen)
-                    WHERE s.chosen AND NOT (region_copied AND EXISTS (
-                        SELECT 1 FROM "JurisdictionSettings" AS r WHERE r."JurisdictionId" = c."JurisdictionId" AND r."Key" = s.key))
+                        (1, 'HotkeyNew', 'Shortcut: New', c."HotkeyNew", 'Alt+N'),
+                        (2, 'HotkeyModify', 'Shortcut: Modify', c."HotkeyModify", 'F2'),
+                        (3, 'HotkeySave', 'Shortcut: Save', c."HotkeySave", 'Alt+S'),
+                        (4, 'HotkeyRelease', 'Shortcut: Release', c."HotkeyRelease", 'Escape'),
+                        (5, 'AutoLinkNamesOnDefinitiveIdentifier', 'Link a new person with a matching FBI number',
+                            CASE WHEN c."AutoLinkNamesOnDefinitiveIdentifier" THEN 'On' ELSE 'Off' END, 'Off'),
+                        (6, 'MustCloseAllArrests', 'Arrests closed before the incident', CASE WHEN c."MustCloseAllArrests" THEN 'On' ELSE 'Off' END, 'Off'),
+                        (7, 'MustCloseAllCitations', 'Citation close rule', CASE WHEN c."MustCloseAllCitations" THEN 'On' ELSE 'Off' END, 'Off')
+                    ) AS s(place, key, title, old, standard)
+                    LEFT JOIN "JurisdictionSettings" AS r ON region_copied AND r."JurisdictionId" = c."JurisdictionId" AND r."Key" = s.key
+                    WHERE NOT (region_copied AND s.key = 'MustCloseAllCitations')
+                        AND CASE WHEN r."Id" IS NULL THEN s.old ~ '\S' AND s.old <> s.standard
+                            ELSE r."CreatedBy" = '00000000-0000-0000-0000-000000000000' AND r."ModifiedAt" = r."CreatedAt" AND r."Value" IS DISTINCT FROM s.old END
                     GROUP BY c."JurisdictionId"
                 ) AS lost;
 
@@ -102,12 +107,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         '"UpdatedAtUtc" > (SELECT "CompletedAtUtc" FROM "CompletedDataSteps" WHERE "Key" = ''3.11/own-shortcuts-copy''); ';
                 END IF;
                 IF regions IS NOT NULL OR never_copied THEN
-                    problems := problems || 'Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and '
-                        'start it once' || CASE WHEN never_copied THEN ': it copies what was never copied. ' ELSE '. ' END;
+                    problems := problems || 'Install the version of 23 December 2026, revision 567c9fc338370b4c1c7f3fae52023eba7939c2db, and start it once'
+                        || CASE WHEN never_copied THEN ': it copies what was never copied. ' ELSE '. ' END;
                 END IF;
                 IF regions IS NOT NULL AND region_copied THEN
-                    problems := problems || 'There, as the region''s administrator, open Region settings and give each setting named above a value other '
-                        'than the standard one; if the region does not want it, reset it afterwards. ';
+                    problems := problems || 'There, as the region''s administrator (the Super user can add one, under Jurisdictions), open Region settings, change each '
+                        'setting named above and save, and then set it as the region wants it. ';
                 END IF;
                 RAISE EXCEPTION USING
                     MESSAGE = 'This version deletes the old places of the region''s settings and of people''s own keyboard shortcuts, and some of what they '

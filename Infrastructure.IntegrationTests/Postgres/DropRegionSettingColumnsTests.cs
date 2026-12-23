@@ -138,7 +138,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         Assert.Contains(
             $"(region {Region}: Shortcut: Save, Arrests closed before the incident; region {Other}: Link a new person with a matching FBI number)",
             message, StringComparison.Ordinal);
-        Assert.Contains("open Region settings and give each setting named above a value", message, StringComparison.Ordinal);
+        Assert.Contains("open Region settings, change each setting named above and save", message, StringComparison.Ordinal);
         Assert.DoesNotContain("xxx", message, StringComparison.Ordinal);
         Assert.DoesNotContain("DELETE FROM", message, StringComparison.Ordinal);
 
@@ -146,6 +146,39 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         Keep(Region, "MustCloseAllArrests", reset: true);
         Assert.Contains($"(region {Other}: ", await RefusedAsync(), StringComparison.Ordinal);
         Keep(Other, "AutoLinkNamesOnDefinitiveIdentifier");
+        await MigrateAsync();
+    }
+
+    /// <summary>
+    /// A version from before the copy, put back, changed a value the copy had made a row of: the row nobody has touched since says what the
+    /// region had before. Once somebody has changed the row, or made it, the region has chosen since, and the column is not asked about.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_value_changed_after_it_was_copied_stops_it_until_the_region_has_chosen()
+    {
+        MarkCopied(RegionCopy, ShortcutsCopy);
+        // As they were copied.
+        Choose(Region, "HotkeyNew", "'alt + m'");
+        Keep(Region, "HotkeyNew", "alt + m", byTheCopy: true);
+        Choose(Region, "MustCloseAllArrests", "true");
+        Keep(Region, "MustCloseAllArrests", "On", byTheCopy: true);
+        // Changed since: to another value, and back to the product's own.
+        Choose(Region, "HotkeySave", "'Alt+Q'");
+        Keep(Region, "HotkeySave", "Alt+G", byTheCopy: true);
+        Choose(Region, "HotkeyRelease", "NULL");
+        Keep(Region, "HotkeyRelease", "F9", byTheCopy: true);
+        Choose(Region, "AutoLinkNamesOnDefinitiveIdentifier", "false");
+        Keep(Region, "AutoLinkNamesOnDefinitiveIdentifier", "On", byTheCopy: true);
+        // A row the region made or changed itself says otherwise for a reason.
+        Choose(Other, "HotkeySave", "'Alt+Q'");
+        Keep(Other, "HotkeySave", "Alt+G");
+
+        Assert.Contains(
+            $"after it (region {Region}: Shortcut: Save, Shortcut: Release, Link a new person with a matching FBI number).",
+            await RefusedAsync(), StringComparison.Ordinal);
+
+        // Changed on the page, and changed back or reset.
+        Run("UPDATE \"JurisdictionSettings\" SET \"ModifiedAt\" = now(), \"IsDeleted\" = \"Key\" = 'HotkeyRelease' WHERE \"Key\" IN ('HotkeySave', 'HotkeyRelease', 'AutoLinkNamesOnDefinitiveIdentifier')");
         await MigrateAsync();
     }
 
@@ -195,7 +228,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         var message = await RefusedAsync();
 
         Assert.Contains("set on an older version after the copy (shortcuts: 2; people: 2)", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("Install the version that comes just before", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Install the version of", message, StringComparison.Ordinal);
 
         var statement = message[message.IndexOf("DELETE FROM", StringComparison.Ordinal)..];
         Run(statement[..(statement.IndexOf(';', StringComparison.Ordinal) + 1)]);
@@ -216,7 +249,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
             This version deletes the old places of the region's settings and of people's own keyboard shortcuts, and some of what they hold is nowhere else. It has not started, and nothing was deleted (roadmap 3.11 PR 4b-2).
             - Region settings left out of the copy, as too long or as changed on an older version after it (region {Region}: Shortcut: Save).
             - Keyboard shortcuts people chose for themselves, never copied (shortcuts: 1; people: 1).
-            What to do: Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and start it once: it copies what was never copied. There, as the region's administrator, open Region settings and give each setting named above a value other than the standard one; if the region does not want it, reset it afterwards. Then install this version again.
+            What to do: Install the version of 23 December 2026, revision 567c9fc338370b4c1c7f3fae52023eba7939c2db, and start it once: it copies what was never copied. There, as the region's administrator (the Super user can add one, under Jurisdictions), open Region settings, change each setting named above and save, and then set it as the region wants it. Then install this version again.
             """.ReplaceLineEndings("\n"),
             await RefusedAsync());
     }
@@ -304,9 +337,12 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         Run($"""UPDATE "JurisdictionConfigurations" SET "{column}" = {value} WHERE "JurisdictionId" = '{region}'""");
     }
 
-    /// <summary>A region's row of a setting where it is kept now, whatever its value has become since.</summary>
-    private void Keep(Guid region, string key, bool reset = false) =>
-        Run($"""INSERT INTO "JurisdictionSettings" ("Id", "JurisdictionId", "Key", "Value", "Locked", "Version", "CreatedAt", "CreatedBy", "IsDeleted", "RowVersion") VALUES (gen_random_uuid(), '{region}', '{key}', 'changed since', false, 1, now(), gen_random_uuid(), {reset}, '\x00')""");
+    /// <summary>
+    /// A region's row of a setting where it is kept now, whatever its value has become since: made by an administrator or, by the copy,
+    /// by nobody and with one time for both dates.
+    /// </summary>
+    private void Keep(Guid region, string key, string value = "changed since", bool reset = false, bool byTheCopy = false) =>
+        Run($"""INSERT INTO "JurisdictionSettings" ("Id", "JurisdictionId", "Key", "Value", "Locked", "Version", "CreatedAt", "CreatedBy", "ModifiedAt", "IsDeleted", "RowVersion") VALUES (gen_random_uuid(), '{region}', '{key}', '{value}', false, 1, '{Copied:O}', '{(byTheCopy ? Guid.Empty : Guid.NewGuid())}', '{Copied:O}', {reset}, '\x00')""");
 
     private void Shortcut(Guid person, string action, DateTime at) =>
         Run($"""INSERT INTO "UserHotkeyOverrides" ("Id", "JurisdictionId", "AgencyId", "UserId", "Action", "Binding", "UpdatedAtUtc") VALUES (gen_random_uuid(), '{Region}', gen_random_uuid(), '{person}', '{action}', 'Alt+P', '{at:O}')""");

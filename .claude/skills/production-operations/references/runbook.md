@@ -324,7 +324,8 @@ Rules for writing a migration that is safe to deploy and to roll back:
    so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
    release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
    the model no longer has, and no test notices one left behind. If the values were copied somewhere first, that migration
-   checks the copy before it drops anything, and stops with a message that says what to install: migrations run before the
+   checks the copy before it drops anything, and stops with a message that says what to install, by its full revision (the
+   migration stays in every later version, so "the version before" would soon be one without the copy): migrations run before the
    start-up steps, so an upgrade that skips the release with the copy step would otherwise lose them
    (`DropRegionSettingColumnsAndUserHotkeyOverrides` is the example; give the `RAISE` no `ERRCODE`, since Npgsql takes some
    codes, `55000` among them, for a passing fault, and EF then hides the message behind advice to retry). A rename is an add, a copy and those two.
@@ -484,7 +485,9 @@ newest copy of the journal back and check, as "After a restore" says.
 5. Restore keys and uploads from the same set if they are affected.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
-   that lacks a table or column.
+   that lacks a table or column. A dump from before 23 December 2026 that holds a region's own settings or
+   people's own shortcuts is refused too: the log names the one version to start on it first, which copies them
+   (roadmap 3.11 PR 4b-2).
 7. Do what "After a restore: records a court ordered removed" says, before anybody uses the system.
 8. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.
