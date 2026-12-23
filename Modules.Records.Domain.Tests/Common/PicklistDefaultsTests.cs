@@ -41,6 +41,21 @@ public sealed class PicklistDefaultsTests
         Assert.Equal(defaults.Count, defaults.Select(d => d.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
+    /// <summary>
+    /// How an arrest came about (post-MVP item 5, P9): "Custodial" and "Probable Cause" say how the person was held and why, so a new
+    /// agency does not start with them. An agency that has them keeps them, since defaults are given to a new agency or on request only.
+    /// </summary>
+    [Fact]
+    public void Arrest_types_say_how_the_arrest_came_about()
+    {
+        var types = PicklistDefaults.For(PicklistTypes.ArrestType);
+        Assert.Equal(["OnView", "Warrant", "WarrantOtherAgency", "TurnedSelfIn", "Summons", "OtherAgency"], types.Select(t => t.Value));
+        // The setting that says which are made on a warrant names types of the list.
+        Assert.Subset(types.Select(t => t.Value).ToHashSet(), ArrestWarrantTypes.DefaultTypes.ToHashSet());
+        Assert.Empty(PicklistDefaults.For(PicklistTypes.BookingFacility));
+        Assert.NotEmpty(PicklistDefaults.For(PicklistTypes.CustodyReleaseMethod));
+    }
+
     // Lists defined by NCIC or NIBRS use the standard's code as the value.
     [Theory]
     [InlineData(PicklistTypes.Ethnicity, 3, "H", "Hispanic or Latino")]

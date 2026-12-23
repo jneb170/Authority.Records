@@ -719,6 +719,29 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task What_became_of_an_arrested_person_and_their_nationality_are_no_part_of_a_copy()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL10");
+        var before = JsonSerializer.Serialize((await WorkbenchAsync(await CopyAsync(report))).Sections.Select(s => (s.Title, s.Elements.Count)).ToList());
+        await using (var db = CreateDb())
+        {
+            var country = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Country, "MX", "Countrylabel", 0, isSystemDefault: false);
+            var custody = new ArrestCustody(JurisdictionId, AgencyA, arrestId);
+            var arrestedAt = DateTime.UtcNow.AddDays(-3);
+            custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Hospital, PlaceName: "Hospitalname", MagistrateAtUtc: arrestedAt.AddHours(1),
+                MagistrateName: "Magistratename", ForeignNational: true, CountryId: country.Id), arrestedAt, DateTime.UtcNow, UserA);
+            db.AddRange(country, custody);
+            await db.SaveChangesAsync();
+        }
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Countrylabel", "Hospitalname", "Magistratename", "oreign national", "onsulate"]);
+        Assert.Equal(before, JsonSerializer.Serialize(copy.Sections.Select(s => (s.Title, s.Elements.Count)).ToList()));
+    }
+
+    [Fact]
     public async Task A_preparer_who_cannot_read_the_people_on_a_report_gets_one_part_they_cannot_decide()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -41,12 +42,12 @@ public static partial class RequestExceptionClassifier
         ValidationException validation => new
         {
             Error = exception.GetType().Name,
-            Errors = validation.Errors.Select(e => new { e.PropertyName, e.ErrorCode }).Take(20).ToArray(),
+            Errors = validation.Errors.Select(e => new { PropertyName = CustodyRefusals.Kept(e.PropertyName), e.ErrorCode }).Take(20).ToArray(),
         },
         // A refused batch of custody acts (roadmap 1.11, D9): the batch's code and each rule's code, never a message or a tag.
         Evidence.Items.EvidenceBatchRefusedException batch => RefusedBatch(batch.Refusals.Select(r => r.Code)),
         DomainException { Code: EvidenceDispositionCodes.Order } => RefusedBatch([EvidenceDispositionCodes.Order]),
-        DomainException domain => new { Error = exception.GetType().Name, domain.Code },
+        DomainException domain => new { Error = exception.GetType().Name, Code = CustodyRefusals.Kept(domain.Code) },
         // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
         Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },
         _ => new { Error = exception.GetType().Name },

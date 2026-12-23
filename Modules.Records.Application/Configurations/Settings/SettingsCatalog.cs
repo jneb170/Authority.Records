@@ -104,6 +104,53 @@ public static class SettingsCatalog
     private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
         choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
 
+    /// <summary>
+    /// One of the hours an arrest is held to (post-MVP item 5, D13): the state's where its law is on file, which an agency may shorten and
+    /// not lengthen, and none elsewhere until the agency sets it.
+    /// </summary>
+    private static SettingDefinition ArrestLimitHours(
+        string key, string title, string description, string unsetMeans, Func<StateProfile, int?> ofState, Func<StateProfile, string?> authority,
+        Func<int, string> law) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Arrests,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        StricterIs = Stricter.Lower,
+        Minimum = ConfigurationKeys.MinArrestLimitHours,
+        Maximum = ConfigurationKeys.MaxArrestLimitHours,
+        DefaultFor = s => ofState(s)?.ToString(),
+        UnsetMeans = unsetMeans,
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours,
+            $"{key} must be a whole number of hours between {ConfigurationKeys.MinArrestLimitHours} and {ConfigurationKeys.MaxArrestLimitHours}."),
+        CheckForAgency = (v, ctx) => ofState(ctx.State) is { } most && int.TryParse(v.Trim(), out var hours) && hours > most
+            ? $"{key} must be at most {most} for an agency in {ctx.State.Name}" + (authority(ctx.State) is { } cited ? $" ({cited})." : ".")
+            : null,
+        LegalBasisFor = s => ofState(s) is { } hours && authority(s) is { } cited ? $"{law(hours)} ({cited})." : null,
+        // A longer limit stored before the agency was in a state that sets one is read as the state's.
+        ResolveWith = (stored, s) =>
+            stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours, out var hours)
+                ? Math.Min(hours, ofState(s) ?? hours).ToString()
+                : ofState(s)?.ToString(),
+    };
+
+    private static SettingDefinition ArrestWarningHours(string key, string title, string description, int defaultHours) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Arrests,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        Minimum = ConfigurationKeys.MinArrestWarningHours,
+        Maximum = ConfigurationKeys.MaxArrestWarningHours,
+        DefaultFor = _ => defaultHours.ToString(),
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(ConfigurationKeys.MinArrestWarningHours, ConfigurationKeys.MaxArrestWarningHours,
+            $"{key} must be a whole number of hours between {ConfigurationKeys.MinArrestWarningHours} and {ConfigurationKeys.MaxArrestWarningHours}."),
+    };
+
     /// <summary>A whole-number interface setting (roadmap 1G.0, "Settings"), changed with <c>interface.configure</c>.</summary>
     private static SettingDefinition InterfaceWholeNumber(
         string key, string title, string description, int min, int max, int defaultValue, string? legalBasis = null,
@@ -692,6 +739,47 @@ public static class SettingsCatalog
                 stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays, out var days)
                     ? Math.Min(days, s.ArrestReportDays ?? days).ToString()
                     : s.ArrestReportDays?.ToString(),
+        },
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestMagistrateHours, "Hours to see a magistrate",
+            "How many hours after an arrest a magistrate must have seen the person. The arrest's page shows the time left, and the arrests " +
+            "list finds those due and those past it.",
+            "Not set: the arrest's page shows only the hours since the arrest.",
+            s => s.ArrestMagistrateHours, s => s.ArrestMagistrateAuthority,
+            hours => $"A person arrested is taken before a magistrate within {hours} hours after the arrest"),
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestMisdemeanorReleaseHours, "Hours to release without probable cause: misdemeanor",
+            "How many hours after an arrest without a warrant a person held for a misdemeanor must be released when no magistrate has found " +
+            "probable cause. An arrest with no charge recorded yet counts as one.",
+            "Not set: no release limit is shown for a misdemeanor.",
+            s => s.ArrestMisdemeanorReleaseHours, s => s.ArrestMisdemeanorReleaseAuthority,
+            hours => $"A person arrested for a misdemeanor without a warrant is released on bond by the {hours}th hour when no magistrate has found probable cause"),
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestFelonyReleaseHours, "Hours to release without probable cause: felony",
+            "How many hours after an arrest without a warrant a person held for a felony must be released when no magistrate has found " +
+            "probable cause. An arrest with no charge recorded yet is held to the misdemeanor's limit instead.",
+            "Not set: no release limit is shown for a felony.",
+            s => s.ArrestFelonyReleaseHours, s => s.ArrestFelonyReleaseAuthority,
+            hours => $"A person arrested for a felony without a warrant is released on bond by the {hours}th hour when no magistrate has found probable cause"),
+        ArrestWarningHours(
+            ConfigurationKeys.ArrestMagistrateWarningHours, "Warn before the magistrate limit (hours)",
+            "How many hours before the limit for seeing a magistrate an arrest is shown as due. 0 shows none as due before it is past the limit.",
+            ConfigurationKeys.DefaultArrestMagistrateWarningHours),
+        ArrestWarningHours(
+            ConfigurationKeys.ArrestReleaseWarningHours, "Warn before a release limit (hours)",
+            "How many hours before a release limit an arrest is shown as due. 0 shows none as due before it is past the limit.",
+            ConfigurationKeys.DefaultArrestReleaseWarningHours),
+        new()
+        {
+            Key = ConfigurationKeys.ArrestWarrantTypes,
+            Area = SettingAreas.Arrests,
+            Title = "Arrest types made on a warrant",
+            Description = "The values of the agency's arrest types that are made on a warrant, separated by semicolons. The limits on " +
+                          "holding a person without a finding of probable cause are for the other types.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ArrestWarrantTypes.Default,
+            ToCanonical = ArrestWarrantTypes.Canonical,
+            Check = v => ArrestWarrantTypes.Problem(v) is { } problem ? $"ArrestWarrantTypes: {problem}" : null,
         },
         // ---- Names ----
         new()
