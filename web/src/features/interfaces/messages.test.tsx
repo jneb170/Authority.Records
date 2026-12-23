@@ -687,8 +687,10 @@ it('shows a system that is not answering, what waits for it and what could not b
   ];
   const { container } = monitor();
   const section = await sendingSection();
-  expect(section).toHaveTextContent('The other system is not answering, since 12/21/2026 09:00');
-  expect(section).toHaveTextContent('one is sent after 12/21/2026 12:30');
+  expect(section).toHaveTextContent(
+    'The other system is not answering, since Dec 21, 2026, 09:00 CST. Its records wait',
+  );
+  expect(section).toHaveTextContent('one is sent after Dec 21, 2026, 12:30 CST');
   expect(section).toHaveTextContent('7 records wait to be sent.');
   expect(section).toHaveTextContent('2 records could not be sent: the other system refused the record.');
   expect(section).toHaveTextContent('Not one of our codes.');
@@ -704,7 +706,7 @@ it('tells who may not know of court orders that it is not everything, and nothin
     'Records under a court order are not all told of here, whether or not there are any',
   );
   expect(section).not.toHaveTextContent('wait');
-  expect(section).not.toHaveTextContent('0');
+  expect(section).not.toHaveTextContent(/\b\d+ records?\b/);
 });
 
 it('sends the records of one failure again once that is confirmed', async () => {

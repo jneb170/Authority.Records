@@ -376,8 +376,8 @@ public static class CourtOrderStoreCatalog
         // from it before the rows go (3.3 D30). A person's name record does not wait for it: the row goes with the name.
         Row("InterfaceLedgerEntries", CourtOrderStoreClass.Sent).GoesWith("RecordId", Subjects),
         Row("InterfaceLedgerPeople", CourtOrderStoreClass.Sent, "InterfaceLedgerEntries").GoesWith("EntryId").GoesWith("NameId", Names),
-        // What each of those messages said (1G.0 PR 12b, D32), encrypted. It goes with the record; an order that leaves the record and changes what it
-        // says of a person takes it too, since it says what the record said before.
+        // What each of those messages said (1G.0 PR 12b, D32), encrypted. It goes with the record, and with a person the ledger says it named; an order
+        // that leaves the record and changes what it says of a person takes it too, since it says what the record said before.
         Row("InterfaceSentContents", CourtOrderStoreClass.Sent).GoesWith("RecordId", Subjects),
 
         // ---- Index entries that are not the person ----

@@ -45,7 +45,9 @@ public sealed record InterfaceDeliveryDto(
 /// The reader does not both carry orders out and read the register, so they are told that the monitor does not tell them everything of records that a court order may hold. True for
 /// such a reader whether or not there are any.
 /// </param>
-/// <param name="MayListRecords">They may see which records wait and failed (<see cref="GetInterfaceDeliveryRecordsPageQuery"/>).</param>
+/// <param name="MayListRecords">
+/// They may see which records wait and failed (<see cref="GetInterfaceDeliveryRecordsPageQuery"/>), and with <c>interface.replay</c> send a record or a period again.
+/// </param>
 public sealed record InterfaceDeliveriesDto(IReadOnlyList<InterfaceDeliveryDto> Connections, bool CourtOrdersLeftOut, bool MayListRecords);
 
 /// <summary>How sending stands on each connection that sends by rule, or on one. A retired connection is left out: nobody can do anything about it.</summary>

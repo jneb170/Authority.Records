@@ -3,9 +3,11 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Audit;
@@ -126,7 +128,7 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
         using var together = new Barrier(2);
         Teller.Does = async (_, ct) =>
         {
-            await Task.Run(() => together.SignalAndWait(TimeSpan.FromSeconds(30), ct), ct);
+            Assert.True(await Task.Run(() => together.SignalAndWait(TimeSpan.FromSeconds(30), ct), ct));
             return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "No answer.");
         };
         await DeliverAsync();
@@ -141,7 +143,7 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
             Assert.Equal((3, true), (health.FailuresInRow, health.HasProblem));
         }
         Time.Advance(TimeSpan.FromHours(1));
-        Assert.Equal(InterfaceFailureCause.NoAnswer, Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems).SendProblem?.Cause);
+        Assert.Equal(InterfaceFailureCause.NoAnswer, Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems).SendProblem);
         var stands = Assert.Single((await Send(new GetInterfaceDeliveriesQuery())).Connections);
         Assert.Equal((3, 0), (stands.Waiting, stands.Failures.Count));
         Assert.Equal(3, (await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id, InterfaceDeliveryView.Waiting))).TotalCount);
@@ -156,7 +158,8 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
 
         Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("TOLD"));
         Assert.Equal(new InterfaceSendAgainDto(3, 0), await Send(new SendInterfaceFailuresAgainCommand(connection.Id, failure.Cause, failure.ReasonKey)));
-        Assert.Equal(new InterfaceSendAgainDto(1, 0), await Send(new SendInterfacePeriodAgainCommand(connection.Id, Day, Day)));
+        // The one from before the rule with them: all four are looked at, and each goes once.
+        Assert.Equal(new InterfaceSendAgainDto(4, 0), await Send(new SendInterfacePeriodAgainCommand(connection.Id, Day, Day)));
         for (var pass = 0; pass < 2; pass++)
             await DeliverAsync(TimeSpan.FromHours(1));
         var sent = (await LedgerAsync()).Where(e => e.Outcome == InterfaceLedgerOutcome.Sent).ToList();

@@ -60,6 +60,9 @@ public sealed class InterfaceSentContentTests : InterfaceDeliveryHarness
 
         var shown = Assert.Single((await Send(new GetInterfaceLedgerPageQuery())).Items);
         Assert.Equal(Now.AddDays(ConfigurationKeys.DefaultInterfaceContentDays), shown.ContentKeptUntilUtc);
+        // That it is gone early can say that an order took it, so who may not open it is told nothing of it.
+        ActWith(All.Except([Permissions.InterfaceContent]).ToHashSet());
+        Assert.Null(Assert.Single((await Send(new GetInterfaceLedgerPageQuery())).Items).ContentKeptUntilUtc);
         AssertNoLogLineHoldsTheContent();
     }
 

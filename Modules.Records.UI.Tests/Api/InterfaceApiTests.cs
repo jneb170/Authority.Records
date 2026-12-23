@@ -1,11 +1,13 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -243,7 +245,7 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
 
     /// <summary>
     /// Roadmap 1G.0 PR 12b: how sending stands takes interface.read, "send again" interface.replay and what was sent interface.content, for one agency only; and the list
-    /// of records is refused to who may not know of court orders, though they hold interface.read.
+    /// of records, and sending a record or a period again, are refused to who may not know of court orders, an administrator among them.
     /// </summary>
     [Fact]
     public async Task How_sending_stands_and_send_again_answer_over_HTTP_to_who_may_ask()
@@ -252,7 +254,18 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
-        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        // The records unit works the court orders, so one who administers too may do everything here.
+        async Task<TestAccount> BothAsync(Guid of)
+        {
+            var account = await host.CreateUserAsync(RoleNames.Admin, of);
+            using var scope = host.Services.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(account.UserId.ToString()))!, RoleNames.Records)).Succeeded);
+            return account;
+        }
+        var bothAccount = await BothAsync(agency);
+        using var both = await host.SignedInAsync(bothAccount);
+        using var outsider = await host.SignedInAsync(await BothAsync(Guid.NewGuid()));
         var name = $"Bench {Unique()}";
         var id = (await CreateAsync(admin, name)).GetProperty("id").GetGuid();
         const string Deliveries = "/api/v1/interfaces/deliveries";
@@ -278,13 +291,22 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var period = new { from = "2026-12-01", to = "2026-12-02" };
         foreach (var (route, body) in new (string, object)[] { ("record", record), ("failed", new { cause = "RecordRefused", reasonKey = "0" }), ("period", period) })
         {
-            Assert.Equal("interface.send-again.connection", Problem.Code(await Problem.ReadAsync(await admin.PostAsync($"{again}/{route}", body), HttpStatusCode.UnprocessableEntity)));
+            Assert.Equal("interface.send-again.connection", Problem.Code(await Problem.ReadAsync(await both.PostAsync($"{again}/{route}", body), HttpStatusCode.UnprocessableEntity)));
+            Assert.Equal(route == "failed" ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden, (await admin.PostAsync($"{again}/{route}", body)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PostAsync($"{again}/{route}", body)).StatusCode);
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync($"{again}/{route}", body), HttpStatusCode.NotFound)));
-            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{again}/{route}", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await both.PostAsync($"{again}/{route}", new { })).StatusCode);
+        }
+        // Which record it was is in no audit row: with no row that it left, the readers of the log would learn that it was held back.
+        var asked = (await host.AuditRowsOfAsync(bothAccount.UserId)).Where(r => r.RequestName == nameof(SendInterfaceRecordAgainCommand)).ToList();
+        Assert.NotEmpty(asked);
+        foreach (var row in asked)
+        {
+            Assert.DoesNotContain(record.recordId.ToString(), row.AggregateId + row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(await host.AuditSubjectsAsync(row.Id), s => s.RecordId == record.recordId);
         }
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
-            await admin.PostAsync($"{again}/period", period with { to = "2027-02-01" }), HttpStatusCode.BadRequest)));
+            await both.PostAsync($"{again}/period", period with { to = "2027-02-01" }), HttpStatusCode.BadRequest)));
 
         var content = $"/api/v1/interfaces/ledger/{Guid.NewGuid()}/content?recordType=Arrest&recordId={Guid.NewGuid()}";
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(content)).StatusCode);

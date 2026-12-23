@@ -17,21 +17,25 @@ namespace Modules.Records.Application.Interfaces.Release;
 
 // "Send again" (roadmap 1G.0 PR 12b, D9): what failed, what was held back for a reason that is gone, what changed before the rule went live, and
 // what the other system lost. It only makes records due: the delivery worker looks at each as it stands now, asks the release decision and
-// sends it, holds it back or finds nothing to send. So it opens nothing that the rule and the law do not let go by themselves, and its
-// answer tells nothing of what became of a record: whoever asked may not be one who may know that a court order holds it.
+// sends it, holds it back or finds nothing to send. So it opens nothing that the rule and the law do not let go by themselves.
+// Whoever names a record, or few enough days, and then finds no line of it in the ledger learns that it was held back: so a record and a period are
+// sent again only by who both carries court orders out and reads the register (InterfaceSendAgain.RequireMayName). The failures of a cause name none.
 
 /// <summary>How many records are looked at again. One a court sealed or holds is not among them, whoever asks.</summary>
 /// <param name="Left">How many of the cause did not fit in this one and still wait for a person.</param>
 public sealed record InterfaceSendAgainDto(int Records, int Left);
 
-/// <summary>Sends one record again, though the other system refused it or has it already. The answer is the same whatever becomes of it.</summary>
+/// <summary>
+/// Sends one record again, though the other system refused it or has it already. For who both carries court orders out and reads the register, beside
+/// <c>interface.replay</c>. The answer is the same whatever becomes of it.
+/// </summary>
+/// <remarks>
+/// Its audit rows say that one record was sent again, and not which: the audit log is read by people who may not know what a court order holds back, and a
+/// record sent again that no row says left would tell them. The row and the ledger's line of one that leaves name it.
+/// </remarks>
 [RequiresPermission(Permissions.InterfaceReplay)]
-[Audited(AuditKind.Change)]
-public sealed record SendInterfaceRecordAgainCommand(Guid ConnectionId, [property: AuditKeep] string RecordType, Guid RecordId) : IRequest, IAuditSubjectSource
-{
-    public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        RestrictableRecordTypes.All.Contains(RecordType) ? AuditSubjects.ByIds((RecordType, RecordId)) : [];
-}
+[Audited(AuditKind.Admin)]
+public sealed record SendInterfaceRecordAgainCommand(Guid ConnectionId, [property: AuditKeep] string RecordType, Guid RecordId) : IRequest;
 
 /// <summary>
 /// Sends again every record of one cause of the monitor (<see cref="InterfaceSendFailureDto"/>), the longest failed first, at most
@@ -45,6 +49,7 @@ public sealed record SendInterfaceFailuresAgainCommand(Guid ConnectionId, Interf
 /// <summary>
 /// Has every record of some days looked at (by when its event happened, as the dry run counts them): those that never went, because they changed before the rule
 /// was live or were held back for something that is gone, are sent; those the other system has already are not, unless <paramref name="AlsoWhatTheyHave"/>.
+/// For who both carries court orders out and reads the register, as <see cref="SendInterfaceRecordAgainCommand"/>.
 /// </summary>
 /// <param name="From">The first day, on the agency's calendar.</param>
 [RequiresPermission(Permissions.InterfaceReplay)]
@@ -173,6 +178,16 @@ internal static class InterfaceSendAgain
         db.InterfaceConnectionHealth.Where(h => h.ConnectionId == connectionId && h.NextProbeUtc > nowUtc)
             .ExecuteUpdateAsync(set => set.SetProperty(h => h.NextProbeUtc, nowUtc).SetProperty(h => h.Revision, h => h.Revision + 1), cancellationToken);
 
+    /// <summary>
+    /// Refuses, first and whatever there is, who may not know what a court order holds back: the ruling of 23 December 2026 lets nothing tell them that a
+    /// record they name was looked at and not sent, and sending it again and finding no line of it would.
+    /// </summary>
+    public static void RequireMayName(RecordAccess access)
+    {
+        if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
+            throw new UnauthorizedAccessException("A record or a period is sent again only by who carries court orders out and reads the register of them.");
+    }
+
     /// <summary>Writes the audit row that says how many records, and which in words: the request's own cannot say how many. A pause at the same moment is a conflict.</summary>
     public static async Task SayAsync(IApplicationDbContext db, InterfaceConnection connection, string what, int records, CancellationToken cancellationToken)
     {
@@ -187,10 +202,12 @@ public sealed class SendInterfaceRecordAgainHandler(IApplicationDbContext db, IT
 {
     public async Task Handle(SendInterfaceRecordAgainCommand request, CancellationToken cancellationToken)
     {
+        InterfaceSendAgain.RequireMayName(db.Access);
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var (connection, types) = await InterfaceSendAgain.SendingAsync(db, agencyId, request.ConnectionId, cancellationToken);
         if (!await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
             throw new InvalidOperationException("Arrest not found.");
+        await InterfaceSendAgain.SayAsync(db, connection, "a single arrest", 1, cancellationToken);
         await InterfaceSendAgain.RaiseAsync(db, connection, types, [request.RecordId], alsoWhatTheyHave: true, behindOthers: false, clock, cancellationToken);
     }
 }
@@ -223,6 +240,7 @@ public sealed class SendInterfacePeriodAgainHandler(IApplicationDbContext db, IT
 {
     public async Task<InterfaceSendAgainDto> Handle(SendInterfacePeriodAgainCommand request, CancellationToken cancellationToken)
     {
+        InterfaceSendAgain.RequireMayName(db.Access);
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var (connection, types) = await InterfaceSendAgain.SendingAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);

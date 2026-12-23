@@ -23,7 +23,8 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="ReleaseTable">The release table that decided, by state and version.</param>
 /// <param name="SentBefore">For one held back: something about it went to this connection before, so the other system still has it.</param>
 /// <param name="ContentKeptUntilUtc">
-/// For a message about a record that is shown: until when what it said is kept for who may open it (<see cref="GetInterfaceSentContentQuery"/>). Null when it is not kept, or not any more.
+/// For a message about a record that is shown, told only to who holds <c>interface.content</c>: until when what it said is kept (<see cref="GetInterfaceSentContentQuery"/>).
+/// Null when it is not kept, or not any more. An order that changed the record can have taken it early.
 /// </param>
 public sealed record InterfaceLedgerEntryDto(
     Guid Id,
@@ -101,7 +102,7 @@ public sealed class GetInterfaceLedgerPageValidator : AbstractValidator<GetInter
     }
 }
 
-public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<GetInterfaceLedgerPageQuery, InterfaceLedgerPageDto>
 {
     public async Task<InterfaceLedgerPageDto> Handle(GetInterfaceLedgerPageQuery request, CancellationToken cancellationToken)
@@ -144,7 +145,9 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         var arrestIds = rows.Where(r => r.RecordType == RestrictableRecordTypes.Arrest).Select(r => r.RecordId).Distinct().ToList();
         var numbers = await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
             .Select(a => new { a.Id, a.ArrestNum }).ToDictionaryAsync(a => a.Id, a => a.ArrestNum, cancellationToken);
-        var messageIds = rows.Where(r => r.MessageId is not null).Select(r => r.MessageId!.Value).Distinct().ToList();
+        var messageIds = currentUser.HasPermission(Permissions.InterfaceContent)
+            ? rows.Where(r => r.MessageId is not null).Select(r => r.MessageId!.Value).Distinct().ToList()
+            : [];
         var keptFor = InterfaceSettings.From(settings).ContentDays;
         var kept = await db.InterfaceSentContents.AsNoTracking().Where(c => messageIds.Contains(c.MessageId))
             .Select(c => new { c.MessageId, c.HandedOverUtc }).ToDictionaryAsync(c => c.MessageId, c => c.HandedOverUtc.AddDays(keptFor), cancellationToken);

@@ -15,11 +15,15 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 
 /// <summary>
 /// "Send again" (roadmap 1G.0 PR 12b, D9): one record, every record of a failure, or some days. It only has records looked at again: what may not leave
-/// is held back as ever, and nothing in an answer says what became of a record.
+/// is held back as ever, and nothing in an answer says what became of a record. A record and a period go again only by who may know what a court order holds.
 /// </summary>
 public sealed class InterfaceSendAgainTests : InterfaceDeliveryHarness
 {
+    private static readonly IReadOnlySet<string> All = new HashSet<string>(Permissions.Agency);
     private static readonly string EventType = AuditEventTypeFormatter.FromType(typeof(InterfaceRecordsSentAgainDomainEvent));
+
+    // Everything an agency can give: the harness's administrator does not carry court orders out.
+    public InterfaceSendAgainTests() => ActWith(All);
 
     private Task AgainAsync(InterfaceConnection connection, Guid arrest) =>
         Send(new SendInterfaceRecordAgainCommand(connection.Id, RestrictableRecordTypes.Arrest, arrest));
@@ -82,21 +86,56 @@ public sealed class InterfaceSendAgainTests : InterfaceDeliveryHarness
     }
 
     [Fact]
-    public async Task What_may_not_leave_does_not_however_often_a_person_asks_and_the_answer_does_not_tell()
+    public async Task What_may_not_leave_does_not_however_often_a_person_asks_and_no_audit_row_says_which_was_asked_for()
     {
         var connection = await SendingAsync();
         var held = await ArrestAsync("AR-26-0704");
         await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, held);
         await DeliverAsync();
 
-        // Whoever may send again and not know of the order gets the answer that every record gets, and the monitor tells no more.
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead]).ToHashSet());
         await AgainAsync(connection, held);
         await DeliverAsync();
         Assert.Empty(ArrivedAt(connection));
+        var row = Assert.Single(await AuditRowsAsync(EventType));
+        Assert.Equal("Interface connection \"Test bench\": 1 record to be sent again (a single arrest).", row.Message);
+        Assert.DoesNotContain(held.ToString(), row.AggregateId + row.Payload, StringComparison.OrdinalIgnoreCase);
+
+        // Nor does the monitor tell who may not know of the order.
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead]).ToHashSet());
         var stands = Assert.Single((await Send(new GetInterfaceDeliveriesQuery())).Connections);
         Assert.Equal((null, 0, 0), (stands.Waiting, stands.Late, stands.Failures.Count));
         Assert.Equal((0, true), ((await Send(new GetInterfaceLedgerPageQuery())).TotalCount, (await Send(new GetInterfaceLedgerPageQuery())).CourtOrdersLeftOut));
+    }
+
+    /// <summary>
+    /// The ruling of 23 December 2026: who sent a record again and found no line of it in the ledger would know that an order holds it. The refusal is the same whatever the
+    /// record and the connection are. The failures of a cause name no record, and stay theirs to send.
+    /// </summary>
+    [Theory]
+    [InlineData(Permissions.CourtOrderCarryOut)]
+    [InlineData(Permissions.CourtOrderRead)]
+    public async Task Who_may_not_know_of_an_order_sends_no_record_or_period_again_but_what_failed(string without)
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0706");
+        Loopback.Script(connection.Id, LoopbackStep.Refuse("Not one of our codes."));
+        await DeliverAsync();
+        var raises = (await StateAsync(connection, arrest))!.Raises;
+
+        ActWith(Permissions.Agency.Except([without]).ToHashSet());
+        foreach (var ask in new Func<Task>[]
+                 {
+                     () => AgainAsync(connection, arrest), () => AgainAsync(connection, Guid.NewGuid()), () => PeriodAsync(connection),
+                     () => Send(new SendInterfaceRecordAgainCommand(Guid.NewGuid(), RestrictableRecordTypes.Arrest, arrest)),
+                 })
+            Assert.Equal("A record or a period is sent again only by who carries court orders out and reads the register of them.",
+                (await Assert.ThrowsAsync<UnauthorizedAccessException>(ask)).Message);
+        Assert.Equal(raises, (await StateAsync(connection, arrest))!.Raises);
+
+        var failure = await FailureAsync(connection);
+        Assert.Equal(new InterfaceSendAgainDto(1, 0), await Send(new SendInterfaceFailuresAgainCommand(connection.Id, failure.Cause, failure.ReasonKey)));
+        await DeliverAsync();
+        Assert.Single(ArrivedAt(connection));
     }
 
     [Fact]

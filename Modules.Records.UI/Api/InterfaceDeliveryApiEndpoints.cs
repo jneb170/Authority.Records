@@ -21,7 +21,7 @@ public static class InterfaceDeliveryApiEndpoints
             .WithDescription("Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering "
                 + "or refuses us (its records wait, and one goes out at nextTryUtc), how many records wait, how many are late though nothing holds them up, and how "
                 + "many could not be sent, by cause. Counts only. waiting is null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the "
-                + "register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves. "
+                + "register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. "
                 + "sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.");
 
         connections.MapGet("/{id:guid}/deliveries/records", (
@@ -41,7 +41,7 @@ public static class InterfaceDeliveryApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .WithSummary("Send one record again")
-            .WithDescription("Needs interface.replay, and to see the record (recordType: Arrest). It is looked at again as it is now, though the other system refused it or has "
+            .WithDescription("Needs interface.replay, to both carry court orders out (court-order.carry-out) and read the register of them (403 otherwise, whatever there is), and to see the record (recordType: Arrest). It is looked at again as it is now, though the other system refused it or has "
                 + "it already: a live rule must be for it, and what may not leave is held back as ever. The answer is the same whatever becomes of it. "
                 + "422 interface.send-again.connection when the connection is not live or no live rule sends records on it.");
 
@@ -58,7 +58,7 @@ public static class InterfaceDeliveryApiEndpoints
             .Produces<InterfaceSendAgainDto>()
             .ProducesValidationProblem()
             .WithSummary("Look at every record of some days again")
-            .WithDescription("Needs interface.replay. Up to 31 days of the agency's calendar, by when the arrest was made. Records that never went (they changed before the rule was "
+            .WithDescription("Needs interface.replay, and the two court order permissions as for one record. Up to 31 days of the agency's calendar, by when the arrest was made. Records that never went (they changed before the rule was "
                 + "live, or were held back for something that is gone) are sent; with alsoWhatTheyHave=true those that the other system has already go again too. records counts those "
                 + "looked at, without any that a court sealed or that is held for an order, whoever asks. 422 interface.send-again.connection as for one record.");
 

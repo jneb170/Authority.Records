@@ -211,6 +211,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"BatchId\" IS NOT NULL)",
             OpenInterfaceRule,
             "(\"DueSinceUtc\" IS NOT NULL)",
+            "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
