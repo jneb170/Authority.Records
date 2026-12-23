@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261223135509_AddJuvenileCustody")]
+    [Migration("20261223144444_AddJuvenileCustody")]
     partial class AddJuvenileCustody
     {
         /// <inheritdoc />

@@ -22907,6 +22907,9 @@
               "string"
             ]
           },
+          "namesWithheld": {
+            "type": "boolean"
+          },
           "noticeLaw": {
             "type": [
               "null",
@@ -23037,7 +23040,8 @@
           "releaseRelations",
           "caseHandlings",
           "clocks",
-          "noticeLaw"
+          "noticeLaw",
+          "namesWithheld"
         ],
         "type": "object"
       },
