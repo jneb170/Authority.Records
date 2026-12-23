@@ -27,7 +27,7 @@ public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCusto
 /// <param name="FacilityId">The jail, an item of the BookingFacility picklist.</param>
 /// <param name="PlaceName">The hospital, or the agency they were turned over to.</param>
 /// <param name="MedicalReleaseAt">When the hospital let them go.</param>
-/// <param name="ProbableCauseAt">When a magistrate found probable cause, which can be before the person is seen.</param>
+/// <param name="ProbableCauseAt">When a magistrate found probable cause, which can be before the person is seen, and on a warrant is before the arrest.</param>
 /// <param name="ReleasedAt">When they left the agency's custody.</param>
 /// <param name="ReleaseMethodId">How, an item of the CustodyReleaseMethod picklist.</param>
 /// <param name="ForeignNational">Null while nobody has answered.</param>
@@ -38,7 +38,8 @@ public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCusto
 /// <param name="Answers">Every answer, with the fields asked under it; the fields of <paramref name="AlwaysAsked"/> are asked under all.</param>
 /// <param name="Clocks">The clocks of a person the agency holds or held; empty for any other, and for a juvenile's arrest, whose custody
 /// has its own rules.</param>
-/// <param name="Warning">Where the arrest's type and the answer say different things, what to look at. Nothing is changed or refused for it.</param>
+/// <param name="Warning">Where the arrest's type and the record say different things, what to look at: the type and the answer, or a finding of
+/// probable cause before an arrest whose type is not made on a warrant. Nothing is changed or refused for it.</param>
 /// <param name="AtFiling">What the answer says of the defendant's custody on a prosecutor filing, a code of that form's list; null when it does not say.</param>
 public sealed record ArrestCustodyDto(
     string? Answer,
@@ -79,7 +80,8 @@ public sealed record ConsularNoticeDto(string Text, string Url);
 /// <param name="Kind"><c>magistrate</c> or <c>release</c>.</param>
 /// <param name="State"><c>waiting</c> (not running until the hospital releases the person), <c>running</c>, <c>due</c>, <c>past</c>,
 /// <c>met</c> or <c>metLate</c>.</param>
-/// <param name="FromDayStart">The arrest's time of day is not known, so the clock counts from the start of its day: the hours are "up to".</param>
+/// <param name="FromDayStart">The clock counts from the start of the arrest's day, because its time of day is not known: the hours are "up to".
+/// False for one that counts from a medical release.</param>
 /// <param name="LimitHours">The agency's limit; null where it has none, and only the hours gone are to be shown.</param>
 /// <param name="DueAt">When the limit is reached.</param>
 /// <param name="WarnAt">From when it is <c>due</c>.</param>
@@ -162,19 +164,20 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
         CustodyTimeDto? Time(DateTime? utc) => CustodyTimes.Dto(utc, zone);
 
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        var arrestedAtUtc = CustodyTimes.StartOf(arrest, settings);
         var clocks = await ArrestsHeld.ClocksAsync(db, arrest.AgencyId, settings, arrest.Id, arrest.Status, arrest.ArrestTypeId,
-            CustodyTimes.StartOf(arrest, settings), record, nowUtc, cancellationToken);
+            arrestedAtUtc, record, nowUtc, cancellationToken);
         return new ArrestCustodyDto(
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
             record.ForeignNational, record.CountryId, Time(record.ConsularRightsAtUtc), Time(record.ConsulateToldAtUtc),
             stored?.CustodyVersion, AgencyTimeZone.IanaId(zone), Answers, ArrestCustodyFields.Always, new ConsularNoticeDto(ConsularText, ConsularUrl),
-            [.. clocks.Select(c => Dto(c, arrest.ArrestedAtTimeUnknown, settings.State, Time))],
-            await WarningAsync(arrest, record.Answer, settings, cancellationToken),
+            [.. clocks.Select(c => Dto(c, arrest.ArrestedAtTimeUnknown && c.StartedAtUtc == arrestedAtUtc, settings.State, Time))],
+            await WarningAsync(arrest, record, arrestedAtUtc, settings, cancellationToken),
             record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null);
     }
 
-    private static ArrestClockDto Dto(ArrestClock clock, bool timeUnknown, StateProfile state, Func<DateTime?, CustodyTimeDto?> time)
+    private static ArrestClockDto Dto(ArrestClock clock, bool fromDayStart, StateProfile state, Func<DateTime?, CustodyTimeDto?> time)
     {
         var release = clock.Kind == ArrestClockKind.Release;
         return new ArrestClockDto(
@@ -189,7 +192,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
                 ArrestClockState.Met => "met",
                 _ => "metLate",
             },
-            time(clock.StartedAtUtc), timeUnknown, clock.LimitHours, time(clock.DueAtUtc), time(clock.WarnAtUtc), time(clock.EndedAtUtc),
+            time(clock.StartedAtUtc), fromDayStart, clock.LimitHours, time(clock.DueAtUtc), time(clock.WarnAtUtc), time(clock.EndedAtUtc),
             Law(clock, state));
     }
 
@@ -207,25 +210,38 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
     /// <summary>
     /// The arrest's type says whether the person was taken into custody (the agency's map of its types to NIBRS data element 43), and so
     /// does the answer. Where the two disagree the report to the state would be wrong, so it is said; which one is wrong is the officer's to know.
+    /// So is a finding of probable cause before the arrest, which stops the release limit, where the type is not one made on a warrant.
     /// </summary>
-    private async Task<string?> WarningAsync(Arrest arrest, string? answer, AgencySettings settings, CancellationToken cancellationToken)
+    private async Task<string?> WarningAsync(Arrest arrest, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings, CancellationToken cancellationToken)
     {
-        if (answer is null || arrest.ArrestTypeId is not { } typeId)
-            return null;
-        var type = await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(p => p.Id == typeId && p.AgencyId == arrest.AgencyId).Select(p => new { p.Value, p.Label }).FirstOrDefaultAsync(cancellationToken);
-        var code = NibrsArrestTypeMap.FromConfigValue(settings.Effective(ConfigurationKeys.NibrsArrestTypeMap)).CodeFor(type?.Value);
+        var type = arrest.ArrestTypeId is not { } typeId ? null
+            : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => p.Id == typeId && p.AgencyId == arrest.AgencyId).Select(p => new { p.Value, p.Label }).FirstOrDefaultAsync(cancellationToken);
+        string?[] warnings = [Disagreement(type?.Value, type?.Label, record.Answer, settings), FoundBefore(type?.Value, record, arrestedAtUtc, settings)];
+        return warnings.Any(w => w is not null) ? string.Join(" ", warnings.Where(w => w is not null)) : null;
+    }
+
+    private static string? Disagreement(string? type, string? label, string? answer, AgencySettings settings)
+    {
+        var code = NibrsArrestTypeMap.FromConfigValue(settings.Effective(ConfigurationKeys.NibrsArrestTypeMap)).CodeFor(type);
         if (code is null || code == NibrsArrestTypes.OtherAgency)
             return null;
         return (code == NibrsCodes.SummonedOrCited, answer) switch
         {
             (true, ArrestCustodyAnswers.Jail or ArrestCustodyAnswers.Hospital) =>
-                $"The arrest type \"{type!.Label}\" is for a person who was not taken into custody, but this says they were.",
+                $"The arrest type \"{label}\" is for a person who was not taken into custody, but this says they were.",
             (false, ArrestCustodyAnswers.CitedAndReleased) =>
-                $"The arrest type \"{type!.Label}\" is for a person taken into custody, but this says they were cited and released.",
+                $"The arrest type \"{label}\" is for a person taken into custody, but this says they were cited and released.",
             _ => null,
         };
     }
+
+    private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings) =>
+        record.ProbableCauseAtUtc < CustodyTimes.Minute(arrestedAtUtc)
+        && !(type is not null && ArrestWarrantTypes.FromSetting(settings.Effective(ConfigurationKeys.ArrestWarrantTypes)).Contains(type))
+            ? "Probable cause is recorded as found before the arrest, as it is for a warrant, so no release limit runs. If there was no warrant, " +
+              "correct that time."
+            : null;
 }
 
 public sealed class SaveArrestCustodyHandler(

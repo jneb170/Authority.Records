@@ -7,7 +7,7 @@ import { api, unwrap } from '../../api/client';
 import { interfaceAlertQuery } from '../../api/interfaceAlert';
 import type { components } from '../../api/schema.gen';
 import { interfaceKeys } from './api';
-import { heldBecause, type HeldCause as AnyCause } from './fileImport';
+import { heldBecause, type HeldCause as AnyCause } from './fileImportQueries';
 
 export type MessageGroup = components['schemas']['InterfaceMessageGroupDto'];
 export type MessageItem = components['schemas']['InterfaceMessageListItemDto'];

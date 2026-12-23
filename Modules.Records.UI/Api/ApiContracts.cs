@@ -1214,7 +1214,7 @@ public sealed record ArrestTrackingRequest(
 /// <param name="PlaceName">The hospital, or the agency the person was turned over to, up to 200 characters.</param>
 /// <param name="MedicalReleaseAt">When the hospital let the person go, where they were taken to one before a magistrate saw them.</param>
 /// <param name="MagistrateName">Up to 100 characters, with <paramref name="MagistrateAt"/>.</param>
-/// <param name="ProbableCauseAt">When a magistrate found probable cause, on the papers or on seeing the person.</param>
+/// <param name="ProbableCauseAt">When a magistrate found probable cause: on the papers, on seeing the person, or before the arrest, on a warrant.</param>
 /// <param name="ReleasedAt">When the person left the agency's custody.</param>
 /// <param name="ReleaseMethodId">How, an item of the agency's CustodyReleaseMethod picklist, with <paramref name="ReleasedAt"/>.</param>
 /// <param name="ForeignNational">Null while not answered. The three fields after it are for a foreign national only.</param>

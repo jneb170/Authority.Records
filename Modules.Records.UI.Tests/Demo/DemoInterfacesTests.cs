@@ -156,6 +156,7 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
 
         var held = await SupervisorPermissionsAsync(agencyId);
         Assert.Contains(Permissions.InterfaceRead, held);
+        Assert.Contains(Permissions.InterfaceReview, held);
         Assert.DoesNotContain(Permissions.InterfaceReplay, held);
         Assert.DoesNotContain(Permissions.InterfaceContent, held);
         Assert.DoesNotContain(Permissions.InterfaceConfigure, held);
@@ -197,13 +198,15 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
             await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON");
             var without = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
-                .Where(p => p != Permissions.InterfaceRead).Order(StringComparer.Ordinal));
+                .Where(p => p != Permissions.InterfaceRead && p != Permissions.InterfaceReview).Order(StringComparer.Ordinal));
             return await db.AgencyRoles.IgnoreQueryFilters().Where(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor)
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.Permissions, without));
         });
         using var scope = host.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
-        Assert.DoesNotContain(Permissions.InterfaceRead, await SupervisorPermissionsAsync(agencyId));
+        var left = await SupervisorPermissionsAsync(agencyId);
+        Assert.DoesNotContain(Permissions.InterfaceRead, left);
+        Assert.DoesNotContain(Permissions.InterfaceReview, left);
     }
 
     private Task StartAgainAsync() =>

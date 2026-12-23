@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
@@ -258,6 +259,12 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
             await AddAsync(await ArrestAsync(level), hospital);
             await AddAsync(await ArrestAsync(level), hospital with { MedicalReleaseAt = At(ArrestedAt.AddHours(10)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MedicalReleaseAt = At(ArrestedAt.AddHours(16)) });
+            // A magistrate saw them, with no finding: before the hospital let them go, at that minute, after it, and with no word of that.
+            foreach (var answer in new[] { hospital, Jailed })
+                foreach (var seen in new[] { 9, 10, 12 })
+                    await AddAsync(await ArrestAsync(level), answer with { MedicalReleaseAt = At(ArrestedAt.AddHours(10)), MagistrateAt = At(ArrestedAt.AddHours(seen)) });
+            await AddAsync(await ArrestAsync(level), hospital with { MagistrateAt = At(ArrestedAt.AddHours(5)) });
+            await AddAsync(await ArrestAsync(level), Jailed with { ProbableCauseAt = At(ArrestedAt.AddDays(-20)) });
             await AddAsync(await ArrestAsync(level), Jailed with { ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)), ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
@@ -370,6 +377,71 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_agencys_warning_hours_and_warrant_types_are_followed_on_the_page_and_in_the_list()
+    {
+        Guid onView = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "OnView"), turnedIn = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "TurnedSelfIn"),
+            warrant = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "Warrant");
+        foreach (var arrestId in new[] { onView, turnedIn, warrant })
+            await SaveAsync(arrestId, Jailed);
+        await SettingAsync(ConfigurationKeys.ArrestMagistrateWarningHours, "40");
+        await SettingAsync(ConfigurationKeys.ArrestReleaseWarningHours, "14");
+        await SettingAsync(ConfigurationKeys.ArrestWarrantTypes, "TurnedSelfIn");
+
+        _clock.Now = ArrestedAt.AddHours(9);
+        Assert.Equal(new HashSet<Guid> { onView, turnedIn, warrant }, await DueAsync());
+        Assert.Equal(("due", "running"), (await StateAsync(onView, "magistrate"), await StateAsync(onView, "release")));
+        _clock.Now = ArrestedAt.AddHours(10);
+        Assert.Equal("due", await StateAsync(onView, "release"));
+        _clock.Now = ArrestedAt.AddHours(25);
+        Assert.Equal(new HashSet<Guid> { onView, warrant }, await PastAsync());
+        Assert.Equal((null, "past"), (await StateAsync(turnedIn, "release"), await StateAsync(warrant, "release")));
+
+        // An arrest on view is one without a warrant: the law's limit is not switched off by naming it.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SettingAsync(ConfigurationKeys.ArrestWarrantTypes, "OnView; Warrant"));
+    }
+
+    [Fact]
+    public async Task A_person_held_on_another_agencys_warrant_is_counted_though_that_agency_reports_the_arrest()
+    {
+        var arrestId = await ArrestAsync(type: "WarrantOtherAgency");
+        var theirs = await ArrestAsync(type: "OtherAgency");
+        await SettingAsync(ConfigurationKeys.NibrsArrestTypeMap, "OnView=O; Warrant=T; WarrantOtherAgency=X; Summons=S; OtherAgency=X");
+
+        _clock.Now = ArrestedAt.AddHours(50);
+        Assert.Equal([arrestId], await PastAsync());
+        Assert.Equal("past", await StateAsync(arrestId, "magistrate"));
+        Assert.Empty((await ReadAsync(theirs)).Clocks);
+    }
+
+    /// <summary>A charge from before the levels has only its old words.</summary>
+    [Fact]
+    public async Task A_felony_known_only_by_the_charges_old_words_is_held_to_the_felonys_limit()
+    {
+        var felony = await ArrestAsync(OffenseLevel.FelonyUnspecified);
+        var misdemeanor = await ArrestAsync(OffenseLevel.MisdemeanorUnspecified);
+        await using (var db = CreateDb())
+            await db.Charges.ExecuteUpdateAsync(s => s.SetProperty(c => c.OffenseLevel, (OffenseLevel?)null));
+        foreach (var arrestId in new[] { felony, misdemeanor })
+            await SaveAsync(arrestId, Jailed);
+
+        _clock.Now = ArrestedAt.AddHours(30);
+        Assert.Equal([misdemeanor], await PastAsync());
+        Assert.Equal([48, 24], new[] { await ReadAsync(felony), await ReadAsync(misdemeanor) }.Select(r => r.Clocks.Single(c => c.Kind == "release").LimitHours!.Value));
+    }
+
+    [Fact]
+    public async Task An_agency_that_has_arrest_types_keeps_them_as_they_are()
+    {
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "Custodial", "Custodial arrest", 0, isSystemDefault: true));
+            await db.SaveChangesAsync();
+        }
+        foreach (var activeOnly in new[] { true, false })
+            Assert.Equal([("Custodial", true)], (await Send(new GetPicklistItemsQuery(PicklistTypes.ArrestType, activeOnly))).Select(i => (i.Value, i.IsActive)));
+    }
+
+    [Fact]
     public async Task An_arrest_whose_time_is_not_known_counts_from_the_start_of_its_day_and_says_so()
     {
         var arrestId = await ArrestAsync(timeUnknown: true);
@@ -377,6 +449,9 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
 
         var clock = (await ReadAsync(arrestId)).Clocks[0];
         Assert.Equal((true, new DateTime(2026, 6, 14)), (clock.FromDayStart, clock.StartedAt!.At));
+        // A release limit that counts from a hospital's release counts from a known time.
+        var released = (await SaveAsync(arrestId, Jailed with { MedicalReleaseAt = At(ArrestedAt.AddMinutes(20)) })).Clocks;
+        Assert.Equal([("magistrate", true), ("release", false)], released.Select(c => (c.Kind, c.FromDayStart)));
         // Booked at a time that day, which is after its start.
         Assert.NotNull((await SaveAsync(arrestId, Jailed with { BookedAt = new CustodyTime(new DateTime(2026, 6, 14, 1, 0, 0)) })).BookedAt);
     }
@@ -441,6 +516,24 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(type: type);
         var saved = await SaveAsync(arrestId, new(arrestId, null, answer));
         Assert.Equal((answer, warned), (saved.Answer, saved.Warning is not null));
+    }
+
+    [Theory]
+    [InlineData("TurnedSelfIn", true)]
+    [InlineData("Warrant", false)]
+    [InlineData(null, true)]
+    public async Task Probable_cause_found_before_the_arrest_ends_the_release_limit_and_is_warned_about_where_the_type_says_no_warrant(string? type, bool warned)
+    {
+        var arrestId = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, type);
+        _clock.Now = ArrestedAt.AddHours(30);
+        await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)) });
+        Assert.Equal(type != "Warrant", (await PastAsync()).Contains(arrestId));
+
+        var saved = await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)), ProbableCauseAt = At(ArrestedAt.AddDays(-20)) });
+
+        Assert.Equal(warned, saved.Warning?.StartsWith("Probable cause is recorded as found before the arrest", StringComparison.Ordinal) ?? false);
+        Assert.Equal(type == "Warrant" ? null : "met", await StateAsync(arrestId, "release"));
+        Assert.Empty(await PastAsync());
     }
 
     [Fact]

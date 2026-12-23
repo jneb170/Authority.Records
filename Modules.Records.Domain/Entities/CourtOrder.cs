@@ -55,6 +55,19 @@ public sealed class CourtOrderMatter
     }
 }
 
+/// <summary>One of the person's entries on a report that stays, which its line takes off it (<see cref="CourtOrders.NeedsInvolvements"/>).</summary>
+public sealed class CourtOrderLineInvolvement
+{
+    public Guid LineId { get; private set; }
+
+    /// <summary>The involvement. Its row is gone once the order is carried out, and nothing points at it then.</summary>
+    public Guid InvolvementId { get; private set; }
+
+    private CourtOrderLineInvolvement() { }
+
+    internal CourtOrderLineInvolvement(Guid lineId, Guid involvementId) => (LineId, InvolvementId) = (lineId, involvementId);
+}
+
 /// <summary>
 /// One record a person decided the order covers, and what is to happen to it (decisions D8, D11). Carrying the order out
 /// is the carrying out of its lines; nothing happens to a record that is not on one.
@@ -78,6 +91,11 @@ public sealed class CourtOrderScopeLine
     /// <summary>The person the line concerns, where the record stays and holds other people (<see cref="CourtOrders.NeedsPerson"/>).</summary>
     public Guid? PersonNameId { get; private set; }
 
+    private readonly List<CourtOrderLineInvolvement> _involvements = [];
+
+    /// <summary>For an incident the person is taken out of: which of their entries on it go (<see cref="CourtOrders.NeedsInvolvements"/>). Empty otherwise.</summary>
+    public IReadOnlyList<CourtOrderLineInvolvement> Involvements => _involvements.AsReadOnly();
+
     /// <summary>
     /// The order's retention clause, why the record is exempt, or why removing it is impracticable (what the notice to the
     /// court says), as the disposition asks (<see cref="CourtOrders.NeedsNote"/>). Never in an event.
@@ -99,7 +117,7 @@ public sealed class CourtOrderScopeLine
     public DateTime AddedAtUtc { get; private set; }
 
     /// <summary>
-    /// When the line was carried out: its record is gone, or was left alone because the order keeps it in ordinary use. Every
+    /// When the line was carried out: its record is gone, or the person is out of it, or it was left alone because the order keeps it in ordinary use. Every
     /// line of an order is done together (D31).
     /// </summary>
     public DateTime? DoneAtUtc { get; private set; }
@@ -132,10 +150,13 @@ public sealed class CourtOrderScopeLine
         AddedAtUtc = nowUtc;
     }
 
-    internal void Decide(string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction)
+    internal void Decide(
+        string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction, IReadOnlyCollection<Guid> involvementIds)
     {
         Disposition = disposition;
         PersonNameId = personNameId;
+        _involvements.RemoveAll(i => !involvementIds.Contains(i.InvolvementId));
+        _involvements.AddRange(involvementIds.Except(_involvements.Select(i => i.InvolvementId)).Select(id => new CourtOrderLineInvolvement(Id, id)));
         Note = note;
         RetainClosed = retainClosed;
         Instruction = instruction;
@@ -532,9 +553,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// does not hold.
     /// </param>
     /// <param name="instruction">The adviser's instruction (<see cref="CourtOrderScopeLine.Instruction"/>); kept when given.</param>
+    /// <param name="involvementIds">
+    /// The person's entries on the report that are taken off it (<see cref="CourtOrders.NeedsInvolvements"/>). The application checks that each
+    /// is theirs and on that report, which the aggregate does not hold.
+    /// </param>
     public Guid AddScopeLine(
         string recordType, Guid recordId, long? recordNumber, string disposition, Guid? personNameId, string? note,
-        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null)
+        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null,
+        IReadOnlyCollection<Guid>? involvementIds = null)
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
@@ -545,7 +571,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxScopeLines} records.");
 
         var line = new CourtOrderScopeLine(Id, recordType, recordId, recordNumber, byUserId, nowUtc);
-        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
+        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds);
         _scopeLines.Add(line);
         // A candidate set aside and then put in the scope is decided once, the second way.
         _setAsides.RemoveAll(a => a.RecordType == recordType && a.RecordId == recordId);
@@ -555,12 +581,13 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <param name="instructionNeededBecause">As for <see cref="AddScopeLine"/>.</param>
     /// <param name="instruction">As for <see cref="AddScopeLine"/>: the line's decision is replaced whole.</param>
+    /// <param name="involvementIds">As for <see cref="AddScopeLine"/>.</param>
     public void ChangeScopeLine(
         Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instructionNeededBecause = null,
-        string? instruction = null)
+        string? instruction = null, IReadOnlyCollection<Guid>? involvementIds = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
+        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds);
         ScopeChanged("scope line changed");
     }
 
@@ -735,7 +762,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureReadyToCarryOut(today);
         EnsureScopeAsShown(scopeVersion);
         if (_scopeLines.Any(l => l.Disposition != CourtOrders.Retain && !removals.ContainsKey(l.Id)))
-            throw new InvalidOperationException("A line that takes a record away needs its journal entry.");
+            throw new InvalidOperationException("A line that takes a record away, or a person out of one, needs its journal entry.");
         foreach (var line in _scopeLines)
             line.Done(removals.GetValueOrDefault(line.Id), nowUtc);
         ClearProposedClose();
@@ -749,13 +776,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <summary>
     /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
-    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it. A hold does not
+    /// lines that remove a record, or take a person out of one, are exactly <paramref name="removedLines"/>, and nothing else is left to do on it. A hold does not
     /// count: the journal says that the order was carried out, so one in the backup had been released by then.
     /// </summary>
     public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
         CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && removedLines.Count > 0
-        && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (l.Disposition == CourtOrders.Remove && removedLines.Contains(l.Id)))
+        && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (CourtOrders.TakesAway(l.Disposition) && removedLines.Contains(l.Id)))
         && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
+
+    /// <summary>
+    /// As above, and each line says what the journal says it did: a scope that was changed after the backup, to take a person out of a report
+    /// rather than remove it, is not the one that was carried out.
+    /// </summary>
+    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines) =>
+        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition);
 
     /// <summary>
     /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed
@@ -1135,7 +1169,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private void Decide(
         CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
-        string? instructionNeededBecause)
+        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds)
     {
         var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
         if (!allowed.Contains(disposition))
@@ -1166,8 +1200,15 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (disposition == CourtOrders.Retain && retainClosed is null)
             throw new DomainException("court-order.disposition", "Say whether the retained record is closed or stays in ordinary use.");
 
+        var needsInvolvements = CourtOrders.NeedsInvolvements(disposition, line.RecordType);
+        var involvements = needsInvolvements ? (involvementIds ?? []).Distinct().ToList() : [];
+        if (needsInvolvements && (involvementIds is null || involvements.Contains(Guid.Empty)))
+            throw new DomainException(CourtOrders.InvolvementCode, "Say which of the person's entries on the report are taken off it.");
+        if (involvements.Count > CourtOrders.MaxLineInvolvements)
+            throw new DomainException(CourtOrders.InvolvementCode, $"A line takes at most {CourtOrders.MaxLineInvolvements} entries off a report.");
+
         line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null,
-            instructionText);
+            instructionText, involvements);
     }
 
     private void ScopeChanged(string what)

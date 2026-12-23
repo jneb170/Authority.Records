@@ -5,6 +5,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Common;
@@ -38,13 +40,16 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
         _executor.Dispose();
     }
 
-    private async Task<Guid> ConfirmedAsync(string type, Guid id)
+    private Task<Guid> ConfirmedAsync(string type, Guid id) => ConfirmedAsync(orderId =>
+        Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it.")));
+
+    private async Task<Guid> ConfirmedAsync(Func<Guid, Task> scope)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
         var orderId = (await Send(new LogCourtOrderCommand(CourtOrderKinds.TexasExpunction, "County Court", "CR-1", "Example", today.AddDays(-40), today.AddDays(-5),
             "Rosa Diaz", new DateOnly(1990, 1, 1), ReceivedOn: today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
             Matters: [new CourtOrderMatterInput("Disorderly conduct", null, null, null, null, null)]))).Id;
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await scope(orderId);
         var undecided = (await Send(new GetCourtOrderCandidatesQuery(orderId)))!.Candidates.Where(c => c.Decision == GetCourtOrderCandidatesHandler.Undecided)
             .Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList();
         if (undecided.Count > 0)
@@ -97,6 +102,44 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
         Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
         Assert.False(item.Held, item.HoldReasons);
         Assert.NotNull(item.DeleteLine);
+    }
+
+    /// <summary>
+    /// A person taken out of a report that stays: the state's copy says who they were until the report is sent again, and the next month does
+    /// that without them.
+    /// </summary>
+    [Fact]
+    public async Task An_accepted_report_a_person_is_taken_out_of_is_cut_and_replaced_without_them()
+    {
+        var (incident, arrest) = await RobberyWithArrestAsync();
+        await Send(new SaveIncidentOffenderCommand(incident, null, new IncidentOffenderDetails { Age = "51", Sex = "F", Race = "B" }));
+        await using (var db = CreateDb()) // a stranger to both
+            await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = '01ST,02ST' WHERE \"IncidentId\" = {incident}");
+        Guid person;
+        await using (var db = CreateDb())
+        {
+            person = await db.Arrests.Where(a => a.Id == arrest).Select(a => a.NameId!.Value).SingleAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentOffenders\" SET \"NameId\" = {person} WHERE \"IncidentId\" = {incident} AND \"SequenceNumber\" = 1");
+        }
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, person, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await AcceptIncidentAsync(incident);
+
+        await CarryOutAsync(await ConfirmedAsync(async orderId =>
+        {
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, incident, CourtOrders.Obliterate, person,
+                "The report is the victim's too.", Instruction: "Adviser: take them out of it."));
+        }));
+
+        var shape = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryReadAnyVersion((await StoredAsync(NibrsReportSourceKind.Incident, incident))!.AcceptedProjection));
+        Assert.Empty(shape.Offenders);
+        Assert.Empty(shape.Arrestees);
+        var item = ItemOf(await PrepareAsync(), incident);
+        Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
+        Assert.False(item.Held, item.HoldReasons);
+        var sent = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryReadAnyVersion(item.Projection));
+        Assert.Equal(2, Assert.Single(sent.Offenders).SequenceNumber);
+        Assert.Empty(sent.Arrestees);
     }
 
     [Fact]

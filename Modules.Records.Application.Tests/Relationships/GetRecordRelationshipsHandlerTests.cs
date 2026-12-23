@@ -650,6 +650,7 @@ public sealed class GetRecordRelationshipsHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            modelBuilder.Ignore<CourtOrderLineInvolvement>();
             // Victim pseudonyms (roadmap 1.27): read by the incident's screens; mapped as in AppDbContext.
             modelBuilder.Entity<VictimPseudonym>(b =>
             {

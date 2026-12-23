@@ -163,7 +163,7 @@ const content = [
 const { MessagesScreen } = await import('./MessagesScreen');
 const { TrafficScreen } = await import('./TrafficScreen');
 const { messagesSearch, trafficSearch } = await import('./listSearch');
-const { batchPolls } = await import('./fileImport');
+const { batchPolls } = await import('./fileImportQueries');
 const { everyDay } = await import('./traffic');
 
 function Host({ start, children }: { start: Search; children: (search: Search) => ReactNode }) {

@@ -68,12 +68,13 @@ Builder decisions; the owner may change any of them.
 | D11 | **Where the person went is one of five fixed answers**: taken to jail, cited and released, released without charges, held at a hospital, turned over to another agency. Not a picklist, because the message that tells a jail of an arrest reads it (1G.0, D26). Each answer takes its own fields, and a field it does not take is refused: a person cited and released has no jail. A record without an answer says nothing, so taking the answer back clears it |
 | D12 | **The custody record is not part of the officer's report**, as the numbers are not (D4): no lock, no amendment, no new approval, its own version, in every status but archived. It raises its own event with the old and the new answer |
 | D13 | **The limits are settings with the state's law as default.** An agency may set fewer hours than its state's law, not more. Where no law is on file there is no default, no law is cited and only the hours gone are shown. The clocks are worked out when asked for and never stored |
-| D14 | **An arrest with no charge yet, or one whose level is not on file, counts as a misdemeanor**: the shorter limit is the safe one to be wrong by. Which arrest types were made on a warrant is a setting (`Warrant; WarrantOtherAgency`); a person who turned themself in is not among them, because not all are wanted on one, and a clock shown for nothing is seen while a missing one is not |
-| D15 | **Whom the clocks count**: a person in jail or at a hospital, not released. An arrest nobody has answered for counts for seven days, unless its type says that the agency holds nobody (a summons, another agency's arrest), so that a forgotten answer does not hide a person who waits. After that it is taken for one from before the custody record. A juvenile's arrest does not count (post-MVP item 6 has their rules), nor does an archived one. Which arrest is a juvenile's goes by the record's own restriction, so by the age at the conduct: an adult arrested for what they did as a child is among them |
-| D16 | **Foreign nationals**: whether, of which country, and when the person and the consulate were told. The list of countries that must be told in every case is not stored, because it changes and carries no date: the general rule is shown with a link. The nationality is on the arrest report, which stays with those who work the case, and on nothing released to the public. The audit log and the event say that "Nationality and consulate" changed, never which of its parts, because only a foreign national has a country or a consulate to tell |
+| D14 | **An arrest with no charge yet, or one whose level is not on file, counts as a misdemeanor**: the shorter limit is the safe one to be wrong by. Which arrest types were made on a warrant is a setting (`Warrant; WarrantOtherAgency`); a person who turned themself in is not among them, because not all are wanted on one, and a clock shown for nothing is seen while a missing one is not. An arrest on view cannot be named there |
+| D15 | **Whom the clocks count**: a person in jail or at a hospital, not released. An arrest nobody has answered for counts for seven days, unless its type says that the agency holds nobody (a summons, another agency's arrest; an arrest on another agency's warrant is this one's, whoever reports it to NIBRS), so that a forgotten answer does not hide a person who waits. After that it is taken for one from before the custody record. A juvenile's arrest does not count (post-MVP item 6 has their rules), nor does an archived one. Which arrest is a juvenile's goes by the record's own restriction, so by the age at the conduct: an adult arrested for what they did as a child is among them |
+| D16 | **Foreign nationals**: whether, of which country, and when the person and the consulate were told. The list of countries that must be told in every case is not stored, because it changes and carries no date: the general rule is shown with a link. The nationality is on the arrest report, which stays with those who work the case, and on nothing released to the public. The audit log and the event say that "Nationality and consulate" changed, never which of its parts, because only a foreign national has a country or a consulate to tell; a refused save is kept the same way (`CustodyRefusals`) |
 | D17 | **The arrest's type and the answer can disagree** (a summons, and taken to jail). It is said, and nothing is changed or refused: only the officer knows which one is wrong |
 | D18 | **Arrest types say how the arrest came about**, so a new agency starts with on view, warrant, warrant from another agency, turned self in, summons or citation, other agency. An agency that has "Custodial" and "Probable cause" keeps them; no row is changed or switched off |
-| D19 | **A magistrate who saw the person does not stop the release clock; a finding of probable cause does.** Art. 17.033 asks whether a magistrate has determined probable cause, and an appearance recorded without a finding is either an incomplete record or a person who must be let go. Both are worth seeing |
+| D19 | **A magistrate who saw the person does not stop the release clock; a finding of probable cause does.** Art. 17.033 asks whether a magistrate has determined probable cause, and an appearance recorded without a finding is either an incomplete record or a person who must be let go. Both are worth seeing. On a warrant, probable cause was found before the arrest, so that is the one time that may be older than it: a person who turned themself in on a warrant has it recorded and no release limit then runs, and where the arrest's type says nothing of a warrant the page warns that the time may be wrong |
+| D20 | **A hospital stay moves the release limit only while no magistrate has seen the person.** Art. 17.033(d) is for a person taken there before they are taken to a magistrate. When they were taken there is not recorded, so a magistrate's time before the medical release, or with none yet, is read as the hospital coming after it, and the limit counts from the arrest. For a magistrate who came to the bedside that shows a limit too early, which D14 prefers to one not shown |
 
 ## Design
 
@@ -192,11 +193,12 @@ save that gives an answer. `ArrestCustodyAnswers.FieldsOf` says what each answer
 (`arrest.custody.booked-at`). It is read with `arrest.read` and saved with `arrest.write` and its scope.
 
 - Times are typed on the clock of the arrest's zone and stored as instants, by the agency's rule for a time that happens
-  twice or never. None may be before the arrest or in the future. One already saved is not measured again when the
-  arrest's own time is corrected later, and one sent back as it was shown stays the same instant.
+  twice or never. None may be in the future, nor before the arrest but for a finding of probable cause (D19). One already
+  saved is not measured again when the arrest's own time is corrected later, and one sent back as it was shown stays the
+  same instant.
 - A move to another jail is a change of the jail, not a release: the magistrate's clock still runs.
-- The two new picklists are `BookingFacility` (the agency's own jails, no defaults) and `CustodyReleaseMethod`. An agency
-  from before this PR has neither filled; its settings screen can load the defaults of the second.
+- The two new picklists are `BookingFacility` (the agency's own jails, no defaults) and `CustodyReleaseMethod`. The second
+  fills itself with its defaults the first time an agency's empty list is read, as every list that has them does.
 - `atFiling` says "in custody" for the filing form while the person is held, for PR 4 to start that form with.
 
 **The clocks.** `ArrestCustodyClocks` works them out for one arrest; `ArrestsHeld` says which arrests count (D15), and asks the
@@ -205,13 +207,14 @@ same question in the database for the list. A test reads every kind of arrest at
 - **Seen by a magistrate**: from the arrest; stops at the magistrate or the release. Shown in every state.
 - **Release, if no magistrate finds probable cause**: only without a warrant and only with a limit; stops at the finding or
   the release, not at a magistrate who only saw the person (D19). In Texas it counts from the medical release where there is
-  one, and waits while the person is at the hospital without one (`StateProfile.ReleaseCountsFromMedicalRelease`). The
-  magistrate's clock does not wait.
+  one, and waits while the person is at the hospital without one, until a magistrate has seen them (D20;
+  `StateProfile.ReleaseCountsFromMedicalRelease`). The magistrate's clock does not wait.
 - **At the limit is in time, a second after is past.** "Due" starts the agency's warning hours before it (24 before the
   magistrate's limit, 6 before a release limit). Hours are elapsed hours, so a change to or from daylight saving time adds
   or takes none.
 - **An arrest whose time of day is not known** counts from the start of its day and says so (`fromDayStart`): the hours shown
-  are the most it can have been, so a screen says "up to". (The packet said "at least", which is wrong.)
+  are the most it can have been, so a screen says "up to". A release limit that counts from a medical release does not say so.
+  (The packet said "at least", which is wrong.)
 - **Known limit:** the 72-hour postponement a magistrate may grant (17.033(c)) is not recorded, so such a person shows as past
   the release limit.
 

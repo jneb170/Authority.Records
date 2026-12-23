@@ -59,20 +59,31 @@ internal static class ArrestsHeld
         var fromHospital = limits.ReleaseCountsFromMedicalRelease;
         var felonies = FelonyArrests(db);
 
-        // Each half as ArrestCustodyClocks says it: "past" is after the limit, not at it.
-        return rows.Where(r => (magistrate && r.MagistrateAtUtc == null
-                        && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < magistrateAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < magistrateLocal)))
-                    || (r.ProbableCauseAtUtc == null
-                        && (r.ArrestTypeId == null || !onWarrant.Contains(r.ArrestTypeId.Value))
-                        && ((felony && felonies.Contains(r.Id)
-                                && ((fromHospital && r.MedicalReleaseAtUtc != null && r.MedicalReleaseAtUtc < felonyAt)
-                                    || ((!fromHospital || (r.MedicalReleaseAtUtc == null && r.Answer != ArrestCustodyAnswers.Hospital))
-                                        && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < felonyAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < felonyLocal)))))
-                            || (misdemeanor && !felonies.Contains(r.Id)
-                                && ((fromHospital && r.MedicalReleaseAtUtc != null && r.MedicalReleaseAtUtc < misdemeanorAt)
-                                    || ((!fromHospital || (r.MedicalReleaseAtUtc == null && r.Answer != ArrestCustodyAnswers.Hospital))
-                                        && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < misdemeanorAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < misdemeanorLocal))))))))
-            .Select(r => r.Id);
+        // Each half as ArrestCustodyClocks says it: "past" is after the limit, not at it, and a release limit counts from the medical release,
+        // from the arrest, or not yet (a person still at the hospital whom no magistrate has seen).
+        return rows.Select(r => new
+            {
+                Arrest = r,
+                FromMedicalRelease = fromHospital && r.MedicalReleaseAtUtc != null
+                    && (r.MagistrateAtUtc == null || r.MagistrateAtUtc >= r.MedicalReleaseAtUtc),
+                FromArrest = !fromHospital
+                    || (r.MedicalReleaseAtUtc != null && r.MagistrateAtUtc != null && r.MagistrateAtUtc < r.MedicalReleaseAtUtc)
+                    || (r.MedicalReleaseAtUtc == null && (r.Answer != ArrestCustodyAnswers.Hospital || r.MagistrateAtUtc != null)),
+            })
+            .Where(h => (magistrate && h.Arrest.MagistrateAtUtc == null
+                    && ((h.Arrest.ArrestedAtUtc != null && h.Arrest.ArrestedAtUtc < magistrateAt)
+                        || (h.Arrest.ArrestedAtUtc == null && h.Arrest.ArrestedAt < magistrateLocal)))
+                || (h.Arrest.ProbableCauseAtUtc == null
+                    && (h.Arrest.ArrestTypeId == null || !onWarrant.Contains(h.Arrest.ArrestTypeId.Value))
+                    && ((felony && felonies.Contains(h.Arrest.Id)
+                            && ((h.FromMedicalRelease && h.Arrest.MedicalReleaseAtUtc < felonyAt)
+                                || (h.FromArrest && ((h.Arrest.ArrestedAtUtc != null && h.Arrest.ArrestedAtUtc < felonyAt)
+                                    || (h.Arrest.ArrestedAtUtc == null && h.Arrest.ArrestedAt < felonyLocal)))))
+                        || (misdemeanor && !felonies.Contains(h.Arrest.Id)
+                            && ((h.FromMedicalRelease && h.Arrest.MedicalReleaseAtUtc < misdemeanorAt)
+                                || (h.FromArrest && ((h.Arrest.ArrestedAtUtc != null && h.Arrest.ArrestedAtUtc < misdemeanorAt)
+                                    || (h.Arrest.ArrestedAtUtc == null && h.Arrest.ArrestedAt < misdemeanorLocal))))))))
+            .Select(h => h.Arrest.Id);
     }
 
     /// <summary>One arrest's clocks as they stand now; the caller has read the arrest as its reader may see it.</summary>
@@ -124,7 +135,9 @@ internal static class ArrestsHeld
 
     /// <summary>
     /// The agency's arrest types made on a warrant, and those under which it holds nobody: a summons or citation, and an arrest another
-    /// agency makes, by the agency's own map of its types (<see cref="ConfigurationKeys.NibrsArrestTypeMap"/>).
+    /// agency makes, by the agency's own map of its types (<see cref="ConfigurationKeys.NibrsArrestTypeMap"/>). The map says who reports an
+    /// arrest, and an arrest on another agency's warrant may be theirs to report while the person is held here, so a type made on a
+    /// warrant is never among the second.
     /// </summary>
     private static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
@@ -137,7 +150,7 @@ internal static class ArrestsHeld
             .Select(p => new { p.Id, p.Value }).ToListAsync(cancellationToken);
         return (
             types.Where(t => warrantTypes.Contains(t.Value)).Select(t => t.Id).ToList(),
-            types.Where(t => map.CodeFor(t.Value) is NibrsCodes.SummonedOrCited or NibrsArrestTypes.OtherAgency).Select(t => t.Id).ToList());
+            types.Where(t => !warrantTypes.Contains(t.Value) && map.CodeFor(t.Value) is NibrsCodes.SummonedOrCited or NibrsArrestTypes.OtherAgency).Select(t => t.Id).ToList());
     }
 
     /// <summary>Arrests with a felony on them, by the charge's level, or by its old words where the level was not recorded.</summary>

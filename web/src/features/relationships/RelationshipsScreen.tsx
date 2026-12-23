@@ -12,7 +12,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
-import { recordNumberPattern } from '../../layout/commandPalette';
+import { recordNumberPattern } from '../../layout/paletteItems';
 import { areaOf, relationshipAreas, relationshipsQuery, type RelatedRecord, type RelationshipArea } from './api';
 import styles from './relationships.module.css';
 

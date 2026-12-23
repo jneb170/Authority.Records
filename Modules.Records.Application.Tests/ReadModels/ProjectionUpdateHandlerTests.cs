@@ -573,6 +573,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+        modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

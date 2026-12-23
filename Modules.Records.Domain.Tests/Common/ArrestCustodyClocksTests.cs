@@ -116,6 +116,28 @@ public sealed class ArrestCustodyClocksTests
         Assert.Equal(ArrestClockState.Past, Clock(ArrestClockKind.Release, 60, inHospital, limits: elsewhere)!.State);
     }
 
+    // 17.033(d) moves the start only for a person taken to a hospital before a magistrate saw them.
+    [Theory]
+    [InlineData(ArrestCustodyAnswers.Hospital, null)]
+    [InlineData(ArrestCustodyAnswers.Hospital, 30.0)]
+    [InlineData(ArrestCustodyAnswers.Jail, 30.0)]
+    public void A_hospital_stay_after_a_magistrate_saw_the_person_does_not_hold_the_release_clock(string answer, double? letGo)
+    {
+        var custody = new ArrestCustodyEntry(answer, MagistrateAtUtc: Arrested.AddHours(5),
+            MedicalReleaseAtUtc: letGo is { } hours ? Arrested.AddHours(hours) : null);
+        var clock = Clock(ArrestClockKind.Release, 31, custody)!;
+        Assert.Equal((ArrestClockState.Past, Arrested, Arrested.AddHours(24)), (clock.State, clock.StartedAtUtc, clock.DueAtUtc));
+
+        // Let go by the hospital first, or at the same time: it counts from there.
+        foreach (var seen in new[] { 30, 40 })
+            Assert.Equal(Arrested.AddHours(30), Clock(ArrestClockKind.Release, 50,
+                new ArrestCustodyEntry(answer, MedicalReleaseAtUtc: Arrested.AddHours(30), MagistrateAtUtc: Arrested.AddHours(seen)))!.StartedAtUtc);
+    }
+
+    [Fact]
+    public void Probable_cause_found_before_the_arrest_leaves_no_release_limit_running() =>
+        Assert.Equal(ArrestClockState.Met, Clock(ArrestClockKind.Release, 90, Jailed with { ProbableCauseAtUtc = Arrested.AddDays(-20) })!.State);
+
     [Fact]
     public void Without_a_limit_only_the_hours_gone_are_told()
     {
@@ -192,5 +214,14 @@ public sealed class ArrestCustodyClocksTests
         Assert.NotNull(ArrestWarrantTypes.Problem(new string('x', ArrestWarrantTypes.MaxValueLength + 1)));
         Assert.NotNull(ArrestWarrantTypes.Problem(string.Join(";", Enumerable.Range(0, ArrestWarrantTypes.MaxTypes + 1))));
         Assert.Null(ArrestWarrantTypes.Problem(ArrestWarrantTypes.Default));
+    }
+
+    [Theory]
+    [InlineData("OnView")]
+    [InlineData("Warrant; onview")]
+    public void An_arrest_on_view_cannot_be_called_one_on_a_warrant(string setting)
+    {
+        Assert.NotNull(ArrestWarrantTypes.Problem(setting));
+        Assert.Equal(ArrestWarrantTypes.DefaultTypes, ArrestWarrantTypes.FromSetting(setting));
     }
 }

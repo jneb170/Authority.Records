@@ -12,6 +12,9 @@ public static class ArrestWarrantTypes
     /// </summary>
     public const string Default = "Warrant; WarrantOtherAgency";
 
+    /// <summary>The system type of an arrest on view, which is one without a warrant: naming it would switch off the limits the law sets for it.</summary>
+    private const string OnView = "OnView";
+
     public const int MaxTypes = 50;
 
     /// <summary>The width of <c>PicklistItems.Value</c>.</summary>
@@ -30,6 +33,7 @@ public static class ArrestWarrantTypes
         var types = Parse(value);
         return types.Count > MaxTypes ? $"at most {MaxTypes} arrest types."
             : types.FirstOrDefault(t => t.Length > MaxValueLength) is { } tooLong ? $"\"{tooLong[..20]}...\" is longer than an arrest type's value can be."
+            : types.Contains(OnView, StringComparer.OrdinalIgnoreCase) ? $"an arrest on view ({OnView}) is made without a warrant."
             : null;
     }
 

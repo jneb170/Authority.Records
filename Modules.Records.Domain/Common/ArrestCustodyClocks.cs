@@ -60,7 +60,7 @@ public enum ArrestClockState
 /// <summary>One clock of an arrest, as it stands at a moment. The instants are UTC.</summary>
 /// <param name="StartedAtUtc">When it began to run; null while <see cref="ArrestClockState.Waiting"/>.</param>
 /// <param name="LimitHours">Null where the agency sets none: only the hours gone are shown.</param>
-/// <param name="EndedAtUtc">When it stopped running.</param>
+/// <param name="EndedAtUtc">When it stopped running; before the start where probable cause was found before the arrest, as on a warrant.</param>
 /// <param name="Felony">Whether the arrest counts as one for a felony, which decides the release limit.</param>
 public sealed record ArrestClock(
     ArrestClockKind Kind, bool Felony, ArrestClockState State, DateTime? StartedAtUtc, int? LimitHours, DateTime? DueAtUtc, DateTime? WarnAtUtc, DateTime? EndedAtUtc);
@@ -95,9 +95,18 @@ public static class ArrestCustodyClocks
         return clocks;
     }
 
-    private static DateTime? ReleaseStart(ArrestCustodyEntry? custody, DateTime arrestedAtUtc, ArrestCustodyLimits limits) =>
-        !limits.ReleaseCountsFromMedicalRelease ? arrestedAtUtc
-        : custody?.MedicalReleaseAtUtc ?? (custody?.Answer == ArrestCustodyAnswers.Hospital ? null : arrestedAtUtc);
+    /// <summary>
+    /// The arrest, or the medical release of a person taken to a hospital before a magistrate saw them (D20). When they were taken there is
+    /// not recorded, so a magistrate's time before the medical release, or with none yet, is read as the hospital coming after it.
+    /// </summary>
+    private static DateTime? ReleaseStart(ArrestCustodyEntry? custody, DateTime arrestedAtUtc, ArrestCustodyLimits limits)
+    {
+        if (!limits.ReleaseCountsFromMedicalRelease || custody is null)
+            return arrestedAtUtc;
+        if (custody.MedicalReleaseAtUtc is { } released)
+            return custody.MagistrateAtUtc < released ? arrestedAtUtc : released;
+        return custody.Answer == ArrestCustodyAnswers.Hospital && custody.MagistrateAtUtc is null ? null : arrestedAtUtc;
+    }
 
     private static ArrestClock Clock(ArrestClockKind kind, bool felony, DateTime? started, int? limitHours, int warningHours, DateTime? ended, DateTime nowUtc)
     {

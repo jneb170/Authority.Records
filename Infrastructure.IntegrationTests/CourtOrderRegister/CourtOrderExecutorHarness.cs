@@ -230,7 +230,7 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     protected async Task ReadTextsAsync(Guid orderId, params string[] marked)
     {
         var review = await TextsAsync(orderId);
-        foreach (var text in review.Texts.Where(t => t.Decision is null))
+        foreach (var text in review.Texts.Where(t => t.Decision is null && !t.IsFile))
         {
             var spans = marked.SelectMany(m => PlacesOf(text.Text, m)).ToList();
             if (spans.Count > 0)
@@ -394,9 +394,10 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
                 continue;
             values[column] = property.GetRelationalTypeMapping().GenerateSqlLiteral(value);
         }
-        // The other rows and columns it would need are not the point: neither is checked while this row is written.
+        // The other rows and columns it would need are not the point: neither is checked while this row is written. (PostgreSQL checks them.)
         await db.Database.OpenConnectionAsync();
-        await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON");
+        if (db.Database.IsSqlite())
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON");
         var sql = $"INSERT INTO \"{table}\" ({string.Join(", ", values.Keys.Select(c => $"\"{c}\""))}) VALUES ({string.Join(", ", values.Values)})"
             .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
         try
@@ -405,7 +406,8 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         }
         finally
         {
-            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=ON; PRAGMA ignore_check_constraints=OFF");
+            if (db.Database.IsSqlite())
+                await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=ON; PRAGMA ignore_check_constraints=OFF");
         }
         return id;
     }

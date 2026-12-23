@@ -6,7 +6,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { FileBatch, FileConnection } from './fileImport';
+import type { FileBatch, FileConnection } from './fileImportQueries';
 
 let setBatch: (id: string | undefined) => void = () => undefined;
 const navigate = vi.fn(({ search }: { search: { batch?: string } }) => {
@@ -52,7 +52,8 @@ vi.mock('../../api/client', async (original) => ({
 }));
 
 const { ImportCallsScreen } = await import('./ImportCallsScreen');
-const { batchPolls, dayFileProblem, fileBatchQuery, fileConnectionsQuery, outcomeLines } = await import('./fileImport');
+const { batchPolls, dayFileProblem, fileBatchQuery, fileConnectionsQuery, outcomeLines } =
+  await import('./fileImportQueries');
 
 function Host({ start }: { start: string | undefined }) {
   const [batch, set] = useState(start);

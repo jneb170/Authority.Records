@@ -63,7 +63,8 @@ public sealed record CourtOrderMatterDto(
 
 /// <param name="Readable">
 /// False when the caller could not have put this record on the order (no read permission for its type, the record out
-/// of their reach, or a person named and no read of name records): the line is counted and nothing of it is shown
+/// of their reach, a person named and no read of name records, or a person taken out of a report with a victim whose name is
+/// kept from the caller): the line is counted and nothing of it is shown
 /// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
 /// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person, the note and the instruction.</param>
@@ -71,6 +72,7 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Note">The order's retention clause, why the record is exempt, or why removing it is impracticable.</param>
 /// <param name="Instruction">The adviser's instruction (D12, D14), apart from the note.</param>
 /// <param name="AllowedDispositions">What this order may do to this record, for the screen's choice.</param>
+/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Empty otherwise.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
@@ -84,7 +86,8 @@ public sealed record CourtOrderScopeLineDto(
     bool? RetainClosed,
     IReadOnlyList<string> AllowedDispositions,
     DateTime AddedAtUtc,
-    string? AddedByName);
+    string? AddedByName,
+    IReadOnlyList<Guid> InvolvementIds);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -356,7 +359,7 @@ public sealed class GetCourtOrdersHandler(IApplicationDbContext db, ITenantProvi
 }
 
 public sealed class GetCourtOrderHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrderQuery, CourtOrderDto?>
 {
     public async Task<CourtOrderDto?> Handle(GetCourtOrderQuery request, CancellationToken cancellationToken)
@@ -388,7 +391,7 @@ public sealed class GetCourtOrderHandler(
 
         var callerId = tenant.GetUserId();
         var access = db.Access;
-        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
         // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates. A line that
@@ -419,10 +422,10 @@ public sealed class GetCourtOrderHandler(
                 ? new CourtOrderScopeLineDto(
                     l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId))
+                    names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList())
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId))).ToList(),
+                    names.GetValueOrDefault(l.AddedByUserId), [])).ToList(),
             order.SetAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
                 .Select(a => new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
                     names.GetValueOrDefault(a.SetAsideByUserId)))
@@ -451,7 +454,7 @@ public sealed class GetCourtOrderKindsHandler(IApplicationDbContext db, ITenantP
 }
 
 public sealed class GetCourtOrderCandidatesHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrderCandidatesQuery, CourtOrderCandidatesDto?>
 {
     public const string InScope = "InScope";
@@ -476,8 +479,15 @@ public sealed class GetCourtOrderCandidatesHandler(
         // index for the order's subject, and its reasons say what the index holds about the person on each record
         // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
         // Without it every candidate is counted (D8), and so, too, the record of a line that names a person, which the
-        // order page hides from such a reader.
-        bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId));
+        // order page hides from such a reader. A report with a victim whose name is kept from the caller is counted as well, unless the order
+        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either.
+        var withheld = await CourtOrderInvolvements.WithheldAsync(
+            db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), cancellationToken);
+        bool IsDecisionShown(CourtOrderCandidate c) =>
+            order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is null)
+            || order.SetAsides.Any(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId);
+        bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
+                                             && (!withheld.Contains(c.RecordId) || IsDecisionShown(c));
         var shownAll = found.Candidates.Where(Shown).ToList();
         var hidden = found.Candidates.Where(c => !Shown(c)).ToList();
         // The person's other records are listed apart: no scope line can carry them (PR 3b).
@@ -521,14 +531,14 @@ public sealed class GetCourtOrderCandidatesHandler(
         {
             // A deleted record the caller may not see in the ordinary way is shown by its number (D8); its date is withheld
             // (D30), and so are the reasons that would give it or its person's date of birth back.
-            var withheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
+            var isDateWithheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
             var line = order.ScopeLines.FirstOrDefault(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId);
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
             bool? concerns = removing ? concernsOthers.Contains(c.RecordId) : null;
             return new CourtOrderCandidateDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
-                withheld ? null : c.On,
-                withheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
+                isDateWithheld ? null : c.On,
+                isDateWithheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
                 Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)),
                 CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly),
