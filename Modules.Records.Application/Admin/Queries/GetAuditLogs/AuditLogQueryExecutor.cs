@@ -427,8 +427,8 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// The row that backs a removed content (roadmap 1.20 PR 9) holds the digest of what it was, for the checks of the chains. It is shown to nobody and no
-    /// search matches it: of an entry that said little more than a record's number, somebody could find the number by trying them all.
+    /// The row that backs a removed content (roadmap 1.20 PR 9) holds the digest of what it was, for the checks of the chains. It is shown to nobody:
+    /// of an entry that said little more than a record's number, somebody could find the number by trying them all.
     /// </summary>
     private static bool HoldsDigests(AuditLogReadModel row) =>
         row.Category == AuditCategories.Integrity && row.ActionType == IntegrityActions.Redaction;
@@ -440,8 +440,7 @@ internal static class AuditLogQueryExecutor
         Expression body = Expression.Constant(false);
         foreach (var token in tokens)
         {
-            Expression<Func<AuditLogReadModel, bool>> holds = x => x.Message.Contains(token)
-                || (x.Payload.Contains(token) && x.ActionType != IntegrityActions.Redaction);
+            Expression<Func<AuditLogReadModel, bool>> holds = x => x.Message.Contains(token) || x.Payload.Contains(token);
             body = Expression.OrElse(body, new ParameterSwap(holds.Parameters[0], row).Visit(holds.Body));
         }
         return Expression.Lambda<Func<AuditLogReadModel, bool>>(body, row);
