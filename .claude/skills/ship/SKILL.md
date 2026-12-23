@@ -300,14 +300,21 @@ two handovers:
 2. **Any builder past about 300K tokens hands over at the next review-round boundary** (or any clean point).
    Check your context after each review round.
 
-To hand over, write your state into the PR description under "State (builder)" (what is done, what is next,
-the builder's model, what was run and its result, each open finding and its disposition, owner questions),
-commit, push, send the conductor "state written, head <full SHA>" and end your turn. At the first handover,
-open the PR as a draft with the `Review in progress` line ("CI during the review rounds", step 1). The
-conductor starts a fresh session on the same branch with that state's location in its brief. No review round,
-security review or test is skipped or lessened, and reviewer models are still picked against the builder's
-model. Every later turn re-reads the whole context: one builder that ended at about 777K cost about $68, a
-smaller one at about 300K about $12.
+To hand over:
+
+1. Commit. If the PR is ready for review, convert it to draft ("CI during the review rounds", step 3). Push.
+2. If there is no PR yet, open it as a draft with the `Review in progress` line ("CI during the review rounds",
+   step 1).
+3. Write your state into the PR description under "State (builder)": what is done, what is next, the builder's
+   model, what was run and its result, each open finding and its disposition, owner questions.
+4. Send the conductor "state written, head <full SHA>" and end your turn. With no conductor, tell the user
+   that a fresh session on the branch continues from that state.
+
+The conductor starts a fresh session on the same branch with that state's location in its brief. It continues on
+the same PR, and takes the `Review in progress` line out after its last push ("CI during the review rounds",
+step 4, whether or not it uses the rest of that section). No review round, security review or test is skipped or
+lessened, and reviewer models are still picked against the builder's model. Every later turn re-reads the whole
+context: one builder that ended at about 777K cost about $68, a smaller one at about 300K about $12.
 
 ## When to stop and ask
 

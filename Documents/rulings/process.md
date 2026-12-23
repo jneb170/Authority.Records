@@ -202,8 +202,8 @@ Source: #701
 Answered by: the owner
 Source: the conductor's token-efficiency check of 13 December (in chat, no PR)
 
-- **Builders hand over instead of compacting.** A builder cannot compact itself; past about 300K tokens it writes its state into the PR, pushes and ends its turn at a review-round boundary, and the conductor starts a fresh session from that state. This corrects the 13 December (about 06:50 UTC) "Context cap" bullet, which said a builder compacts. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
-- **The daily token check runs in the conductor.** The fresh-session scheduled task could not read other sessions and sent nothing on 13 December; it is disabled and a task bound to the conductor runs the check. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8).
+- **Builders hand over instead of compacting.** A builder cannot compact itself; past about 300K tokens it writes its state into the PR, pushes and ends its turn at a review-round boundary, and the conductor starts a fresh session from that state. (Corrected: see 23 December, below.) This corrects the 13 December (about 06:50 UTC) "Context cap" bullet, which said a builder compacts. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **The daily token check runs in the conductor.** The fresh-session scheduled task could not read other sessions and sent nothing on 13 December; it is disabled and a task bound to the conductor runs the check. (Corrected: see 23 December, below.) Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8).
 - **Conductor handover now** (the conductor was at about 400K). Carried out in: the conductor sessions (no file).
 
 ## Owner decisions (14 December, about 15:04 UTC)
@@ -216,3 +216,12 @@ Source: #715
   Corrected: see [1.8.md](1.8.md) (16 December): the first half of 1.8 is seven build PRs, so the MVP is about 35 to 38.
 - **1.11 evidence custody waits entirely.** PRs 4 and 5a, the D25 maintenance check and the rulings recorded for them (#691, #688) wait for the production phase; the intake already built stays. Carried out in: `Documents/mvp-scope.md`.
 - **Order inside the MVP:** the usability items and 1.23 layout PRs 3 and 6a first, then the near-finished items (1.9 vehicles PR 7, 1.25 HTTP API PR 14 and cleanup B, `web-citations` PRs 5, 7 and 8), then 1.14 and the first half of 1.8, then the classic record ports. The slot for 1.14 and 1.8 was the conductor's placement; the owner may move it. Carried out in: `Documents/mvp-scope.md`.
+
+## Owner decisions (23 December, about 00:38 UTC)
+
+Answered by: the owner
+Source: the daily token-efficiency check of 22 December (in chat, no PR)
+
+- **An Opus build hands over before its first review round.** It hands over when the build is finished, before round 1, with its state in the PR, and again past about 300K tokens at a review-round boundary. No review round, security review or test is skipped. This corrects the 14 December (about 01:45 UTC) "Builders hand over instead of compacting" bullet: builders do compact on their own, at about 384K. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **Every build brief names a short reading list** of the exact files and sections to start from. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 1).
+- **The daily token check runs on Sonnet, as a fresh-session task.** A fresh session can read the other threads, which corrects the 14 December (about 01:45 UTC) "The daily token check runs in the conductor" bullet. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8); the model is set outside the repository.
