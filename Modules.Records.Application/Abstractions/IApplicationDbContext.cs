@@ -295,6 +295,10 @@ public interface IApplicationDbContext
     IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Enumerable.Empty<JuvenileOnlyNameRecord>().AsQueryable();
 
     DbSet<PicklistItem> PicklistItems { get; }
+    /// <summary>The picklists a region publishes (roadmap 3.11, D31), read through <c>RegionPicklists</c>: an agency's own list is its <see cref="PicklistItems"/>.</summary>
+    DbSet<JurisdictionPicklist> JurisdictionPicklists { get; }
+    /// <summary>What a region's list last gave each agency's item, and the agency's own that a lock put aside.</summary>
+    DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 
     // ---- Report facts (roadmap 1.21, D33 and D34) ----

@@ -3,9 +3,20 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { agreementRequest, agreementSchema, agreementValues, hasAgreement } from './agreementForm';
 import { connectionChanged, interfaceKeys, type Connection } from './api';
 import { cameras, directionText, kindOrder, needsAPerson, otherSystem, reviewIsComing, systemKinds } from './labels';
+import type { ConnectionKey } from './connectionKeys';
 import { interfacesSearch } from './listSearch';
 import { mappingLine, setUpSteps } from './steps';
-import { aCadConnection, aConnection, mapping, noAgreement, signed, traffic } from './testConnection';
+import {
+  aCadConnection,
+  aConnection,
+  aKey,
+  cadHttps,
+  loopback,
+  mapping,
+  noAgreement,
+  signed,
+  traffic,
+} from './testConnection';
 
 const dateOf = (utc: string) => utc.slice(0, 10);
 
@@ -36,6 +47,10 @@ describe('the words', () => {
       '2 messages held',
       '1,200 codes to answer',
     ]);
+    expect(needsAPerson(traffic({ keyEndsUtc: '2020-01-01T00:00:00' }), false, 'Live')).toEqual([
+      'Its key has stopped',
+    ]);
+    expect(needsAPerson(traffic({ keyEndsUtc: '2120-01-01T00:00:00' }), false, 'Live')).toEqual(['Its key stops soon']);
     // A retired connection's messages are never applied: only its codes can still be answered.
     expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1 }), false, 'Retired')).toEqual([
       '1 code to answer',
@@ -56,15 +71,57 @@ describe('the set-up steps', () => {
   const keys = (...args: Parameters<typeof setUpSteps>) => setUpSteps(...args).map((s) => [s.key, s.isDone]);
 
   it('leaves out what a connector has no use for', () => {
-    expect(keys(aConnection(), undefined, traffic(), dateOf)).toEqual([
+    const noKeys = aConnection({ connector: { ...loopback, takesKeys: false } });
+    expect(keys(noKeys, undefined, traffic(), undefined, dateOf)).toEqual([
       ['name', true],
       ['test', false],
       ['live', false],
     ]);
   });
 
+  it('asks for the key the connection needs now: a test one until it is on, then a live one', () => {
+    const step = (status: Connection['status'], ...held: ConnectionKey[]) =>
+      setUpSteps(
+        aConnection({ status }),
+        undefined,
+        traffic(),
+        { takesKeys: true, canMake: [], keys: held },
+        dateOf,
+      ).find((s) => s.key === 'key');
+    const live = aKey({ mode: 'Live', lastFour: '77aa', state: 'WaitingForConnection' });
+
+    expect(step('Setup')).toMatchObject({ isDone: false });
+    expect(step('Setup', aKey({ state: 'WaitingForConnection' }))).toMatchObject({ isDone: true });
+    expect(step('Test', aKey(), live)).toMatchObject({
+      isDone: true,
+      details: ['Test key ending 9f3a, good until Dec 1, 2027', 'Live key ending 77aa, good until Dec 1, 2027'],
+    });
+    // A live key alone lets no test message in, and a test key no live one; a stopped key is none.
+    expect(step('Test', live)).toMatchObject({ isDone: false });
+    expect(step('Live', aKey({ state: 'TestingIsOver' }))).toMatchObject({
+      isDone: false,
+      details: ['No live key: nothing they send is let in'],
+    });
+    expect(step('Paused', { ...live, state: 'Working' })).toMatchObject({ isDone: true });
+    expect(step('Live', { ...live, state: 'WorkingUntilReplaced' })).toMatchObject({ isDone: false });
+    // Not read yet: neither done nor to do.
+    expect(
+      setUpSteps(aConnection(), undefined, traffic(), undefined, dateOf).find((s) => s.key === 'key'),
+    ).toMatchObject({
+      isUnknown: true,
+    });
+  });
+
+  it('says why no key can be made where the server allows no real traffic', () => {
+    const connection = aCadConnection({ connector: { ...cadHttps, canGoLive: false } });
+    const none = { takesKeys: true, canMake: [], keys: [] };
+    const step = setUpSteps(connection, undefined, traffic(), none, dateOf).find((s) => s.key === 'key');
+    expect(step).toMatchObject({ isDone: false });
+    expect(step?.details.join()).toMatch(/allows no real traffic/);
+  });
+
   it('says what each step still needs, and never calls a step done before it is known', () => {
-    const steps = setUpSteps(aCadConnection(), undefined, undefined, dateOf);
+    const steps = setUpSteps(aCadConnection(), undefined, undefined, undefined, dateOf);
     expect(steps.map((s) => [s.key, s.isDone])).toEqual([
       ['name', true],
       ['agreement', false],
@@ -85,19 +142,22 @@ describe('the set-up steps', () => {
       beforeLive: [],
       status: 'Test',
     });
-    const all = keys(ready, [mapping()], traffic(), dateOf);
+    const all = keys(ready, [mapping()], traffic(), undefined, dateOf);
     expect(all.filter(([, done]) => !done)).toEqual([['live', false]]);
-    const overdue = keys({ ...ready, agreementReviewIsDue: true }, [mapping()], traffic(), dateOf);
+    const overdue = keys({ ...ready, agreementReviewIsDue: true }, [mapping()], traffic(), undefined, dateOf);
     expect(overdue).toContainEqual(['agreement', false]);
-    expect(keys(ready, [mapping()], traffic({ codesToAnswer: 1 }), dateOf)).toContainEqual(['codes', false]);
-    expect(keys(ready, [mapping({ status: 'Draft' })], traffic(), dateOf)).toContainEqual(['fields', false]);
+    expect(keys(ready, [mapping()], traffic({ codesToAnswer: 1 }), undefined, dateOf)).toContainEqual(['codes', false]);
+    expect(keys(ready, [mapping({ status: 'Draft' })], traffic(), undefined, dateOf)).toContainEqual(['fields', false]);
     // A version of the message type that is not this release's does not count.
-    expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), dateOf)).toContainEqual(['fields', false]);
+    expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), undefined, dateOf)).toContainEqual([
+      'fields',
+      false,
+    ]);
   });
 
   it('never calls a connection ready to test when its connector is not available', () => {
     const gone = aConnection({ connector: null, connectorAvailable: false });
-    expect(setUpSteps(gone, undefined, traffic(), dateOf)[1]?.details).toEqual([
+    expect(setUpSteps(gone, undefined, traffic(), undefined, dateOf)[1]?.details).toEqual([
       'Its connector is not available to your agency, so it cannot be tested',
     ]);
   });

@@ -75,9 +75,11 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         var connection = await ConnectionAsync();
 
         var first = await ReceiveAsync(connection, "One", "CAD-1");
-        var again = await ReceiveAsync(connection, "Two", "CAD-1");
+        var again = await ReceiveAsync(connection, "One", "CAD-1");
         Assert.True(again.AlreadyHad);
         Assert.Equal(first.MessageId, again.MessageId);
+        var reused = await Assert.ThrowsAsync<InterfaceMessageIdReusedException>(() => ReceiveAsync(connection, "Two", "CAD-1"));
+        Assert.Equal(first.MessageId, reused.FirstMessageId);
 
         // Sources that give no identifier are any number.
         await ReceiveAsync(connection, "Three", null);
@@ -105,10 +107,10 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         var connection = await ConnectionAsync();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var handovers = Enumerable.Range(0, 6).Select(async i =>
+        var handovers = Enumerable.Range(0, 6).Select(async _ =>
         {
             await start.Task;
-            return await ReceiveAsync(connection, $"Copy {i}", "CAD-RACE");
+            return await ReceiveAsync(connection, "One call, sent again and again", "CAD-RACE");
         }).ToList();
         start.SetResult();
         var receipts = await Task.WhenAll(handovers).WaitAsync(TimeSpan.FromMinutes(1));
@@ -119,6 +121,34 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         await using var read = Database.CreateAppContext();
         Assert.Equal(1, await read.InterfaceMessages.IgnoreQueryFilters().CountAsync(m => m.ConnectionId == connection.Id));
         Assert.Equal(1, await read.InterfaceMessageContents.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task One_source_identifier_with_other_content_each_time_is_stored_once_and_refused_to_the_rest_on_postgres()
+    {
+        var connection = await ConnectionAsync();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handovers = Enumerable.Range(0, 6).Select(async i =>
+        {
+            await start.Task;
+            try
+            {
+                return (Stored: (await ReceiveAsync(connection, $"Update {i}", "CAD-RACE")).MessageId, First: Guid.Empty);
+            }
+            catch (InterfaceMessageIdReusedException reused)
+            {
+                return (Stored: Guid.Empty, First: reused.FirstMessageId);
+            }
+        }).ToList();
+        start.SetResult();
+        var answers = await Task.WhenAll(handovers).WaitAsync(TimeSpan.FromMinutes(1));
+
+        // None is told that its update was had already: the one stored is another's.
+        var stored = Assert.Single(answers, a => a.Stored != Guid.Empty).Stored;
+        Assert.All(answers.Where(a => a.Stored == Guid.Empty), a => Assert.Equal(stored, a.First));
+        await using var read = Database.CreateAppContext();
+        Assert.Equal(1, await read.InterfaceMessages.IgnoreQueryFilters().CountAsync(m => m.ConnectionId == connection.Id));
     }
 
     [PostgresFact]

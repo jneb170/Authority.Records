@@ -72,20 +72,6 @@ public sealed class InterfaceMessageTests
     }
 
     [Fact]
-    public void A_message_of_a_simulator_inside_this_server_names_neither_a_key_nor_a_person()
-    {
-        InterfaceMessage Simulated(Guid? key, Guid? person) => InterfaceMessage.Receive(
-            Jurisdiction, Agency, Connection, "loopback-test-in", 1, false, Now, null, Digest, key, person, bySimulator: true);
-
-        var message = Simulated(null, null);
-
-        Assert.Null(message.ReceivedByKeyId);
-        Assert.Null(message.ReceivedByUserId);
-        Assert.Throws<ArgumentException>(() => Simulated(Guid.NewGuid(), null));
-        Assert.Throws<ArgumentException>(() => Simulated(null, Uploader));
-    }
-
-    [Fact]
     public void A_received_message_carries_its_contents_digest() =>
         Assert.Throws<ArgumentException>(() => InterfaceMessage.Receive(
             Jurisdiction, Agency, Connection, "loopback-test-in", 1, false, Now, null, "not a digest", null, Uploader));

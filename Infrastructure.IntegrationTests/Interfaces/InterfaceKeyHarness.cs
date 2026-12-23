@@ -37,7 +37,8 @@ public abstract class InterfaceKeyHarness : InterfaceMessageHarness
         MessageTypes = [.. LoopbackConnector.Declared.MessageTypes.Where(t => t.Direction == InterfaceDirection.Outbound)],
     };
 
-    protected static readonly IPAddress Dispatch = IPAddress.Parse("203.0.113.7");
+    /// <summary>Where a call comes from unless a test says: this server, the only place a practice connection's key works from.</summary>
+    protected static readonly IPAddress Dispatch = IPAddress.Parse("127.0.113.7");
 
     protected readonly InterfaceHostOptions Host = new();
     protected readonly CapturedAudit Audit = new();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -37,7 +38,7 @@ public sealed class InterfaceKeyAuthenticationHandler(
     {
         var address = Context.Connection.RemoteIpAddress;
         var check = await keys.CheckAsync(Presented(), address,
-            Request.IsHttps || SessionCookies.IsLoopbackHost(Request.Host.Host), Context.RequestAborted);
+            Request.IsHttps || IsFromThisMachine(address), Context.RequestAborted);
         if (check.Call is not { } call)
         {
             _refusal = check.Refusal;
@@ -65,10 +66,16 @@ public sealed class InterfaceKeyAuthenticationHandler(
             return;
         }
         Response.Headers.WWWAuthenticate = "Bearer";
-        await ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.KeyInvalidCode, "The key is not valid",
-            "Send the connection's key in the Authorization header, as Bearer and the key. If it was working before, ask the agency "
-            + "whether it has been replaced or revoked.").ExecuteAsync(Context);
+        await ApiProblems.KeyInvalid().ExecuteAsync(Context);
     }
+
+    /// <summary>
+    /// A plain http:// call that crossed no network: a developer's own machine, or the demo's simulator. By the connection's own
+    /// address as well as the name asked for: the name alone is the caller's word, and a call over http:// from anywhere could give
+    /// <c>localhost</c>. Behind the proxy the address is the caller's, from its <c>X-Forwarded-For</c>.
+    /// </summary>
+    private bool IsFromThisMachine(IPAddress? address) =>
+        address is not null && IPAddress.IsLoopback(address) && SessionCookies.IsLoopbackHost(Request.Host.Host);
 
     /// <summary>What the call gave as its key: null for no <c>Authorization</c> header, and never from anywhere else in the call.</summary>
     private string? Presented()

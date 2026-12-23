@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api;
@@ -140,6 +141,9 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceMessageOutcome>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceKeyMode>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceKeyState>());
+        // What an outside system reads of its own message (PR 11).
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageStatus>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageProblem>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }

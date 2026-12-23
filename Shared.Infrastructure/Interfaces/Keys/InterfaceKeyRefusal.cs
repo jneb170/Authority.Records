@@ -37,6 +37,9 @@ public enum InterfaceKeyRefusalReason
     /// <summary>The connector reaches a real system and this server allows no real traffic (D5).</summary>
     LiveTrafficOff,
 
+    /// <summary>The connection is to a practice system inside this server, and the call came from elsewhere (D5).</summary>
+    NotThisServer,
+
     /// <summary>The agency has switched the module off.</summary>
     ModuleOff,
 
@@ -44,6 +47,12 @@ public enum InterfaceKeyRefusalReason
 
     /// <summary>The key works, and has made more calls this minute than one key may.</summary>
     TooManyCalls,
+
+    /// <summary>The key works, and has as many calls under way as one key may.</summary>
+    TooManyAtOnce,
+
+    /// <summary>The key works, and its system has handed in more today than one connection's may.</summary>
+    TooMuchSent,
 }
 
 /// <summary>The key a refused call named, where it named one we know: whose audit trail the refusal goes in.</summary>
@@ -59,6 +68,9 @@ public sealed record InterfaceKeyNamed(Guid JurisdictionId, Guid AgencyId, Guid 
 /// <summary>A refused call: why, and the key it named when it is one of ours.</summary>
 public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, InterfaceKeyNamed? Key = null)
 {
+    /// <summary>Whether the key was a good one, turned away only for how much is done with it.</summary>
+    public bool KeyWorks => Reason is InterfaceKeyRefusalReason.TooManyCalls or InterfaceKeyRefusalReason.TooManyAtOnce or InterfaceKeyRefusalReason.TooMuchSent;
+
     /// <summary>Why, in the words of an audit row.</summary>
     public static string Words(InterfaceKeyRefusalReason reason) => reason switch
     {
@@ -77,9 +89,12 @@ public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, Inter
         InterfaceKeyRefusalReason.WrongNetwork => "the key may not be used from that network",
         InterfaceKeyRefusalReason.ConnectorUnavailable => "the connection's connector takes no calls in this release",
         InterfaceKeyRefusalReason.LiveTrafficOff => "this server allows no real traffic with outside systems",
+        InterfaceKeyRefusalReason.NotThisServer => "the connection is for practice on this server, and the call came from outside it",
         InterfaceKeyRefusalReason.ModuleOff => "the agency has switched interfaces off",
         InterfaceKeyRefusalReason.AgencyInactive => "the agency is not active",
         InterfaceKeyRefusalReason.TooManyCalls => "the key made more calls in a minute than one key may",
+        InterfaceKeyRefusalReason.TooManyAtOnce => "the key had as many calls under way as one key may",
+        InterfaceKeyRefusalReason.TooMuchSent => "its system handed in more in a day than one connection's may",
         _ => reason.ToString(),
     };
 

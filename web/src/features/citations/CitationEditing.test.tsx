@@ -148,6 +148,9 @@ vi.mock('../arrests/api', async (original) => ({
           ],
         },
       }),
+    // As the real query: nothing is offered until the typing has settled. An option offered before then goes away when
+    // the search runs, and takes with it the highlight that Enter chooses by.
+    enabled: term.length > 0,
   }),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],

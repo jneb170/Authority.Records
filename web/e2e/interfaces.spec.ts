@@ -1,11 +1,12 @@
 // The interface engine's screens (roadmap 1G.0 PR 6), as the agency's administrator: from Interfaces to the catalog, a
 // practice connection set up, tested, turned on, paused, turned on again and retired, each step asked first where it
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
-// whose fields and codes are matched from a sample, tested and put live. A demo
+// whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
+// a program calls in with until it is revoked. A demo
 // visitor holds interface.read alone (PR 10): they look and change nothing. Each test makes its own connection and
 // retires it, so a run leaves on only the ones the demo is seeded with.
 import { expect, test } from './test';
-import { answer, matchDispatchFile, retire, setUp } from './interfaceHelpers';
+import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp } from './interfaceHelpers';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 test('sets up a practice connection, tests it, turns it on, pauses it and retires it', async ({ page }) => {
@@ -88,6 +89,83 @@ test('matches a dispatch file’s fields and codes with a sample, and puts the m
   await expect(page.getByText(`${name} is in test.`, { exact: false })).toBeVisible();
   await retire(page, name);
   noErrors();
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('gives an outside system a key that lets its messages in, and stops it', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const noErrors = watchForErrors(page);
+    await signInAsAdmin(page);
+    const name = `Calls in ${Date.now()}`;
+    await setUp(page, 'Loopback (test bench)', name);
+    await page.getByRole('button', { name: 'Start testing' }).click();
+    await expect(page.getByText(`${name} is in test.`, { exact: false })).toBeVisible();
+
+    const steps = page.getByRole('region', { name: 'Set-up' });
+    await expect(steps).toContainText('No test key yet');
+    await steps.getByRole('link', { name: 'Manage its keys' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Keys' })).toBeVisible();
+    await keepsLayoutRules(page, 'keys, none yet');
+    await page.getByRole('button', { name: 'Make a test key' }).click();
+    await page.getByRole('button', { name: 'Make the key' }).click();
+    const made = page.getByRole('region', { name: 'The new test key' });
+    const key = await made.getByRole('group', { name: 'The new key' }).innerText();
+    expect(key).toMatch(/^ar_test_[0-9a-f]{16}_[0-9a-f]{64}$/);
+    await keepsLayoutRules(page, 'a new key');
+    await made.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByText(key)).toHaveCount(0);
+
+    // The other system: a program with the key and nothing else, no session among it.
+    const system = await playwright.request.newContext({
+      baseURL: baseURL ?? '',
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: { Authorization: `Bearer ${key}` },
+    });
+    const send = () =>
+      system.post('/api/v1/systems/messages/loopback-test-in', {
+        headers: { 'Idempotency-Key': 'e2e-1', 'Content-Type': 'application/json' },
+        data: '{"note":"hello"}',
+      });
+    const first = await send();
+    expect(first.status()).toBe(202);
+    const { id } = (await first.json()) as { id: string };
+    // Sent again because the answer was lost, it is the same message.
+    const again = await send();
+    expect(again.status()).toBe(200);
+    expect(await again.json()).toMatchObject({ id, alreadyReceived: true });
+    // Read, and held: nothing in the app applies a test bench's message. The sender is told not to send it again.
+    await expect(async () => {
+      const status = await system.get(`/api/v1/systems/messages/${id}`);
+      expect(await status.json()).toMatchObject({ status: 'Held', problem: 'AgencySetup', sendAgain: false });
+    }).toPass({ timeout: 40_000 });
+
+    // The agency finds it by the same id, and sees who handed it in.
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+    await page.getByRole('link', { name: 'See its messages' }).click();
+    await page.getByRole('grid').getByRole('link').click();
+    await expect(page.getByRole('dialog')).toContainText(id);
+    await page.keyboard.press('Escape');
+
+    await page.goto('/app/admin/interfaces');
+    await page.getByRole('row').filter({ hasText: name }).click();
+    await page.getByRole('link', { name: 'Manage its keys' }).click();
+    await page.getByRole('button', { name: /^Revoke/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
+    await expect(page.getByText(/^The test key ending .{4} is stopped\.$/)).toBeVisible();
+    const refused = await send();
+    expect(refused.status()).toBe(401);
+    expect(await refused.json()).toMatchObject({ code: 'key-invalid' });
+    await system.dispose();
+
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+    await retire(page, name);
+    noErrors();
+  });
 });
 
 test('shows a demo visitor how the connections do, and lets them change nothing', async ({ page }) => {

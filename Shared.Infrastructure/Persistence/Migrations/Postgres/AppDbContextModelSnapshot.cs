@@ -9280,6 +9280,165 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("IssuedPublicOutputFiles", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklist", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Edition")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Locked")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PicklistType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "PicklistType")
+                        .IsUnique();
+
+                    b.ToTable("JurisdictionPicklists");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistCopy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("GivenIsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("GivenLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("GivenSortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("OwnIsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OwnLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("OwnSortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PicklistItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PicklistType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PicklistItemId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "PicklistType", "AgencyId");
+
+                    b.ToTable("JurisdictionPicklistCopies");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionPicklistId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionPicklistId", "Value")
+                        .IsUnique();
+
+                    b.ToTable("JurisdictionPicklistItems", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionSetting", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16703,6 +16862,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Records");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistCopy", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.PicklistItem", null)
+                        .WithMany()
+                        .HasForeignKey("PicklistItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklistItem", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.JurisdictionPicklist", null)
+                        .WithMany("Items")
+                        .HasForeignKey("JurisdictionPicklistId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Location", null)
@@ -18980,6 +19157,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMessage", b =>
                 {
                     b.Navigation("AttemptHistory");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklist", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>
