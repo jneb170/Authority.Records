@@ -1639,6 +1639,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>()
             .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // The ledger of what left and what was held back (D33), the same: rows of a connection's, not an AggregateRoot.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
 
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).

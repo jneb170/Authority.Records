@@ -126,6 +126,7 @@ public static class InterfaceApiEndpoints
         interfaces.MapInterfaceFileApi(connections);
         // What became of the messages, "process again" and the alert (PR 9).
         interfaces.MapInterfaceMessageApi(connections);
+        interfaces.MapInterfaceReleaseApi(connections);
 
         return interfaces;
     }

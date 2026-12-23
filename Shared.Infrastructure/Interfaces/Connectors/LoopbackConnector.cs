@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Shared.Infrastructure.Interfaces.Connectors;
@@ -63,6 +64,8 @@ public sealed record LoopbackReceipt(Guid MessageId, string MessageType, int Mes
 /// held. An answer that arrives apart from its send, and so can arrive twice, comes with PR 12b's delivery worker, which adds
 /// that step to the script. It also receives (PR 2): its own test message in (<see cref="InterfaceMessageTypes.LoopbackTestIn"/>),
 /// read as UTF-8 text, or not, or failing, as <see cref="ScriptReading"/> says, so the inbound worker's tests have a reader.
+/// It declares <c>arrest-for-booking</c> (PR 12a), so an agency sees what would be sent, and held back, before it has a jail to
+/// send to. It does not say that it keeps children's records apart, and so is told of none.
 /// </summary>
 /// <remarks>
 /// What it holds is in memory only, for the last <see cref="KeptPerConnection"/> messages of each connection, and is gone on
@@ -82,9 +85,10 @@ public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnec
         Description = "A connection that answers inside this server. Use it to see how sending and receiving work: nothing it is sent leaves the server, and nothing it receives changes a record.",
         SystemKind = InterfaceSystemKind.TestBench,
         Direction = InterfaceDirection.Both,
-        MessageTypes = [InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn],
+        MessageTypes = [InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn, InterfaceMessageTypes.ArrestForBooking],
         Transport = InterfaceTransport.InProcess,
-        Maximum = InterfaceMaximum.NoRecords("Its own test messages only: no record and no person."),
+        Maximum = new InterfaceMaximum([RestrictableRecordTypes.Arrest], InterfaceMessageTypes.ArrestForBooking.Fields.Select(f => f.Key).ToList(),
+            "Its own test messages, and an arrest for booking (the person, the arrest and its charges) to try the rules with. No narrative, victim or witness."),
         DestinationKind = InterfaceDestinationKind.OwnSystem,
         ReachesRealSystem = false,
         NeedsAgreement = false,

@@ -163,4 +163,40 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Single((await JsonAsync(await admin.GetAsync(Connections))).EnumerateArray());
         Assert.Equal("Setup", (await JsonAsync(await admin.GetAsync($"{Connections}/{id}"))).GetProperty("status").GetString());
     }
+
+    /// <summary>Roadmap 1G.0 PR 12a: the dry run takes interface.configure and the ledger interface.audit, both of one agency only.</summary>
+    [Fact]
+    public async Task What_would_be_sent_and_the_ledger_answer_over_HTTP_to_who_may_ask()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var id = (await CreateAsync(admin, $"Bench {Unique()}")).GetProperty("id").GetGuid();
+        var asked = $"{Connections}/{id}/would-send?messageType=arrest-for-booking&from=2026-12-01&to=2026-12-31";
+
+        var answer = await JsonAsync(await admin.GetAsync($"{asked}&trigger=Approved"));
+        Assert.Equal(("Arrest for booking", "TX-1", 0, 0, 0),
+            (answer.GetProperty("messageType").GetString(), answer.GetProperty("releaseTable").GetString(), answer.GetProperty("sent").GetInt32(),
+                answer.GetProperty("withheld").GetInt32(), answer.GetProperty("notMatched").GetInt32()));
+        Assert.Empty(answer.GetProperty("records").EnumerateArray());
+
+        // An auditor reads what left and sets nothing up; an officer does neither; another agency's connection is not there.
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.GetAsync(asked)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(asked)).StatusCode);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.GetAsync(asked), HttpStatusCode.NotFound)));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await admin.GetAsync($"{Connections}/{id}/would-send?messageType=loopback-test&from=2026-12-01&to=2026-12-31"), HttpStatusCode.BadRequest)));
+        var dispatch = (await JsonAsync(await admin.PostAsync(Connections, new { connectorKey = "cad-file-import", name = $"Files {Unique()}" }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        Assert.Equal("interface.release.not-sent", Problem.Code(await Problem.ReadAsync(
+            await admin.GetAsync($"{Connections}/{dispatch}/would-send?messageType=arrest-for-booking&from=2026-12-01&to=2026-12-31"), HttpStatusCode.UnprocessableEntity)));
+
+        var ledger = await JsonAsync(await auditor.GetAsync($"/api/v1/interfaces/ledger?connectionId={id}&outcome=Withheld&reason=SealedByOrder&page=1&pageSize=10"));
+        Assert.Equal((0, 1, 10), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("pageNumber").GetInt32(), ledger.GetProperty("pageSize").GetInt32()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/ledger")).StatusCode);
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await auditor.GetAsync("/api/v1/interfaces/ledger?from=2026-12-02&to=2026-12-01"), HttpStatusCode.BadRequest)));
+    }
 }
