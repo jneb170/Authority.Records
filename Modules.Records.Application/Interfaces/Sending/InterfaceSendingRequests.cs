@@ -98,7 +98,7 @@ internal static class InterfaceSendingRules
 }
 
 public sealed class GetInterfaceSendingHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host,
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
     IUserLookupService users, TimeProvider clock)
     : IRequestHandler<GetInterfaceSendingQuery, InterfaceSendingDto>
 {
@@ -112,13 +112,13 @@ public sealed class GetInterfaceSendingHandler(
         var setUp = connector is null || connection.Status == InterfaceConnectionStatus.Retired
             ? InterfaceSendingRules.Nothing
             : await InterfaceSending.ReadAsync(
-                db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken);
-        return await InterfaceSendingRules.DescribeAsync(connector, connection, setUp, host.Value.LiveTraffic, users, cancellationToken);
+                db.InterfaceSigningSecrets, protector, host.CurrentValue, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken);
+        return await InterfaceSendingRules.DescribeAsync(connector, connection, setUp, host.CurrentValue.LiveTraffic, users, cancellationToken);
     }
 }
 
 public sealed class StoreInterfaceSigningSecretHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host,
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
     IUserLookupService users, TimeProvider clock)
     : IRequestHandler<StoreInterfaceSigningSecretCommand, InterfaceSendingDto>
 {
@@ -131,7 +131,7 @@ public sealed class StoreInterfaceSigningSecretHandler(
         if (!connector.Descriptor.SignsRequests)
             throw new DomainException("interface.secret.connector", "This connection signs nothing it sends, so it needs no secret.");
         // As with a key (D5): what lets real traffic start is not taken where there is none.
-        if (connector.Descriptor.ReachesRealSystem && !host.Value.LiveTraffic)
+        if (connector.Descriptor.ReachesRealSystem && !host.CurrentValue.LiveTraffic)
             throw new DomainException("interface.live-traffic-off", "This server does not allow real traffic with outside systems, so it takes a secret only for a simulator.");
 
         var secret = InterfaceSigningSecret.Checked(request.Secret);
@@ -146,8 +146,8 @@ public sealed class StoreInterfaceSigningSecretHandler(
         await InterfaceSendAgain.TryNowAsync(db, connection.Id, now, cancellationToken);
 
         var setUp = await InterfaceSending.ReadAsync(
-            db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, now, cancellationToken);
-        return await InterfaceSendingRules.DescribeAsync(connector, connection, setUp, host.Value.LiveTraffic, users, cancellationToken);
+            db.InterfaceSigningSecrets, protector, host.CurrentValue, connector.Descriptor, connection.Id, agencyId, now, cancellationToken);
+        return await InterfaceSendingRules.DescribeAsync(connector, connection, setUp, host.CurrentValue.LiveTraffic, users, cancellationToken);
     }
 }
 
@@ -156,7 +156,7 @@ public sealed class StoreInterfaceSigningSecretHandler(
 /// worker's own tries say how the sending stands.
 /// </summary>
 public sealed class CheckInterfaceConnectionHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptions<InterfaceHostOptions> host,
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
     TimeProvider clock)
     : IRequestHandler<CheckInterfaceConnectionCommand, InterfaceCheckDto>
 {
@@ -174,8 +174,8 @@ public sealed class CheckInterfaceConnectionHandler(
         var setUp = connector is null
             ? InterfaceSendingRules.Nothing
             : await InterfaceSending.ReadAsync(
-                db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken);
-        if (InterfaceSendingRules.CheckRefusal(connector, connection.Status, host.Value.LiveTraffic, setUp.Needs) is { } refusal)
+                db.InterfaceSigningSecrets, protector, host.CurrentValue, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken);
+        if (InterfaceSendingRules.CheckRefusal(connector, connection.Status, host.CurrentValue.LiveTraffic, setUp.Needs) is { } refusal)
             throw new DomainException("interface.check", refusal);
 
         var outcome = await AskAsync((IInterfaceChecker)connector!, setUp.Context(connection, Timeout), cancellationToken);

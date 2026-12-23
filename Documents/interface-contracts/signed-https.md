@@ -42,7 +42,7 @@ Do this before reading anything else of the message, and refuse it with `401` if
 1. Refuse an `Interface-Timestamp` more than five minutes from your own clock.
 2. Put these ten lines together, with one line feed (`\n`) between them and none at the end:
    1. `v1`
-   2. the whole address, as you gave it to us
+   2. the whole address, as the agency's system shows it on the connection's page (the host in lower case, no `:443`, a `/` where there is no path): ask for it
    3. `Interface-Connection`
    4. `Idempotency-Key`
    5. `Interface-Message-Type`
@@ -103,7 +103,7 @@ Answer within 30 seconds, and only once you have the message safe.
 
 | You answer | What we do |
 | --- | --- |
-| Any `2xx` | It arrived. With `{"reference":"..."}` we show the agency what you call it: up to 200 letters, digits and signs, no space |
+| Any `2xx` | It arrived. With `{"reference":"..."}` we show the agency what you call it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them. Anything else is not kept |
 | `208` | It arrived before |
 | `401`, `403` | You do not take our signature. Everything for you waits and is tried again, and the agency is told at once |
 | `429` | You ask us to slow down. We wait, at least as long as `Retry-After` says, up to an hour |

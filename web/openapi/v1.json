@@ -22641,6 +22641,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "sendNeeds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sendProblem": {
             "oneOf": [
               {
@@ -22666,7 +22672,8 @@
           "latestUtc",
           "sendProblem",
           "notSent",
-          "sendLate"
+          "sendLate",
+          "sendNeeds"
         ],
         "type": "object"
       },

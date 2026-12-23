@@ -32,6 +32,8 @@ public static class SignedHttpsClient
     /// <summary>How long an answer's content may take once its status has come: the status is what counts.</summary>
     private static readonly TimeSpan ReadTime = TimeSpan.FromSeconds(5);
 
+    private const int MaxReference = 64;
+
     private static readonly byte[] CheckContent = """{"message-type":"connection-check","message-version":1}"""u8.ToArray();
 
     /// <summary>Why a record was refused, by the contract's codes. Any other is not repeated: "it answered 422" stands.</summary>
@@ -150,9 +152,9 @@ public static class SignedHttpsClient
         return said > TimeSpan.Zero ? said : null;
     }
 
-    /// <summary>What the other system calls the message: letters, digits and signs, no blank. Anything else is not kept.</summary>
+    /// <summary>What the other system calls the message: a number of its own, not words. Anything else could say something of a person, and is not kept.</summary>
     private static string? Reference(string? text) =>
-        text is { Length: > 0 and <= InterfaceSendState.ReferenceMaxLength } && text.All(c => c is > ' ' and <= '~') ? text : null;
+        text is { Length: > 0 and <= MaxReference } && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '/' or ':' or '#') && text.Any(char.IsAsciiDigit) ? text : null;
 
     /// <summary>One text value of the answer's JSON object; null where there is none, or the answer is anything else. An answer that cannot be read changes nothing of what its status says.</summary>
     private static async Task<string?> TextOfAsync(HttpResponseMessage response, string name, CancellationToken cancellationToken)

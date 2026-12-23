@@ -248,11 +248,9 @@ public sealed class OutboundDeliveryWorker(
             return null;
         var db = scope.GetRequiredService<AppDbContext>();
         var settings = await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken);
-        if (SenderOf(connection.ConnectorKey, settings) is not { } sender || (sender.Descriptor.ReachesRealSystem && !host.CurrentValue.LiveTraffic))
-            return null;
-        var setUp = await InterfaceSending.ReadAsync(
+        var setUp = await InterfaceSending.ToSendAsync(
             db.InterfaceSigningSecrets.IgnoreQueryFilters().Where(s => s.JurisdictionId == connection.JurisdictionId), scope.GetRequiredService<IFieldProtector>(),
-            host.CurrentValue, sender.Descriptor, connection.Id, connection.AgencyId, Now, cancellationToken);
+            host.CurrentValue, SenderOf(connection.ConnectorKey, settings), connection.Id, connection.AgencyId, Now, cancellationToken);
         return setUp.Needs.Count == 0 ? setUp.Context(connection.Id, connection.AgencyId, _options.SendTimeout) : null;
     }
 

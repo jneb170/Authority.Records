@@ -95,6 +95,9 @@ public sealed class SignedHttpsClientTests
     [InlineData("""{"reference":""}""", null)]
     [InlineData("""{"reference":17}""", null)]
     [InlineData("""{"reference":"Garcia, Maria"}""", null)] // words, not a reference: not kept
+    [InlineData("""{"reference":"GARCIA,MARIA,1980-01-01"}""", null)]
+    [InlineData("""{"reference":"garcia-maria"}""", null)]
+    [InlineData("""{"reference":"12345678901234567890123456789012345678901234567890123456789012345"}""", null)] // longer than a number of theirs
     [InlineData("""["reference"]""", null)]
     [InlineData("<html>", null)]
     [InlineData("", null)]

@@ -327,12 +327,12 @@ internal static class InterfaceConnectionRules
         if (connection.Status == InterfaceConnectionStatus.Retired)
             return ["it is retired"];
         if (connector is null)
-            return ["its connector is not available to the agency"];
+            return [InterfaceSending.ConnectorNotAvailable];
         if (connection.Status == InterfaceConnectionStatus.Setup)
             before.Add("start testing it");
         var d = connector.Descriptor;
         if (d.ReachesRealSystem && !liveTraffic)
-            before.Add("this server must allow real traffic");
+            before.Add(InterfaceSending.TrafficNeeded);
         if (d.NeedsAgreement)
         {
             if (connection.Agreement.Missing(d.DestinationKind) is { Count: > 0 } missing)

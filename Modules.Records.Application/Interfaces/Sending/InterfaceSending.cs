@@ -30,14 +30,33 @@ public sealed record InterfaceSendingSetUp(
 
 /// <summary>
 /// Whether a connection has what sending on it takes, for whoever asks: the delivery worker before it looks at a record (so that no line of the ledger tells of a
-/// message that could not leave), "check the connection", going live, and the screens.
+/// message that could not leave), "check the connection", going live, the alert and the screens.
 /// </summary>
 public static class InterfaceSending
 {
+    public const string ConnectorNotAvailable = "its connector is not available to the agency";
+    public const string TrafficNeeded = "this server must allow real traffic";
     public const string AddressNeeded = "the platform operator must approve the address to call";
     public const string SecretNeeded = "its signing secret must be stored";
     public const string SecretIsOver = "its signing secret has expired, and a new one must be stored";
     public const string SecretNotReadable = "its signing secret cannot be opened on this server, and must be stored again";
+
+    /// <summary>
+    /// Whether anything goes on a connection, whatever waits: what the delivery worker asks before it looks at a record, and the monitor and the alert before they call
+    /// a record late. One rule for the three: a count of what a stopped connection holds up would, when it starts again, fall by the records that were looked at and held back.
+    /// </summary>
+    /// <param name="connector">The connection's, where the agency may use it; null where it may not.</param>
+    /// <inheritdoc cref="ReadAsync" path="/param"/>
+    public static async Task<InterfaceSendingSetUp> ToSendAsync(
+        IQueryable<InterfaceSigningSecret> secrets, IFieldProtector protector, InterfaceHostOptions host, IInterfaceConnector? connector, Guid connectionId, Guid agencyId,
+        DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (connector is not IInterfaceSender)
+            return new InterfaceSendingSetUp(null, null, null, [ConnectorNotAvailable]);
+        if (connector.Descriptor.ReachesRealSystem && !host.LiveTraffic)
+            return new InterfaceSendingSetUp(null, null, null, [TrafficNeeded]);
+        return await ReadAsync(secrets, protector, host, connector.Descriptor, connectionId, agencyId, nowUtc, cancellationToken);
+    }
 
     /// <param name="secrets">The secrets to look in: past the query filters for a worker, which has no agency of its own.</param>
     public static async Task<InterfaceSendingSetUp> ReadAsync(

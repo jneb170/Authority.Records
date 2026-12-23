@@ -31,7 +31,13 @@ public sealed class InterfaceApprovedAddressOptions
     public string? Url { get; set; }
 
     /// <summary>
-    /// The network ranges the host name may lead to (CIDR, or one address). Left out: any public address. A private one is called only when a range names it.
+    /// The network ranges the host name may lead to (CIDR, or one address). A private one is called only when a range names it.
     /// </summary>
     public string[] Networks { get; set; } = [];
+
+    /// <summary>
+    /// Any public address will do: for a system whose addresses its operator does not say. Said in words, because a range written in the wrong place is not read, and no range
+    /// at all must not mean the whole internet.
+    /// </summary>
+    public bool AnyPublicAddress { get; set; }
 }

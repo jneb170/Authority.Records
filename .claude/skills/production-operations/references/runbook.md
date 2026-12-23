@@ -768,10 +768,12 @@ Interfaces__ApprovedAddresses__<connection id>__Networks__0=203.0.113.0/24
 ```
 
 - The id is written without its dashes in a variable's name (`3f2a…`, 32 digits); the server reads it either way.
-- `Url` is `https`, whole, with no user, query or fragment. `Networks__0`, `__1` and so on are the ranges its name may lead to.
-  Name them for a system on a private network or a VPN; with none named, only a public address is called. A link-local or cloud
-  metadata address is never called, whatever is named.
-- Restart the app for a change to take effect. The connection's page then shows the address, or what is wrong with it.
+- `Url` is `https`, whole, with no user, query or fragment. `Networks__0`, `__1` and so on are the ranges its name may lead to: ask
+  the other party for them. Where it cannot say, `__AnyPublicAddress=true` instead. An entry with neither, or both, approves
+  nothing. A link-local or cloud metadata address is never called, whatever is named. Ranges also stand in for what is not
+  checked: a certificate its issuer revoked.
+- Restart the app for a change to take effect. The connection's page then shows the address, or what is wrong with it. Give the
+  other party the address as the page shows it: it is part of what is signed.
 - No secret goes here: the agency stores the signing secret on the connection's page, and it is encrypted in the database.
 - Nothing real is called while `Interfaces__LiveTraffic` is off, as it is on the demo host. Turning it on is the owner's decision.
 

@@ -208,6 +208,7 @@ function SecretDialog({
         <TextField
           label="Signing secret"
           type="password"
+          autoComplete="new-password" // so no browser fills in the reader's own
           description={`${secretLength.min} to ${secretLength.max} letters, digits and signs, with no space`}
           isRequired
           value={secret}

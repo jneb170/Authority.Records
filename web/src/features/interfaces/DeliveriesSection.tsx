@@ -176,7 +176,7 @@ function DeliveryCard({
             {recordCount(waiting)} {waiting === 1 ? 'waits' : 'wait'} to be sent.
           </p>
         )}
-        {d.late > 0 && !cannotSend(d) && (
+        {d.late > 0 && (
           <p>
             {count(d.late)} should have been sent by now. The part of the server that does it may have stopped: tell
             your administrator.

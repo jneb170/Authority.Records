@@ -31,6 +31,7 @@ const problem = (change: Partial<InterfaceProblem> = {}): InterfaceProblem => ({
   sendProblem: null,
   notSent: 0,
   sendLate: 0,
+  sendNeeds: [],
   ...change,
 });
 const holding = (...permissions: string[]) => ({ permissions }) as unknown as CurrentUser;
@@ -135,4 +136,7 @@ it('says what is wrong with sending, alone or beside what came in', async () => 
     'It refuses our credential, so nothing can be sent to it now. 1 record could not be sent.',
   );
   expect(problemText(problem({ held: 1, sendLate: 2 }))).toBe('1 message is held. 2 records should have been sent by now.');
+  expect(problemText(problem({ sendProblem: 'NoAnswer', sendNeeds: ['its signing secret has expired'] }))).toBe(
+    'Nothing can be sent now: its signing secret has expired.',
+  );
 });

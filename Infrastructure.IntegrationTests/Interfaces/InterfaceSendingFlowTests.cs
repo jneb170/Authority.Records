@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Common;
@@ -240,6 +241,58 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Assert.Single(Jail.Arrests(connection.Id));
         Assert.Empty((await DeliveriesAsync(connection)).Needs);
     }
+
+    /// <summary>
+    /// What a stopped connection holds up is nobody's to count (rulings/1G.0.md, 23 December 2026): the count would fall as the connection starts again, and a reader who may
+    /// not know of court orders would see it fall for a record that then is not in the ledger.
+    /// </summary>
+    [Fact]
+    public async Task What_waits_for_a_new_secret_is_not_counted_and_the_alert_says_what_is_lacking_whether_or_not_anything_waits()
+    {
+        var connection = await CountyAsync();
+        var ended = Now.AddDays(365);
+        Time.Advance(TimeSpan.FromDays(366));
+        ActWith(new HashSet<string> { Permissions.InterfaceRead });
+        var before = await ToldAsync();
+        var problem = Assert.Single(before.Alert);
+        Assert.Equal((connection.Id, 0, ended, ended), (problem.ConnectionId, problem.SendLate, problem.SinceUtc, problem.LatestUtc));
+        Assert.Equal([InterfaceSending.SecretIsOver], problem.SendNeeds);
+
+        await ElsewhereAsync(async () => await MarkAsync(await ArrestAsync("AR-26-0708"), RecordRestrictions.HeldForCourtOrder));
+        Time.Advance(TimeSpan.FromHours(5));
+        Assert.Equivalent(before, await ToldAsync(), strict: true);
+
+        // Stored again: until the alert's minutes have gone by it is not late, whether the worker has been or not.
+        await StoreSecretAgainAsync(connection);
+        var after = await ToldAsync();
+        Assert.Empty(after.Alert);
+        Assert.Equal((0, 0), (after.Deliveries.Late, after.Deliveries.Needs.Count));
+        await DeliverAsync();
+        Assert.Equivalent(after, await ToldAsync(), strict: true);
+        Assert.Empty(Jail.Taken(connection.Id));
+
+        async Task<(InterfaceDeliveryDto Deliveries, IReadOnlyList<InterfaceProblemDto> Alert)> ToldAsync() =>
+            (await DeliveriesAsync(connection), (await Send(new GetInterfaceAlertQuery())).Problems);
+    }
+
+    [Fact]
+    public async Task Real_traffic_turned_off_under_a_live_connection_stops_it_and_is_told_as_what_it_lacks()
+    {
+        Host.LiveTraffic = true;
+        var connection = await SendingAsync(RealJail);
+        await ArrestAsync("AR-26-0709");
+        Host.LiveTraffic = false;
+
+        Assert.Equal(0, await DeliverAsync(TimeSpan.FromHours(5)));
+
+        var told = await DeliveriesAsync(connection);
+        Assert.Equal((0, InterfaceSending.TrafficNeeded), (told.Late, Assert.Single(told.Needs)));
+        var problem = Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems);
+        Assert.Equal((0, InterfaceSending.TrafficNeeded), (problem.SendLate, Assert.Single(problem.SendNeeds)));
+        Assert.Empty(await LedgerAsync());
+    }
+
+    private Task StoreSecretAgainAsync(InterfaceConnection connection) => ElsewhereAsync(async () => await StoreAsync(connection));
 
     private async Task<InterfaceDeliveryDto> DeliveriesAsync(InterfaceConnection connection) =>
         Assert.Single((await Send(new GetInterfaceDeliveriesQuery())).Connections, c => c.ConnectionId == connection.Id);

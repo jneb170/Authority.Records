@@ -54,6 +54,22 @@ public sealed class ApprovedAddressTests
     public void An_entry_with_a_mistake_approves_nothing_and_says_what_is_wrong(string url, string problem) =>
         Assert.Equal((null, problem), Find(($"{Connection}:Url", url)));
 
+    /// <summary>A range written in the wrong place is not read: with none read, the entry must not come to mean any public address.</summary>
+    [Fact]
+    public void An_entry_says_where_its_name_may_lead_in_ranges_or_as_any_public_address()
+    {
+        const string unsaid = "it must name the network ranges the address may lead to, or say that any public address will do, and not both";
+        var url = ($"{Connection}:Url", "https://jail.example.test/");
+        Assert.Equal((null, unsaid), Find(url));
+        Assert.Equal((null, unsaid), Find(url, ($"{Connection}:Networks", "10.20.0.0/16")));
+        Assert.Equal((null, unsaid), Find(url, ($"{Connection}:Network:0", "10.20.0.0/16")));
+        Assert.Equal((null, unsaid), Find(url, ($"{Connection}:Networks:0", "10.20.0.0/16"), ($"{Connection}:AnyPublicAddress", "true")));
+
+        var (address, problem) = Find(url, ($"{Connection}:AnyPublicAddress", "true"));
+        Assert.Null(problem);
+        Assert.Empty(address!.Networks);
+    }
+
     [Fact]
     public void A_range_that_is_none_or_the_connection_twice_approves_nothing()
     {

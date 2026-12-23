@@ -28,9 +28,11 @@ public sealed record InterfaceApprovedAddress(Uri Url, IReadOnlyList<IPNetwork> 
             return (null, "it is not an https address");
         if (url.UserInfo.Length > 0 || url.Query.Length > 0 || url.Fragment.Length > 0)
             return (null, "it has a user, a query or a fragment, which an address may not have");
+        if ((entry!.Networks.Length > 0) == entry.AnyPublicAddress)
+            return (null, "it must name the network ranges the address may lead to, or say that any public address will do, and not both");
         try
         {
-            return (new InterfaceApprovedAddress(url, InterfaceKeyNetworks.List(InterfaceKeyNetworks.Checked(entry!.Networks)).Select(n => IPNetwork.Parse(n)).ToList()), null);
+            return (new InterfaceApprovedAddress(url, InterfaceKeyNetworks.List(InterfaceKeyNetworks.Checked(entry.Networks)).Select(n => IPNetwork.Parse(n)).ToList()), null);
         }
         catch (DomainException)
         {

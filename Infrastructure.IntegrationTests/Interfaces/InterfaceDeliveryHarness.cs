@@ -53,6 +53,7 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
         base.ConfigureServices(services);
         Restored.Set(NothingCameBack);
         services.AddSingleton<IOptions<InterfaceHostOptions>>(Options.Create(Host));
+        services.AddSingleton<IOptionsMonitor<InterfaceHostOptions>>(new FixedMonitor(Host));
         services.AddSingleton<IAgencyModules>(_modules);
         services.AddSingleton<ICaseAssigneeDirectory>(new Meanwhile(() => OnceAsync(ref AfterReading)));
         services.AddSingleton<IFieldProtector>(new DigestsAfter(() => OnceAsync(ref AfterDeciding), () => FieldKeys.Protector));
@@ -264,12 +265,5 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
 
         public Task<bool> NeedsNewKeyAsync(ReadOnlyMemory<byte> protectedValue, CancellationToken cancellationToken = default) =>
             keys().NeedsNewKeyAsync(protectedValue, cancellationToken);
-    }
-
-    private sealed class FixedMonitor(InterfaceHostOptions value) : IOptionsMonitor<InterfaceHostOptions>
-    {
-        public InterfaceHostOptions CurrentValue => value;
-        public InterfaceHostOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<InterfaceHostOptions, string?> listener) => null;
     }
 }
