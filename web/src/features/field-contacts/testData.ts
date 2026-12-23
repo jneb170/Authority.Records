@@ -78,6 +78,7 @@ export const contact = (change: Partial<FieldContact> = {}): FieldContact =>
     officers: [],
     missing: [],
     stopData: null,
+    searchPurposeRequired: false,
     steps: { change: { allowed: true, needsReason: false } },
     ...change,
   }) as unknown as FieldContact;

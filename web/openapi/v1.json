@@ -16200,6 +16200,96 @@
         ],
         "type": "object"
       },
+      "FieldContactListParameters": {
+        "properties": {
+          "awaitingReview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "deleted": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasStopData": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "kind": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactKind"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reasonId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportingOfficerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactStatus"
+              }
+            ]
+          },
+          "stopReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "FieldContactOptionDto": {
         "properties": {
           "id": {
@@ -16246,6 +16336,9 @@
             },
             "type": "array"
           },
+          "searchPurposeRequired": {
+            "type": "boolean"
+          },
           "stopData": {
             "oneOf": [
               {
@@ -16262,7 +16355,8 @@
           "reasons",
           "personRoles",
           "actions",
-          "stopData"
+          "stopData",
+          "searchPurposeRequired"
         ],
         "type": "object"
       },
@@ -16592,6 +16686,97 @@
           "awaitsReview",
           "version"
         ],
+        "type": "object"
+      },
+      "FieldContactSearchRequest": {
+        "properties": {
+          "addressContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "platePattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "FieldContactStatus": {
@@ -16980,6 +17165,21 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "FieldContactsOnNameDto": {
+        "properties": {
+          "contacts": {
+            "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+          },
+          "withheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contacts",
+          "withheld"
+        ],
         "type": "object"
       },
       "FileCaseRequest": {
@@ -64036,6 +64236,43 @@
         ]
       }
     },
+    "/api/v1/field-contacts/export": {
+      "post": {
+        "description": "Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident is written by it, and their address withheld, whoever exports. Rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more contacts than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FieldContactListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the field contact list as CSV (records.export and fieldcontact.read)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/field-contacts/officer-choices": {
       "get": {
         "description": "canReport is true for one who may be the reporting officer (they hold fieldcontact.write); anyone listed may be named as present. You may always name yourself. Needs fieldcontact.write.",
@@ -64062,7 +64299,7 @@
     },
     "/api/v1/field-contacts/options": {
       "get": {
-        "description": "needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a search, which needs its own basis before the contact is submitted; on a stop whose stop data gives the search a reason other than probable cause, a search does not. goesToReviewWhenNotable says the same of the stops whose stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.",
+        "description": "needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a search, which needs its own basis before the contact is submitted; on a stop whose stop data gives the search a reason other than probable cause, a search does not. goesToReviewWhenNotable says the same of the stops whose stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its fixed codes; null where it asks none, and a form then shows no stop data. searchPurposeRequired says that a search asks why it is made. Needs fieldcontact.read.",
         "responses": {
           "200": {
             "content": {
@@ -64115,6 +64352,37 @@
           }
         },
         "summary": "The field contacts waiting for you to review, the longest waiting first",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/search": {
+      "post": {
+        "description": "Needs fieldcontact.read, and a person, a plate, a vehicle or a place: the dates only narrow it (a 400 without one). nameId, name and dateOfBirth need name.read, vehicleId vehicle.read, and locationId and addressContains location.read. Everything sent has to fit, and what is said of a person or a vehicle has to fit one of them. What an officer wrote is never searched. person is the one who matched, or for a plate, a vehicle or a place the first on the contact, and says nothing of others. A victim you are shown only by a pseudonym is not found by their name, date of birth, plate or vehicle. purpose, why you are searching, is kept with the search in the audit log, and required where the options say so (searchPurposeRequired). The search and each contact found are recorded.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldContactSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Find field contacts by a person, a plate, a vehicle or a place, a page at a time, newest first",
         "tags": [
           "Field contacts"
         ]
@@ -72190,6 +72458,54 @@
         ]
       }
     },
+    "/api/v1/locations/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and location.read. person is the first person on each. A contact you may not see is left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts made at this location that you can see, newest first",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/locations/{id}/lock": {
       "delete": {
         "parameters": [
@@ -74752,6 +75068,54 @@
         "summary": "Correct an employer on the name",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and name.read. person is this person as each contact has them, and says nothing of others. withheld says that they are on another that shows them to you only by a pseudonym: it is not listed or counted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactsOnNameDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts this person is on that you can see, newest first",
+        "tags": [
+          "Field contacts"
         ]
       }
     },
@@ -83660,6 +84024,54 @@
         "summary": "The vehicles in the index that may be the same vehicle as this one, best first, with the evidence",
         "tags": [
           "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/field-contacts": {
+      "get": {
+        "description": "Needs fieldcontact.read and vehicle.read. person is the first person on each. A contact with a victim you are shown only by a pseudonym is left out, as one you may not see is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The field contacts this vehicle is on that you can see, newest first",
+        "tags": [
+          "Field contacts"
         ]
       }
     },

@@ -11,6 +11,7 @@ using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Officers;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.FieldContacts;
@@ -19,15 +20,15 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// Field contacts (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>, D24) over HTTP. Enter, read,
-/// list, correct under the record lock, submit, review and return, link, delete and restore, the lock steps, what a form offers,
-/// and the contacts linked to an incident, arrest or citation. Each endpoint sends the application's own request, so
+/// list, search, export, correct under the record lock, submit, review and return, link, delete and restore, the lock steps, what
+/// a form offers, and the contacts linked to an incident, arrest or citation or on a name, vehicle or location. Each endpoint sends the application's own request, so
 /// permissions, whose contact it is to change, validation, the demo quota, the audit and lock ownership are the server's.
 /// </summary>
 /// <remarks>
 /// <para>A contact is its agency's only: another agency's, a deleted one (except on restore), and one restricted from the
 /// caller are a 404 on every route. A contact the caller may see but not change now is a 403 that says whose it is to change.
 /// With the module switched off its permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
-/// <para>Nothing a contact says about a person travels in a URL. A change answers where the contact stands
+/// <para>Nothing a contact says about a person travels in a URL, so a search is a <c>POST</c>. A change answers where the contact stands
 /// (<see cref="FieldContactSavedDto"/>), not what it says. Only the contact's own view names everyone on it; a row names one
 /// person (D9).</para>
 /// </remarks>
@@ -49,6 +50,28 @@ public static class FieldContactApiEndpoints
             .WithSummary("The field contacts waiting for you to review, the longest waiting first")
             .WithDescription("Needs fieldcontact.review. Your own contacts, and those you submitted, wait for another reviewer and are not here, "
                 + "unless the agency lets authors approve their own reports.");
+        contacts.MapPost("/search", (FieldContactSearchRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToQuery(), ct))
+            .Produces<PagedResult<FieldContactListItemDto>>()
+            .WithSummary("Find field contacts by a person, a plate, a vehicle or a place, a page at a time, newest first")
+            .WithDescription("Needs fieldcontact.read, and a person, a plate, a vehicle or a place: the dates only narrow it (a 400 without one). "
+                + "nameId, name and dateOfBirth need name.read, vehicleId vehicle.read, and locationId and addressContains location.read. Everything "
+                + "sent has to fit, and what is said of a person or a vehicle has to fit one of them. What an officer wrote is never searched. "
+                + "person is the one who matched, or for a plate, a vehicle or a place the first on the contact, and says nothing of others. "
+                + "A victim you are shown only by a pseudonym is not found by their name, date of birth, plate or vehicle. purpose, why "
+                + "you are searching, is kept with the search in the audit log, and required where the options say so "
+                + "(searchPurposeRequired). The search and each contact found are recorded.");
+        contacts.MapPost("/export", async (FieldContactListParameters? body, ISender sender, CancellationToken ct) =>
+            {
+                var export = await sender.Send(new ExportFieldContactListCommand(ToQuery(body ?? new FieldContactListParameters())), ct);
+                return TypedResults.File(export.Content, CsvExport.ContentType, export.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), CsvExport.ContentType)
+            .WithSummary("Export the field contact list as CSV (records.export and fieldcontact.read)")
+            .WithDescription("Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may "
+                + "see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident is written by "
+                + "it, and their address withheld, whoever exports. Rows for a person under the agency's adult criminal age are withheld and "
+                + "counted in a note. A filter matching more contacts than the agency's ExportMaxRows is a 422 refused, and the refusal is "
+                + "logged. The file ends with the agency's marking and the output number it is logged under.");
         contacts.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<FieldContactDto>()
             .WithSummary("One field contact, with everyone and everything on it")
             .WithDescription("Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not "
@@ -66,7 +89,7 @@ public static class FieldContactApiEndpoints
                 + "search, which needs its own basis before the contact is submitted; on a stop whose stop data gives the search a reason other "
                 + "than probable cause, a search does not. goesToReviewWhenNotable says the same of the stops whose "
                 + "stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its "
-                + "fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.");
+                + "fixed codes; null where it asks none, and a form then shows no stop data. searchPurposeRequired says that a search asks why it is made. Needs fieldcontact.read.");
         contacts.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOfficerChoicesQuery(), ct))
             .Produces<IReadOnlyList<OfficerChoiceDto>>()
             .WithSummary("The agency's users a field contact can name as its officers, by name, with their badge or ID number")
@@ -168,6 +191,31 @@ public static class FieldContactApiEndpoints
                 .WithSummary($"The field contacts linked to this {recordType.ToLowerInvariant()} that you can see, newest first")
                 .WithDescription($"Needs fieldcontact.read and {read}. A contact you may not see is left out.");
 
+        // The contacts on an entry of the master indices (D22), a page at a time: a person can have many.
+        api.MapGet("/names/{id:guid}/field-contacts", async Task<IResult> (Guid id, int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetFieldContactsForNameQuery(id, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } section
+                    ? TypedResults.Ok(section) : ApiProblems.NotFound("name", "jurisdiction"))
+            .WithTags("Field contacts")
+            .Produces<FieldContactsOnNameDto>()
+            .WithSummary("The field contacts this person is on that you can see, newest first")
+            .WithDescription("Needs fieldcontact.read and name.read. person is this person as each contact has them, and says nothing of others. withheld says "
+                + "that they are on another that shows them to you only by a pseudonym: it is not listed or counted.");
+        api.MapGet("/vehicles/{id:guid}/field-contacts", async Task<IResult> (Guid id, int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetFieldContactsForVehicleQuery(id, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } page
+                    ? TypedResults.Ok(page) : ApiProblems.NotFound("vehicle", "jurisdiction"))
+            .WithTags("Field contacts")
+            .Produces<PagedResult<FieldContactListItemDto>>()
+            .WithSummary("The field contacts this vehicle is on that you can see, newest first")
+            .WithDescription("Needs fieldcontact.read and vehicle.read. person is the first person on each. A contact with a victim you are shown only by a "
+                + "pseudonym is left out, as one you may not see is.");
+        api.MapGet("/locations/{id:guid}/field-contacts", async Task<IResult> (Guid id, int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetFieldContactsForLocationQuery(id, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } page
+                    ? TypedResults.Ok(page) : ApiProblems.NotFound("location", "jurisdiction"))
+            .WithTags("Field contacts")
+            .Produces<PagedResult<FieldContactListItemDto>>()
+            .WithSummary("The field contacts made at this location that you can see, newest first")
+            .WithDescription("Needs fieldcontact.read and location.read. person is the first person on each. A contact you may not see is left out.");
+
         // "Record stop data" on the two records a stop leads to (D14, A5).
         foreach (var (path, recordType, read) in new[]
                  {
@@ -204,9 +252,11 @@ public static class FieldContactApiEndpoints
 
     private static Task<PagedResult<FieldContactListItemDto>> ListAsync(
         [AsParameters] FieldContactListParameters p, ISender sender, CancellationToken ct) =>
-        sender.Send(new GetFieldContactsPageQuery(
-            p.Kind, p.ReasonId, p.Status, p.AwaitingReview ?? false, p.ReportingOfficerUserId, p.From, p.To, p.Deleted ?? false,
-            p.PageNumber ?? 1, p.PageSize ?? ListPaging.DefaultPageSize, p.StopReason, p.HasStopData), ct);
+        sender.Send(ToQuery(p), ct);
+
+    private static GetFieldContactsPageQuery ToQuery(FieldContactListParameters p) => new(
+        p.Kind, p.ReasonId, p.Status, p.AwaitingReview ?? false, p.ReportingOfficerUserId, p.From, p.To, p.Deleted ?? false,
+        p.PageNumber ?? 1, p.PageSize ?? ListPaging.DefaultPageSize, p.StopReason, p.HasStopData);
 
     private static Task<PagedResult<FieldContactListItemDto>> ReviewQueueAsync(int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
         sender.Send(new GetFieldContactReviewQueueQuery(pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
@@ -316,7 +366,7 @@ public static class FieldContactApiEndpoints
     }
 }
 
-/// <summary>The field contact list's filters, all optional.</summary>
+/// <summary>The field contact list's filters, all optional: the query of <c>GET /field-contacts</c> and the body of its export.</summary>
 /// <param name="Kind">One or more kinds.</param>
 /// <param name="ReasonId">An item of the agency's <c>FieldContactReason</c> list.</param>
 /// <param name="AwaitingReview">Submitted contacts the agency's settings send to a reviewer, not reviewed yet.</param>

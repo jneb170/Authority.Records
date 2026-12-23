@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.FieldContacts;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -366,6 +367,9 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await officer.GetAsync($"{Contacts}/options"), await officer.GetAsync($"{Contacts}/officer-choices"),
                      await officer.GetAsync(Contacts), await officer.GetAsync($"{Contacts}/{id}"), await admin.GetAsync($"{Contacts}/review-queue"),
                      await officer.GetAsync($"/api/v1/citations/{Guid.NewGuid()}/field-contacts"),
+                     await officer.GetAsync($"/api/v1/names/{Guid.NewGuid()}/field-contacts"), await officer.GetAsync($"/api/v1/vehicles/{Guid.NewGuid()}/field-contacts"),
+                     await officer.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/field-contacts"),
+                     await officer.PostAsync($"{Contacts}/search", new { platePattern = "ABC1234" }), await admin.PostAsync($"{Contacts}/export"),
                      await officer.PostAsync(Contacts, new { details }), await officer.PutAsync($"{Contacts}/{id}", new { details }),
                      await officer.PostAsync($"{Contacts}/{id}/submit"), await officer.PostAsync($"{Contacts}/{id}/lock"),
                      await officer.GetAsync($"{Contacts}/{id}/lock"), await officer.DeleteAsync($"{Contacts}/{id}/links/Arrest/{Guid.NewGuid()}"),
@@ -465,5 +469,114 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         }
         Assert.Empty(await IdsAsync(colleague, Contacts));
         Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.AggregateId == id); // the officer's own, who entered it
+    }
+
+    // ---- Search, the sections of a name, a vehicle and a location, and the export (PR 4c) ----
+
+    private static async Task<Guid> PersonAsync(ApiClient client, string lastName) => (await JsonAsync(await client.PostAsync("/api/v1/names",
+        new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Jordan", dateOfBirth = "1990-05-20" }), HttpStatusCode.Created))
+        .GetProperty("name").GetProperty("id").GetGuid();
+
+    [Fact]
+    public async Task A_contact_is_found_by_who_what_and_where_and_listed_on_each_records_page()
+    {
+        var (officer, _, colleague, _) = await AgencyAsync();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var (person, place) = (await PersonAsync(officer, $"Contactkept{tag}"), await CreateLocationAsync(officer, $"120 Contactway{tag}"));
+        var plate = "Q" + tag[..6].ToUpperInvariant();
+        var vehicle = await VehicleApiTests.CreateVehicleAsync(officer, VehicleApiTests.NewVin(), plate);
+        var id = (await CreateAsync(officer, new
+        {
+            kind = "Consensual", reasonId = await ReasonAsync(officer), contactedAt = "2026-07-14T22:30:00-05:00", locationId = place,
+            persons = new object[] { new { role = "Contacted", nameId = person }, Described },
+            vehicles = new object[] { new { vehicleId = vehicle, plateNumber = plate, plateStateCode = "TX" } },
+        })).GetProperty("id").GetGuid();
+
+        async Task<List<Guid>> SearchAsync(object body) =>
+            (await JsonAsync(await colleague.PostAsync($"{Contacts}/search", body))).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).ToList();
+        foreach (var body in new object[]
+                 {
+                     new { name = $"contactkept{tag}, jor" }, new { nameId = person }, new { nameId = person, dateOfBirth = "1990-05-20" },
+                     new { platePattern = plate.ToLowerInvariant(), plateStateCode = "TX" }, new { vehicleId = vehicle }, new { locationId = place },
+                     new { addressContains = $"120 contactway{tag}" },
+                     new { name = $"contactkept{tag}", vehicleId = vehicle, locationId = place, from = "2026-07-14", to = "2026-07-14", purpose = "Burglary follow-up", pageSize = 5 },
+                 })
+            Assert.True((await SearchAsync(body)).SequenceEqual([id]), body.ToString());
+        Assert.Empty(await SearchAsync(new { nameId = person, from = "2026-07-15" }));
+        Assert.Empty(await SearchAsync(new { nameId = person, platePattern = "ZZZ9999" }));
+
+        // A name says too whether one was withheld; the other two are pages.
+        var onName = await JsonAsync(await colleague.GetAsync($"/api/v1/names/{person}/field-contacts?pageSize=10"));
+        Assert.False(onName.GetProperty("withheld").GetBoolean());
+        var row = Assert.Single(onName.GetProperty("contacts").GetProperty("items").EnumerateArray());
+        Assert.Equal((id, $"Contactkept{tag}, Jordan"), (row.GetProperty("id").GetGuid(), row.GetProperty("person").GetProperty("name").GetString()));
+        Assert.Equal([id], await IdsAsync(colleague, $"/api/v1/vehicles/{vehicle}/field-contacts"));
+        Assert.Equal([id], await IdsAsync(colleague, $"/api/v1/locations/{place}/field-contacts?pageNumber=1"));
+
+        // Refusals: what is wrong is on its field, and a record that is not there is not found, here or at another agency's reader.
+        foreach (var (field, body) in new (string, object?)[]
+                 {
+                     ("Name", new { from = "2026-07-01" }), ("Name", new { name = "S" }), ("PlatePattern", new { platePattern = "A*" }),
+                     ("PlateStateCode", new { name = "Sample", plateStateCode = "TX" }), ("To", new { name = "Sample", from = "2026-07-02", to = "2026-07-01" }),
+                 })
+        {
+            var refused = await Problem.ReadAsync(await colleague.PostAsync($"{Contacts}/search", body), HttpStatusCode.BadRequest);
+            Assert.True(refused.GetProperty("errors").TryGetProperty(field, out _), refused.GetRawText());
+        }
+        await Problem.ReadAsync(await colleague.GetAsync($"/api/v1/names/{person}/field-contacts?pageSize=5000"), HttpStatusCode.BadRequest);
+        foreach (var record in new[] { "names", "vehicles", "locations" })
+            await Problem.ReadAsync(await colleague.GetAsync($"/api/v1/{record}/{Guid.NewGuid()}/field-contacts"), HttpStatusCode.NotFound);
+
+        // The record indices are the jurisdiction's; the contacts on them are each agency's own.
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        Assert.Empty(await IdsAsync(elsewhere, $"/api/v1/vehicles/{vehicle}/field-contacts"));
+        Assert.Empty((await JsonAsync(await elsewhere.PostAsync($"{Contacts}/search", new { vehicleId = vehicle }))).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_search_is_recorded_with_its_purpose_and_without_the_plate_and_needs_one_where_the_agency_says_so()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.FieldContactSearchPurpose, FieldContactSearchPurposes.Required);
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(account);
+        Assert.True((await JsonAsync(await officer.GetAsync($"{Contacts}/options"))).GetProperty("searchPurposeRequired").GetBoolean());
+
+        var plate = "Q" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant();
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate }), HttpStatusCode.BadRequest);
+        Assert.True(refused.GetProperty("errors").TryGetProperty("Purpose", out _), refused.GetRawText());
+        var purpose = "Follow-up " + Guid.NewGuid().ToString("N");
+        await JsonAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate, purpose }));
+
+        Assert.Equal(1, await host.AuditRowsContainingAsync(purpose));
+        Assert.Equal(0, await host.AuditRowsContainingAsync(plate));
+        Assert.Equal(2, (await host.AuditRowsForAsync(account.UserId)).Count(r => r.RequestName == "SearchFieldContactsQuery"));
+    }
+
+    [Fact]
+    public async Task The_list_leaves_as_a_file_with_the_bodys_filters_for_someone_who_may_export()
+    {
+        var agency = Guid.NewGuid();
+        var (officer, _, _, _) = await AgencyAsync(agency);
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var (kept, other) = (await PersonAsync(officer, $"Exportkept{tag}"), await PersonAsync(officer, $"Exportother{tag}"));
+        await CreateAsync(officer, await DetailsAsync(officer, "Detention", "Matched the description", persons: [new { role = "Contacted", nameId = kept }]));
+        await CreateAsync(officer, await DetailsAsync(officer, persons: [new { role = "Contacted", nameId = other }]));
+
+        var response = await records.PostAsync($"{Contacts}/export", new { kind = new[] { "Detention" }, pageNumber = 99, pageSize = 1 });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/csv", response.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("field-contacts", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        var csv = await response.Content.ReadAsStringAsync();
+        Assert.Contains($"Exportkept{tag}", csv);
+        Assert.DoesNotContain($"Exportother{tag}", csv);
+        Assert.Contains($"Exportother{tag}", await (await records.PostAsync($"{Contacts}/export")).Content.ReadAsStringAsync());
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency, RecordOutputs.FieldContactList));
+
+        // A wrong filter is on its field, as on the list. Officers do not hold records.export by default.
+        var refused = await Problem.ReadAsync(await records.PostAsync($"{Contacts}/export", new { from = "2026-07-15", to = "2026-07-14" }), HttpStatusCode.BadRequest);
+        Assert.True(refused.GetProperty("errors").TryGetProperty("To", out _), refused.GetRawText());
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/export"), HttpStatusCode.Forbidden)));
     }
 }

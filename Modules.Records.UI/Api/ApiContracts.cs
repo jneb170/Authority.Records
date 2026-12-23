@@ -2021,6 +2021,32 @@ public sealed record FieldContactVehicleRequest(
     };
 }
 
+/// <summary>
+/// The body of <c>POST /api/v1/field-contacts/search</c> (roadmap 1.17, D21): what is known of a person, a vehicle or a place.
+/// At least one of those is needed; everything sent has to fit.
+/// </summary>
+/// <param name="NameId">A name record.</param>
+/// <param name="Name">As typed in the search box: names, a date or a year of birth beside one, or a record number.</param>
+/// <param name="PlatePattern">A plate: ? for one unknown character, * for any number, and at least four known.</param>
+/// <param name="PlateStateCode">The plate's state (postal code). A plate recorded with its state unknown still fits.</param>
+/// <param name="VehicleId">A vehicle record.</param>
+/// <param name="LocationId">A location record.</param>
+/// <param name="AddressContains">The start of each word of a street address, city or ZIP code.</param>
+/// <param name="From">On or after this day, in the agency's time zone.</param>
+/// <param name="To">On or before this day.</param>
+/// <param name="Purpose">Why the search is made, up to 200 characters; kept with it in the audit log.</param>
+public sealed record FieldContactSearchRequest(
+    Guid? NameId = null, string? Name = null, DateOnly? DateOfBirth = null, string? PlatePattern = null,
+    string? PlateStateCode = null, Guid? VehicleId = null, Guid? LocationId = null, string? AddressContains = null, DateOnly? From = null, DateOnly? To = null,
+    string? Purpose = null, int? PageNumber = null, int? PageSize = null)
+{
+    public override string ToString() => nameof(FieldContactSearchRequest);
+
+    public Modules.Records.Application.FieldContacts.Queries.SearchFieldContactsQuery ToQuery() => new(
+        NameId, Name, DateOfBirth, PlatePattern, PlateStateCode, VehicleId, LocationId, AddressContains, From, To, Purpose,
+        PageNumber ?? 1, PageSize ?? Modules.Records.Application.Common.Paging.ListPaging.DefaultPageSize);
+}
+
 /// <summary>An action taken: an item of the agency's FieldContactAction list, with its basis for a frisk or a search.</summary>
 public sealed record FieldContactActionRequest(Guid? ActionId, string? Basis = null)
 {

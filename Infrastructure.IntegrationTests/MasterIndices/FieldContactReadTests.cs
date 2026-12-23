@@ -46,10 +46,6 @@ public sealed class FieldContactReadTests : FieldContactHarness
     /// <summary>What the request's last row in the audit trail names.</summary>
     private IReadOnlyList<AuditSubject> LastRowNames(string requestName) => _audit.Entries.Last(e => e.RequestName == requestName).Subjects;
 
-    private static HashSet<string> Without(string role, params string[] permissions) => [.. RolePermissions.For(role).Except(permissions)];
-    private static HashSet<string> With(string role, params string[] permissions) => [.. RolePermissions.For(role), .. permissions];
-    private static HashSet<string> OfficerWithout(params string[] permissions) => Without(RoleNames.Officer, permissions);
-
     private async Task<FieldContactDto> ViewAsync(Guid id) =>
         await Send(new GetFieldContactByIdQuery(id)) ?? throw new InvalidOperationException("The contact is not shown.");
 
@@ -576,33 +572,6 @@ public sealed class FieldContactReadTests : FieldContactHarness
     }
 
     // ---- A victim with a pseudonym on a linked incident (1.27) ----
-
-    /// <summary>
-    /// The officer's contact with a victim who has the pseudonym A.B. on a linked incident, first on it and named in each text,
-    /// and someone else, with a vehicle.
-    /// </summary>
-    private async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync()
-    {
-        As(Supervisor);
-        ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
-        var incident = await CreateIncidentAsync();
-        var victim = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20), phone: "9725550144");
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        var pseudonym = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
-
-        As(Officer);
-        var other = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));
-        var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Alma Pseudovictim pointed him out",
-            Named(victim) with { DescriptionAtTime = "Alma Pseudovictim, red coat" },
-            Named(other, FieldContactPersonRole.Companion) with { DescriptionAtTime = "Husband of Alma Pseudovictim" }) with
-        {
-            Narrative = "Spoke with Alma Pseudovictim about it", LocationDetail = "Porch",
-            Vehicles = [new FieldContactVehicleEntry { VehicleId = await VehicleAsync(), Description = "Alma Pseudovictim drives it" }],
-        });
-        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
-        return (contact.Id, incident, victim, other, pseudonym);
-    }
 
     [Fact]
     public async Task A_victim_with_a_pseudonym_on_a_linked_incident_is_shown_by_it_on_every_surface()
