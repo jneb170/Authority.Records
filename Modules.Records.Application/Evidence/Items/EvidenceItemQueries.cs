@@ -236,10 +236,11 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
             e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
             correctedBy.TryGetValue(e.Id, out var by) ? by : null,
-            // Why a return was recorded late may name whom it went back to, or was to before.
+            // Why a return was recorded late, and who took it, may name whom it went back to, or was to before.
             wordsHidden && e.RecipientName is not null ? null : e.Reason,
             e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested,
-            hidden ? null : e.RecipientName, hidden ? null : e.ReceivedByName, e.IdentificationSeen, RecipientNotShown: hidden && e.RecipientName is not null)).ToList());
+            hidden ? null : e.RecipientName, wordsHidden ? null : e.ReceivedByName, e.IdentificationSeen, RecipientNotShown: hidden && e.RecipientName is not null,
+            WordsWithheld: wordsHidden && e.RecipientName is not null)).ToList());
     }
 
     /// <summary>

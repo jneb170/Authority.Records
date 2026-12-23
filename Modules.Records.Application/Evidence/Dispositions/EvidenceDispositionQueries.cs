@@ -144,8 +144,8 @@ public sealed record EvidenceDispositionTermsDto(
 /// </param>
 /// <param name="Blockers">
 /// The codes of the rules an approval, or carrying it out, would be refused by now, the sign-offs aside; for a destruction that waits for its
-/// witness, their confirmation, an approval set aside since included: that destruction is corrected before the item is approved again. None once
-/// it has left the request.
+/// witness, their confirmation, an approval set aside since included: that destruction is corrected before the item is approved again. Of a return
+/// they say too that whom it goes back to is no longer in the name index. None once it has left the request.
 /// </param>
 /// <param name="MayGoOn">
 /// The first day the state's law lets it go, counted from its notices, which may be still to come: it can be approved before that, and not
@@ -278,6 +278,9 @@ public sealed class GetEvidenceDispositionHandler(
         var hidden = await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
         var seesWords = worksOnThis && hidden.Count == 0;
         var seesOrders = db.Access.CanReadCourtOrders;
+        // Deleted from the index since: for whoever is shown them, as everyone else is told that part of the request is out of their sight.
+        var recipientGone = seesWords && disposition.RecipientNameId is { } to
+            && await EvidenceRecipients.FindAsync(db, currentUser, disposition.JurisdictionId, to, cancellationToken) is null;
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var shown = access.Seen.Values.Concat(access.OwnCases.Values).Distinct().ToList();
@@ -315,6 +318,7 @@ public sealed class GetEvidenceDispositionHandler(
                 Needed(item.Id),
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code)
                     .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
+                    .Concat(recipientGone ? [EvidenceDispositionRequest.RecipientCode] : [])
                     .Distinct().ToList(),
                 // Each of the three tells the ground or a notice's day.
                 seesWords ? verdict?.NotBefore : null, seesWords ? verdict?.ProsecutorAttests : null, seesWords && verdict is not null ? verdict.Attestations.Order().ToList() : [],
@@ -322,7 +326,7 @@ public sealed class GetEvidenceDispositionHandler(
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
                     && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
-                isOpen && !awaitsWitness && carriesOut && !access.PartUnseen
+                isOpen && !awaitsWitness && carriesOut && !access.PartUnseen && !recipientGone
                     && disposition.CarryOutProblems(item.Id, new EvidenceCarryOutAct(me, null, now, today, [.. verdict!.Attestations]), verdict, checks.People[item.Id]).Count == 0,
                 outcomes.GetValueOrDefault(item.Id),
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(

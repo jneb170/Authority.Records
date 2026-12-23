@@ -427,14 +427,15 @@ public sealed class PrintEvidenceReceiptHandler(
     }
 
     /// <summary>A return as its receipt says it: whom it went back to, who took it for them, and the order it was made on.</summary>
-    /// <param name="Pseudonyms">The pseudonyms in force that the receipt names the recipient by one of; null where it names them as they are.</param>
+    /// <param name="Pseudonyms">The pseudonyms in force that the receipt names a victim by one of; null where it says everything as it was typed.</param>
     private sealed record Return(string Recipient, string? TakenBy, string? Order, string? Condition, PseudonymSubstitution? Pseudonyms = null);
 
     /// <summary>
     /// What the request says of a return, on the terms it was carried out on. A victim with a pseudonym on a report of the items, or whom the
     /// name index's screens show by one, is printed by it to everyone, whatever the agency's screens show, as on every print (1.27): the receipt
-    /// names the report beside them. Whoever took it for them is then not named, and what was typed of the order says it neither. Anyone else the
-    /// caller may not see in the name index they print no receipt for.
+    /// names the report beside them. Whoever took it for them is then not named, and what was typed of the order says it neither. Nor does what was
+    /// typed name such a victim the request gave the items back to before it was changed. Of anyone else the caller may not see in the name index,
+    /// the recipient or one before, they print no receipt.
     /// </summary>
     private async Task<Return> ReturnedAsync(
         Guid agencyId, EvidenceCustodyEvent release, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
@@ -447,20 +448,24 @@ public sealed class PrintEvidenceReceiptHandler(
         var incidents = new List<Guid?>();
         foreach (var (ownerType, ownerId) in items.Select(i => (i.OwnerType, i.OwnerId)).Distinct())
             incidents.AddRange(await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, ownerId, cancellationToken));
-        if (request.RecipientNameId is { } nameId)
+        // Everyone any version of the terms named, by the record they have now: what was typed may be of one before.
+        var everNamed = (await EvidenceRecipients.SurvivorsAsync(db, request.JurisdictionId,
+            request.TermsVersions.Select(t => t.RecipientNameId).Append(request.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)).Values.Distinct().ToList();
+        foreach (var nameId in everNamed)
             incidents.AddRange((await ScreenPseudonyms.IncidentsProtectingNameAsync(db, currentUser, nameId, cancellationToken)).Cast<Guid?>());
         var pseudonyms = (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);
-        (order, condition) = (pseudonyms.Text(order), pseudonyms.Text(condition));
+        var taker = release.ReceivedByName is { } name ? EvidencePrintRules.OneLine(name) : null;
+        var (orderSaid, conditionSaid, takerSaid) = (pseudonyms.Text(order), pseudonyms.Text(condition), pseudonyms.Text(taker));
+        if ((await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimOf(id) is null))
+            throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         if (request.RecipientNameId is { } recipientId)
         {
             var born = await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == recipientId).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken);
             if (pseudonyms.VictimOf(recipientId, release.RecipientName, born) is { } victim)
-                return new Return(victim.NameCell, null, order, condition, pseudonyms);
-            if (await EvidenceRecipients.IsUnseenAsync(db, currentUser, request.JurisdictionId, recipientId, cancellationToken))
-                throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
+                return new Return(victim.NameCell, null, orderSaid, conditionSaid, pseudonyms);
         }
-        return new Return(EvidencePrintRules.OneLine(release.RecipientName!),
-            release.ReceivedByName is { } taker ? pseudonyms.Text(EvidencePrintRules.OneLine(taker)) : null, order, condition);
+        return new Return(EvidencePrintRules.OneLine(release.RecipientName!), takerSaid, orderSaid, conditionSaid,
+            (orderSaid, conditionSaid, takerSaid) == (order, condition, taker) ? null : pseudonyms);
     }
 
     private static string Shown(EvidenceIdentification? identification) => identification switch

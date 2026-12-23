@@ -128,6 +128,7 @@ export const anEvent = (over: Partial<CustodyEvent> = {}): CustodyEvent => ({
   receivedByName: null,
   identificationSeen: null,
   recipientNotShown: false,
+  wordsWithheld: false,
   dispositionRequestId: null,
   reviewOn: null,
   destructionMethodCode: null,

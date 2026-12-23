@@ -162,7 +162,10 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal((named, EvidenceDispositionStatus.Approved, 1), await RecipientAsync(asked));
 
         AsCommander();
+        Assert.False(Assert.Single(await Send(new GetNameLinksQuery(named)), l => l.RecordId == asked).IsFixed);
         await Send(Relink(named, meant));
+        // The trail finds the act under the request as well as under the two names.
+        Assert.Contains(AuditSubject.ById(AuditSubjects.EvidenceDisposition, asked), LastRowNames(nameof(RelinkNameRecordCommand)));
         Assert.Equal((meant, EvidenceDispositionStatus.Requested, 2), await RecipientAsync(asked));
         var read = await ReadAsync(asked);
         Assert.Equal(("Okafor, Chidi", "Zebra: the owner was the neighbour", GiveBack.Reason), (read.Terms.RecipientName, read.Terms.RelinkReason, read.Terms.Reason));
@@ -177,11 +180,46 @@ public sealed partial class EvidenceHoldFlowTests
         await GiveBackAsync(asked, StolenCheck, version: 2, items: [coat]);
         AsCommander();
         await Assert.ThrowsAsync<DomainException>(() => Send(Relink(meant, named)));
+        // Which the name's page says, so it does not offer what is refused.
+        Assert.True(Assert.Single(await Send(new GetNameLinksQuery(meant)), l => l.RecordId == asked).IsFixed);
         await using var db = CreateDb();
         var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Message.Contains("recipient's name record corrected"));
         foreach (var word in new[] { "Zebra", "Brooks", "Okafor", named.ToString(), meant.ToString() })
             Assert.DoesNotContain(word, row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>A victim the caller is shown by a pseudonym is not theirs to move, and a right guess at them is answered as a wrong one.</summary>
+    [Fact]
+    public async Task A_relink_by_someone_who_may_not_see_the_recipient_or_one_before_changes_nothing()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var coat = await ShelvedItemAsync(drop);
+        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
+        AsCommander();
+        var (mother, other) = (await CreateNameAsync("Vance", "Ruth"), await CreateNameAsync("Okafor", "Chidi"));
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]))).Id;
+        RelinkNameRecordCommand Relink(Guid from) => new(NameLinkRecordTypes.EvidenceRecipient, asked, from, other, "Zebra: the owner was the neighbour");
+
+        AsCommander(Permissions.RecordsPseudonym);
+        var (right, wrong) = (await Assert.ThrowsAnyAsync<Exception>(() => Send(Relink(victim))), await Assert.ThrowsAnyAsync<Exception>(() => Send(Relink(Guid.NewGuid()))));
+        Assert.Equal((wrong.GetType(), wrong.Message), (right.GetType(), right.Message));
+        Assert.Equal((victim, EvidenceDispositionStatus.Requested, 1), await RecipientAsync(asked));
+
+        // Changed since to someone they do see: the request says that part of it is out of their sight, and so does this.
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = mother }));
+        AsCommander(Permissions.RecordsPseudonym);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(Relink(mother))));
+        Assert.Equal((mother, EvidenceDispositionStatus.Requested, 2), await RecipientAsync(asked));
+        AsCommander();
+        await Send(Relink(mother));
+        Assert.Equal((other, EvidenceDispositionStatus.Requested, 3), await RecipientAsync(asked));
+    }
+
+    /// <summary>What the request's last row in the audit trail names.</summary>
+    private IReadOnlyList<AuditSubject> LastRowNames(string requestName) => _audit.Entries.Last(e => e.RequestName == requestName).Subjects;
 
     private async Task ProsecutorSignsAsync(Guid request, int version, Held item)
     {

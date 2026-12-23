@@ -249,8 +249,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var evidenceAgencyId = EvidenceItemRules.RequireAgency(_tenantProvider);
                 var disposition = await EvidenceDispositionAccess.FindOrDefaultAsync(
                     _db, _currentUser, evidenceAgencyId, userId, request.RecordId, cancellationToken);
-                // A recipient the caller may not see is answered as a wrong guess at them is.
-                if (disposition is null || disposition.RecipientUnseen || disposition.Request.RecipientNameId != request.FromNameId)
+                // A recipient the caller may not see is answered as a wrong guess at them is; one before whom they may not see, as any part of the
+                // request out of their sight.
+                if (disposition is null || disposition.Request.RecipientNameId != request.FromNameId
+                    || await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.FromNameId, cancellationToken))
                     throw NotFound();
                 disposition.RequireSeesAll();
                 var recipient = await EvidenceRecipients.FindAsync(_db, _currentUser, jurisdictionId, target.Id, cancellationToken)

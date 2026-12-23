@@ -94,6 +94,7 @@ const arrest: NameLink = {
   description: 'Arrest 26-000123',
   url: '/app/arrests/by-number/10004',
   date: '2026-11-20T22:15:00',
+  isFixed: false,
 };
 const citation: NameLink = {
   recordType: 'Citation',
@@ -101,6 +102,7 @@ const citation: NameLink = {
   description: 'Citation C-1001',
   url: '/app/citations/by-number/10001',
   date: null,
+  isFixed: false,
 };
 const withheld: NameLink = {
   recordType: 'Withheld',
@@ -108,6 +110,7 @@ const withheld: NameLink = {
   description: 'Withheld: a record you may not see this person on',
   url: '',
   date: null,
+  isFixed: false,
 };
 
 function show({ isOrganization = false }: { isOrganization?: boolean } = {}) {
@@ -256,6 +259,7 @@ describe('NameLinks', () => {
       description: 'Restrained person on protection order 50001',
       url: '/app/protection-orders/p1',
       date: null,
+      isFixed: false,
     };
     const warrant: NameLink = {
       recordType: 'WarrantSubject',
@@ -263,6 +267,7 @@ describe('NameLinks', () => {
       description: 'Wanted person on warrant 60001',
       url: '/app/warrants/w1',
       date: null,
+      isFixed: false,
     };
     const contact: NameLink = {
       recordType: 'FieldContactPerson',
@@ -270,6 +275,7 @@ describe('NameLinks', () => {
       description: 'Driver on field contact 70001',
       url: '/app/field-contacts/by-number/70001',
       date: null,
+      isFixed: false,
     };
     links = [order, warrant, contact];
     const { unmount } = show();
@@ -296,6 +302,7 @@ describe('NameLinks', () => {
         description: 'Recipient on evidence disposition request 90001',
         url: '',
         date: null,
+        isFixed: false,
       },
     ];
     const { unmount } = show();
@@ -310,6 +317,24 @@ describe('NameLinks', () => {
     expect(
       await screen.findByRole('button', { name: 'Move to another name: Recipient on evidence disposition request 90001' }),
     ).toBeVisible();
+  });
+
+  it('offers no move of a request that is done, which the server refuses whoever asks', async () => {
+    user.permissions = [...user.permissions, 'evidence.custody'];
+    links = [
+      {
+        recordType: 'EvidenceRecipient',
+        recordId: 'd1',
+        description: 'Recipient on evidence disposition request 90001',
+        url: '',
+        date: null,
+        isFixed: true,
+      },
+    ];
+    show();
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('It says what was asked and done, so it can no longer be moved to another name.');
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it("shows the domain's refusal of the name chosen beside the form, and a validation refusal naming no field", async () => {
@@ -390,6 +415,7 @@ describe('NameLinks', () => {
       description: 'NIBRS victim 001 on incident 26-004512',
       url: '/app/incidents/by-number/10003#sec-nibrs',
       date: null,
+      isFixed: false,
     };
     links = [victim, citation];
     relinkNameRecord.mockResolvedValue({ toRecordNumber: 10020 });

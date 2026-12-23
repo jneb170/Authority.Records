@@ -168,6 +168,22 @@ public sealed partial class EvidenceHoldFlowTests
         await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item));
     }
 
+    /// <summary>A custodian sees the item of a restricted report and not the report: its owner is not told by asking for a return with nobody named.</summary>
+    [Fact]
+    public async Task The_owner_of_a_report_the_custodian_may_not_see_is_not_named_for_them()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        AsCommander();
+        var owner = await CreateNameAsync("Brooks", "Hannah");
+        await OwnedByAsync(coat, owner);
+        await RestrictAsync(coat.Incident);
+        Assert.Equal("Terms.RecipientNameId", await FieldAsync(() => AskAsync(Return, GiveBack, coat.Item)));
+        // Who knows whom it belongs to says so.
+        var asked = await AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item);
+        Assert.Equal(owner, (await ReadAsync(asked.Id)).Terms.RecipientNameId);
+    }
+
     [Fact]
     public async Task Another_person_named_is_signed_off_and_approved_again_and_whoever_took_nothing_back_is_not_asked_for_identification()
     {
@@ -211,6 +227,10 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(never.Code, (await RefusalAsync(() => AskAsync(Return, back with { OrderCourt = "County Court", OrderNumber = "CC-1" }, contraband.Item))).Code);
 
         // The prosecutor's document says who may have the drugs: a ground an agency elsewhere takes for nothing else.
+        var coat = await ShelvedItemAsync(drop);
+        var plain = await AskAsync(Return, back, coat.Item);
+        Assert.Equal($"{nameof(RecordProsecutorSignOffCommand.Prosecutor)}.{nameof(EvidenceProsecutorSignOff.AttestsGround)}",
+            await FieldAsync(() => ProsecutorSignsAsync(plain.Id, Reyes with { SignedOn = Today(), AttestsGround = true }, coat)));
         var asked = await AskAsync(Return, back, pills.Item);
         Assert.Equal(EvidenceDispositionRules.MayPossessDrugs, (await ReadAsync(asked.Id)).Items.Single().ProsecutorMustAttest);
         await BothSignAsync(asked.Id, pills);
@@ -332,6 +352,9 @@ public sealed partial class EvidenceHoldFlowTests
         var telling = GiveBack with { Reason = "Alma Pseudovictim asked for it.", OrderCourt = "296th District Court", OrderNumber = "296-114", OrderCondition = "Kept for the trial by Alma Pseudovictim." };
         var asked = await Send(new RequestEvidenceDispositionCommand(Return, telling, [coat.Item]));
         Assert.Equal(("Pseudovictim, Alma", telling.Reason, false), ((await ReadAsync(asked.Id)).Terms.RecipientName, (await ReadAsync(asked.Id)).Terms.Reason, (await ReadAsync(asked.Id)).WordsWithheld));
+        // The trail says whose protected name the request showed them, and the chain below.
+        var shown = AuditSubject.ById(AuditSubjects.VictimPseudonym, await PseudonymAsync(victim));
+        Assert.Contains(shown, LastRowNames(nameof(GetEvidenceDispositionQuery)));
 
         AsCustodian(Custodian2);
         var read = await ReadAsync(asked.Id);
@@ -361,7 +384,14 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsCustodian(Custodian2);
         var release = Assert.Single((await Send(new GetEvidenceChainQuery(coat.Item)))!.Events, e => e.Kind == EvidenceCustodyKind.ReleasedToOwner);
-        Assert.Equal(((string?)null, (string?)null, true), (release.RecipientName, release.ReceivedByName, release.RecipientNotShown));
+        Assert.Equal(((string?)null, (string?)null, true, true), (release.RecipientName, release.ReceivedByName, release.RecipientNotShown, release.WordsWithheld));
+        Assert.DoesNotContain(shown, LastRowNames(nameof(GetEvidenceChainQuery)));
+        // Someone who reads no names at all prints no receipt, unless it is by the pseudonym.
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.NameRead]).ToHashSet());
+        await Send(new PrintEvidenceReceiptCommand([new(coat.Item, release.Id)]));
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        Assert.Equal("Pseudovictim, Alma", (await Send(new GetEvidenceChainQuery(coat.Item)))!.Events.Single(e => e.Id == release.Id).RecipientName);
+        Assert.Contains(shown, LastRowNames(nameof(GetEvidenceChainQuery)));
         // Whoever prints it: a copy leaves by the pseudonym, and names nobody who could give them away.
         foreach (var more in new[] { Array.Empty<string>(), [Permissions.RecordsPseudonym] })
         {
@@ -372,6 +402,110 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.StartsWith("Kept for the trial by ", FieldOf(receipt, "Condition of the order"), StringComparison.Ordinal);
             Assert.DoesNotContain("Pseudovictim", printed, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    private async Task<Guid> PseudonymAsync(Guid victim)
+    {
+        await using var db = CreateDb();
+        var involvements = db.NameInvolvements.IgnoreQueryFilters().Where(i => i.NameId == victim).Select(i => i.Id);
+        return await db.VictimPseudonyms.IgnoreQueryFilters().Where(p => involvements.Contains(p.InvolvementId)).Select(p => p.Id).SingleAsync();
+    }
+
+    /// <summary>A victim with a pseudonym it was to go back to, before the request was changed: what was typed may still name them.</summary>
+    [Fact]
+    public async Task What_was_typed_may_name_a_recipient_before_so_it_is_withheld_with_them_and_printed_by_the_pseudonym()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var coat = await ShelvedItemAsync(drop);
+        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
+        AsCommander();
+        var mother = await CreateNameAsync("Vance", "Ruth");
+
+        void AsWhoMaySee() => As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        AsWhoMaySee();
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]))).Id;
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with
+        {
+            RecipientNameId = mother, Reason = "Alma Pseudovictim asked her to.", OrderCourt = "Court of Alma Pseudovictim", OrderNumber = "114", OrderCondition = "Kept by Alma Pseudovictim.",
+        }));
+        await ProsecutorSignsAsync(asked, 2, coat);
+
+        // Whom it goes back to now is shown; the words are not, nor whom it was to go back to, and who may not read it all changes nothing.
+        AsCustodian(Custodian2);
+        var read = await ReadAsync(asked);
+        Assert.Equal((mother, "Vance, Ruth", false, true, true),
+            (read.Terms.RecipientNameId!.Value, read.Terms.RecipientName, read.Terms.RecipientNotShown, read.WordsWithheld, read.PartNotShown));
+        Assert.Equal(((string?)null, true), (read.EarlierTerms.Single().RecipientName, read.EarlierTerms.Single().RecipientNotShown));
+        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = mother }))));
+
+        AsCommander();
+        await Send(new SignOffAsCaseOfficerCommand(asked, 2, [coat.Item]));
+        AsApprover();
+        await Send(new DecideEvidenceDispositionCommand(asked, 2, true, [coat.Item]));
+        AsWhoMaySee();
+        await Send(new CarryOutEvidenceDispositionCommand(asked, 2, [coat.Item], Receipt: new EvidencePartyReceipt("Alma Pseudovictim"), Reason: "Alma Pseudovictim came with her.",
+            Attestations: StolenCheck, Identification: EvidenceIdentification.Passport));
+
+        async Task<EvidenceCustodyEventDto> ReleaseAsync() =>
+            Assert.Single((await Send(new GetEvidenceChainQuery(coat.Item)))!.Events, e => e.Kind == EvidenceCustodyKind.ReleasedToOwner);
+        var release = await ReleaseAsync();
+        Assert.Equal(("Vance, Ruth", "Alma Pseudovictim", "Alma Pseudovictim came with her.", false), (release.RecipientName, release.ReceivedByName, release.Reason, release.WordsWithheld));
+        AsCustodian(Custodian2);
+        release = await ReleaseAsync();
+        Assert.Equal(("Vance, Ruth", (string?)null, (string?)null, false, true), (release.RecipientName, release.ReceivedByName, release.Reason, release.RecipientNotShown, release.WordsWithheld));
+
+        foreach (var more in new[] { Array.Empty<string>(), [Permissions.RecordsPseudonym] })
+        {
+            As(Custodian, RoleNames.EvidenceTechnician, more);
+            var receipt = await Send(new PrintEvidenceReceiptCommand([new(coat.Item, release.Id)]));
+            Assert.Equal("Vance, Ruth", FieldOf(receipt, "Returned to"));
+            foreach (var label in new[] { "Taken by", "Court order", "Condition of the order" })
+            {
+                Assert.Contains("A.B.", FieldOf(receipt, label), StringComparison.Ordinal);
+                Assert.DoesNotContain("Pseudovictim", FieldOf(receipt, label), StringComparison.OrdinalIgnoreCase);
+            }
+            Assert.Contains(receipt.Sections.SelectMany(b => b.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>Whoever may not see whom an item went back to prints no receipt of it, where they have no pseudonym to print it by.</summary>
+    [Fact]
+    public async Task A_receipt_is_printed_only_by_who_may_see_whom_it_names()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var owner = await CreateNameAsync("Brooks", "Hannah");
+        var coat = await ShelvedItemAsync(drop);
+        await GiveBackAsync(await ApprovedAsync(Return, GiveBack with { RecipientNameId = owner }, coat), StolenCheck, items: [coat]);
+        var print = new PrintEvidenceReceiptCommand([new(coat.Item, (await ReleaseOfAsync(coat)).Id)]);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.NameRead]).ToHashSet());
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(print)));
+        AsCustodian();
+        Assert.DoesNotContain((await Send(print)).Sections.SelectMany(b => b.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
+    }
+
+    /// <summary>Why an earlier request was denied may name whom it was to go back to.</summary>
+    [Fact]
+    public async Task A_denial_of_an_earlier_return_says_why_only_to_who_may_see_whom_it_was_to_go_back_to()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var coat = await ShelvedItemAsync(drop);
+        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
+        AsCommander();
+        var mother = await CreateNameAsync("Vance", "Ruth");
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var denied = await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]));
+        AsApprover();
+        await DenyAsync(denied.Id, coat);
+        var asked = await AskAsync(Return, GiveBack with { RecipientNameId = mother }, coat.Item);
+
+        var item = Assert.Single((await ReadAsync(asked.Id)).Items);
+        Assert.Equal((denied.Id, (string?)null), (Assert.Single(item.EarlierDenials).RequestId, item.EarlierDenials[0].Note));
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        Assert.Equal("Xylophone: not yet.", (await ReadAsync(asked.Id)).Items.Single().EarlierDenials.Single().Note);
     }
 
     /// <summary>The screens of an agency elsewhere may show true names (1.27); what is printed beside the report's number may not.</summary>
@@ -399,10 +533,13 @@ public sealed partial class EvidenceHoldFlowTests
         var drop = await RoomAsync();
         AsCommander();
         var (owner, sister) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Brooks", "Theodora"));
-        var coat = await ShelvedItemAsync(drop);
+        var (coat, bag) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
         await OwnedByAsync(coat, null);
+        var approved = await ApprovedAsync(Return, GiveBack with { RecipientNameId = owner }, bag);
         var asked = await AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item);
         await BothSignAsync(asked.Id, coat);
+        AsCustodian();
+        Assert.Equal((true, 0), ((await ReadAsync(approved)).Items.Single().CallerMayCarryOut, (await ReadAsync(approved)).Items.Single().Blockers.Count));
         AsCommander();
         await SaveAsync(db => db.Names.Single(n => n.Id == owner).SoftDelete(Commander));
 
@@ -410,7 +547,13 @@ public sealed partial class EvidenceHoldFlowTests
         AsApprover();
         Assert.Equal(("Brooks, Hannah", false), ((await ReadAsync(asked.Id)).Terms.RecipientName, (await ReadAsync(asked.Id)).PartNotShown));
         Assert.Equal(EvidenceDispositionRequest.RecipientCode, await CodeAsync(() => ApproveAsync(asked.Id, coat)));
+        // Said before anyone tries; a denial is still theirs to give.
+        var waiting = (await ReadAsync(asked.Id)).Items.Single();
+        Assert.Equal((EvidenceDispositionRequest.RecipientCode, true), (Assert.Single(waiting.Blockers), waiting.CallerMayDecide));
         AsCustodian();
+        var ready = (await ReadAsync(approved)).Items.Single();
+        Assert.Equal((EvidenceDispositionRequest.RecipientCode, false), (Assert.Single(ready.Blockers), ready.CallerMayCarryOut));
+        Assert.Equal(EvidenceDispositionRequest.RecipientCode, await CodeAsync(() => GiveBackAsync(approved, StolenCheck, items: [bag])));
         Assert.Equal("Terms.RecipientNameId", await FieldAsync(() => Send(new ChangeDispositionRequestCommand(asked.Id, 1, GiveBack with { Reason = "Said better now.", RecipientNameId = owner }))));
         await Send(new ChangeDispositionRequestCommand(asked.Id, 1, GiveBack with { RecipientNameId = sister }));
         Assert.Equal("Brooks, Theodora", (await ReadAsync(asked.Id)).Terms.RecipientName);

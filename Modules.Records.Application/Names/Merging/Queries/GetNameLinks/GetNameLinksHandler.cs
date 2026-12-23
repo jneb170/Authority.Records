@@ -10,6 +10,7 @@ using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 
@@ -140,7 +141,13 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         if (EvidenceRecipients.RequestsTo(_db, _currentUser, request.NameId) is { } evidenceRequests)
         {
             var returns = await evidenceRequests
-                .Select(r => new { r.Id, r.RecordNumber, r.RequestedAtUtc, ItemIds = r.Items.Select(i => i.EvidenceItemId).ToList() })
+                .Select(r => new
+                {
+                    r.Id, r.RecordNumber, r.RequestedAtUtc, ItemIds = r.Items.Select(i => i.EvidenceItemId).ToList(),
+                    // As the request itself refuses a relink (EvidenceDispositionRequest.RequireChangeable).
+                    IsFixed = r.Status == EvidenceDispositionStatus.Denied || r.Status == EvidenceDispositionStatus.Cancelled || r.Status == EvidenceDispositionStatus.Completed
+                        || r.Items.Any(i => i.State == EvidenceDispositionItemState.CarriedOut),
+                })
                 .ToListAsync(cancellationToken);
             var evidenceIds = returns.SelectMany(r => r.ItemIds).Distinct().ToList();
             var takenInFrom = evidenceIds.Count == 0 ? [] : await _db.EvidenceItems.AsNoTracking()
@@ -154,7 +161,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 && await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.NameId, cancellationToken);
             // No address of its own until the disposition screens (1.11 PR 10).
             links.AddRange(returns.Select(r => unseen ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null) : new NameLinkDto(
-                NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", string.Empty, r.RequestedAtUtc)));
+                NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", string.Empty, r.RequestedAtUtc, r.IsFixed)));
         }
 
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an

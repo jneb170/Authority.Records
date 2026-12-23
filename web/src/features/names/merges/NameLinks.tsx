@@ -2,7 +2,7 @@
 // NameLinksPanel, LEITSC section 2, phase 2c), of the types they may read, each of which can be moved to another name
 // when the wrong person was chosen. The record keeps its snapshot of the person; only its link to the name index moves
 // (a NIBRS victim's or offender's age, sex, race and ethnicity take the new person's, which needs edit rights on the
-// incident). A link the server withholds (a victim's pseudonym) names no record and cannot be moved. Not on a name
+// incident). A closed evidence disposition request cannot be moved any more (isFixed). A link the server withholds (a victim's pseudonym) names no record and cannot be moved. Not on a name
 // merged away: its records moved to the survivor. On an organization's page a NIBRS victim's link moves only to another
 // organization (roadmap 1.13, D17): the search there finds organizations, and no new person is offered.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -80,7 +80,7 @@ export function NameLinks({ nameId, isOrganization = false }: { nameId: string; 
           {links.map((link, i) => {
             const movable = link.recordId !== emptyId && link.recordId !== '';
             const needs = moveNeeds[link.recordType];
-            const mayMove = !needs || hasPermission(user, needs.permission);
+            const mayMove = !link.isFixed && (!needs || hasPermission(user, needs.permission));
             const isMoving =
               moving !== undefined && moving.recordId === link.recordId && moving.recordType === link.recordType;
             const moveButtonId = `move-${link.recordType}-${link.recordId}-open`;
@@ -103,7 +103,10 @@ export function NameLinks({ nameId, isOrganization = false }: { nameId: string; 
                     <dd>{formatDate(calendarDate(link.date)) ?? 'Not recorded'}</dd>
                   </div>
                 </dl>
-                {movable && !mayMove && needs && (
+                {movable && link.isFixed && (
+                  <p className={styles.muted}>It says what was asked and done, so it can no longer be moved to another name.</p>
+                )}
+                {movable && !link.isFixed && !mayMove && needs && (
                   <p className={styles.muted}>Moving it to another name needs permission to change {needs.what}.</p>
                 )}
                 {movable &&
