@@ -25,6 +25,7 @@ import { heightError, heightInches, heightText } from '../../components/typedHei
 import { claimFocus } from '../../layout/focusHeading';
 import { typedSearchState } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList } from '../../lists/listSettings';
 import {
   nameTypedKeys,
   rememberNameSearch,
@@ -74,6 +75,7 @@ export function NameListScreen({
   typed: NameTypedSearch;
 }) {
   const navigate = useNavigate({ from: '/names' });
+  const { hidden } = useRecordList('names');
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const today = settings ? todayIn(settings.timeZoneId) : undefined;
@@ -410,6 +412,7 @@ export function NameListScreen({
           <DataTable
             label={searched ? 'Names found' : 'Recently added names'}
             columns={shown}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(n) => n.id}
             rowHref={(n) => `/app/names/${n.id}`}

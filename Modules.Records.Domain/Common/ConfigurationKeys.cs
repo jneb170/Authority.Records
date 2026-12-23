@@ -1438,6 +1438,66 @@ public static class ConfigurationKeys
     /// <summary>How large the controls and rows are for a person: one of <see cref="DisplayDensities"/>. A choice made on a device comes first there.</summary>
     public const string Density = "Density";
 
+    // ---- A person's own lists (roadmap 3.11 PR 9b): the columns each record list leaves out for them, by column id, and the filter it starts
+    // with. ListSettings (Application) holds which columns and filters each list has. ----
+
+    /// <summary>The columns the incident list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string IncidentListColumns = "IncidentListColumns";
+
+    /// <summary>The columns the call list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string CallListColumns = "CallListColumns";
+
+    /// <summary>The columns the arrest list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string ArrestListColumns = "ArrestListColumns";
+
+    /// <summary>The columns the citation list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string CitationListColumns = "CitationListColumns";
+
+    /// <summary>The columns the field contact list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string FieldContactListColumns = "FieldContactListColumns";
+
+    /// <summary>The columns the name list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string NameListColumns = "NameListColumns";
+
+    /// <summary>The columns the location list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string LocationListColumns = "LocationListColumns";
+
+    /// <summary>The columns the property list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string PropertyListColumns = "PropertyListColumns";
+
+    /// <summary>The columns the evidence list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string EvidenceListColumns = "EvidenceListColumns";
+
+    /// <summary>The columns the vehicle list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string VehicleListColumns = "VehicleListColumns";
+
+    /// <summary>The columns the warrant list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string WarrantListColumns = "WarrantListColumns";
+
+    /// <summary>The columns the protection order list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string ProtectionOrderListColumns = "ProtectionOrderListColumns";
+
+    /// <summary>The filter the incident list starts with for a person, when it is opened with none.</summary>
+    public const string IncidentListFilter = "IncidentListFilter";
+
+    /// <summary>The filter the call list starts with for a person, when it is opened with none.</summary>
+    public const string CallListFilter = "CallListFilter";
+
+    /// <summary>The filter the arrest list starts with for a person, when it is opened with none.</summary>
+    public const string ArrestListFilter = "ArrestListFilter";
+
+    /// <summary>The filter the citation list starts with for a person, when it is opened with none.</summary>
+    public const string CitationListFilter = "CitationListFilter";
+
+    /// <summary>The filter the field contact list starts with for a person, when it is opened with none.</summary>
+    public const string FieldContactListFilter = "FieldContactListFilter";
+
+    /// <summary>The filter the warrant list starts with for a person, when it is opened with none.</summary>
+    public const string WarrantListFilter = "WarrantListFilter";
+
+    /// <summary>The filter the protection order list starts with for a person, when it is opened with none.</summary>
+    public const string ProtectionOrderListFilter = "ProtectionOrderListFilter";
+
     // ---- By role (roadmap 3.11, D20 to D22): an agency's, one of its roles' (AgencyRoleSetting) or a person's own. ----
 
     /// <summary>Where a person starts after signing in: one of <see cref="StartingScreens"/>. One they can't open is passed over for them.</summary>

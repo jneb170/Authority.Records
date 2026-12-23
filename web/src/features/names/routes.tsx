@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { NameDuplicatesScreen } from './duplicates/NameDuplicatesScreen';
 import { duplicatesSearch, duplicatesView, mergeSearch } from './duplicates/duplicatesSearch';
 import { NameMergeScreen } from './duplicates/NameMergeScreen';
@@ -38,6 +39,7 @@ const list = createRoute({
     // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, nameTypedKeys);
     readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'names');
   },
   validateSearch: urlSearchWithout(nameListSearch, nameTypedKeys),
   component: function NameListRoute() {

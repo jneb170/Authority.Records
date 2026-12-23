@@ -41,7 +41,7 @@ public sealed partial class RequestAuditCoverageTests
         [typeof(Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates.ScanNameDuplicatesCommand)] =
             "a scan of the whole name index, about no one record",
         [typeof(Modules.Records.Application.Configurations.Mine.SetMySettingsCommand)] =
-            "the user's own theme, density, keyboard shortcuts and starting screen, not a record",
+            "the user's own theme, density, keyboard shortcuts, starting screen and lists, not a record",
         [typeof(Modules.Records.Application.Narratives.Templates.SaveMyNarrativeTemplateCommand)] =
             "the user's own narrative template, which is a choice of theirs and not a record",
         [typeof(Modules.Records.Application.Narratives.Templates.DeleteMyNarrativeTemplateCommand)] =

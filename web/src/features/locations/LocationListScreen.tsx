@@ -19,6 +19,7 @@ import { takeDeletedNotice } from './notices';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { typedSearchState } from '../../components/typedSearch';
+import { useRecordList } from '../../lists/listSettings';
 import { locationTypedKeys, typedLocationList, type LocationTypedSearch } from './listSearch';
 import {
   LocationPicklists,
@@ -39,6 +40,7 @@ import styles from './locations.module.css';
 
 export function LocationListScreen({ params }: { params: LocationListParams }) {
   const navigate = useNavigate({ from: '/locations' });
+  const { hidden } = useRecordList('locations');
   const user = useCurrentUser();
   const { data: page, error, isFetching } = useQuery(locationListQuery(params));
   const canCreate = hasPermission(user, Permissions.locationWrite);
@@ -163,6 +165,7 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
           <DataTable
             label="Locations"
             columns={columns}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(l) => l.id}
             rowHref={(l) => `/app/locations/${l.id}`}
