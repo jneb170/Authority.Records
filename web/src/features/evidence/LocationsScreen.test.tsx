@@ -139,6 +139,41 @@ describe('LocationsScreen', () => {
     expect(bodies(one)[1]).toMatchObject({ name: 'East shelving', sortOrder: 7, expectedVersion: 2 });
   });
 
+  it('saves what was typed after the user moved the location themselves', async () => {
+    const u = userEvent.setup();
+    let moved = false;
+    answers.set('GET /api/v1/evidence-locations', () =>
+      locations.map((l) => (l.id === 'loc-gen' && moved ? { ...l, version: 2, parentId: null, depth: 0 } : l)),
+    );
+    answers.set(`POST ${one}/move`, () => {
+      moved = true;
+      return { version: 2 };
+    });
+    answers.set(`PUT ${one}`, { version: 3 });
+    show();
+    await u.click(await screen.findByRole('button', { name: /General shelving/ }));
+    const name = screen.getByRole('textbox', { name: /^Name/ });
+    await u.clear(name);
+    await u.type(name, 'East shelving');
+    await choose(u, /Move to/, 'The top, inside no other location');
+    await u.click(screen.getByRole('button', { name: 'Move it' }));
+    expect(await screen.findByText(/^Moved: it is now/)).toBeInTheDocument();
+    expect(name).toHaveValue('East shelving');
+    await u.click(screen.getByRole('button', { name: 'Save the location' }));
+    await waitFor(() => expect(bodies(one)).toHaveLength(1));
+    expect(bodies(one)[0]).toMatchObject({ name: 'East shelving', expectedVersion: 2 });
+  });
+
+  it('keeps what is typed of a new location when the same one is asked for again', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Add at the top' }));
+    await u.type(screen.getByRole('textbox', { name: /^Name/ }), 'Annex');
+    await u.click(screen.getByRole('button', { name: 'Add at the top' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('Annex');
+  });
+
   it('asks before another page is opened over what was typed', async () => {
     const u = userEvent.setup();
     blocker.status = 'blocked';

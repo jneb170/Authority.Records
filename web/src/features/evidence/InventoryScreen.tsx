@@ -4,7 +4,7 @@
 // and listed. Completing it finds what was expected and never scanned; it moves nothing, so each discrepancy is then resolved
 // with an ordinary custody act on the item. Its discrepancy report prints once it is completed. An item the user may not see
 // shows as its tag alone.
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
@@ -128,10 +128,11 @@ function InventoryPage({
     setWaiting(n);
   }, []);
   const [asking, setAsking] = useState<'complete' | 'cancel'>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'checking' | 'completing'>();
   const [problem, setProblem] = useState<unknown>();
   const [done, setDone] = useState<string>();
   const doneRef = useRef<HTMLDivElement>(null);
+  const tagField = useRef<TagInput>(null);
   const isOpen = count.status === 'Open';
   const title = `${inventoryKindLabels[count.kind]} ${count.recordNumber}`;
   const noun = inventoryKindLabels[count.kind].toLowerCase();
@@ -155,26 +156,29 @@ function InventoryPage({
     requestAnimationFrame(() => doneRef.current?.focus());
   };
   const askToComplete = async () => {
+    // Scanning goes on until the question is asked, and the dialog gives the focus back to where it was: the tag field.
+    tagField.current?.focus();
     // The question says how many are still to find: read afresh, since others may be scanning too.
-    setBusy(true);
+    setBusy('checking');
     setProblem(undefined);
     await refresh();
-    setBusy(false);
+    setBusy(undefined);
     // A tag scanned meanwhile and not recorded yet: the count waits for it.
     if (waitingNow.current === 0) setAsking('complete');
   };
   const complete = async () => {
     setAsking(undefined);
     if (waitingNow.current > 0) return;
-    setBusy(true);
+    setBusy('completing');
     try {
       await completeInventory(count.id);
       await closed(`The ${noun} is completed. Resolve each discrepancy with a custody act on its item.`);
     } catch (e) {
       setProblem(e);
       void refresh();
+      focusSoon(tagField);
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   };
 
@@ -217,7 +221,13 @@ function InventoryPage({
         <div className={styles.column}>
           {/* Once the count is closed, by whomever, the scans it never took still show until they are let go. */}
           {((isOpen && mayRun(count, user)) || waiting > 0) && (
-            <ScanSection count={count} isPaused={busy} onChanged={refresh} onWaiting={onWaiting} />
+            <ScanSection
+              count={count}
+              field={tagField}
+              isPaused={busy === 'completing'}
+              onChanged={refresh}
+              onWaiting={onWaiting}
+            />
           )}
           <section className={styles.card} aria-labelledby="count-tags-title">
             <h2 id="count-tags-title" className={styles.cardTitle}>
@@ -301,14 +311,21 @@ function InventoryPage({
                   <Button
                     variant="primary"
                     onPress={() => void askToComplete()}
-                    isDisabled={busy || waiting > 0}
-                    isPending={busy}
+                    isDisabled={busy !== undefined || waiting > 0}
+                    isPending={busy !== undefined}
                   >
                     Complete the {noun}
                   </Button>
                 )}
                 {mayCancel(count, user) && (
-                  <Button onPress={() => setAsking('cancel')} isDisabled={busy}>
+                  <Button
+                    onPress={() => {
+                      // Kept open after all, the count is scanned on: the dialog gives the focus back to the tag field.
+                      tagField.current?.focus();
+                      setAsking('cancel');
+                    }}
+                    isDisabled={busy !== undefined}
+                  >
                     Cancel the {noun}
                   </Button>
                 )}
@@ -466,14 +483,25 @@ interface Outcome {
   where: string;
 }
 
+type TagInput = HTMLInputElement & HTMLTextAreaElement;
+
+/**
+ * Puts the focus in the tag field once a list or dialog has closed. A scanner types wherever the focus is: anywhere else, the
+ * next scan is lost without a word.
+ */
+const focusSoon = (field: RefObject<TagInput | null>) => requestAnimationFrame(() => field.current?.focus());
+
 /** The scan field, where the user stands, and what the count said of each tag scanned here. */
 function ScanSection({
   count,
+  field,
   isPaused,
   onChanged,
   onWaiting,
 }: {
   count: Inventory;
+  /** The tag field, which the page gives the focus back to as well. */
+  field: RefObject<TagInput | null>;
   /** The count is being completed: a tag scanned now would be too late for it. */
   isPaused: boolean;
   onChanged: () => void;
@@ -487,7 +515,6 @@ function ScanSection({
   const [locationNote, setLocationNote] = useState<string>();
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [scanned, setScanned] = useState(0);
-  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const nextKey = useRef(0);
   const queryClient = useQueryClient();
@@ -505,9 +532,14 @@ function ScanSection({
   });
   useEffect(() => () => clearTimeout(timer.current), []);
   // The scanner types into the tag field, so it takes focus in place of the page's heading.
-  useEffect(() => claimFocus(field.current), []);
+  useEffect(() => claimFocus(field.current), [field]);
   const waiting = queue.waiting.length;
   useEffect(() => onWaiting(waiting), [onWaiting, waiting]);
+  // A batch refused may be the first sign that somebody else completed or cancelled the count: it is read again, to say so.
+  const isStopped = queue.problem !== undefined;
+  useEffect(() => {
+    if (isStopped) onChanged();
+  }, [isStopped, onChanged]);
   // Scans not recorded yet are lost with the page: leaving asks first.
   // Another tab or page of the count's tags is the same page, and loses nothing.
   const leave = useUnsavedGuard(waiting > 0, {
@@ -566,8 +598,6 @@ function ScanSection({
         <>
           {error && <ProblemMessage error={error} action="Could not load the storage locations" />}
           <SelectField
-            // A location chosen by its label shows as chosen (the field keeps its own choice otherwise).
-            key={locationId ?? ''}
             label="Where you are"
             help="The counted location, or one inside it. Scanning a location’s label (LOC: and its code) into the tag field changes it."
             options={
@@ -575,13 +605,13 @@ function ScanSection({
                 ? counted.map((l) => ({ id: l.id, label: locationLabel(l, all ?? []) }))
                 : [{ id: count.locationId, label: count.locationPath }]
             }
-            selectedKey={locationId}
+            selectedKey={locationId ?? null}
             onSelectionChange={(key) => {
               setLocationId(key);
               setRefused(undefined);
               setLocationNote(undefined);
-              field.current?.focus();
             }}
+            onClose={() => focusSoon(field)}
             placeholder="Choose where you are"
           />
           <TagScanField
@@ -652,7 +682,10 @@ function ScanSection({
         confirmLabel="Leave, and lose them"
         cancelLabel="Stay"
         onConfirm={() => leave.proceed?.()}
-        onCancel={() => leave.reset?.()}
+        onCancel={() => {
+          leave.reset?.();
+          focusSoon(field);
+        }}
       >
         {waiting === 1 ? 'One scan is' : `${waiting} scans are`} not recorded yet.
       </ConfirmDialog>

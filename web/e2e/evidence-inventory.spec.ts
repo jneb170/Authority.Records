@@ -52,6 +52,24 @@ test('a count by scanner finds what is missing and what does not belong, and pri
   await expect(scanned.getByRole('listitem').filter({ hasText: elsewhere.tag })).toContainText('Unexpected');
   await expect(tagField).toBeFocused();
 
+  // Wherever the custodian was, the next scan lands in the tag field: after a shelf is chosen from the list, and after the
+  // question that completes the count is put aside. A scan of a tag already read changes nothing.
+  const recorded = custodian.getByRole('status').filter({ hasText: / recorded\./ });
+  await choose(custodian, /Where you are/, /Vehicle lot \(LOT\)/);
+  await expect(tagField).toBeFocused();
+  await custodian.keyboard.type(elsewhere.tag);
+  await custodian.keyboard.press('Enter');
+  await expect(recorded).toContainText('2 recorded.');
+  await custodian.getByRole('button', { name: 'Complete the inventory' }).click();
+  await custodian.getByRole('button', { name: 'Keep counting' }).click();
+  await expect(tagField).toBeFocused();
+  await custodian.keyboard.type(elsewhere.tag);
+  await custodian.keyboard.press('Enter');
+  await expect(recorded).toContainText('3 recorded.');
+  await custodian.getByRole('button', { name: 'Cancel the inventory' }).click();
+  await custodian.getByRole('button', { name: 'Keep it open' }).click();
+  await expect(tagField).toBeFocused();
+
   // Tab alone reaches the button that completes it.
   const complete = custodian.getByRole('button', { name: 'Complete the inventory' });
   await tabTo(custodian, complete);

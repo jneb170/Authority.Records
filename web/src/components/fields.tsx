@@ -203,9 +203,15 @@ export function TextField({
 
 export interface SelectFieldProps extends FieldChrome {
   options: { id: string; label: string }[];
-  selectedKey?: string;
+  /** The choice; null when the screen holds none, which clears one shown before. Undefined leaves the choice to the field. */
+  selectedKey?: string | null;
   defaultSelectedKey?: string;
   onSelectionChange?: (key: string) => void;
+  /**
+   * Its list closed with the focus still in the field, whatever was chosen, also the choice it had: for a screen that then puts
+   * the focus elsewhere.
+   */
+  onClose?: () => void;
   placeholder?: string;
   isDisabled?: boolean;
 }
@@ -219,6 +225,7 @@ export function SelectField({
   className,
   options,
   onSelectionChange,
+  onClose,
   placeholder,
   id,
   ...props
@@ -235,6 +242,7 @@ export function SelectField({
         className={className}
         options={options}
         onSelectionChange={onSelectionChange}
+        onClose={onClose}
         placeholder={placeholder}
         id={id}
       />
@@ -247,6 +255,9 @@ export function SelectField({
       isInvalid={Boolean(error)}
       validationBehavior="aria"
       onSelectionChange={(key) => onSelectionChange?.(String(key))}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose?.();
+      }}
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
@@ -301,12 +312,16 @@ function LongSelectField({
   selectedKey,
   defaultSelectedKey,
   onSelectionChange,
+  onClose,
   placeholder,
   isDisabled,
   id,
 }: SelectFieldProps) {
+  const box = useRef<HTMLInputElement>(null);
+  // The last key was Tab: its list closes before the focus moves on.
+  const tabbed = useRef(false);
   const [ownKey, setOwnKey] = useState(defaultSelectedKey ?? null);
-  const current = selectedKey ?? ownKey;
+  const current = selectedKey === undefined ? ownKey : selectedKey;
   // The text typed since the last choice; null while the box shows the choice itself.
   const [query, setQuery] = useState<string | null>(null);
   const empty = options.find((o) => o.id === '');
@@ -365,6 +380,8 @@ function LongSelectField({
       onOpenChange={(isOpen, trigger) => {
         // The chevron opens the list from the top, not narrowed to the choice's own name.
         if (isOpen && trigger === 'manual') setQuery(null);
+        // Leaving the box closes the list as well, on the way to where the user went.
+        if (!isOpen && !tabbed.current && document.activeElement === box.current) onClose?.();
       }}
       disabledKeys={[moreKey]}
       allowsEmptyCollection
@@ -375,8 +392,14 @@ function LongSelectField({
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
-      <div className={styles.comboControl}>
+      <div
+        className={styles.comboControl}
+        onKeyDownCapture={(e) => {
+          tabbed.current = e.key === 'Tab';
+        }}
+      >
         <Input
+          ref={box}
           id={id}
           className={`${styles.control} ${styles.comboInput}`}
           placeholder={placeholder}

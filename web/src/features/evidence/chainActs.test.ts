@@ -15,7 +15,10 @@ const offer = (e: ReturnType<typeof anEvent>, ...rest: ReturnType<typeof anEvent
 describe('correctionOffer', () => {
   it('sets a movement aside, or says where it went, among the places its act puts an item', () => {
     expect(offer(event('Moved'))).toEqual({ setAside: true, goesTo: 'storage' });
-    expect(offer(event('CheckedOut'))).toEqual({ setAside: true, goesTo: 'handOff' });
+    expect(offer(event('CheckedOut', { dueOn: '2026-12-20' }))).toEqual({ setAside: true, goesTo: 'handOff' });
+    expect(offer(event('HandedOver', { dueOn: '2026-12-20' }))).toEqual({ setAside: true, goesTo: 'handOff' });
+    // Handed to a colleague, it recorded no due date, and an outside party must have one.
+    expect(offer(event('HandedOver'))).toEqual({ setAside: true, goesTo: 'colleague' });
     expect(offer(event('Rejected'))).toEqual({ setAside: true, goesTo: undefined });
     expect(offer(event('CheckoutExtended'))).toEqual({ setAside: true, goesTo: undefined });
   });

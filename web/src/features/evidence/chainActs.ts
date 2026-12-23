@@ -6,8 +6,11 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { CustodyEvent, EvidenceItem } from './api';
 import type { CustodyKind } from './labels';
 
-/** What a correction may say an act really did with the item: the places its kind of act puts one. */
-export type GoesTo = 'dropOff' | 'storage' | 'handOff';
+/**
+ * What a correction may say an act really did with the item: the places its kind of act puts one. `colleague` is a hand-off that
+ * recorded no due date, which an outside party must have: it can only have gone to someone else in the agency.
+ */
+export type GoesTo = 'dropOff' | 'storage' | 'handOff' | 'colleague';
 
 export interface CorrectionOffer {
   /** Whether the event may be set aside, as though it had not been recorded. */
@@ -79,7 +82,8 @@ export function correctionOffer(
   // The submission and the acceptance happened, wherever the item went; the find of an item written off may not be undone, which
   // would end its custody again on one person's word.
   const stands = kind === 'Submitted' || kind === 'Accepted' || (kind === 'Found' && before?.kind === 'WrittenOff');
-  return { setAside: !stands, goesTo: destinations[kind] };
+  const goesTo = destinations[kind];
+  return { setAside: !stands, goesTo: goesTo === 'handOff' && !event.dueOn ? 'colleague' : goesTo };
 }
 
 const handOffs: CustodyKind[] = ['CheckedOut', 'HandedOver', 'ReleasedToOwner'];

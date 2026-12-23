@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { listWithDefaults } from './inventorySearch';
 import type { InventoryListParams } from './inventoryApi';
-import { locations, people, settings } from './testEvidence';
+import { locations, settings } from './testEvidence';
 
 const navigate = vi.fn();
 vi.mock('@tanstack/react-router', () => ({
@@ -27,6 +27,11 @@ interface Sent {
   path: string;
   init: { body?: unknown; params?: { path?: Record<string, string>; query?: Record<string, unknown> } };
 }
+// The people list never has the user reading it.
+const people = [
+  { userId: 'cora', name: 'Cora Custodian', isCustodian: true },
+  { userId: 'inv', name: 'Ivy Investigator', isCustodian: false },
+];
 const answers = new Map<string, unknown>();
 const sent: Sent[] = [];
 const reply = (method: string) => (path: string, init: Sent['init']) => {
@@ -116,8 +121,8 @@ describe('InventoriesScreen', () => {
     expect(bodies(counts)).toEqual([]);
     expect((await axe(container)).violations).toEqual([]);
     await choose(u, /Location to count/, 'Main property room (MAIN)');
-    await choose(u, /Conducted by/, 'Terry Technician');
-    await choose(u, /Witness/, 'Terry Technician');
+    await choose(u, /Conducted by/, 'Cora Custodian');
+    await choose(u, /Witness/, 'Cora Custodian');
     await u.click(screen.getByRole('button', { name: 'Open the inventory' }));
     expect(screen.getAllByText(/someone other than who conducts it/).length).toBeGreaterThan(0);
     await choose(u, /Witness/, 'Ivy Investigator');
@@ -129,8 +134,32 @@ describe('InventoriesScreen', () => {
       }),
     );
     expect(bodies(counts)).toEqual([
-      { kind: 'Inventory', locationId: 'loc-main', conductorUserId: 'tech', witnessUserId: 'inv' },
+      { kind: 'Inventory', locationId: 'loc-main', conductorUserId: 'cora', witnessUserId: 'inv' },
     ]);
+  });
+
+  it('lets who opens it for another custodian be its witness, and not once they conduct it themselves', async () => {
+    const u = userEvent.setup();
+    answers.set(`POST ${counts}`, { id: 'c2', recordNumber: 13, expectedCount: 40 });
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Open a count' }));
+    await choose(u, /Location to count/, 'Main property room (MAIN)');
+    await u.click(screen.getByRole('button', { name: /Witness/ }));
+    expect(await screen.findByRole('option', { name: 'Ivy Investigator' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Me (Terry Technician)' })).not.toBeInTheDocument();
+    await u.keyboard('{Escape}');
+    await choose(u, /Conducted by/, 'Cora Custodian');
+    await choose(u, /Witness/, 'Me (Terry Technician)');
+    await choose(u, /Conducted by/, 'Me (Terry Technician)');
+    expect(screen.getByRole('button', { name: /Witness/ })).toHaveTextContent('No witness');
+    await choose(u, /Conducted by/, 'Cora Custodian');
+    await choose(u, /Witness/, 'Me (Terry Technician)');
+    await u.click(screen.getByRole('button', { name: 'Open the inventory' }));
+    await waitFor(() =>
+      expect(bodies(counts)).toEqual([
+        { kind: 'Inventory', locationId: 'loc-main', conductorUserId: 'cora', witnessUserId: 'tech' },
+      ]),
+    );
   });
 
   it('opens an audit as its conductor, and shows the refusal of one who handled the evidence', async () => {

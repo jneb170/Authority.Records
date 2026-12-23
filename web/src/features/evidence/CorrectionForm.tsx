@@ -72,7 +72,7 @@ export function CorrectionForm({
   };
   useReportUnsaved(Boolean(v.reason?.trim()));
 
-  const locations = useQuery({ ...locationsQuery, enabled: isWhere && goesTo !== 'handOff' });
+  const locations = useQuery({ ...locationsQuery, enabled: isWhere && (goesTo === 'dropOff' || goesTo === 'storage') });
   const people = useQuery({ ...peopleQuery, enabled: isWhere && goesTo !== 'storage' });
   const parties = useQuery({
     ...picklistQuery(EvidencePicklists.party),
@@ -90,7 +90,9 @@ export function CorrectionForm({
             { id: 'person', label: 'To someone in the agency' },
             { id: 'party', label: 'To an outside party' },
           ]
-        : [{ id: 'location', label: 'Into a storage location' }];
+        : goesTo === 'colleague'
+          ? [{ id: 'person', label: 'To someone in the agency' }]
+          : [{ id: 'location', label: 'Into a storage location' }];
   const place = places.length === 1 ? places[0]?.id : v.place;
   const blank = (s: string | undefined) => !s || s.trim() === '';
 

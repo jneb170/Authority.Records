@@ -15,12 +15,13 @@ interface Move {
   next: { pathname: string };
 }
 let blocks: (move: Move) => boolean = () => false;
+const blocker = { status: 'idle', proceed: vi.fn(), reset: vi.fn() };
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
   useBlocker: ({ shouldBlockFn }: { shouldBlockFn: (move: Move) => boolean }) => {
     blocks = shouldBlockFn;
-    return { status: 'idle' };
+    return blocker;
   },
 }));
 const session = { userId: 'tech', displayName: 'Terry Technician', permissions: [] as string[] };
@@ -41,6 +42,8 @@ const reply = (method: string) => (path: string, init: Sent['init']) => {
   sent.push({ method, path, init });
   const answer = answers.get(`${method} ${path}`);
   const data = typeof answer === 'function' ? (answer as (i: Sent['init']) => unknown)(init) : answer;
+  if (data instanceof Promise)
+    return data.then((d: unknown) => ({ data: d, response: new Response(null, { status: 200 }) }));
   if (data instanceof Error) return Promise.reject(data);
   return Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 };
@@ -133,6 +136,7 @@ const field = () => screen.getByRole('textbox', { name: /Scan or type a tag/ });
 beforeEach(() => {
   answers.clear();
   sent.length = 0;
+  blocker.status = 'idle';
   session.permissions = ['evidence.read', 'evidence.custody', 'records.print', 'picklist.read'];
   answers.set(`GET ${one}`, count());
   answers.set('GET /api/v1/evidence-locations', locations);
@@ -189,6 +193,82 @@ describe('InventoryScreen', () => {
     await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(3));
     expect(bodies(`${one}/scans`)[2]).toEqual({ locationId: 'loc-main', tags: ['E26-00043'] });
     expect(screen.queryByText(/ANNEX is not a location/)).not.toBeInTheDocument();
+  });
+
+  it('gives the focus back to the tag field after a shelf is chosen, so the next scan is not lost', async () => {
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
+    const where = () => screen.getByRole('button', { name: /Where you are/ });
+    await u.click(where());
+    await u.click(await screen.findByRole('option', { name: /General shelving/ }));
+    await waitFor(() => expect(field()).toHaveFocus());
+    await u.keyboard('E26-00041{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toEqual([{ locationId: 'loc-gen', tags: ['E26-00041'] }]));
+    // Also when none was known, after the label of a shelf outside the count.
+    await u.keyboard('LOC:ANNEX{Enter}');
+    expect(where()).toHaveTextContent('Choose where you are');
+    await u.click(where());
+    await u.click(await screen.findByRole('option', { name: /General shelving/ }));
+    await waitFor(() => expect(field()).toHaveFocus());
+    expect(where()).toHaveTextContent('General shelving');
+    await u.keyboard('E26-00042{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(2));
+    expect(bodies(`${one}/scans`)[1]).toEqual({ locationId: 'loc-gen', tags: ['E26-00042'] });
+  });
+
+  it('gives the focus back to the tag field when the count is kept open, or the page kept', async () => {
+    const u = userEvent.setup();
+    const { rerender, client } = show();
+    await u.click(await screen.findByRole('button', { name: 'Complete the inventory' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Complete the inventory?' });
+    await u.click(within(ask).getByRole('button', { name: 'Keep counting' }));
+    await waitFor(() => expect(field()).toHaveFocus());
+    await u.keyboard('E26-00041{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(1));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'Cancel the inventory' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel the inventory' });
+    await u.click(within(dialog).getByRole('button', { name: 'Keep it open' }));
+    await waitFor(() => expect(field()).toHaveFocus());
+
+    blocker.status = 'blocked';
+    blocker.reset.mockImplementation(() => {
+      blocker.status = 'idle';
+    });
+    const again = () =>
+      rerender(
+        <QueryClientProvider client={client}>
+          <InventoryScreen id={id} view={viewWithDefaults({})} />
+        </QueryClientProvider>,
+      );
+    again();
+    const leaving = await screen.findByRole('alertdialog', { name: /Leave before the scans/ });
+    await u.click(within(leaving).getByRole('button', { name: 'Stay' }));
+    again();
+    await waitFor(() => expect(field()).toHaveFocus());
+  });
+
+  it('takes a scan while the totals are read before completing, and then does not ask', async () => {
+    const u = userEvent.setup();
+    show();
+    const complete = await screen.findByRole('button', { name: 'Complete the inventory' });
+    let read = () => {};
+    let recorded = () => {};
+    answers.set(`GET ${one}`, () => new Promise((resolve) => (read = () => resolve(count()))));
+    answers.set(
+      `POST ${one}/scans`,
+      () => new Promise((resolve) => (recorded = () => resolve({ id, linesAdded: 1, tags: [] }))),
+    );
+    await u.click(complete);
+    await u.keyboard('E26-00041{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(1));
+    read();
+    await waitFor(() => expect(complete).not.toHaveAttribute('data-pending'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(bodies(`${one}/complete`)).toEqual([]);
+    recorded();
   });
 
   it('records each tag of a pasted list in the location whose label comes before it', async () => {
@@ -263,7 +343,7 @@ describe('InventoryScreen', () => {
 
   it('names the scans not recorded, drops only the batch refused, and keeps the rest when the count is closed', async () => {
     const u = userEvent.setup();
-    const { client } = show();
+    show();
     await screen.findByRole('heading', { level: 1, name: 'Inventory 12' });
     const refusal = new ApiProblem(422, { title: 'Refused.', detail: 'That location was taken out of use.' });
     answers.set(`POST ${one}/scans`, refusal);
@@ -279,12 +359,12 @@ describe('InventoryScreen', () => {
     await waitFor(() => expect(bodies(`${one}/scans`)).toHaveLength(2));
     expect(bodies(`${one}/scans`)[1]).toEqual({ locationId: 'loc-gen', tags: ['E26-00042'] });
     expect(await screen.findByRole('button', { name: 'Drop E26-00042' })).toBeInTheDocument();
-    // Someone else completes the count.
+    // Someone else completes the count: the next refusal reads it again.
     answers.set(
       `GET ${one}`,
       count({ status: 'Completed', completedAtUtc: '2026-12-10T18:00:00Z', closedByName: 'Ivy' }),
     );
-    await client.invalidateQueries();
+    await u.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/never recorded is not in it/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Scanned but not recorded' })).toHaveTextContent('E26-00042');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();

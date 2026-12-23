@@ -183,7 +183,7 @@ const columns = (when: (utc: string) => string): DataColumn<InventoryListItem>[]
   {
     id: 'number',
     header: 'Number',
-    width: 10.5,
+    width: 10,
     sortKey: InventorySort.number,
     isRowHeader: true,
     phone: 'title',
@@ -194,9 +194,9 @@ const columns = (when: (utc: string) => string): DataColumn<InventoryListItem>[]
     ),
   },
   { id: 'status', header: 'Status', width: 7, phone: 'badge', cell: (c) => <InventoryStatusBadge status={c.status} /> },
-  { id: 'location', header: 'Location counted', width: 11, cell: (c) => c.locationPath },
-  { id: 'opened', header: 'Opened', width: 12, sortKey: InventorySort.opened, cell: (c) => when(c.openedAtUtc) },
-  { id: 'conductor', header: 'Conducted by', width: 8, cell: (c) => c.conductorName },
+  { id: 'location', header: 'Location counted', width: 10, cell: (c) => c.locationPath },
+  { id: 'opened', header: 'Opened', width: 11.5, sortKey: InventorySort.opened, cell: (c) => when(c.openedAtUtc) },
+  { id: 'conductor', header: 'Conducted by', width: 7.5, cell: (c) => c.conductorName },
   {
     id: 'expected',
     header: 'Expected',
@@ -263,7 +263,7 @@ function OpenForm({
         kind: v.kind as InventoryKind,
         locationId: v.location ?? '',
         conductorUserId: conductor === me ? null : conductor,
-        witnessUserId: v.witness || null,
+        witnessUserId: v.witness === me ? user.userId : v.witness || null,
       });
       await queryClient.invalidateQueries({ queryKey: inventoryKeys.all });
       onOpened(opened.id);
@@ -284,6 +284,7 @@ function OpenForm({
 
   const id = (name: string) => fieldId(formId, name);
   const others = people.data ?? [];
+  const meOption = { id: me, label: user.displayName ? `Me (${user.displayName})` : 'Me' };
   return (
     <section className={styles.card} aria-labelledby={`${formId}-title`}>
       <h2 id={`${formId}-title`} className={styles.cardTitle}>
@@ -311,7 +312,11 @@ function OpenForm({
             isRequired
             options={kinds.map((k) => ({ id: k, label: inventoryKindLabels[k] }))}
             selectedKey={v.kind}
-            onSelectionChange={(key) => set('kind', key)}
+            onSelectionChange={(key) => {
+              set('kind', key);
+              // Who opens an audit conducts it.
+              if (key === 'Audit' && v.witness === me) set('witness', '');
+            }}
             error={errors.kind}
           />
         )}
@@ -337,12 +342,13 @@ function OpenForm({
             id={id('conductor')}
             label="Conducted by"
             isRequired
-            options={[
-              { id: me, label: user.displayName ? `Me (${user.displayName})` : 'Me' },
-              ...others.filter((p) => p.isCustodian).map((p) => ({ id: p.userId, label: p.name })),
-            ]}
+            options={[meOption, ...others.filter((p) => p.isCustodian).map((p) => ({ id: p.userId, label: p.name }))]}
             selectedKey={conductor}
-            onSelectionChange={(key) => set('conductor', key)}
+            onSelectionChange={(key) => {
+              set('conductor', key);
+              // Who conducts it is not its witness as well.
+              if (key === v.witness) set('witness', '');
+            }}
             error={errors.conductor}
           />
         )}
@@ -350,7 +356,12 @@ function OpenForm({
           id={id('witness')}
           label="Witness"
           help="A second person there for the count, named in its record. They are not asked to confirm it."
-          options={[{ id: '', label: 'No witness' }, ...others.map((p) => ({ id: p.userId, label: p.name }))]}
+          // The people list leaves out the user reading it, who may stand by while another custodian counts.
+          options={[
+            { id: '', label: 'No witness' },
+            ...(conductor === me ? [] : [meOption]),
+            ...others.map((p) => ({ id: p.userId, label: p.name })),
+          ]}
           selectedKey={v.witness ?? ''}
           onSelectionChange={(key) => set('witness', key)}
           error={errors.witness}
