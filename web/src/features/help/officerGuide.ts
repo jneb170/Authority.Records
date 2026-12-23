@@ -11,13 +11,14 @@ export const officerGuide: Guide = {
       id: 'get-around',
       title: 'Get around',
       steps: [
-        'Choose a screen in the menu. On a phone or an upright tablet, open it with **Menu**.',
+        'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
         'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
         'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
-        'Choose **Sign out** when you finish, especially on a shared computer.',
+        'Sign out when you finish, especially on a shared computer. The button is at the top right.',
       ],
       notes: [
-        'When you press **Modify**, the record is locked to you so that no one else can change it. **Save** saves your changes and lets the record go. **Release** lets it go without saving.',
+        'When you press **Modify**, the record is locked to you. **Save** saves your changes and lets the record go. **Release** lets it go and discards unsaved changes, after asking.',
+        'The lock lapses if you stop typing for too long, and someone with permission can take it over. Save before you step away.',
         'The screen locks after a while without input. Unlock it to carry on where you were.',
       ],
     },
@@ -87,7 +88,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         'While it waits, you cannot change the report. To take it back, choose **Withdraw submission**.',
-        'If your agency does not require approval, choose **Open report** to make the draft part of the record.',
+        'If your agency does not require approval, choose **Modify**, then **Open report**, to make the draft part of the record.',
       ],
     },
     {
@@ -104,11 +105,12 @@ export const officerGuide: Guide = {
       id: 'add-to-an-approved-report',
       title: 'Add to an approved report',
       steps: [
-        'To add new information, such as a follow-up, go to **Narratives**, write it and choose **Write supplement**.',
+        'To add new information, such as a follow-up, go to **Narratives**. If your agency lets you add a supplement to this report, write it and choose **Write supplement**.',
         'If your agency reviews supplements, choose **Submit supplement for review**.',
       ],
       notes: [
-        'To correct the report itself, choose **Modify**, if your role offers it. You are asked why, and the reason is kept with the change.',
+        'To correct the report itself, choose **Modify**, if your role offers it. You are asked why, and the reason is kept with the change. The narratives already on the report stay fixed.',
+        'Some agencies send a corrected report back for approval. If **Submit for review** shows again, choose it.',
       ],
     },
     {
@@ -123,11 +125,11 @@ export const officerGuide: Guide = {
         'On the citation, read the message under **Before this citation can be issued:**. It lists what is still missing, such as the court and the date to appear. **Ready to issue.** means nothing is.',
         'Choose **Modify** and fill in anything missing.',
         'While you are still editing, choose **Issue…**. If the message says something is missing, choose **Cancel** and fill it in. Otherwise choose **Issue**.',
-        'Print it with **Print citation (letter)** or **Print citation (4-inch)**.',
       ],
       notes: [
         'An issued citation is the document the defendant holds. It cannot go back to pending.',
-        'For a traffic stop, record the stop data your agency asks for with **Record stop data**.',
+        'Where your state has a printed form here, print the citation with **Print citation (letter)** or **Print citation (4-inch)**.',
+        'For a traffic stop, where your state asks for stop data, **Save** first and then choose **Record stop data**. Some agencies need it before the citation can be issued.',
       ],
     },
     {

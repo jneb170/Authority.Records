@@ -1,5 +1,5 @@
 // The Help page (roadmap 1.6, control SA-5): the guides of guides.ts, for anybody signed in. Each task has its own
-// address (/app/help#officer-write-a-citation), so it can be linked and the contents can lead to it.
+// address (/app/help#officer-write-a-citation), which the contents lead to.
 import { Fragment, useEffect } from 'react';
 import { PageHeader } from '../../components/PageHeader';
 import { guides, type Guide } from './guides';
