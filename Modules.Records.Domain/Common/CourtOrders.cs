@@ -45,6 +45,46 @@ public static class CourtOrders
 
     public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt];
 
+    // ---- Mistaken identity (D17): what a line with ReIdentify says besides whom it concerns ----
+
+    /// <summary>
+    /// Whoever was arrested or cited gave the person's identity as their own, so the photographs and what was learned then can be of
+    /// the one arrested (Texas: Code Crim. Proc. art. 55A.006(2)).
+    /// </summary>
+    public const string GivenFalsely = "GivenFalsely";
+    /// <summary>The person was arrested or cited through a clerical error, so the photographs and the description are their own (Texas: art. 55A.006(1)).</summary>
+    public const string ClericalError = "ClericalError";
+
+    public static readonly IReadOnlyList<string> IdentityBases = [GivenFalsely, ClericalError];
+
+    /// <summary>True when a line with <paramref name="disposition"/> must say how the person came to be named on the record.</summary>
+    public static bool NeedsIdentityBasis(string disposition) => disposition == ReIdentify;
+
+    /// <summary>
+    /// A detail learned from the record that stands on somebody else's name record (an alias, a date of birth, a vehicle) is theirs: it
+    /// stays where it is.
+    /// </summary>
+    public const string KeepRow = "Keep";
+    /// <summary>It is about whoever was arrested, whom the line names: it goes to their name record.</summary>
+    public const string MoveRow = "Move";
+    /// <summary>It is about the wrongly named person: it is deleted.</summary>
+    public const string DeleteRow = "Delete";
+
+    public static readonly IReadOnlyList<string> RowDecisions = [KeepRow, MoveRow, DeleteRow];
+
+    /// <summary>The refusal of a line that does not say, or says what cannot be, how the person came to be named on the record.</summary>
+    public const string IdentityCode = "court-order.identity";
+
+    /// <summary>The refusal of whoever a line names as the one who was really arrested or cited.</summary>
+    public const string SubstituteCode = "court-order.substitute";
+
+    /// <summary>Why the wrongly named person cannot take their own place on the record.</summary>
+    public const string SamePersonNote =
+        "Whoever takes the person's place on the record has to be somebody else. Pick their name record, or none when nobody knows who it was.";
+
+    /// <summary>The refusal of a decision about a detail learned from the record, or of a scope that leaves one undecided.</summary>
+    public const string RowsCode = "court-order.rows";
+
     // ---- Record types a scope line can name ----
 
     public const string ArrestRecord = "Arrest";
@@ -235,6 +275,10 @@ public static class CourtOrders
     public const int MaxSetAsides = 10000;
     /// <summary>Candidates one request may set aside together, with one reason.</summary>
     public const int MaxSetAsidesPerRequest = 500;
+    /// <summary>Details learned from a record that one request decides together, and that one line can hold decisions about.</summary>
+    public const int MaxLineRows = 500;
+    /// <summary>A digest that says which content was read (<see cref="CourtOrderTexts.Digest"/>).</summary>
+    public const int DigestLength = 64;
 
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";
@@ -320,10 +364,11 @@ public static class CourtOrders
     public static bool TakesAway(string disposition) => disposition is Remove or Obliterate;
 
     /// <summary>
-    /// Whether a line names the entries it takes off the report (D14): the person can also be on it as a victim or a witness, and stays
+    /// Whether a line names the entries it takes off the report (D14, D17): the person can also be on it as a victim or a witness, and stays
     /// that unless somebody says otherwise. A case lists nobody itself: the people on it are its report's.
     /// </summary>
-    public static bool NeedsInvolvements(string disposition, string recordType) => disposition == Obliterate && recordType == IncidentRecord;
+    public static bool NeedsInvolvements(string disposition, string recordType) =>
+        disposition is Obliterate or ReIdentify && recordType == IncidentRecord;
 
     /// <summary>
     /// D14: why removing a whole report that concerns someone else needs the adviser's instruction on the line. Cites no
@@ -349,6 +394,14 @@ public static class CourtOrders
     public const string OtherPersonTakenOutNote =
         "The person this line takes out of the report is not one the name index matches to the order's subject. "
         + "Taking them out destroys what the report holds about them. Type the adviser's instruction.";
+
+    /// <summary>
+    /// The same for a record that stays without the person (D17): the one the line takes off it is not a name record the index matches to
+    /// the order's subject. Cites no statute.
+    /// </summary>
+    public const string OtherPersonReplacedNote =
+        "The person this line takes off the record is not one the name index matches to the order's subject. "
+        + "Taking them off destroys what the record holds about them. Type the adviser's instruction.";
 
     /// <summary>
     /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why

@@ -185,7 +185,7 @@ public sealed class CourtOrderStoreCatalogTests
             "InvolvementReadModels.IndexEntryId", "ArrestFacts.PersonNameId", "ArrestChargeFacts.PersonNameId", "CitationFacts.PersonNameId",
             "ViolationFacts.PersonNameId",
             // Which records an order names is the order's, until it is reduced (D28); it is never another order's to change.
-            "CourtOrderScopeLines.RecordId", "CourtOrderScopeLines.PersonNameId", "CourtOrderSetAsides.RecordId",
+            "CourtOrderScopeLines.RecordId", "CourtOrderScopeLines.PersonNameId", "CourtOrderScopeLines.SubstituteNameId", "CourtOrderSetAsides.RecordId",
             "VehicleInvolvements.PlateId", // a plate goes only with its vehicle, which is never in a scope
         };
         string[] endings = ["ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "MugshotId", "NarrativeId", "FilingId"];

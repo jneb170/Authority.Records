@@ -29,6 +29,7 @@ namespace Modules.Records.UI.Api;
 /// <c>court-order.kind</c>, <c>court-order.date</c>, <c>court-order.status</c>, <c>court-order.hold</c>,
 /// <c>court-order.disposition</c>, <c>court-order.note</c>, <c>court-order.instruction</c>, <c>court-order.person</c>, <c>court-order.record</c>,
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
+/// <c>court-order.involvement</c>, <c>court-order.pseudonym</c>, <c>court-order.identity</c>, <c>court-order.substitute</c>, <c>court-order.rows</c>,
 /// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
 /// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
@@ -76,7 +77,7 @@ public static class CourtOrderApiEndpoints
             .WithSummary("One court order: as received, its matters, its scope, what was set aside, and where it stands")
             .WithDescription("Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order "
                 + "(its type's read, the record in your reach, and the read of name records where a line names a person), or that names a "
-                + "person on an incident or a case with a victim whose name a pseudonym keeps from you, has "
+                + "person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, has "
                 + "readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
@@ -124,7 +125,7 @@ public static class CourtOrderApiEndpoints
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
-                + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case with a victim "
+                + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
                 + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
@@ -147,16 +148,44 @@ public static class CourtOrderApiEndpoints
                 + "lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the "
                 + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
                 + "the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or "
-                + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case with "
+                + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with "
                 + "a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the "
-                + "order's subject needs the instruction too. retainClosed says whether a retained record is closed. A record set aside before is taken "
+                + "order's subject needs the instruction too. retainClosed says whether a retained record is closed. "
+                + $"ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of {List(CourtOrders.IdentityBases)} "
+                + "(422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for "
+                + "someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the "
+                + "person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 "
+                + "court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the "
+                + "wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken "
                 + "out of the set-asides. Read the order for its new version.");
 
         orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change what is to happen to a record in the scope; 200 with the order")
             .WithDescription("Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). "
-                + "Replaces the line's disposition, person, note, instruction, retainClosed and involvementIds, which follow the "
-                + "rules of adding a line.");
+                + "Replaces the line's disposition, person, note, instruction, retainClosed, involvementIds, identityBasis, substituteNameId and "
+                + "protectionOrderNamedWrongPerson, which follow the rules of adding a line. What was decided about the details learned from the record is "
+                + "kept while the person, identityBasis and substituteNameId stay the same, and is cleared otherwise.");
+
+        orders.MapGet("/{id:guid}/scope/{lineId:guid}/rows", LineRowsAsync).Produces<CourtOrderLineRowsDto>()
+            .WithSummary("The details learned from a record a wrongly named person is taken off, which are on somebody else's name record")
+            .WithDescription("Needs court-order.read, and the line's record and name records readable by you (otherwise a 404). For a ReIdentify line: "
+                + $"every alias, date of birth, number, address and other detail ({List(CourtOrderLineRowKinds.All)}) whose source is the line's "
+                + "record and that is on a name record other than the wrongly named person's, one removed since among them. Each has the content in words, its digest, what "
+                + "may be decided (allowedDecisions), a suggestion (Delete where it repeats the person's name, date of birth or a number of theirs; "
+                + "it decides nothing) and the decision, null while there is none or since the detail changed. goWithThePerson counts those on the person's own name records, which go with "
+                + "the order; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted "
+                + "name record (isNameDeleted) unless you may see deleted names. Those you cannot read (the name record, an address without location.read, a vehicle without "
+                + "vehicle.read) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not "
+                + "named in the trail.");
+
+        orders.MapPost("/{id:guid}/scope/{lineId:guid}/rows", DecideLineRowsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Decide details learned from the record: whether each is the wrongly named person's; 200 with the order")
+            .WithDescription($"Needs court-order.write and the line's record readable by you. rows are up to {CourtOrders.MaxLineRows}, each with rowId and digest as "
+                + $"they were shown and a decision ({List(CourtOrders.RowDecisions)}): Keep leaves the detail on the name record it is on, Move takes it to "
+                + "substituteNameId's, Delete deletes it as the wrongly named person's, all when the order is carried out. One that is not among those you were "
+                + "shown, that changed since, or that cannot be moved is a 422 court-order.rows, and nothing is decided. expectedVersion is required to Move, since the line can "
+                + "name somebody else by now. It is a change to the scope: a declared or "
+                + "confirmed scope is opened again.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")
@@ -183,7 +212,9 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.write. The order is Received, has at least one line (or a warrant or protection "
                 + "order set aside as HandledByHand) and one matter, and every "
                 + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), "
-                + "and no line lacks the adviser's instruction it needs now (422 court-order.instruction). With no line, every "
+                + "and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 "
+                + "court-order.identity), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the "
+                + "record is decided, those you cannot read included (422 court-order.rows). With no line, every "
                 + "set-aside must be one you can open (422 court-order.scope.unreadable).");
 
         orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -194,8 +225,8 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion "
                 + "as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, "
                 + "for the person who declared it complete unless the agency allows the same user to confirm "
-                + "(court-order.second-person), when the scope holds a record you cannot open, in it or set aside "
-                + "(court-order.scope.unreadable), and while a candidate entered since is undecided.");
+                + "(court-order.second-person), when the scope holds a record you cannot open, in it or set aside, or decides a detail you cannot read "
+                + "(court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.");
 
         orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Put the order on hold: it cannot be confirmed or carried out, and its date keeps counting; 200 with the order")
@@ -289,7 +320,8 @@ public static class CourtOrderApiEndpoints
         {
             lineId = await sender.Send(new AddCourtOrderScopeLineCommand(
                 id, body.ExpectedVersion, body.RecordType ?? string.Empty, body.RecordId ?? Guid.Empty, body.Disposition ?? string.Empty,
-                body.PersonNameId, body.Note, body.RetainClosed, body.Instruction, body.InvolvementIds), ct);
+                body.PersonNameId, body.Note, body.RetainClosed, body.Instruction, body.InvolvementIds, body.IdentityBasis, body.SubstituteNameId,
+                body.ProtectionOrderNamedWrongPerson), ct);
         }
         catch (InvalidOperationException ex) when (ReferencedRecord(ex) is { } referenced)
         {
@@ -301,7 +333,24 @@ public static class CourtOrderApiEndpoints
     private static Task<IResult> ChangeScopeLineAsync(Guid id, Guid lineId, ChangeCourtOrderScopeLineBody body, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new ChangeCourtOrderScopeLineCommand(
             id, body.ExpectedVersion, lineId, body.Disposition ?? string.Empty, body.PersonNameId, body.Note, body.RetainClosed,
-            body.Instruction, body.InvolvementIds), sender, ct);
+            body.Instruction, body.InvolvementIds, body.IdentityBasis, body.SubstituteNameId, body.ProtectionOrderNamedWrongPerson), sender, ct);
+
+    private static async Task<IResult> LineRowsAsync(Guid id, Guid lineId, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            return await sender.Send(new GetCourtOrderLineRowsQuery(id, lineId), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex) is not null)
+        {
+            return OrderNotFound(); // the line's record is not the caller's to open: the same answer as a line that is not there
+        }
+    }
+
+    private static Task<IResult> DecideLineRowsAsync(Guid id, Guid lineId, DecideCourtOrderLineRowsBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new DecideCourtOrderLineRowsCommand(
+            id, body.ExpectedVersion, lineId,
+            (body.Rows ?? []).Select(r => new CourtOrderLineRowInput(r?.RowId ?? Guid.Empty, r?.Digest ?? string.Empty, r?.Decision ?? string.Empty)).ToList()), sender, ct);
 
     private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new RemoveCourtOrderScopeLineCommand(id, expectedVersion, lineId), sender, ct);
@@ -460,17 +509,33 @@ public sealed record AddCourtOrderMatterBody(
 /// <param name="Note">For Retain the order's clause, for Exempt why, for Obliterate why removal is impracticable.</param>
 /// <param name="RetainClosed">For Retain: true when the retained record is closed to ordinary use.</param>
 /// <param name="Instruction">The adviser's instruction, where the line needs one whatever its disposition (the note does not stand for it).</param>
-/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; an empty list, none.</param>
+/// <param name="InvolvementIds">For Obliterate and ReIdentify on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; an empty list, none.</param>
+/// <param name="IdentityBasis">For ReIdentify, required: GivenFalsely or ClericalError.</param>
+/// <param name="SubstituteNameId">For ReIdentify: the name record of who takes the person's place; left out when nobody knows who it was.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">For ReIdentify on an arrest: true when a protection order that arose from it named the wrong person too.</param>
 public sealed record AddCourtOrderScopeLineBody(
     string? RecordType, Guid? RecordId, string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null,
-    Guid? ExpectedVersion = null, string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null);
+    Guid? ExpectedVersion = null, string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null, string? IdentityBasis = null,
+    Guid? SubstituteNameId = null, bool? ProtectionOrderNamedWrongPerson = null);
 
 /// <summary>The body of <c>PUT /court-orders/{id}/scope/{lineId}</c>: the line's decision, replaced whole.</summary>
 /// <param name="Instruction">The adviser's instruction, as when adding the line.</param>
 /// <param name="InvolvementIds">The person's entries taken off the report, as when adding the line.</param>
+/// <param name="IdentityBasis">As when adding the line.</param>
+/// <param name="SubstituteNameId">As when adding the line.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">As when adding the line.</param>
 public sealed record ChangeCourtOrderScopeLineBody(
     string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null, Guid? ExpectedVersion = null,
-    string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null);
+    string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null, string? IdentityBasis = null, Guid? SubstituteNameId = null,
+    bool? ProtectionOrderNamedWrongPerson = null);
+
+/// <summary>One detail learned from a line's record and what is decided of it, in a body.</summary>
+/// <param name="Digest">The digest the detail was shown with.</param>
+/// <param name="Decision">Keep, Move or Delete.</param>
+public sealed record CourtOrderLineRowBody(Guid? RowId, string? Digest, string? Decision);
+
+/// <summary>The body of <c>POST /court-orders/{id}/scope/{lineId}/rows</c>.</summary>
+public sealed record DecideCourtOrderLineRowsBody(IReadOnlyList<CourtOrderLineRowBody?>? Rows, Guid? ExpectedVersion = null);
 
 /// <summary>A candidate or one of the person's other records, named in a body.</summary>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>

@@ -651,6 +651,7 @@ public sealed class GetRecordRelationshipsHandlerTests
 
             modelBuilder.Ignore<NameProposedUpdate>();
             modelBuilder.Ignore<CourtOrderLineInvolvement>();
+            modelBuilder.Ignore<CourtOrderLineRowDecision>();
             // Victim pseudonyms (roadmap 1.27): read by the incident's screens; mapped as in AppDbContext.
             modelBuilder.Entity<VictimPseudonym>(b =>
             {

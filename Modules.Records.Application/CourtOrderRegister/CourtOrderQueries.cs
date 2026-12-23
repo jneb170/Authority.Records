@@ -72,7 +72,14 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Note">The order's retention clause, why the record is exempt, or why removing it is impracticable.</param>
 /// <param name="Instruction">The adviser's instruction (D12, D14), apart from the note.</param>
 /// <param name="AllowedDispositions">What this order may do to this record, for the screen's choice.</param>
-/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Empty otherwise.</param>
+/// <param name="InvolvementIds">For Obliterate and ReIdentify on an incident: which of the person's entries on it are taken off. Empty otherwise.</param>
+/// <param name="IdentityBasis">For ReIdentify: GivenFalsely or ClericalError. Null on a line that does not say yet: the scope is not declared until it does.</param>
+/// <param name="SubstituteNameId">For ReIdentify: who takes the person's place on the record; null when nobody knows.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">For ReIdentify on an arrest: true when the protection order that arose from it is to stop pointing at it.</param>
+/// <param name="UndecidedRows">
+/// For ReIdentify, before the order is carried out: how many details learned from the record are on somebody else's name record with nobody having
+/// decided them, those the caller cannot read included. The scope is neither declared nor confirmed while there is one. Null otherwise.
+/// </param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
@@ -87,7 +94,11 @@ public sealed record CourtOrderScopeLineDto(
     IReadOnlyList<string> AllowedDispositions,
     DateTime AddedAtUtc,
     string? AddedByName,
-    IReadOnlyList<Guid> InvolvementIds);
+    IReadOnlyList<Guid> InvolvementIds,
+    string? IdentityBasis,
+    Guid? SubstituteNameId,
+    bool? ProtectionOrderNamedWrongPerson,
+    int? UndecidedRows);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -120,8 +131,8 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// </param>
 /// <param name="CanBeConfirmedByCaller">
 /// False when the agency requires another user and the caller declared the scope complete, when the scope holds a
-/// record the caller cannot open, in it or set aside, while a candidate is undecided, or while a line lacks the adviser's
-/// instruction it now needs; the server refuses each. It does not say whether the caller holds
+/// record or a decided detail the caller cannot open, in it or set aside, while a candidate or a detail learned from a record is undecided, or while a line lacks the adviser's
+/// instruction it now needs or has a mistaken identity that is not settled; the server refuses each. It does not say whether the caller holds
 /// <c>court-order.confirm</c>: a screen reads that from the session, as for every other action.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
@@ -394,6 +405,8 @@ public sealed class GetCourtOrderHandler(
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
+        var hidesDetail = order.Status == CourtOrders.Scoped && allReadable
+            && await CourtOrderLineRowReading.HidesAnyAsync(db, currentUser, access, order, cancellationToken);
         // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates. A line that
         // now needs the adviser's instruction holds the scope's confirmation too.
         var closeRestsOnCandidates = order.Status == CourtOrders.Received && order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify;
@@ -403,6 +416,9 @@ public sealed class GetCourtOrderHandler(
         var linesNeedingInstruction = order.Status == CourtOrders.Scoped
             ? await CourtOrderRules.LinesNeedingInstructionAsync(db, access, tenant, zones, agencyId, order, cancellationToken)
             : 0;
+        var identities = order.IsBeforeCarryOut
+            ? await CourtOrderIdentities.OpenAsync(db, access, order, cancellationToken)
+            : CourtOrderIdentitiesOpen.None;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -422,10 +438,12 @@ public sealed class GetCourtOrderHandler(
                 ? new CourtOrderScopeLineDto(
                     l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList())
+                    names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList(),
+                    l.IdentityBasis, l.SubstituteNameId, l.ProtectionOrderNamedWrongPerson,
+                    identities.UndecidedByLine.TryGetValue(l.Id, out var open) ? open : null)
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
-                    names.GetValueOrDefault(l.AddedByUserId), [])).ToList(),
+                    names.GetValueOrDefault(l.AddedByUserId), [], null, null, null, null)).ToList(),
             order.SetAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
                 .Select(a => new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
                     names.GetValueOrDefault(a.SetAsideByUserId)))
@@ -435,7 +453,8 @@ public sealed class GetCourtOrderHandler(
             undecided,
             order.ScopeVersion.ToString(),
             order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
-                && allReadable && undecided is null or 0 && linesNeedingInstruction == 0,
+                && allReadable && !hidesDetail && undecided is null or 0 && linesNeedingInstruction == 0 && identities.IsNothing
+                && order.ScopeLines.All(l => !CourtOrders.NeedsIdentityBasis(l.Disposition) || l.IdentityBasis is not null),
             order.ContentVersion.ToString());
     }
 }
@@ -482,7 +501,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         // order page hides from such a reader. A report with a victim whose name is kept from the caller is counted as well, unless the order
         // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
-            db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), cancellationToken);
+            db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         bool IsDecisionShown(CourtOrderCandidate c) =>
             order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is null)
             || order.SetAsides.Any(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId);
