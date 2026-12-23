@@ -30,6 +30,12 @@ public enum EvidenceReleaseGround
 
     /// <summary>Blood or urine of an intoxication case that ended in an acquittal or a dismissal with prejudice (art. 38.50(c)(3)).</summary>
     SpecimenAcquitted = 4,
+
+    /// <summary>
+    /// The law does not have it kept: it is evidence of no felony, or of a case that ended in an acquittal or a dismissal with nobody still
+    /// sought (the owner, 22 December 2026). No years and no notices go with it, and it is never a sexual assault kit's.
+    /// </summary>
+    NotKept = 5,
 }
 
 /// <summary>
@@ -57,7 +63,10 @@ public enum EvidenceOwnerNotice
     OwnerUnknownLowValue = 4,
 }
 
-/// <summary>What the custodian says is so when they carry a disposition out, where the state's law depends on it (roadmap 1.11, D18). Kept by name in the event.</summary>
+/// <summary>
+/// What the custodian says is so when they carry a disposition out: where the state's law depends on it (roadmap 1.11, D18), and of a return in
+/// every state (D17). Kept by name in the event.
+/// </summary>
 public enum EvidenceAttestation
 {
     /// <summary>No written objection to the destruction came within the time the law gives for one.</summary>
@@ -71,6 +80,15 @@ public enum EvidenceAttestation
 
     /// <summary>Nobody claimed the property in the time the notice to its owner gave.</summary>
     NotClaimed = 3,
+
+    /// <summary>
+    /// A check found no agency looking for the item as stolen, or whoever it goes back to is the owner it was stolen from. Asked of a return in
+    /// every state.
+    /// </summary>
+    StolenCheckMade = 4,
+
+    /// <summary>Whoever a firearm or weapon goes back to may lawfully possess it, as a check showed. Asked in every state.</summary>
+    RecipientMayPossessWeapon = 5,
 }
 
 /// <summary>How the custodian is asked for an attestation, and how an event keeps those given.</summary>
@@ -86,6 +104,8 @@ public static class EvidenceAttestations
         EvidenceAttestation.SoldToLicensedDealer => "Confirm that a federally licensed firearms dealer bought the weapon: the law lets nobody else buy it.",
         EvidenceAttestation.SoldByLicensedDealer => "Confirm that a federally licensed firearms dealer sold the firearm, as the law asks.",
         EvidenceAttestation.NotClaimed => "Confirm that nobody claimed the property in the time the notice to its owner gave.",
+        EvidenceAttestation.StolenCheckMade => "Confirm that a stolen check was made, and that nothing in it stops the return.",
+        EvidenceAttestation.RecipientMayPossessWeapon => "Confirm that a check shows that whoever it goes back to may lawfully possess the weapon.",
         _ => throw new ArgumentOutOfRangeException(nameof(attestation), attestation, null),
     };
 
@@ -113,6 +133,8 @@ public static class EvidenceAttestations
 /// <param name="FairMarketValue">What the item is worth, in dollars; of several, the one worth the most.</param>
 /// <param name="SaleNoticeOn">When the notice of the sale was published.</param>
 /// <param name="ReturnNoticeOn">When the agency gave written notice of how a firearm taken in an emergency detention is returned.</param>
+/// <param name="ReturnRequestedOn">When the owner of such a firearm asked for it back in writing.</param>
+/// <param name="OwnershipContested">Whether anyone disputes whose the items are: said of every item of a return, stolen or not.</param>
 public sealed record EvidenceStateTerms(
     EvidenceReleaseGround? Ground = null,
     DateOnly? DefendantNoticeProvedOn = null,
@@ -123,7 +145,9 @@ public sealed record EvidenceStateTerms(
     DateOnly? OwnerNoticeOn = null,
     decimal? FairMarketValue = null,
     DateOnly? SaleNoticeOn = null,
-    DateOnly? ReturnNoticeOn = null)
+    DateOnly? ReturnNoticeOn = null,
+    DateOnly? ReturnRequestedOn = null,
+    bool? OwnershipContested = null)
 {
     public const decimal MaxFairMarketValue = 99_999_999.99m;
 
@@ -151,7 +175,7 @@ public sealed record EvidenceStateTerms(
             if (day < EvidenceHoldRelease.EarliestConclusion)
                 return (term, "Check the year of the notice.");
         }
-        return GroundProblem(kind) ?? OwnerProblem(kind) ?? SaleProblem(kind);
+        return GroundProblem(kind) ?? OwnerProblem(kind) ?? SaleProblem(kind) ?? ReturnProblem(kind, today);
     }
 
     private (string Term, string Message)? GroundProblem(EvidenceDispositionKind kind)
@@ -160,6 +184,9 @@ public sealed record EvidenceStateTerms(
             return (nameof(Ground), "Choose the ground on which the evidence may go.");
         if (Ground is not null && !EvidenceDispositionRules.TakesAnOrder(kind))
             return (nameof(Ground), "A ground goes with evidence that is let go.");
+        // The grounds are the law's for a destruction. What it has kept goes back to nobody on them (the owner, 22 December 2026).
+        if (Ground is not null && kind == EvidenceDispositionKind.ReturnToOwner)
+            return (nameof(Ground), "These grounds are not for a return: evidence the law has kept goes back only as a court's order directs.");
 
         var notices = new[]
         {
@@ -230,5 +257,17 @@ public sealed record EvidenceStateTerms(
         if (ReturnNoticeOn is not null && kind != EvidenceDispositionKind.Sale)
             return (nameof(ReturnNoticeOn), "The notice of how the firearm is returned goes with its sale.");
         return null;
+    }
+
+    private (string Term, string Message)? ReturnProblem(EvidenceDispositionKind kind, DateOnly today)
+    {
+        if (OwnershipContested is not null && kind != EvidenceDispositionKind.ReturnToOwner)
+            return (nameof(OwnershipContested), "Whether the ownership is contested is said of a return.");
+        if (ReturnRequestedOn is not { } asked)
+            return null;
+        return kind != EvidenceDispositionKind.ReturnToOwner ? (nameof(ReturnRequestedOn), "A written request for a firearm goes with its return.")
+            : asked > today ? (nameof(ReturnRequestedOn), "The owner cannot have asked in the future.")
+            : asked < EvidenceHoldRelease.EarliestConclusion ? (nameof(ReturnRequestedOn), "Check the year of the request.")
+            : null;
     }
 }

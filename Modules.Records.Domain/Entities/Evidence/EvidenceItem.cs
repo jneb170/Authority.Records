@@ -499,9 +499,11 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     /// <param name="terms">The terms approved: the party, the method, the day.</param>
     /// <param name="receipt">Who took it for the party, and their reference. Left out for an item already with the party, it is whoever has it there.</param>
     /// <param name="witness">For a destruction: the second person, on whose confirmation it takes effect.</param>
-    /// <param name="attested">What the state's law has whoever does it say is so, of this item.</param>
+    /// <param name="attested">What the rules have whoever does it say is so, of this item.</param>
+    /// <param name="release">For a return: whom it went back to, what they showed, and who took it for them.</param>
     public EvidenceCustodyEvent CarryOut(Guid requestId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms,
-        EvidencePartyReceipt? receipt, EvidencePerson? witness, EvidenceAct act, IReadOnlyCollection<EvidenceAttestation>? attested = null)
+        EvidencePartyReceipt? receipt, EvidencePerson? witness, EvidenceAct act, IReadOnlyCollection<EvidenceAttestation>? attested = null,
+        EvidenceRelease? release = null)
     {
         ArgumentNullException.ThrowIfNull(terms);
         if (requestId == Guid.Empty)
@@ -524,6 +526,7 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
             ReviewOn = terms.ReviewOn,
             DestructionMethodCode = terms.DestructionMethodCode,
             Attested = attested ?? [],
+            Release = custodyKind == EvidenceCustodyKind.ReleasedToOwner ? EvidenceRelease.Checked(release) : null,
         });
     }
 

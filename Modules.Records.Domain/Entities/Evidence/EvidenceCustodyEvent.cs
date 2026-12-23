@@ -78,7 +78,7 @@ public enum EvidenceCustodyKind
     /// <summary>A custodian sets an earlier event aside, with a reason, possibly with the right from and to (D6).</summary>
     Corrected = 21,
 
-    /// <summary>Custody ends: returned to its owner. Its recipient comes with PR 5b-2, until when no request asks for it.</summary>
+    /// <summary>Custody ends: given back to its owner, or to whoever the request names (D17). It records who they were and what they showed.</summary>
     ReleasedToOwner = 22,
 
     /// <summary>Custody ends: destroyed, in the way it records. With a witness named it takes effect on their confirmation (D15).</summary>
@@ -244,6 +244,18 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
     /// </summary>
     public string? Attestations { get; private set; }
 
+    /// <summary>
+    /// For <see cref="EvidenceCustodyKind.ReleasedToOwner"/>, whom the item went back to, by the name approved. Never their name record: this
+    /// row never changes, so it could not follow a merge. The request it carries out has the record.
+    /// </summary>
+    public string? RecipientName { get; private set; }
+
+    /// <summary>Who took it, where that was not the recipient: an organization's person, or someone sent for it.</summary>
+    public string? ReceivedByName { get; private set; }
+
+    /// <summary>The kind of identification whoever took it showed, never its number (D7).</summary>
+    public EvidenceIdentification? IdentificationSeen { get; private set; }
+
     private EvidenceCustodyEvent() { } // EF Core materialization
 
     /// <summary><see cref="Attestations"/>, each.</summary>
@@ -321,6 +333,9 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
             ReviewOn = details.ReviewOn,
             DestructionMethodCode = details.DestructionMethodCode,
             Attestations = EvidenceAttestations.Write(details.Attested),
+            RecipientName = details.Release?.RecipientName,
+            ReceivedByName = details.Release?.ReceivedByName,
+            IdentificationSeen = details.Release?.Identification,
         };
         row.SetFrom(details.From);
         row.SetTo(details.To);
@@ -424,6 +439,7 @@ internal sealed record EvidenceEventDetails
     public DateOnly? ReviewOn { get; init; }
     public string? DestructionMethodCode { get; init; }
     public IReadOnlyCollection<EvidenceAttestation> Attested { get; init; } = [];
+    public EvidenceRelease? Release { get; init; }
 }
 
 /// <summary>When an event happened and was recorded, whether that makes it late, and the reason it carries.</summary>

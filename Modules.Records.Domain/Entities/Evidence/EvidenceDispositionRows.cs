@@ -22,6 +22,14 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// </param>
 /// <param name="OrderNumber">That order's or its cause's number.</param>
 /// <param name="State">What the law of the agency's state asks for, or null where it asks for nothing.</param>
+/// <param name="RecipientNameId">
+/// Whom a return gives the items back to (D17): a person or organization of the name index. A merge of names moves it, which changes nothing
+/// asked for (<see cref="EvidenceDispositionRequest.RecipientNameId"/>).
+/// </param>
+/// <param name="OrderCondition">
+/// What the order named by court and number makes the return conditional on (in Texas, Code of Criminal Procedure art. 47.01a): that the item
+/// stays available for the prosecution, say. The receipt prints it, so an order of the register, which it never names, takes none.
+/// </param>
 public sealed record EvidenceDispositionTerms(
     string? Reason,
     string? PartyCode = null,
@@ -32,7 +40,9 @@ public sealed record EvidenceDispositionTerms(
     bool OrderDirectsDisposition = false,
     string? OrderCourt = null,
     string? OrderNumber = null,
-    EvidenceStateTerms? State = null)
+    EvidenceStateTerms? State = null,
+    Guid? RecipientNameId = null,
+    string? OrderCondition = null)
 {
     public const int ReasonMinLength = EvidenceHold.NoteMinLength;
     public const int ReasonMaxLength = EvidenceHold.NoteMaxLength;
@@ -87,6 +97,13 @@ public sealed record EvidenceDispositionTerms(
                 ? (nameof(OrderCourt), "Give the court whose order it is.") : (nameof(OrderNumber), "Give the order's number.");
         if (NamesAnOrder && !EvidenceDispositionRules.TakesAnOrder(kind))
             return (nameof(OrderNumber), "This kind of disposition does not rest on a court's order.");
+        if ((kind == EvidenceDispositionKind.ReturnToOwner) != (RecipientNameId is { } recipient && recipient != Guid.Empty))
+            return (nameof(RecipientNameId), kind == EvidenceDispositionKind.ReturnToOwner
+                ? "Say who the items go back to." : "Only a return says who the items go back to.");
+        if (EvidenceHoldText.WordsProblem(OrderCondition, "order's condition") is { } condition)
+            return (nameof(OrderCondition), condition);
+        if (!string.IsNullOrWhiteSpace(OrderCondition) && !(kind == EvidenceDispositionKind.ReturnToOwner && NamesAnOrder))
+            return (nameof(OrderCondition), "A condition goes with a return on an order named by its court and number.");
         return State?.ProblemFor(kind, today) is { } state ? ($"{nameof(State)}.{state.Term}", state.Message) : null;
     }
 
@@ -97,7 +114,7 @@ public sealed record EvidenceDispositionTerms(
         return this with
         {
             Reason = Text(Reason), PartyCode = Text(PartyCode), PartyReference = Text(PartyReference), DestructionMethodCode = Text(DestructionMethodCode),
-            OrderCourt = Text(OrderCourt), OrderNumber = Text(OrderNumber), State = State is { IsEmpty: false } ? State : null,
+            OrderCourt = Text(OrderCourt), OrderNumber = Text(OrderNumber), OrderCondition = Text(OrderCondition), State = State is { IsEmpty: false } ? State : null,
         };
     }
 }
@@ -141,6 +158,9 @@ public sealed record EvidenceProsecutorSignOff(
 /// </summary>
 public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
 {
+    /// <summary>The width of the recipient's name as copied: the name index's longest, last, first and middle.</summary>
+    public const int RecipientNameMaxLength = 500;
+
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -158,6 +178,19 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
     public bool OrderDirectsDisposition { get; private set; }
     public string? OrderCourt { get; private set; }
     public string? OrderNumber { get; private set; }
+    public string? OrderCondition { get; private set; }
+
+    /// <summary>
+    /// The name record the recipient was named by, for good: whom it is now, after a merge of names, is the request's
+    /// (<see cref="EvidenceDispositionRequest.RecipientNameId"/>). A version that keeps the recipient keeps this too.
+    /// </summary>
+    public Guid? RecipientNameId { get; private set; }
+
+    /// <summary>The recipient's name as it was when these terms were set: what is signed off and approved, and the receipt prints.</summary>
+    public string? RecipientName { get; private set; }
+
+    /// <summary>Why the recipient's record was corrected, where this version is a relink of the name; its reason for the return stays.</summary>
+    public string? RelinkReason { get; private set; }
 
     // What the state's law asks for (EvidenceStateTerms), all null where it asks for nothing.
     public EvidenceReleaseGround? Ground { get; private set; }
@@ -170,6 +203,8 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
     public decimal? FairMarketValue { get; private set; }
     public DateOnly? SaleNoticeOn { get; private set; }
     public DateOnly? ReturnNoticeOn { get; private set; }
+    public DateOnly? ReturnRequestedOn { get; private set; }
+    public bool? OwnershipContested { get; private set; }
 
     public DateTime RecordedAtUtc { get; private set; }
     public Guid RecordedByUserId { get; private set; }
@@ -179,13 +214,13 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
 
     public EvidenceDispositionTerms Terms => new(
         Reason, PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition, OrderCourt, OrderNumber,
-        StateTerms is { IsEmpty: false } state ? state : null);
+        StateTerms is { IsEmpty: false } state ? state : null, RecipientNameId, OrderCondition);
 
     private EvidenceStateTerms StateTerms => new(Ground, DefendantNoticeProvedOn, AttorneyNoticeMailedOn, CourtNoticeMailedOn, RetentionNoticeOn,
-        OwnerNotice, OwnerNoticeOn, FairMarketValue, SaleNoticeOn, ReturnNoticeOn);
+        OwnerNotice, OwnerNoticeOn, FairMarketValue, SaleNoticeOn, ReturnNoticeOn, ReturnRequestedOn, OwnershipContested);
 
     internal static EvidenceDispositionTermsVersion Create(EvidenceDispositionRequest request, int version, EvidenceDispositionTerms terms,
-        EvidencePerson by, DateTime nowUtc) => new()
+        string? recipientName, string? relinkReason, EvidencePerson by, DateTime nowUtc) => new()
     {
         Id = Guid.NewGuid(),
         JurisdictionId = request.JurisdictionId,
@@ -201,6 +236,10 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
         OrderDirectsDisposition = terms.OrderDirectsDisposition,
         OrderCourt = terms.OrderCourt,
         OrderNumber = terms.OrderNumber,
+        OrderCondition = terms.OrderCondition,
+        RecipientNameId = terms.RecipientNameId,
+        RecipientName = recipientName,
+        RelinkReason = relinkReason,
         Ground = terms.State?.Ground,
         DefendantNoticeProvedOn = terms.State?.DefendantNoticeProvedOn,
         AttorneyNoticeMailedOn = terms.State?.AttorneyNoticeMailedOn,
@@ -211,6 +250,8 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
         FairMarketValue = terms.State?.FairMarketValue,
         SaleNoticeOn = terms.State?.SaleNoticeOn,
         ReturnNoticeOn = terms.State?.ReturnNoticeOn,
+        ReturnRequestedOn = terms.State?.ReturnRequestedOn,
+        OwnershipContested = terms.State?.OwnershipContested,
         RecordedAtUtc = nowUtc,
         RecordedByUserId = by.UserId,
         RecordedByName = by.Name,

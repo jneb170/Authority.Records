@@ -51,10 +51,13 @@ public static class NameLinkRecordTypes
     /// <summary>A person on a field contact (roadmap 1.17, D23).</summary>
     public const string FieldContactPerson = "FieldContactPerson";
 
+    /// <summary>Whom evidence goes back to on a disposition request (roadmap 1.11, D17).</summary>
+    public const string EvidenceRecipient = "EvidenceRecipient";
+
     /// <summary>The records a reviewer can relink one at a time.</summary>
     public static readonly IReadOnlyList<string> Relinkable =
         [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, VehicleDriver, VehicleOwner, ProtectionOrderParty,
-         WarrantSubject, FieldContactPerson];
+         WarrantSubject, FieldContactPerson, EvidenceRecipient];
 
     public static bool IsRelinkable(string? recordType) => recordType is not null && Relinkable.Contains(recordType);
 

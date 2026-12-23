@@ -22,6 +22,12 @@ public sealed record EvidenceDispositionLaw
     /// <summary>A firearm seized in an emergency detention is returned, or sold by a licensed dealer once nobody asked for it in time.</summary>
     public required string DetentionFirearmAuthority { get; init; }
 
+    /// <summary>The firearm goes back on a written request.</summary>
+    public required string DetentionFirearmReturnAuthority { get; init; }
+
+    /// <summary>Stolen property goes back as a court orders where its ownership is contested, or where it came from a pawnshop.</summary>
+    public required string StolenPropertyAuthority { get; init; }
+
     /// <summary>The first day it may be sold, counted in days from the written notice of how it is returned.</summary>
     public required int DetentionFirearmSaleDays { get; init; }
 
@@ -39,6 +45,8 @@ public sealed record EvidenceDispositionLaw
         DrugAuthority = "Health and Safety Code sec. 481.159",
         OffenseWeaponAuthority = "Code of Criminal Procedure art. 18.19",
         DetentionFirearmAuthority = "Code of Criminal Procedure art. 18.191(h)",
+        DetentionFirearmReturnAuthority = "Code of Criminal Procedure art. 18.191",
+        StolenPropertyAuthority = "Code of Criminal Procedure art. 47.01",
         DetentionFirearmSaleDays = 121,
         Unclaimed = new EvidenceUnclaimedPropertyLaw(
             "Code of Criminal Procedure art. 18.17", DaysUnclaimed: 31, DaysToClaim: 90, DaysToClaimAfterRelease: 31, SaleNoticeDays: 14, NoticeValue: 500m,
@@ -82,7 +90,9 @@ public sealed record EvidenceAppliedLaw(EvidenceDispositionLaw Law, bool IsCited
 /// may go (<see cref="EvidenceDispositionVerdict.NotBefore"/>), asked of the day it goes. How long evidence is kept does refuse them, as the
 /// floors do.
 /// </para>
-/// <para>A return to the owner is not judged here: it is not offered until PR 5b-2, which adds its rules.</para>
+/// <para>
+/// A return to the owner (<see cref="Return"/>) has rules of its own: whose the item is, not how long it was kept, and no notice to an owner.
+/// </para>
 /// </remarks>
 internal sealed class EvidenceLawCheck
 {
@@ -116,8 +126,12 @@ internal sealed class EvidenceLawCheck
             || (kind == EvidenceDispositionKind.TransferPermanently && !EvidenceParties.IsCourtOrLaboratory(terms.PartyCode));
         if (asks)
             // An order of the register may be about the records alone, an expunction's say: it counts once the request says that it directs this.
-            check.Judge(orderDirects, ordered: terms.NamesAnOrder || (byOrder && terms.OrderDirectsDisposition));
+            check.Judge(orderDirects, Ordered());
+        else if (kind == EvidenceDispositionKind.ReturnToOwner)
+            check.Return(orderDirects, Ordered());
         return check;
+
+        bool Ordered() => terms.NamesAnOrder || (byOrder && terms.OrderDirectsDisposition);
     }
 
     /// <param name="ordered">A court ordered it: by the register's order, or one the request names.</param>
@@ -136,10 +150,7 @@ internal sealed class EvidenceLawCheck
                 RequireOrder(ordered, "Drugs go", Law.DrugAuthority);
                 return;
             case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis is null && !orderDirects:
-                // An agency that left the state can no longer record it, and its law ends soon.
-                Refuse(_applied.IsCited
-                    ? "Why the weapon was seized is not recorded, and the law depends on it. Reclassify the item first, to record it."
-                    : "Why the weapon was seized is not recorded, and the law of the state the agency left depends on it. That law applies for 30 days after the change.");
+                RefuseUnrecorded("Why the weapon was seized");
                 return;
             case EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon when _item.SeizureBasis == EvidenceSeizureBasis.WeaponOffense:
                 RequireOrder(ordered, "A weapon seized with an offense goes", Law.OffenseWeaponAuthority);
@@ -154,6 +165,55 @@ internal sealed class EvidenceLawCheck
         // An order says itself what becomes of the property. A notice the request records all the same is kept to.
         if (!ordered || _given.OwnerNotice is not null)
             UnclaimedProperty(ordered);
+    }
+
+    /// <summary>
+    /// A return to the owner. It is not a destruction, so neither the years nor the grounds of <see cref="KeptEvidence"/> free anything here:
+    /// what the law has kept goes back only where an order of the register says so itself (the owner, 22 December 2026).
+    /// </summary>
+    private void Return(bool orderDirects, bool ordered)
+    {
+        // Contraband is refused in every state, and drugs go back on the prosecutor's document.
+        if (_item.RetentionClass is EvidenceRetentionClasses.Contraband or EvidenceRetentionClasses.Drugs)
+            return;
+        if (_item.RetentionClass is EvidenceRetentionClasses.Biological or EvidenceRetentionClasses.SexualAssaultKit)
+        {
+            if (!orderDirects)
+                Refuse("Biological evidence goes back to its owner only where an order in the court order register directs its return.");
+            return;
+        }
+
+        var stolen = _item.RecordedStolen || _item.IsFromPawnshop == true;
+        if (_item.RetentionClass is EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon && !ordered)
+        {
+            if (_item.SeizureBasis is null)
+                RefuseUnrecorded("Why the weapon was seized");
+            // That article leaves a weapon alleged to be stolen to the law on stolen property, below.
+            else if (_item.SeizureBasis == EvidenceSeizureBasis.WeaponOffense && !stolen)
+                RequireOrder(ordered, "A weapon seized with an offense goes back", Law.OffenseWeaponAuthority);
+            else if (_item.SeizureBasis == EvidenceSeizureBasis.EmergencyDetention && _item.RetentionClass == EvidenceRetentionClasses.Firearm
+                     && _given.ReturnRequestedOn is null)
+                Refuse("A firearm taken in an emergency detention goes back on a written request: give the day of it", Law.DetentionFirearmReturnAuthority);
+        }
+
+        if (ordered)
+            return;
+        if (stolen)
+        {
+            if (_item.IsFromPawnshop is null)
+                RefuseUnrecorded("Whether the stolen item came from a pawnshop");
+            else if (_item.IsFromPawnshop.Value)
+                RequireOrder(ordered, "A stolen item that came from a pawnshop goes back", Law.StolenPropertyAuthority);
+            else if (_given.OwnershipContested is null)
+                Refuse("Say whether anyone contests who owns the stolen item", Law.StolenPropertyAuthority);
+            else if (_given.OwnershipContested.Value)
+                RequireOrder(ordered, "A stolen item whose ownership is contested goes back", Law.StolenPropertyAuthority);
+        }
+        else if (_given.OwnershipContested == true)
+        {
+            // No article of its own: whose it is, is not the agency's to decide.
+            Refuse("Property whose ownership is contested goes back only on a court's order: name the court and the order's number.");
+        }
     }
 
     private void DetentionFirearm(bool orderDirects, bool ordered)
@@ -292,6 +352,9 @@ internal sealed class EvidenceLawCheck
             EvidenceReleaseGround.SentenceServed => $"{served}, and nobody is still sought for it",
             EvidenceReleaseGround.SpecimenNoCharge => $"{specimen}, no charge was filed or it was dismissed without prejudice, and {limitation}",
             EvidenceReleaseGround.SpecimenSentenceServed => $"{specimen}, the sentence or supervision is over, and the office approves its destruction",
+            // Blood of an intoxication case that is no felony is kept too, by the other article.
+            EvidenceReleaseGround.NotKept => "the law does not have the item kept: it is no blood or urine of an intoxication case, and either it is evidence of no felony "
+                + "or the case ended in an acquittal or a dismissal and nobody is still sought for the offense",
             _ => $"{specimen}, the case ended in an acquittal or a dismissal with prejudice, and the office approves its destruction",
         } + Cited(authority);
 
@@ -319,6 +382,11 @@ internal sealed class EvidenceLawCheck
         if (!ordered)
             Refuse($"{what} only on a court's order: name the court and the order's number", authority);
     }
+
+    /// <summary>An agency that left the state can no longer record it, and its law ends soon.</summary>
+    private void RefuseUnrecorded(string what) => Refuse(_applied.IsCited
+        ? $"{what} is not recorded, and the law depends on it. Reclassify the item first, to record it."
+        : $"{what} is not recorded, and the law of the state the agency left depends on it. That law applies for 30 days after the change.");
 
     private bool IsSinceIntake(DateOnly notice)
     {

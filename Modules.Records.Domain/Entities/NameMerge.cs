@@ -291,6 +291,12 @@ public static class NameMergeEntryKinds
     public const string FieldContactPerson = "FieldContactPerson";
 
     /// <summary>
+    /// Whom evidence goes back to, on a disposition request, moved to the survivor (roadmap 1.11, D17); the entry's item is the request. Left out
+    /// of every count a user sees, as protection order parties are: the request may be another agency's.
+    /// </summary>
+    public const string EvidenceRecipient = "EvidenceRecipient";
+
+    /// <summary>
     /// A person link on a vehicle moved to the survivor (roadmap 1.9, D5). Detail holds the vehicle's id. Left out of every
     /// count a user sees: the vehicle may be another agency's unidentified one, which the user cannot see.
     /// </summary>
@@ -305,13 +311,13 @@ public static class NameMergeEntryKinds
 
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
     public static bool IsCounted(string kind) =>
-        kind is not (ProtectionOrderParty or WarrantSubject or FieldContactPerson or VehiclePerson or Attachment);
+        kind is not (ProtectionOrderParty or WarrantSubject or FieldContactPerson or EvidenceRecipient or VehiclePerson or Attachment);
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
         Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
-        EmployerReference, ProtectionOrderParty, WarrantSubject, FieldContactPerson, VehiclePerson, OrganizationContactReference, KeptContact,
+        EmployerReference, ProtectionOrderParty, WarrantSubject, FieldContactPerson, EvidenceRecipient, VehiclePerson, OrganizationContactReference, KeptContact,
         RemovedContact, Attachment
     ];
 

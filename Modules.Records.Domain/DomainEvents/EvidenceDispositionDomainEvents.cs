@@ -21,11 +21,19 @@ public static class EvidenceDispositionChanges
     public const string WitnessAwaited = "WitnessAwaited";
 
     public const string CarriedOut = "CarriedOut";
+
+    /// <summary>Whom a return goes back to was moved to another person or organization, which sets the sign-offs and the approval aside (D17).</summary>
+    public const string RecipientRelinked = "RecipientRelinked";
+
+    /// <summary>
+    /// The recipient's record was merged into another, or the merge undone: the same person or organization, so nothing is set aside.
+    /// </summary>
+    public const string RecipientMoved = "RecipientMoved";
 }
 
 /// <summary>
 /// Someone acted on a request to dispose of evidence (roadmap 1.11, D14). Ids and codes only: never a reason, a note, the prosecutor's
-/// name or document, the party, or that a court order is its basis.
+/// name or document, the party, whom a return goes back to, or that a court order is its basis.
 /// </summary>
 /// <param name="Change">One of <see cref="EvidenceDispositionChanges"/>.</param>
 /// <param name="Kind">The kind of disposition asked for.</param>
