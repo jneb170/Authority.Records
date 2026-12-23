@@ -7,7 +7,7 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Modules.Records.UI.Api.Systems;
 
 /// <summary>
-/// The published contract of a message a system hands in (roadmap 1G.0 PR 11, item 1G.1), as the systems routes' API document shows
+/// The published contract of a message a system hands in (roadmap 1G.0 PR 11, item 1G.2), as the systems routes' API document shows
 /// it: made from the message type's own fields, so the document cannot say one thing and "suggest matches" and the mapping another.
 /// </summary>
 /// <remarks>

@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { Connection } from './api';
+import { interfaceKeys, type Connection } from './api';
 import { typedNetworks, type ConnectionKeys } from './connectionKeys';
 import { aCadConnection, aConnection, aKey, cadFile, cadHttps, signed } from './testConnection';
 
@@ -168,10 +168,15 @@ describe('Keys', () => {
     await user.click(screen.getByRole('button', { name: /^Revoke/ }));
     await user.click(screen.getByRole('button', { name: 'Keep it' }));
     expect(revokeKey).not.toHaveBeenCalled();
+    // Stopping a key moves its connection's version on, which the next change on the connection's page must state.
+    connection = { ...connection, version: 2 };
     await user.click(screen.getByRole('button', { name: /^Revoke/ }));
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     const done = await screen.findByText('The test key ending 9f3a is stopped.');
     expect(revokeKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'k1');
+    await waitFor(() =>
+      expect(client.getQueryData(interfaceKeys.detail(connection.id))).toMatchObject({ version: 2 }),
+    );
     // The button that asked goes with the key it was for.
     await waitFor(() => expect(document.activeElement).toContainElement(done));
 

@@ -170,7 +170,7 @@ run_step() {
     fail "$file, step '$name': uses an expression the test cannot evaluate"
   fi
   (cd "$src" && env PATH="$work/bin:$PATH" DEPLOY_DIR="$host" SSH_TARGET=ubuntu@test-host \
-     GHCR_USER=test GHCR_TOKEN=test-token SITE_ADDRESS=:80 ACME_EMAIL=deploy-test@example.invalid "$@" \
+     GHCR_USER=test GHCR_TOKEN=test-token SITE_ADDRESS=http://site.test ACME_EMAIL=deploy-test@example.invalid "$@" \
      bash --noprofile --norc -eo pipefail -c "$script") >>"$log_file" 2>&1
 }
 
@@ -212,6 +212,8 @@ databases() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname)
 # The same without the deploy snapshot's <name>_predeploy copies, which a successful deploy keeps
 # for the workflow's rollback; for the checks that a reset or undo left nothing of its own.
 reset_leftovers() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname), '') FROM pg_database WHERE datname LIKE 'authority%' AND datname NOT LIKE '%\\_predeploy'"; }
+# What Caddy answers a plain http:// call for a host that is not the site's own, as it answers one for a site it serves over https.
+plain_http() { dc exec -T caddy wget -S -T 5 -O /dev/null "http://localhost$1" 2>&1 || true; }
 notes() { psql_su "SELECT string_agg(text, '|' ORDER BY ctid) FROM note" "$1"; }
 owner() { psql_su "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$1'"; }
 stub_tables() { psql_su "SELECT coalesce(string_agg(tablename, ' ' ORDER BY tablename), '') FROM pg_tables WHERE tablename LIKE 'schema_%'" "$1"; }
@@ -271,6 +273,9 @@ check "$(network_login postgres postgres "$init_pw")" "" "the superuser cannot s
 check "$(network_login authority postgres "$app_pw")" authority "the app's role signs in over the network"
 check_has "$(dc exec -T caddy nslookup db 2>&1 || true)" "can't find db" "Caddy cannot even resolve the database's name"
 check "$(docker network inspect -f '{{.Internal}}' "${project}_data")" true "the data network is internal"
+check_has "$(plain_http '/login?a=1')" "ocation: https://localhost/login?a=1" "plain http:// is sent to https://"
+check_lacks "$(plain_http /api/v1/systems/ping)" "ocation: https" "but not an outside system's call: following the redirect would send its key in the clear again"
+check_has "$(plain_http /api/v1/systems/ping)" "HTTP/1.1 404" "which the app answers"
 [ ! -e "$host/predeploy-for" ] || fail "no snapshot on a first deploy"
 pass "no snapshot on a first deploy"
 

@@ -433,7 +433,8 @@ function WhereItCalls({ connection }: { connection: Connection }) {
       </dl>
       {types.some((t) => t.key === callForService) && (
         <p className={styles.note}>
-          A change to a call is sent as the same message again with the same call number: it updates the call and never
+          Each message has an identifier of its own (<code>Idempotency-Key</code>), so sending one again after a lost
+          answer is safe. A change to a call is a new message with the same call number: it updates the call and never
           makes a second one.
         </p>
       )}

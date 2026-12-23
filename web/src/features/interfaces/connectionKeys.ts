@@ -55,9 +55,13 @@ export const revokeKey = (connectionId: string, keyId: string) =>
     }),
   );
 
-/** After a key was made or stopped: the keys, the connections' notices and this connection's history are read again. */
+/**
+ * After a key was made or stopped: the keys, the connections' notices and this connection's history are read again, and the
+ * connection itself, whose version every change to its keys moves on: the next change on its own page states it.
+ */
 export const keysChanged = (queryClient: QueryClient, connectionId: string) =>
   Promise.all([
+    queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(connectionId), exact: true }),
     queryClient.invalidateQueries({ queryKey: keysKey(connectionId) }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.activity }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.history(connectionId) }),

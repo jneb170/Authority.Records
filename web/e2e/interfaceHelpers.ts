@@ -120,3 +120,14 @@ export const upload = async (page: Page, press: string, lines: string[]) => {
   // The inbound worker looks for new messages every few seconds.
   await expect(page.getByText('Every call in the file has been worked through.')).toBeVisible({ timeout: 40_000 });
 };
+
+/** On a connection's page, makes a key its system calls in with, and comes back to that page. */
+export async function makeKey(page: Page, name: string, kind: 'test' | 'live') {
+  await page.getByRole('region', { name: 'Set-up' }).getByRole('link', { name: 'Manage its keys' }).click();
+  await page.getByRole('button', { name: `Make a ${kind} key` }).click();
+  await page.getByRole('button', { name: 'Make the key' }).click();
+  const made = page.getByRole('region', { name: `The new ${kind} key` });
+  await made.getByRole('button', { name: 'Done' }).click();
+  await expect(made).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name, exact: true }).click();
+}
