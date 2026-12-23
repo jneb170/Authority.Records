@@ -113,7 +113,7 @@ public sealed record InterfaceActivation(
 /// real system (D5), and, when the agency asks for it, someone other than its last editor (D35). Saves are checked
 /// against <see cref="AggregateRoot.Version"/>.
 /// </remarks>
-public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOwned
+public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOwned
 {
     public const int NameMaxLength = 100;
     public const int ConnectorKeyMaxLength = 64;
@@ -415,6 +415,8 @@ public static class InterfaceConnectionChangeKinds
     public const string Renamed = "Renamed";
     public const string AgreementChanged = "AgreementChanged";
     public const string StatusChanged = "StatusChanged";
+    public const string KeyMade = "KeyMade";
+    public const string KeyStopped = "KeyStopped";
     public const int MaxLength = 32;
 }
 
@@ -425,6 +427,9 @@ public static class InterfaceConnectionChangeKinds
 public sealed class InterfaceConnectionChange
 {
     public const int SummaryMaxLength = 500;
+
+    /// <summary>Who made a change no person made: a key disabled because it was not used (PR 3).</summary>
+    public static readonly Guid TheSystem = Guid.Empty;
 
     public Guid Id { get; private set; }
     public Guid ConnectionId { get; private set; }

@@ -13,6 +13,7 @@ using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
@@ -28,6 +29,7 @@ using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Tests.Authorization;
@@ -73,6 +75,29 @@ public sealed class AuthorizationBehaviorTests
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(query, RoleNames.Admin, tenant: nobody));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(command, RoleNames.Admin, tenant: nobody));
         }
+    }
+
+    /// <summary>
+    /// Roadmap 1G.0, D25: an outside system's key sends the requests marked for it and nothing else, whatever else would allow
+    /// one (a role, the person's own settings); and nobody sends those without a key, an administrator included.
+    /// </summary>
+    [Fact]
+    public async Task A_systems_key_sends_what_is_marked_for_it_and_nothing_else()
+    {
+        var called = new Called(new InterfaceCall(Guid.NewGuid(), Agency, Guid.NewGuid(), Guid.NewGuid(), "0123456789abcdef", InterfaceKeyMode.Live, DateTime.UtcNow));
+
+        Assert.True(await Run(new PingInterfaceQuery(), "none", systems: called));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Admin, systems: called));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Admin, systems: called));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetMySettingsQuery(), RoleNames.Admin, systems: called));
+
+        foreach (var nobody in new IInterfaceCaller?[] { null, NoInterfaceCaller.Instance, new Called(null) })
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new PingInterfaceQuery(), RoleNames.Admin, systems: nobody));
+    }
+
+    private sealed class Called(InterfaceCall? call) : IInterfaceCaller
+    {
+        public InterfaceCall? Call => call;
     }
 
     [Theory]
@@ -329,8 +354,8 @@ public sealed class AuthorizationBehaviorTests
 
     private static readonly Guid Agency = Guid.NewGuid();
 
-    private static object[] Arguments(string role, IAgencyModules? modules, ITenantProvider? tenant) =>
-        [new UserInRole(role), modules ?? new SwitchedOff(), tenant ?? new FixedAgency(Agency)];
+    private static object?[] Arguments(string role, IAgencyModules? modules, ITenantProvider? tenant, IInterfaceCaller? systems = null) =>
+        [new UserInRole(role), modules ?? new SwitchedOff(), tenant ?? new FixedAgency(Agency), systems];
 
     private static async Task<bool> Run(
         IRequest request, string role, IAgencyModules? modules = null, ITenantProvider? tenant = null)
@@ -345,11 +370,11 @@ public sealed class AuthorizationBehaviorTests
 
     /// <summary>Runs the behavior; returns true when it let the request through to the handler.</summary>
     private static async Task<bool> Run<TResponse>(
-        IRequest<TResponse> request, string role, IAgencyModules? modules = null, ITenantProvider? tenant = null)
+        IRequest<TResponse> request, string role, IAgencyModules? modules = null, ITenantProvider? tenant = null, IInterfaceCaller? systems = null)
     {
         var reached = false;
         var behaviorType = typeof(AuthorizationBehavior<,>).MakeGenericType(request.GetType(), typeof(TResponse));
-        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, modules, tenant))!;
+        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, modules, tenant, systems))!;
         RequestHandlerDelegate<TResponse> next = _ => { reached = true; return Task.FromResult(default(TResponse)!); };
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;

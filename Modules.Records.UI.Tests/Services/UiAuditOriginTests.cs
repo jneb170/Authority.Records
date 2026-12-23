@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Tests.Services;
@@ -23,6 +25,18 @@ public sealed class UiAuditOriginTests
         Assert.Equal(AuditSources.Api, origin.Source);
         Assert.Equal("10.0.0.7", origin.ClientAddress);
         Assert.Equal("s-1", origin.SessionId);
+    }
+
+    /// <summary>Roadmap 1G.0, D28: a call with a system's key is told apart from a person's use of the API.</summary>
+    [Fact]
+    public void An_outside_systems_call_is_Interface_with_its_address_and_its_keys_identifier_once_accepted()
+    {
+        var http = Request("/api/v1/systems/ping", "10.0.0.9");
+        var origin = Origin(http);
+
+        Assert.Equal((AuditSources.Interface, "10.0.0.9", null), (origin.Source, origin.ClientAddress, origin.SessionId));
+        http.Features.Set(new InterfaceCall(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "00000000000000aa", InterfaceKeyMode.Live, DateTime.UtcNow));
+        Assert.Equal("00000000000000aa", origin.SessionId);
     }
 
     [Fact]

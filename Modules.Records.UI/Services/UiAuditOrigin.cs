@@ -3,14 +3,16 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.UI.Api;
 
 namespace Modules.Records.UI.Services;
 
 /// <summary>
 /// Where a request in the UI host came from, for the audit row (roadmap 1.4, CJIS AU-3 and AU-3(1)): <c>Api</c> for
-/// <c>/api/v1</c>, <c>Web</c> for pages and the Blazor circuit, <c>System</c> for work with neither (startup seeding,
-/// the nightly reset, background services), with the client's address and the session's <c>sid</c> claim.
+/// <c>/api/v1</c>, <c>Interface</c> for an outside system on <c>/api/v1/systems</c>, <c>Web</c> for pages and the Blazor circuit, <c>System</c> for work with neither (startup seeding,
+/// the nightly reset, background services), with the client's address and the session's <c>sid</c> claim; for an outside system, whose every call is a sign-on, its key's
+/// identifier stands in the session's place.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -51,6 +53,9 @@ public sealed class UiAuditOrigin(
             return captured;
 
         var http = accessor.HttpContext;
+        if (ApiRoutes.IsSystemsRequest(http))
+            // Not kept: until the key is accepted, the call has none to name.
+            return (AuditSources.Interface, AddressOf(http), http!.Features.Get<InterfaceCall>()?.KeyIdentifier);
         if (http is not null)
         {
             var fromRequest = (

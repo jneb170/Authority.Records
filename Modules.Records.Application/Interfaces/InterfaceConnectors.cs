@@ -88,6 +88,15 @@ public sealed record InterfaceConnectorDescriptor
     /// </summary>
     public bool Mapped { get; init; }
 
+    /// <summary>
+    /// True when the other side hands its messages in by calling our systems routes with a key (PR 3, D28): one whose transport is
+    /// <see cref="InterfaceTransport.HttpsIn"/>, and a receiving one that runs inside this server, whose simulator can call in
+    /// as a real system would. A connection to any other has no use for a key and is given none.
+    /// </summary>
+    public bool TakesKeys =>
+        Direction is InterfaceDirection.Inbound or InterfaceDirection.Both
+        && Transport is InterfaceTransport.HttpsIn or InterfaceTransport.InProcess;
+
     /// <summary>What the descriptor leaves out or gets wrong, in plain words; empty for a complete one.</summary>
     public IReadOnlyList<string> Problems()
     {
