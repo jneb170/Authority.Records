@@ -60,13 +60,16 @@ public sealed class ReceiveInterfaceMessageValidator : AbstractValidator<Receive
 }
 
 public sealed class ReceiveInterfaceMessageHandler(
-    IApplicationDbContext db, IInterfaceCaller caller, IInterfaceConnectorRegistry registry, IFieldProtector protector, TimeProvider clock)
+    IApplicationDbContext db, IInterfaceCaller caller, IInterfaceConnectorRegistry registry, IFieldProtector protector,
+    IAgencyModules modules, IAgencyDirectory agencies, TimeProvider clock)
     : IRequestHandler<ReceiveInterfaceMessageCommand, InterfaceMessageReceiptDto>
 {
     public async Task<InterfaceMessageReceiptDto> Handle(ReceiveInterfaceMessageCommand request, CancellationToken cancellationToken)
     {
-        var own = await InterfaceCallerConnection.FindAsync(caller, db, registry, cancellationToken);
-        if (!own.KeyStillFits)
+        var now = clock.GetUtcNow().UtcDateTime;
+        var own = await InterfaceCallerConnection.FindAsync(caller, db, registry, now, cancellationToken);
+        if (!own.KeyStillWorks || !modules.IsEnabled(own.Call.AgencyId, ModuleCatalog.Interfaces)
+            || await agencies.FindAsync(own.Call.AgencyId, cancellationToken) is not { IsActive: true })
             throw InterfaceCallRefusedException.KeyInvalid();
         // The address names no version: it means the lowest the connection takes, so that a later one is asked for by name and
         // never changes what a system already sends.
@@ -77,7 +80,7 @@ public sealed class ReceiveInterfaceMessageHandler(
 
         var receipt = await InterfaceMessageStore.ReceiveAsync(
             db, protector, registry, own.Connection, type, request.Content, request.SourceMessageId,
-            InterfaceHandedInBy.Key(own.Call.KeyId), clock.GetUtcNow().UtcDateTime, cancellationToken);
+            InterfaceHandedInBy.Key(own.Call.KeyId), now, cancellationToken);
         return new InterfaceMessageReceiptDto(
             receipt.MessageId, type.Key, type.Version, own.Call.Mode, receipt.ReceivedUtc, receipt.AlreadyHad);
     }

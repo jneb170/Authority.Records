@@ -112,7 +112,8 @@ public sealed class InterfaceKeyAuthenticatorTests : InterfaceKeyHarness
     [Fact]
     public async Task A_key_held_to_a_network_works_from_there_only()
     {
-        var made = await MakeAsync(await ConnectionAsync(), InterfaceKeyMode.Test, "203.0.113.0/24", "2001:db8::/32");
+        Host.LiveTraffic = true;
+        var made = await MakeAsync(await ConnectionAsync(connectorKey: RealCad.Key), InterfaceKeyMode.Test, "203.0.113.0/24", "2001:db8::/32");
 
         Assert.Null(await RefusalAsync(made.Secret, IPAddress.Parse("203.0.113.200")));
         Assert.Null(await RefusalAsync(made.Secret, IPAddress.Parse("::ffff:203.0.113.200")));
@@ -120,6 +121,21 @@ public sealed class InterfaceKeyAuthenticatorTests : InterfaceKeyHarness
         Assert.Equal(InterfaceKeyRefusalReason.WrongNetwork, await RefusalAsync(made.Secret, IPAddress.Parse("198.51.100.1")));
         var unknown = await AsTheHost(() => Door.CheckAsync(made.Secret, null, true, CancellationToken.None));
         Assert.Equal(InterfaceKeyRefusalReason.WrongNetwork, unknown.Refusal!.Reason);
+    }
+
+    /// <summary>In a real system's hands it would be a way around the agreement and the switch for real traffic (D3, D5).</summary>
+    [Fact]
+    public async Task A_practice_connections_key_works_from_this_server_only()
+    {
+        Host.LiveTraffic = true;
+        var practice = await MakeAsync(await ConnectionAsync());
+
+        foreach (var here in new[] { "127.0.0.1", "127.9.8.7", "::1", "::ffff:127.0.0.1" })
+            Assert.Null(await RefusalAsync(practice.Secret, IPAddress.Parse(here)));
+        foreach (var elsewhere in new[] { "203.0.113.7", "10.0.0.5", "172.18.0.3", "2001:db8::9", "::", "0.0.0.0" })
+            Assert.Equal(InterfaceKeyRefusalReason.NotThisServer, await RefusalAsync(practice.Secret, IPAddress.Parse(elsewhere)));
+        var unknown = await AsTheHost(() => Door.CheckAsync(practice.Secret, null, true, CancellationToken.None));
+        Assert.Equal(InterfaceKeyRefusalReason.NotThisServer, unknown.Refusal!.Reason);
     }
 
     [Fact]

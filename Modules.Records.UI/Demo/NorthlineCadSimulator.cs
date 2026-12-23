@@ -194,14 +194,20 @@ public sealed class NorthlineCadSimulator(
     {
         var theirs = db.InterfaceConnections.IgnoreQueryFilters()
             .Where(c => c.AgencyId == connection.AgencyId && c.ConnectorKey == NorthlineCadConnector.ConnectorKey).Select(c => c.Id);
+        // Zero-padded: the largest text is the largest number. One that somebody with a key made up is passed over.
         var last = await db.InterfaceMessages.IgnoreQueryFilters()
-            .Where(m => theirs.Contains(m.ConnectionId) && m.TestMode == test && m.SourceMessageId != null)
-            .MaxAsync(m => m.SourceMessageId, cancellationToken); // zero-padded: the largest text is the largest number
-        return last is null ? FirstNumber : int.Parse(last, NumberStyles.None, CultureInfo.InvariantCulture) + 1;
+            .Where(m => theirs.Contains(m.ConnectionId) && m.TestMode == test && m.SourceMessageId!.Length == SourceIdDigits)
+            .OrderByDescending(m => m.SourceMessageId).Select(m => m.SourceMessageId!).Take(100).ToListAsync(cancellationToken);
+        foreach (var id in last)
+            if (int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                return number + 1;
+        return FirstNumber;
     }
 
     /// <summary>Northline's own id of a message: its call's number in nine digits.</summary>
-    private static string SourceIdOf(int number) => number.ToString("D9", CultureInfo.InvariantCulture);
+    private static string SourceIdOf(int number) => number.ToString($"D{SourceIdDigits}", CultureInfo.InvariantCulture);
+
+    private const int SourceIdDigits = 9;
 
     private async Task StartedAsync(CancellationToken stoppingToken)
     {

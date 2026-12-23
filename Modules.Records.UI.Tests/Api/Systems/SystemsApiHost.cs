@@ -28,12 +28,15 @@ public class SystemsApiHost : ApiTestHost
         builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, ClientAddress>());
     }
 
-    /// <summary>An address no other call of this host has used.</summary>
+    /// <summary>An address no other call of this host has used. This machine's, since a practice connection's key works from nowhere else.</summary>
     public string NextAddress()
     {
         var next = Interlocked.Increment(ref _addresses);
-        return $"203.0.{next / 250}.{next % 250 + 1}";
+        return $"127.1.{next / 250}.{next % 250 + 1}";
     }
+
+    /// <summary>An address outside this machine, which a real system's key works from.</summary>
+    public string NextOutsideAddress() => $"203.0.113.{Interlocked.Increment(ref _addresses) % 250 + 1}";
 
     /// <summary>A call as an outside system makes it: no cookie, no antiforgery token, and <paramref name="key"/> when it has one.</summary>
     public async Task<HttpResponseMessage> CallAsync(string path, string? key, string from, HttpMethod? method = null, Action<HttpRequestMessage>? change = null)

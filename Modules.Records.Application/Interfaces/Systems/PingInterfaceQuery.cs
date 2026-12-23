@@ -33,12 +33,13 @@ public sealed class PingInterfaceHandler(IApplicationDbContext db, IInterfaceCal
 {
     public async Task<InterfacePingDto> Handle(PingInterfaceQuery request, CancellationToken cancellationToken)
     {
-        var (call, connection, takes) = await InterfaceCallerConnection.FindAsync(caller, db, registry, cancellationToken);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var (call, connection, _, takes) = await InterfaceCallerConnection.FindAsync(caller, db, registry, now, cancellationToken);
         return new InterfacePingDto(
             call.Mode,
             connection.Status is InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live && takes.Count > 0,
             takes.Select(t => new InterfacePingMessageTypeDto(t.Key, t.Version)).ToList(),
-            clock.GetUtcNow().UtcDateTime,
+            now,
             call.KeyStopsUtc);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -126,7 +127,11 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
 
         // A restart forgets the keys: the next start replaces each, and the calls go on. The old one works on for its grace period.
+        // An identifier that is no number of Northline's is passed over.
         await AnswerAllAsync(live);
+        var earlier = (await MessagesAsync(live))[0].Id;
+        await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == earlier)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.SourceMessageId, "sent by x")));
         ForgetKeys(live, trial);
         Assert.Equal(0, await SimulateAsync());
         await StartAgainAsync();
@@ -317,7 +322,8 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
             builder.ConfigureTestServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Time));
-                services.Replace(ServiceDescriptor.Singleton(_ => new NorthlineCadLine(Server.CreateHandler(), () => new Uri("https://localhost"))));
+                services.Replace(ServiceDescriptor.Singleton(_ => new NorthlineCadLine(
+                    Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback), () => new Uri("https://localhost"))));
             });
         }
     }

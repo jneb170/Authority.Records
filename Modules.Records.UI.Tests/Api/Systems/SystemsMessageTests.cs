@@ -281,23 +281,49 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, (await host.CallAsync("/api/v1/systems/ping", key, host.NextAddress())).StatusCode);
     }
 
+    /// <summary>Calls a minute do not bound what is stored on the disk that every agency's records are on.</summary>
+    [Fact]
+    public async Task A_connection_hands_in_a_days_worth_and_no_more()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        const string practice = "/api/v1/systems/messages/loopback-test-in";
+        var connection = await SystemsApiHost.ConnectionAsync(admin);
+        var key = await KeyAsync(admin, connection, "Test");
+        var largest = new string('a', ReceiveInterfaceMessageCommand.MaxContentBytes);
+        for (var i = 0; i < SystemsMessageHost.MegabytesPerDay; i++)
+            Assert.Equal(HttpStatusCode.Accepted, (await host.HandInAsync(key, Json(largest), path: practice)).StatusCode);
+
+        var refused = await host.HandInAsync(key, Json(largest), path: practice);
+
+        Assert.Equal("rate-limited", await CodeAsync(refused, HttpStatusCode.TooManyRequests));
+        Assert.True(refused.Headers.RetryAfter?.Delta > TimeSpan.FromMinutes(1), $"Retry-After was {refused.Headers.RetryAfter}.");
+        Assert.Equal(SystemsMessageHost.MegabytesPerDay, (await host.RequestRowsAsync(agency)).Count);
+        Assert.Contains(await host.AuthenticationRowsAsync(), r => r.AgencyId == agency
+            && r.Message.EndsWith("was refused: its system handed in more in a day than one connection's may.", StringComparison.Ordinal));
+        // What became of the ones handed in can still be asked, and another connection has a day's worth of its own.
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync("/api/v1/systems/ping", key, host.NextAddress())).StatusCode);
+        var other = await KeyAsync(admin, await SystemsApiHost.ConnectionAsync(admin), "Test");
+        Assert.Equal(HttpStatusCode.Accepted, (await host.HandInAsync(other, Json(largest), path: practice)).StatusCode);
+    }
+
     [Fact]
     public async Task A_systems_call_is_never_redirected_and_plain_http_only_from_the_machine_itself()
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
-        var key = await KeyAsync(admin, await SystemsApiHost.ConnectionAsync(admin), "Test");
+        var key = await KeyAsync(admin, await host.DispatchAsync(admin), "Test");
         const string ping = "/api/v1/systems/ping";
 
         // A page is sent on to https:// and from www; a system's call is answered where it came, so its key is sent nowhere else.
-        Assert.Equal(HttpStatusCode.TemporaryRedirect, (await host.CallAsync("http://records.example/health", null, host.NextAddress())).StatusCode);
-        Assert.Equal(HttpStatusCode.MovedPermanently, (await host.CallAsync("https://www.authorityrecords.dev/health", null, host.NextAddress())).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"https://www.authorityrecords.dev{ping}", key, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, (await host.CallAsync("http://records.example/health", null, host.NextOutsideAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.MovedPermanently, (await host.CallAsync("https://www.authorityrecords.dev/health", null, host.NextOutsideAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"https://www.authorityrecords.dev{ping}", key, host.NextOutsideAddress())).StatusCode);
 
         // The name asked for is the caller's own word: from anywhere else, localhost over http:// is refused too.
         Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"http://127.0.0.1{ping}", key, "127.0.0.1")).StatusCode);
         foreach (var (address, from) in new[]
                  {
-                     ("http://records.example", host.NextAddress()), ("http://localhost", host.NextAddress()), ("http://127.0.0.1", host.NextAddress()),
+                     ("http://records.example", host.NextOutsideAddress()), ("http://localhost", host.NextOutsideAddress()), ("http://127.0.0.1", host.NextOutsideAddress()),
                      ("http://records.example", "127.0.0.1"),
                  })
             Assert.Equal("key-invalid", await CodeAsync(await host.CallAsync($"{address}{ping}", key, from), HttpStatusCode.Unauthorized));

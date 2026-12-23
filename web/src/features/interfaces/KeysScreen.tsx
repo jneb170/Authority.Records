@@ -86,6 +86,7 @@ function Keys({
   const [problem, setProblem] = useState<unknown>();
   const other = otherSystem(connection);
   const practice = connection.connectorKey === practiceDispatch;
+  const inside = runsInside(connection);
 
   useEffect(() => {
     document.title = `Keys: ${connection.name} — Authority Records`;
@@ -212,7 +213,9 @@ function Keys({
         }
       />
       <div ref={outcome} tabIndex={-1}>
-        {made && <NewKey made={made} other={other} practice={practice} onDone={() => setMade(undefined)} />}
+        {made && (
+          <NewKey made={made} other={other} practice={practice} inside={inside} onDone={() => setMade(undefined)} />
+        )}
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
         {problem !== undefined && (
           <ProblemMessage error={problem} action="Could not stop the key" onDismiss={() => setProblem(undefined)} />
@@ -288,11 +291,13 @@ function NewKey({
   made,
   other,
   practice,
+  inside,
   onDone,
 }: {
   made: MadeKey;
   other: string;
   practice: boolean;
+  inside: boolean;
   onDone: () => void;
 }) {
   // Leaving loses it for good, which another agency's tab or a switch of agency must not do unasked.
@@ -313,7 +318,9 @@ function NewKey({
         <strong>It is shown only now.</strong>{' '}
         {practice
           ? 'The practice dispatch system on this server has it already; nobody needs to copy it.'
-          : `Give it to the people who run ${other} in a way only they can read, never in an open e-mail. If it is lost, replace it.`}
+          : inside
+            ? 'It is for practice: it works for a program on this server, and from nowhere else.'
+            : `Give it to the people who run ${other} in a way only they can read, never in an open e-mail. If it is lost, replace it.`}
       </p>
       <div className={styles.newKeyRow}>
         {/* A code element cannot be named (ARIA 1.2): the group around it carries the name. */}
@@ -409,6 +416,9 @@ function KeyDialog({
   );
 }
 
+/** Its other end is a program on this server, the only place its key works from (InterfaceKeyRefusalReason.NotThisServer). */
+const runsInside = (connection: Connection) => connection.connector?.transport === 'InProcess';
+
 /** What the other system's engineers need besides the key. The contract itself is the document, which a key opens. */
 function WhereItCalls({ connection }: { connection: Connection }) {
   const systems = `${window.location.origin}/api/v1/systems`;
@@ -416,6 +426,12 @@ function WhereItCalls({ connection }: { connection: Connection }) {
   return (
     <section aria-labelledby="where-title" className={styles.section}>
       <h2 id="where-title">What to tell the people who run it</h2>
+      {runsInside(connection) && (
+        <p className={styles.note}>
+          This connection is for practice inside this server: its key is refused to anything that calls from outside it.
+          A real system needs a connection of its own.
+        </p>
+      )}
       <p className={styles.note}>
         They send the key with every call, as <code>Authorization: Bearer</code> and the key, and always to an{' '}
         <code>https://</code> address.

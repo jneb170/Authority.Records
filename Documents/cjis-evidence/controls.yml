@@ -2592,12 +2592,13 @@ controls:
     status: not-met
     stops_at: >-
       Sign-in through the API is limited per address, searches and uploads per user, and another
-      system's calls per key, by the minute and at once. The sign-in pages have no
-      limit, and nothing stands in front of the host.
+      system's calls per key, by the minute and at once, and what it hands in, by the day. The
+      sign-in pages have no limit, and nothing stands in front of the host.
     closed_by: [1.5 PR 7a, 1.6 PR 8a]
     evidence:
       - code: Modules.Records.UI/Api/RecordsApi.cs#SignInRateLimitPolicy
       - test: SystemsMessageTests.A_key_has_only_so_many_calls_under_way_at_once
+      - test: SystemsMessageTests.A_connection_hands_in_a_days_worth_and_no_more
 
   - id: "SC-7"
     title: The boundary is managed, and public parts are apart from internal ones

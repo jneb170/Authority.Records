@@ -47,10 +47,10 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         Assert.True(empty.GetProperty("takesKeys").GetBoolean());
         Assert.Equal(["Test", "Live"], empty.GetProperty("canMake").EnumerateArray().Select(m => m.GetString()));
 
-        var made = await MakeAsync(admin, connection, "Test", "203.0.0.0/16");
+        var made = await MakeAsync(admin, connection, "Test", "127.1.0.0/16");
         var key = made.GetProperty("key");
         Assert.Equal(("Test", "Working", true), (key.GetProperty("mode").GetString(), key.GetProperty("state").GetString(), key.GetProperty("works").GetBoolean()));
-        Assert.Equal(["203.0.0.0/16"], key.GetProperty("networks").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal(["127.1.0.0/16"], key.GetProperty("networks").EnumerateArray().Select(n => n.GetString()));
         var listed = await (await admin.GetAsync(Keys(connection))).Content.ReadAsStringAsync();
         Assert.DoesNotContain(Secret(made)[25..], listed, StringComparison.Ordinal);
         Assert.DoesNotContain("secret", listed, StringComparison.OrdinalIgnoreCase);
@@ -122,7 +122,7 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
     {
         var (admin, _, connection) = await host.WithConnectionAsync();
         using var __ = admin;
-        var working = Secret(await MakeAsync(admin, connection, "Test", "198.51.100.0/24"));
+        var working = Secret(await MakeAsync(admin, connection, "Test", "127.51.100.0/24"));
         var waiting = Secret(await MakeAsync(admin, connection, "Live"));
         var unknown = "ar_live_" + new string('0', 16) + "_" + new string('0', 64);
 
@@ -138,7 +138,7 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         }
         Assert.Contains("code=key-invalid", Assert.Single(answers), StringComparison.Ordinal);
         // The right key from the right place is let in.
-        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync(Ping, working, "198.51.100.77")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync(Ping, working, "127.51.100.77")).StatusCode);
     }
 
     [Fact]
@@ -180,12 +180,12 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
     {
         var (admin, _, connection) = await host.WithConnectionAsync();
         using var __ = admin;
-        var made = await MakeAsync(admin, connection, "Test", "198.51.100.0/24");
+        var made = await MakeAsync(admin, connection, "Test", "127.51.100.0/24");
         var replace = $"{Keys(connection)}/{KeyId(made)}/replace";
 
         Assert.Equal("interface.key.networks", await CodeAsync(await admin.PostAsync(replace, new { networks = new[] { " " } }), HttpStatusCode.UnprocessableEntity));
         var kept = await JsonAsync(await admin.PostAsync(replace, new { }));
-        Assert.Equal(["198.51.100.0/24"], kept.GetProperty("key").GetProperty("networks").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal(["127.51.100.0/24"], kept.GetProperty("key").GetProperty("networks").EnumerateArray().Select(n => n.GetString()));
     }
 
     [Fact]

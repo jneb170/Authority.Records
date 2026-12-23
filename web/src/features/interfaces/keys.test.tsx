@@ -174,9 +174,7 @@ describe('Keys', () => {
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     const done = await screen.findByText('The test key ending 9f3a is stopped.');
     expect(revokeKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'k1');
-    await waitFor(() =>
-      expect(client.getQueryData(interfaceKeys.detail(connection.id))).toMatchObject({ version: 2 }),
-    );
+    await waitFor(() => expect(client.getQueryData(interfaceKeys.detail(connection.id))).toMatchObject({ version: 2 }));
     // The button that asked goes with the key it was for.
     await waitFor(() => expect(document.activeElement).toContainElement(done));
 
@@ -186,6 +184,18 @@ describe('Keys', () => {
     await user.click(screen.getByRole('button', { name: /^Revoke/ }));
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('It has stopped.')).toBeInTheDocument();
+  });
+
+  it('says that a practice connection’s key works on this server alone', async () => {
+    makeKey.mockResolvedValue({ secret, key: aKey() });
+    await open(aConnection({ status: 'Test' }), { canMake: ['Test'] });
+    expect(screen.getByText(/refused to anything that calls from outside/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    const made = await screen.findByRole('region', { name: 'The new test key' });
+    expect(made).toHaveTextContent('it works for a program on this server, and from nowhere else.');
+    expect(made).not.toHaveTextContent('Give it to the people');
   });
 
   it('offers a reader nothing to change', async () => {

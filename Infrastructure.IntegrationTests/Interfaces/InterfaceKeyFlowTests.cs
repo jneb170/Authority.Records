@@ -62,14 +62,14 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceKeyGraceHours, "48"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceKeyLifetimeDays, "30"));
         var connection = await ConnectionAsync();
-        var first = await MakeAsync(connection, InterfaceKeyMode.Test, "203.0.113.0/24");
+        var first = await MakeAsync(connection, InterfaceKeyMode.Test, "127.0.113.0/24");
         Assert.Equal(Now.AddDays(30), first.Key.ExpiresUtc);
         await UseAsync(first);
 
         var second = await Send(new ReplaceInterfaceKeyCommand(connection.Id, first.Key.Id));
 
         Assert.NotEqual(first.Secret, second.Secret);
-        Assert.Equal(["203.0.113.0/24"], second.Key.Networks);
+        Assert.Equal(["127.0.113.0/24"], second.Key.Networks);
         var keys = (await KeysAsync(connection)).Keys;
         var old = Assert.Single(keys, k => k.Id == first.Key.Id);
         Assert.Equal((InterfaceKeyState.WorkingUntilReplaced, Now.AddHours(48), true, false, true), (old.State, old.StopsUtc, old.Works, old.CanReplace, old.CanRevoke));

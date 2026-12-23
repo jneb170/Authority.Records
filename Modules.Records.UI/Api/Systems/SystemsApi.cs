@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.RateLimiting;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
@@ -51,6 +52,7 @@ public static class SystemsApi
         services.AddOptions<InterfaceSystemsOptions>().BindConfiguration(InterfaceSystemsOptions.SectionName);
         services.AddSingleton<InterfaceKeyAuthenticator>();
         services.AddSingleton<InterfaceKeyCallLog>();
+        services.AddSingleton<InterfaceMessageVolume>();
         services.Replace(ServiceDescriptor.Scoped<IInterfaceCaller, HttpInterfaceCaller>());
         services.AddScoped<SystemsTenantProvider>();
         services.AddScoped<SystemsCurrentUserContext>();
@@ -101,7 +103,7 @@ public static class SystemsApi
                     "For a system connected to an agency's records. Send the connection's key with every call, over HTTPS, as " +
                     "'Authorization: Bearer <key>'. Never call an http:// address: it is refused, but the key has crossed the network readable " +
                     "and must then be replaced. The agency makes, replaces and revokes the key. A key that is not valid answers " +
-                    "401 'key-invalid', whatever the reason. Too many calls in a minute, or too many at once, answer 429 'rate-limited', with " +
+                    "401 'key-invalid', whatever the reason. Too many calls in a minute, too many at once, or too much in a day answer 429 'rate-limited', with " +
                     "Retry-After. Errors are problem details with a 'code'.";
                 document.Components ??= new OpenApiComponents();
                 document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -130,10 +132,15 @@ public static class SystemsApi
     {
         if (!ApiRoutes.IsSystemsRequest(http) || http.Features.Get<InterfaceCall>() is not { } call)
             return;
+        await LimitedAsync(http, call, InterfaceKeyRefusalReason.TooManyCalls);
+    }
+
+    private static async Task LimitedAsync(HttpContext http, InterfaceCall call, InterfaceKeyRefusalReason reason)
+    {
         // The limit of calls at once knows no time: one ends when it ends.
         if (http.Response.Headers.RetryAfter.Count == 0)
             http.Response.Headers.RetryAfter = "1";
-        await http.RequestServices.GetRequiredService<InterfaceKeyCallLog>().LimitedAsync(call, http.Connection.RemoteIpAddress);
+        await http.RequestServices.GetRequiredService<InterfaceKeyCallLog>().LimitedAsync(call, http.Connection.RemoteIpAddress, reason);
     }
 
     public static IEndpointRouteBuilder MapSystemsApi(this IEndpointRouteBuilder endpoints)
@@ -165,6 +172,7 @@ public static class SystemsApi
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithMetadata(new RequestSizeLimitAttribute(ReceiveInterfaceMessageCommand.MaxContentBytes + 1))
             .WithSummary("Hand in a message")
             .WithDescription("One message, of a type the connection takes (ping lists them). It is stored, and answered 202 with its id "
@@ -196,7 +204,8 @@ public static class SystemsApi
     }
 
     private static async Task<IResult> ReceiveAsync(
-        string type, HttpRequest http, IOptions<InterfaceSystemsOptions> options, ISender sender, CancellationToken ct)
+        string type, HttpRequest http, IOptions<InterfaceSystemsOptions> options, InterfaceMessageVolume volume, IInterfaceCaller caller,
+        ISender sender, CancellationToken ct)
     {
         var sourceIds = http.Headers[SourceMessageIdHeader];
         if (sourceIds.Count > 1)
@@ -221,6 +230,14 @@ public static class SystemsApi
                 return WrongType("Send the message as it is, not compressed.");
             default:
                 return WrongType("Send the message as JSON or XML (application/json, application/xml).");
+        }
+
+        if (caller.Call is { } call && !volume.TryTake(call.ConnectionId, content!.Length, out var retryAfter))
+        {
+            http.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.Value.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            await LimitedAsync(http.HttpContext, call, InterfaceKeyRefusalReason.TooMuchSent);
+            return ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode, "Too much sent",
+                "This connection has sent as much as one may in a day. Keep the message and send it again after the time in Retry-After.");
         }
 
         var receipt = await sender.Send(new ReceiveInterfaceMessageCommand(type, sourceIds.ToString(), content!), ct);

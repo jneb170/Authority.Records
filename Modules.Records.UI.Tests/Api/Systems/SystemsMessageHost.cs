@@ -23,12 +23,16 @@ public sealed class SystemsMessageHost : SystemsApiHost
     public const string Connections = "/api/v1/interfaces/connections";
     public const string CallsForService = "/api/v1/systems/messages/call-for-service";
 
+    /// <summary>Small, and more than any other test's connection hands in.</summary>
+    public const int MegabytesPerDay = 6;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Interfaces:LiveTraffic", "true");
         builder.UseSetting("Interfaces:Systems:RequestsPerMinute", "5000");
         builder.UseSetting("Interfaces:Systems:MessageTimeoutSeconds", "1");
+        builder.UseSetting("Interfaces:Systems:MegabytesPerDay", MegabytesPerDay.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("https_port", "443");
     }
 

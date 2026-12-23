@@ -240,7 +240,7 @@ waiting in `/app/incoming`, topped up to five within about 20 seconds once fewer
 `interface.read` and `interface.review`. `scripts/demo-assets/northline-cad-sample.json` is the sample to set another connection up with.
 An administrator makes, replaces and revokes keys on a connection's `/keys` page; a Northline one is handed to the simulator by itself, and a revoked one leaves it
 silent until another is made. To play an outside system yourself, set up a **Loopback (test bench)** connection, start testing, make a test key and
-`curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/systems/ping` (plain http works from this machine alone).
+`curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/systems/ping` (its key, and plain http, work from this machine alone).
 
 **Public outputs (1.21):** the demo's Supervisor role holds `reports.public` and the restricted permissions agency-wide,
 and the agency names Supervisor beside Command as a preparer (`Demo/DemoPublicOutputs.cs`), so a visitor prepares a media

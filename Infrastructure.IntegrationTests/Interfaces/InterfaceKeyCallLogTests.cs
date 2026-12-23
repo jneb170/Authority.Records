@@ -28,11 +28,11 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
     {
         var call = Call();
         await Calls.AcceptedAsync(call, Dispatch);
-        await Calls.AcceptedAsync(call, IPAddress.Parse("::ffff:203.0.113.7"));
+        await Calls.AcceptedAsync(call, Dispatch.MapToIPv6());
         await Calls.AcceptedAsync(call, Elsewhere);
         Time.Advance(InterfaceKeyCallLog.AcceptedWindow - TimeSpan.FromSeconds(1));
         await Calls.AcceptedAsync(call, Dispatch);
-        Assert.Equal(["203.0.113.7", "198.51.100.4"], Audit.Door.Select(r => r.ClientAddress));
+        Assert.Equal([Dispatch.ToString(), "198.51.100.4"], Audit.Door.Select(r => r.ClientAddress));
         Time.Advance(TimeSpan.FromSeconds(1));
         await Calls.AcceptedAsync(call, Dispatch);
 
@@ -100,7 +100,7 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.NoKey), Dispatch);
         await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.UnknownKey), Dispatch);
         var first = Assert.Single(Audit.Door);
-        Assert.Equal((AuthenticationActions.KeyRefused, AuditOutcomes.Denied, "Warning", AuditSources.Interface, "203.0.113.7"),
+        Assert.Equal((AuthenticationActions.KeyRefused, AuditOutcomes.Denied, "Warning", AuditSources.Interface, Dispatch.ToString()),
             (first.ActionType, first.Outcome, first.Severity, first.Source, first.ClientAddress));
         Assert.Equal((null, null, "An outside system's call was refused: there is no such key."), (first.JurisdictionId, first.AgencyId, first.Message));
 
