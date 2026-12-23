@@ -53,8 +53,9 @@ export function TemplatesSection() {
     setProblem(undefined);
     setEditing(template);
   };
+  /** Whether the list is now as was asked, by this change or by one before it. */
   const run = async (t: MyNarrativeTemplate, change: () => Promise<unknown>, done: string, gone: string, action: string) => {
-    if (busy) return;
+    if (busy) return false;
     setNotice(undefined);
     setProblem(undefined);
     setBusy(t.id);
@@ -62,26 +63,30 @@ export function TemplatesSection() {
       await change();
       await refresh();
       setNotice(done);
+      return true;
     } catch (e) {
       if (isGone(e)) {
         await refresh();
         setNotice(gone);
-      } else setProblem({ error: e, action });
+        return true;
+      }
+      setProblem({ error: e, action });
+      return false;
     } finally {
       setBusy(undefined);
     }
   };
   const remove = async (t: MyNarrativeTemplate) => {
     setDeleting(undefined);
-    await run(
+    const isGoneNow = await run(
       t,
       () => deleteMyNarrativeTemplate(t.id),
       `"${t.name}" is deleted.`,
       `"${t.name}" was deleted already.`,
       'Could not delete the template',
     );
-    // The button that asked went with the template.
-    focusAfterDialog(() => heading.current);
+    // The button that asked went with the template; after a failure both are still there, and the focus is back on the button.
+    if (isGoneNow) focusAfterDialog(() => heading.current);
   };
   const hide = (t: MyNarrativeTemplate) =>
     run(

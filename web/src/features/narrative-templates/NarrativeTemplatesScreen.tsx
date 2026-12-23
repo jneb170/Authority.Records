@@ -288,25 +288,27 @@ function AgencyTemplateDialog({
       onCancel={onCancel}
       onChangedMeanwhile={onChangedMeanwhile}
       onSaved={onSaved}
+      afterName={
+        !template && (
+          <SelectField
+            label="For"
+            help="Who is offered it."
+            description="This can't be changed later."
+            options={[
+              { id: everybody, label: 'Everybody in the agency' },
+              ...(roles ?? []).map((r) => ({ id: r.role, label: `The role ${r.name}` })),
+            ]}
+            selectedKey={role}
+            onSelectionChange={setRole}
+          />
+        )
+      }
     >
       <p className={styles.note}>
         Write headings and prompts in square brackets for the writer to replace. Do not put names, numbers or other facts of a
         real record in a template.
       </p>
-      {template ? (
-        template.from === 'Role' && <p className={styles.note}>For the people of the role {template.roleName}.</p>
-      ) : (
-        <SelectField
-          label="For"
-          help="Who is offered it. This can't be changed later."
-          options={[
-            { id: everybody, label: 'Everybody in the agency' },
-            ...(roles ?? []).map((r) => ({ id: r.role, label: `The role ${r.name}` })),
-          ]}
-          selectedKey={role}
-          onSelectionChange={setRole}
-        />
-      )}
+      {template?.from === 'Role' && <p className={styles.note}>For the people of the role {template.roleName}.</p>}
     </NarrativeTemplateDialog>
   );
 }

@@ -43,12 +43,13 @@ internal sealed class TemplateChangeRows(ITenantProvider tenant, IAgencyRolePerm
         Row(OwnerOf(template), template.Id, "Deleted", $"{Named(OwnerOf(template), template.Name)} deleted.", new { Name = Kept(template.Name) });
 
     /// <summary>
-    /// Everything somebody kept for themselves, deleted by an administrator once they had left: how many, and none of the names,
-    /// which the administrator was not shown.
+    /// Everything somebody kept for themselves, deleted by an administrator once they had left, or with their account: how many, and
+    /// none of the names, which the administrator was not shown. It says neither which: an account may still write reports until it
+    /// is deleted, and its delete comes after this one.
     /// </summary>
-    public AuditLogReadModel DeletedForSomebodyGone(Guid userId, int count) =>
+    public AuditLogReadModel DeletedUnread(Guid userId, int count) =>
         Row(NarrativeTemplateOwner.User(userId), userId, "Deleted",
-            $"{count} own narrative template{(count == 1 ? "" : "s")} of a person who no longer writes reports deleted, unread.", new { Count = count });
+            $"{count} own narrative template{(count == 1 ? "" : "s")} of a person deleted by user administration, unread.", new { Count = count });
 
     /// <param name="from">The layer the hidden template is from.</param>
     public AuditLogReadModel HiddenChanged(Guid templateId, string name, NarrativeTemplateLayer from, NarrativeTemplateOwner by, bool hidden)

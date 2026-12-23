@@ -3,7 +3,7 @@
 // before saving, and which route saves (roadmap 3.11, D32). A change sends the edition it was made from, so that nobody writes
 // over what they never saw: refused, what was typed stays here, and the list is read again so that opening the template once more
 // shows the newer one.
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -24,8 +24,10 @@ export interface NarrativeTemplateDialogProps {
   title: string;
   /** The template to change; none for a new one. */
   template?: (NarrativeTemplateBody & { edition: number }) | undefined;
-  /** What to know before typing: above the fields. */
+  /** What to know before typing: above the fields, and read with the title as the dialog opens. */
   children: ReactNode;
+  /** What else the form asks, after the name, which takes the focus: before it, somebody at a keyboard would pass it by. */
+  afterName?: ReactNode;
   /** Asked once what was typed is complete, before it is sent; nothing where a save needs no question. */
   confirm?: ((name: string) => { title: string; confirmLabel: string; body: ReactNode }) | undefined;
   /** Something else the form asks was changed, so closing it loses that too. */
@@ -58,6 +60,7 @@ export function NarrativeTemplateDialog({
   title,
   template,
   children,
+  afterName,
   confirm,
   isChanged = false,
   save,
@@ -65,6 +68,7 @@ export function NarrativeTemplateDialog({
   onChangedMeanwhile,
   onSaved,
 }: NarrativeTemplateDialogProps) {
+  const noteId = useId();
   const [original] = useState({
     name: template?.name ?? '',
     codes: (template?.offenseCodes ?? []).join(', '),
@@ -118,9 +122,11 @@ export function NarrativeTemplateDialog({
   const question = asking === 'save' ? confirm?.(name.trim()) : undefined;
   return (
     <>
-      <FormDialog isOpen title={title} onCancel={cancel}>
+      <FormDialog isOpen title={title} onCancel={cancel} describedBy={noteId}>
         <form onSubmit={submit} noValidate className={styles.dialogForm}>
-          {children}
+          <div id={noteId} className={styles.dialogNotes}>
+            {children}
+          </div>
           <TextField
             label="Name"
             isRequired
@@ -132,6 +138,7 @@ export function NarrativeTemplateDialog({
             maxLength={templateLimits.name}
             error={errors.name ?? server?.fields.name}
           />
+          {afterName}
           <TextField
             label="Offense codes"
             help="NIBRS offense codes of an incident report, separated by commas or one to a line (220, 13A). Leave empty to offer it for every report."

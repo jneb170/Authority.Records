@@ -475,17 +475,23 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.Equal(["Role", "Theirs"], await db.LayerNarrativeTemplates.IgnoreQueryFilters().Select(t => t.Name).OrderBy(n => n).ToListAsync());
         var row = Assert.Single((await RowsAsync()).Skip(before));
-        Assert.Equal(("3 own narrative templates of a person who no longer writes reports deleted, unread.", UserA, UserB), (row.Message, row.AggregateId, row.UserId!.Value));
+        Assert.Equal(("3 own narrative templates of a person deleted by user administration, unread.", UserA, UserB), (row.Message, row.AggregateId, row.UserId!.Value));
         Assert.DoesNotContain("Doe", row.Payload);
     }
 
     [Fact]
     public async Task Whoever_manages_templates_is_told_the_agencys_active_roles_by_name()
     {
+        await CustomAsync(Reserve, "Reserve officer");
         ActInRole(RoleNames.Supervisor);
         var roles = await Send(new GetNarrativeTemplateRolesQuery());
         Assert.Contains(new NarrativeTemplateRoleDto(Investigator, "Investigator"), roles);
         Assert.DoesNotContain(roles, r => r.Role == RoleNames.Super);
+        Assert.Contains(new NarrativeTemplateRoleDto(Reserve, "Reserve officer"), roles);
+        ActInRole(RoleNames.Admin);
+        await RetireAsync(Reserve, retired: true);
+        ActInRole(RoleNames.Supervisor);
+        Assert.DoesNotContain(await Send(new GetNarrativeTemplateRolesQuery()), r => r.Role == Reserve);
         ActInRole(Officer);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetNarrativeTemplateRolesQuery()));
     }

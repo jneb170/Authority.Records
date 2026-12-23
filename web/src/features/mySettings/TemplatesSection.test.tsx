@@ -89,6 +89,8 @@ describe('my narrative templates', () => {
     await press('New template');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('No facts of a real report')).toBeInTheDocument();
+    // Read with the title: the focus lands past the warning, on the name.
+    expect(dialog).toHaveAccessibleDescription(/No facts of a real report/);
     expect(dialog).toHaveTextContent('Leave out names, dates of birth, addresses, plates and case numbers.');
     await user.type(within(dialog).getByRole('textbox', { name: /^Name/ }), 'Assault');
     await user.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Injury:');
@@ -128,6 +130,15 @@ describe('my narrative templates', () => {
     await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('m1'));
     expect(await screen.findByText('You have no templates of your own yet.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Narrative templates' })).toHaveFocus());
+  });
+
+  it('leaves the focus on the button when the delete fails, the template still there', async () => {
+    mock.remove.mockRejectedValue(new ApiProblem(503, { title: 'Unavailable', status: 503 }));
+    show();
+    await press('Delete My theft');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Could not delete the template')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete My theft' })).toHaveFocus());
   });
 
   it('says one was deleted already, and reads the list again', async () => {

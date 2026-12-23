@@ -32,7 +32,7 @@ internal sealed class PeoplesOwnTemplates(IApplicationDbContext db, ITenantProvi
         if (templates.Count == 0)
             return;
         db.LayerNarrativeTemplates.RemoveRange(templates);
-        db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).DeletedForSomebodyGone(userId, templates.Count));
+        db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).DeletedUnread(userId, templates.Count));
         await TemplateLayers.SaveAsync(db, cancellationToken);
     }
 
