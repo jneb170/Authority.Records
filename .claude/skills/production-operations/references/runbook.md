@@ -323,7 +323,11 @@ Rules for writing a migration that is safe to deploy and to roll back:
    proposes dropping it, and the migration is edited to leave it there, with a default (or nullable) where it is `NOT NULL`,
    so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
    release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
-   the model no longer has, and no test notices one left behind. A rename is an add, a copy and those two.
+   the model no longer has, and no test notices one left behind. If the values were copied somewhere first, that migration
+   checks the copy before it drops anything, and stops with a message that says what to install: migrations run before the
+   start-up steps, so an upgrade that skips the release with the copy step would otherwise lose them
+   (`DropRegionSettingColumnsAndUserHotkeyOverrides` is the example; give the `RAISE` no `ERRCODE`, since Npgsql takes some
+   codes, `55000` among them, for a passing fault, and EF then hides the message behind advice to retry). A rename is an add, a copy and those two.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
    adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
    (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
