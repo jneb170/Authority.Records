@@ -125,13 +125,14 @@ public sealed class GetInterfaceDeliveryRecordsPageValidator : AbstractValidator
 
 /// <summary>
 /// What this server's delivery worker says of itself, so that what a standing reason held up is not told as late the moment the reason ends: when it started, and when it last
-/// passed over a connection it may send nothing on (the module off, the agency inactive, an address, a secret or real traffic lacking). Kept in memory: a start begins it anew.
+/// passed over a connection it may send nothing on (the module off, the agency inactive, an address, a secret or real traffic lacking), or all of them (the check after a restore had
+/// not ended well). Kept in memory: a start begins it anew.
 /// </summary>
 public sealed class InterfaceDeliveryWatch
 {
     private readonly ConcurrentDictionary<Guid, DateTime> _heldUp = new();
 
-    private volatile object? _startedUtc;
+    private volatile object? _startedUtc, _allHeldUpUtc;
 
     /// <summary>Null where no worker runs.</summary>
     public DateTime? StartedUtc => (DateTime?)_startedUtc;
@@ -139,6 +140,11 @@ public sealed class InterfaceDeliveryWatch
     public void Started(DateTime utc) => _startedUtc = utc;
 
     public void HeldUp(Guid connectionId, DateTime utc) => _heldUp[connectionId] = utc;
+
+    public void AllHeldUp(DateTime utc) => _allHeldUpUtc = utc;
+
+    /// <summary>The worker has not had the time since <paramref name="utc"/> to itself, for any connection.</summary>
+    public bool WasHeldUpAfter(DateTime utc) => StartedUtc > utc || (DateTime?)_allHeldUpUtc > utc;
 
     /// <summary>The connections of any agency that were still held up after <paramref name="utc"/>.</summary>
     public IReadOnlyList<Guid> HeldUpAfter(DateTime utc) => [.. _heldUp.Where(c => c.Value > utc).Select(c => c.Key)];
@@ -181,12 +187,12 @@ internal static class InterfaceSendReading
     /// given a signing secret or answered again since then. For live connections: what is due on a paused one waits for it to be turned on, and what is due on one of
     /// <paramref name="stopped"/> for what that lacks. Every reader is told how many, so nothing that a standing reason holds up may be among them: the count
     /// would fall as it is taken up again, and by one more than was sent where a record was held back. So nothing is late either until the worker has had as long
-    /// since it started or last had to pass the connection over (<paramref name="watch"/>): what waited goes in the first moments after.
+    /// since it started or last had to pass the connection, or all of them, over (<paramref name="watch"/>): what waited goes in the first moments after.
     /// </summary>
     public static IQueryable<InterfaceSendState> LateSince(
         this IQueryable<InterfaceSendState> states, IApplicationDbContext db, InterfaceDeliveryWatch watch, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc)
     {
-        if (watch.StartedUtc > byUtc)
+        if (watch.WasHeldUpAfter(byUtc))
             return states.Where(_ => false);
         var heldUp = stopped.Keys.Union(watch.HeldUpAfter(byUtc)).ToList();
         return states.Where(s => s.DueSinceUtc != null && !s.BehindOthers && (s.TryingSinceUtc ?? s.NextTryUtc ?? s.RaisedUtc) <= byUtc

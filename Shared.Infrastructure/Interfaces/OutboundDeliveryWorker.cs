@@ -142,7 +142,10 @@ public sealed class OutboundDeliveryWorker(
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
         if (!MayTrustTheRecords())
+        {
+            watch.AllHeldUp(Now);
             return 0;
+        }
         List<Served> connections;
         try
         {
@@ -529,14 +532,18 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>
     /// What a hand-over says of the other system (D27): it answers, or it failed again; an error on our side says nothing of it. Whether the connection
-    /// has a problem from now on (true) or has one no longer (false); null when that did not change.
+    /// has a problem from now on (true) or has one no longer (false); null when that did not change. An answer to a message that was on its way when the other
+    /// system asked us to slow down does not end the wait it asked for.
     /// </summary>
     private async Task<bool?> NoteAsync(AppDbContext db, Served served, InterfaceDeliveryOutcome outcome, CancellationToken cancellationToken)
     {
         var health = await HealthAsync(db.InterfaceConnectionHealth, served, cancellationToken);
         var had = health is { HasProblem: true };
         if (outcome.Kind != InterfaceOutcomeKind.WillRetry)
-            health?.Answered(Now);
+        {
+            if (health is not { Cause: InterfaceFailureCause.SlowDown } || health.MaySend(Now))
+                health?.Answered(Now);
+        }
         else if (InterfaceConnectionHealth.IsTheConnections(outcome.Cause))
         {
             if (health is null)

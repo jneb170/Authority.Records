@@ -197,10 +197,10 @@ Answer within 30 seconds (a check, 10), and only once you have the message safe.
 | Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept |
 | `208` | You had it already, and it is safe with you. It is not sent again |
 | `401`, `403` | You do not take our signature. Everything for you waits, one message at a time is tried to see, and the agency is told |
-| `429` | You ask us to slow down. We wait, at least as long as `Retry-After` says, up to an hour |
-| `408`, any `5xx`, no answer | You are not working now. We try again, waiting longer each time; `Retry-After` is heeded with a `5xx` too |
+| `429` | You ask us to slow down. Everything for you waits, at least as long as `Retry-After` says, up to an hour. Then one message goes to see |
+| `408`, any `5xx`, no answer | You are not working now. We try that message again, waiting longer each time, and with a `5xx` at least as long as `Retry-After` says, up to an hour. The others go on until three tries in a row have failed; then everything for you waits |
 | `404`, `405`, `410`, any `3xx` | The address is wrong. We try again as for a `5xx` |
-| Any other `4xx` | You refuse this one record. It is not sent again until a person at the agency acts, so use it only for what a person can put right |
+| Any other `4xx` | You refuse this one record. It is not sent again until the record changes, which makes a new message of it, or a person at the agency acts. So use it only for what a person can put right |
 
 A message is tried as many times as the agency has set. After the last it waits for a person there, who can have it sent again, or for the record to change. After
 three failures in a row the agency is told that you are not answering.

@@ -335,11 +335,12 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Assert.Equal((2, 2), await LateAsync(connection));
     }
 
-    /// <summary>What the module being off, or the agency inactive, held up goes in the first moments after: told as late before that, the count would tell of the one that is held back.</summary>
+    /// <summary>What a standing reason held up goes in the first moments after it: told as late before that, the count would tell of the one that is held back.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task What_the_module_or_an_inactive_agency_held_up_is_not_told_as_late_before_the_worker_has_had_its_time(bool module)
+    [InlineData("the module off")]
+    [InlineData("the agency inactive")]
+    [InlineData("the check after a restore")]
+    public async Task What_a_standing_reason_held_up_is_not_told_as_late_before_the_worker_has_had_its_time(string reason)
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15"));
         var connection = await CountyAsync();
@@ -360,10 +361,18 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
 
         void Allow(bool on)
         {
-            if (module)
-                SwitchInterfaces(on);
-            else
-                SetAgencyActive(on);
+            switch (reason)
+            {
+                case "the module off":
+                    SwitchInterfaces(on);
+                    break;
+                case "the agency inactive":
+                    SetAgencyActive(on);
+                    break;
+                default:
+                    Restored.Set(NothingCameBack with { Damaged = on ? 0 : 1 });
+                    break;
+            }
         }
     }
 
