@@ -113,7 +113,7 @@ function SettingSection({ setting, roles }: { setting: SettingByRole; roles: Rol
                 ? `${choiceLabel(setting, setting.agencyValue)}, the standard`
                 : choiceLabel(setting, setting.agencyOwnValue)}
             </p>
-            {setting.agencyLocked && <LockNote>Locked: no role and nobody may have another</LockNote>}
+            {setting.agencyLocked && <LockNote>Locked: nobody who can open it may have another</LockNote>}
           </div>
           {hasPermission(user, Permissions.adminConfig) ? (
             <Button
@@ -179,7 +179,22 @@ function RoleValue({ setting, given, isRetired }: { setting: SettingByRole; give
         {given.ownValue !== null && `: ${choiceLabel(setting, given.ownValue)} is kept for when it is reinstated`}.
       </p>
     );
-  if (given.ownValue === null) return <p>The same as everyone</p>;
+  if (given.ownValue === null)
+    return (
+      <>
+        <p>The same as everyone</p>
+        {/* The server passes over a value the role's permissions don't open, and its lock with it. */}
+        {given.value !== setting.agencyValue && (
+          <p className={styles.caution}>
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              This role&rsquo;s permissions don&rsquo;t open {choiceLabel(setting, setting.agencyValue)}, so its people
+              don&rsquo;t start there unless another role of theirs opens it.
+            </span>
+          </p>
+        )}
+      </>
+    );
   return (
     <>
       <p>{choiceLabel(setting, given.ownValue)}</p>

@@ -351,7 +351,7 @@ describe("another user signed in, with a form's input unsaved", () => {
 
       // One load, of /app/, with the page already hidden, its title the app's, and nothing left to ask before it goes:
       // with nobody there to answer a "Leave site?", it would keep the first user's page on show for the second.
-      expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+      expect(loads).toEqual([{ href: '/app/start', hidden: true, title: 'Authority Records', asks: false }]);
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
       expect(signOutCalls()).toHaveLength(0);
@@ -365,7 +365,7 @@ describe("another user signed in, with a form's input unsaved", () => {
       sessionEvents.setUser('user-b', 'agency-a');
     });
 
-    expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+    expect(loads).toEqual([{ href: '/app/start', hidden: true, title: 'Authority Records', asks: false }]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
   });

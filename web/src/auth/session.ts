@@ -5,6 +5,7 @@ import { api, forgetAntiforgeryToken, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import type { components } from '../api/schema.gen';
 import { unsavedChanges } from '../components/useUnsavedGuard';
+import { startPath } from './returnPath';
 import { sessionEvents } from './sessionEvents';
 
 export type CurrentUser = components['schemas']['CurrentUserResponse'];
@@ -145,7 +146,7 @@ export function signOutAskingFirst(queryClient: QueryClient, router: AnyRouter) 
 /**
  * The session has ended (signed out here or in another tab, expired, or at its absolute limit; sessionEvents.ts): every
  * cached record is dropped and sign-in shown (main.tsx). A session that ended by itself comes back to this page; one that
- * somebody signed out of does not, here or in another tab: whoever signs in next, perhaps somebody else, asked for no page
+ * somebody signed out of does not, here or in another tab of this app: whoever signs in next, perhaps somebody else, asked for no page
  * and starts on their starting screen (roadmap 3.11 PR 11). Nothing on the page can be
  * saved any more, so no screen's "Leave without saving?" is asked on the way: it would keep the page on show for whoever
  * is at the computer next, as the lock does not ask when it leaves for /account/unlock. The header's "Sign out" asks
@@ -163,7 +164,7 @@ export function showSignIn(queryClient: QueryClient, router: AnyRouter, reason: 
 
 /**
  * Another user is now signed in than the one this page loaded for (another tab's news naming another user, or the
- * session query's /auth/me naming someone else; sessionEvents.ts): the app loads afresh at /app/, which drops every
+ * session query's /auth/me naming someone else; sessionEvents.ts): the app loads afresh at that user's start, which drops every
  * query, form value and component state the previous user's session left in memory (main.tsx). No screen's "Leave
  * site?" is asked on the way, as the lock does not ask when it leaves for /account/unlock: with nobody there to answer
  * it (the first user walked away), it would keep the first user's page on show for the second. The page is hidden
@@ -175,7 +176,7 @@ export function startAfreshForAnotherUser(queryClient: QueryClient) {
   document.documentElement.style.visibility = 'hidden';
   document.title = 'Authority Records';
   queryClient.clear();
-  window.location.assign('/app/');
+  window.location.assign(startPath);
 }
 
 /** True when a sign-in was refused because the account must first enrol a second factor (no session was made). */

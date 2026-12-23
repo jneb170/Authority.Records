@@ -189,7 +189,7 @@ lists them). Read the one the screen needs before you build it:
   `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the
   agency's name from `/auth/me`, or for a user of several agencies a select (`web/src/layout/AgencySwitcher.tsx`) that
   switches through `web/src/auth/activeAgency.ts` (`switchAgency`): confirm, `PUT /auth/active-agency`, clear the
-  query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/`. It is disabled while the
+  query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/start`. It is disabled while the
   tab is editing. A tab that learns of a switch restarts if idle; if it is editing it keeps the work under a blocking
   notice (`web/src/layout/AgencyChangedNotice.tsx`): switch back, or discard. A query refused with `agency-changed`
   neither fails nor is re-sent: it keeps its data and waits (`retryQuery` in the query defaults), and is read anew after

@@ -232,8 +232,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show. A session that ended by
   itself comes back to the page after sign-in; one somebody signed out of does not, so the next person starts on their own
   starting screen (3.11 PR 11). Another user signed
-  in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads `/app/`
-  afresh the same way, with no "Leave site?", the page hidden first and its title the app's
+  in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads
+  `/app/start` afresh the same way, with no "Leave site?", the page hidden first and its title the app's
   (`startAfreshForAnotherUser`), as the lock leaves for `/account/unlock`. The lock's and the replay guard's same-user
   check (`sameUserStillSignedIn`) shows sign-in instead (`showSignIn`).
 - **Multi-agency users** (classic B0, `classic-B0-active-agency.md`): the API acts in the

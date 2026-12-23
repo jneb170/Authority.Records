@@ -103,7 +103,7 @@ export function ValueByRoleDialog({
               value === none
                 ? 'Choose a value to lock it.'
                 : forEveryone
-                  ? 'No role and nobody has another. What a role was given, or somebody chose, is kept and comes back when this is lifted.'
+                  ? 'Nobody who can open it has another. What a role was given, or somebody chose, is kept and comes back when this is lifted.'
                   : 'Somebody with several roles is held to it only where this is the highest of them. What they chose is kept and comes back when this is lifted.'
             }
             isSelected={value !== none && locked}

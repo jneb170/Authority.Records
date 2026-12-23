@@ -228,13 +228,28 @@ describe('settings by role', () => {
       ),
     );
     show();
-    expect(await row('Everyone')).toHaveTextContent('Locked: no role and nobody may have another');
+    expect(await row('Everyone')).toHaveTextContent('Locked: nobody who can open it may have another');
     expect(within(await row('Administrator')).queryByRole('button')).toBeNull();
     expect(await row('Records clerk')).toHaveTextContent('Not used while the value for everyone is locked.');
 
     await press('Take away the value of Records clerk');
     expect(mock.reset.mock.calls).toEqual([['Records', 'StartingScreen']]);
     expect(await screen.findByText('Starting screen: Records clerk has no value of its own now.')).toBeInTheDocument();
+  });
+
+  it('says where a role’s permissions don’t open what everyone has', async () => {
+    mock.read.mockResolvedValue(
+      answer([given('Admin', { value: 'Search', source: 'Agency' }), given('Officer', { value: 'Home' })], {
+        agencyValue: 'Search',
+        agencySource: 'Agency',
+        agencyOwnValue: 'Search',
+      }),
+    );
+    show();
+    expect(await row('Administrator')).not.toHaveTextContent('permissions');
+    expect(await row('Officer')).toHaveTextContent(
+      'This role’s permissions don’t open Search, so its people don’t start there',
+    );
   });
 
   it('says so when the settings cannot be read', async () => {
