@@ -171,7 +171,14 @@ public sealed class CourtOrderStoreCatalogTests
                 s.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : CourtOrderStoreRules.For(s, CourtOrders.Remove),
                 CourtOrderStoreRules.For(s, disposition)));
         }
-        foreach (var disposition in CourtOrders.Dispositions.Except([CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.ReIdentify, CourtOrders.Retain]))
+        // An order of nondisclosure leaves every table alone but the one of the marks (D15).
+        Assert.True(CourtOrderStoreRules.IsBuilt(CourtOrders.Restrict, null));
+        Assert.Contains(CourtOrderStoreCatalog.All, s => s.Table == CourtOrderStoreRules.RestrictionMarks);
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(
+            s.Table == CourtOrderStoreRules.RestrictionMarks ? CourtOrderStoreEffect.Marked : CourtOrderStoreEffect.LeftAlone,
+            CourtOrderStoreRules.For(s, CourtOrders.Restrict)));
+        foreach (var disposition in CourtOrders.Dispositions.Except(
+                     [CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.ReIdentify, CourtOrders.Restrict, CourtOrders.Retain]))
         {
             Assert.False(CourtOrderStoreRules.IsBuilt(disposition, null));
             Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, disposition)));

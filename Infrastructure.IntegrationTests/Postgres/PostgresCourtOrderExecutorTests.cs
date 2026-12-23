@@ -340,6 +340,95 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
+    /// An order of nondisclosure (PR 6b) puts its marks on, a restored backup from before it gets them and the order's end again, and the
+    /// lift takes them off, also after a restore.
+    /// </summary>
+    [PostgresFact]
+    public async Task Records_are_marked_and_lifted_and_both_again_after_a_restore_on_postgres()
+    {
+        var r = await ArrestAsync();
+        BackUp();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(orderId);
+        Assert.Equal(RecordRestrictions.Nondisclosed, await MarksOfAsync(r.ArrestId));
+
+        // The backup is from before the order was logged.
+        await RestoreAsync();
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+        Assert.Equal((RecordRestrictions.Nondisclosed, RecordRestrictions.Nondisclosed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+
+        BackUp();
+        await LiftAsync(orderId);
+        Assert.Equal((RecordRestrictions.None, RecordRestrictions.None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        await RestoreAsync();
+        Assert.Equal(new CourtOrderRestoreReport(3, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+        Assert.Equal((RecordRestrictions.None, RecordRestrictions.None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        Assert.NotNull((await GetAsync(orderId)).Lift!.LiftedAtUtc);
+        Assert.Equal(0, (await CheckAsync()).MarksSet);
+    }
+
+    /// <summary>
+    /// Two orders of nondisclosure on one record (PR 6b): the lift of one meets the carrying out of the other, whichever comes first. The second
+    /// waits for the first, sees what it did, and the record stays under the mark of the order that stands.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_lift_and_another_order_that_meet_at_a_record_leave_it_marked()
+    {
+        var r = await ArrestAsync();
+        var orders = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+            orders.Add(await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId)));
+        await CarryOutAsync(orders[0]);
+        await Send(new LiftCourtOrderCommand(orders[0], null, Vacated));
+
+        ActAs(Supervisor, AgencyA);
+        await MeetAsync(await LiftOfAsync(orders[0]), meets: await CarryOutOfAsync(orders[1]));
+        Assert.Equal(RecordRestrictions.Nondisclosed, await MarksOfAsync(r.ArrestId));
+
+        ActAs(UserA, AgencyA);
+        await Send(new LiftCourtOrderCommand(orders[1], null, Vacated));
+        ActAs(Supervisor, AgencyA);
+        await MeetAsync(await CarryOutOfAsync(orders[2]), meets: await LiftOfAsync(orders[1]));
+        Assert.Equal(RecordRestrictions.Nondisclosed, await MarksOfAsync(r.ArrestId));
+        Assert.Equal((true, true, false), ((await GetAsync(orders[0])).Lift?.LiftedAtUtc is not null, (await GetAsync(orders[1])).Lift?.LiftedAtUtc is not null,
+            (await GetAsync(orders[2])).Lift is not null));
+    }
+
+    private async Task<Func<Task>> LiftOfAsync(Guid orderId)
+    {
+        var confirm = new ConfirmCourtOrderLiftCommand(orderId, Guid.Parse((await GetAsync(orderId)).Version));
+        return () => Send(confirm);
+    }
+
+    private async Task<Func<Task>> CarryOutOfAsync(Guid orderId)
+    {
+        var carryOut = new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion));
+        return () => Send(carryOut);
+    }
+
+    /// <summary>Starts <paramref name="second"/> when <paramref name="meets"/> has done its work and not committed, and lets that end once the other waits for it.</summary>
+    private async Task MeetAsync(Func<Task> second, Func<Task> meets)
+    {
+        // It is another request: it starts here, so that nothing of the first one's own context flows into it.
+        var starts = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var other = Task.Run(async () =>
+        {
+            await starts.Task;
+            await second();
+        });
+        Executor.AfterIntent = _ =>
+        {
+            Executor.AfterIntent = null; // the other one's own entry comes later
+            starts.SetResult();
+            WaitUntilSomebodyWaits();
+        };
+        await meets();
+        await other.WaitAsync(TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>
     /// A person is taken out of a report that stays (PR 5b), with a filing, a copy that was given out and a blotter, and out of the same again
     /// once a restored backup has put them back.
     /// </summary>

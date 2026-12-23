@@ -14,7 +14,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <summary>
 /// Carries out a confirmed order whose lines take whole records away, take a person out of one that stays (PR 5b) or off one that named
 /// them by mistake (PR 8b), or leave them in ordinary use (roadmap 1.20 PR 4b, D31). It deletes for good: the records, everything that
-/// belongs to them, their copies and their files. All of it or none: an order it cannot finish is refused, naming the line, and nothing
+/// belongs to them, their copies and their files. An order of nondisclosure deletes nothing: it closes its records to every output for the
+/// public (PR 6b, D15), and can be lifted (<see cref="ConfirmCourtOrderLiftCommand"/>). All of it or none: an order it cannot finish is refused, naming the line, and nothing
 /// changes. The audit row names the order alone (D21).
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
@@ -40,27 +41,27 @@ public sealed class CarryOutCourtOrderHandler(
 
     public async Task Handle(CarryOutCourtOrderCommand request, CancellationToken cancellationToken)
     {
-        // The demo is one database that every visitor shares: nobody may delete from it for good.
+        // The demo is one database that every visitor shares: nobody may delete from it for good, or close its records to the public.
         if (currentUser.IsDemoUser)
-            throw new DomainException("court-order.demo", "A court order cannot be carried out in the demo: it deletes records for good.");
+            throw new DomainException(CourtOrderRules.DemoCode, "A court order cannot be carried out in the demo: every visitor shares its records.");
 
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var today = CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow);
         order.EnsureScopeAsShown(request.ScopeVersion);
         order.EnsureReadyToCarryOut(today);
+        if (order.Effect == CourtOrders.Restrict)
+        {
+            await RestrictAsync(order, agencyId, request.ScopeVersion, today, cancellationToken);
+            return;
+        }
 
         // One rebuild of the read models writes back what it read before the records went, so neither starts while the other runs.
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
             ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
         await using var removal = await executor.BeginAsync(db, order, onlyLook: false, cancellationToken);
 
-        // Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's
-        // to decide, not this command's.
-        if (await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken) > 0)
-            throw new DomainException("court-order.candidates-undecided",
-                "The search finds a record nobody has decided on yet. Open the scope again, decide it, and have the scope confirmed.");
-        await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
+        await RequireStillDecidedAsync(order, agencyId, cancellationToken);
 
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
@@ -100,6 +101,48 @@ public sealed class CarryOutCourtOrderHandler(
         order.CarryOut(request.ScopeVersion, today, done.Lines, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// An order of nondisclosure (PR 6b, D15): the records stay in use, and each carries the mark that every output for the public asks for. Nothing
+    /// of them is read again or written again but the mark, so no text is reviewed and no copy of theirs changes.
+    /// </summary>
+    private async Task RestrictAsync(CourtOrder order, Guid agencyId, Guid scopeVersion, DateOnly today, CancellationToken cancellationToken)
+    {
+        await using var marking = await executor.BeginMarkingAsync(db, order, cancellationToken);
+        await RequireStillDecidedAsync(order, agencyId, cancellationToken);
+        await CourtOrderRules.RequireReportsOfCasesAsync(db, db.Access, order, cancellationToken);
+
+        var access = db.Access;
+        var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+        IReadOnlyList<CourtOrderObstacle> obstacles;
+        using (SystemAccess.Begin())
+            obstacles = await marking.HoldRecordsAsync(cancellationToken);
+        await RefuseAsync(db, access, lines, readable, obstacles, "The order was not carried out, and nothing was restricted.", cancellationToken);
+
+        using var system = SystemAccess.Begin();
+        var done = await marking.PutOnAsync(cancellationToken);
+        db.CourtOrderStoreCounts.AddRange(done.Counts);
+        // What was public until now: the agency has to know whom it told (D30). Read last, since the rows it is read from stay, and one that leaves
+        // meanwhile should be on it.
+        db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(
+            order.Id, await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken)));
+        order.CarryOut(scopeVersion, today, done.Lines, filesToDelete: false, tenant.GetUserId(), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        await marking.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's to decide, not
+    /// this command's.
+    /// </summary>
+    private async Task RequireStillDecidedAsync(CourtOrder order, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken) > 0)
+            throw new DomainException("court-order.candidates-undecided",
+                "The search finds a record nobody has decided on yet. Open the scope again, decide it, and have the scope confirmed.");
+        await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
     }
 
     /// <summary>

@@ -24,6 +24,7 @@ using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -283,8 +284,8 @@ public abstract class MasterIndexHarness : IDisposable
     private int _restrictingOrders;
 
     /// <summary>
-    /// Puts a record under a carried-out order of nondisclosure (roadmap 1.20; 3.3 D15), as the executor will: the mark is added to
-    /// what the record already carries, and the order's line names <paramref name="personNameId"/> where the record stays for others
+    /// Puts a record under a carried-out order of nondisclosure (roadmap 1.20; 3.3 D15) without the search, the scope's two people and the journal
+    /// (<c>CourtOrderRestrictTests</c> carries one out for real): the executor's own code marks it, and the order's line names <paramref name="personNameId"/> where the record stays for others
     /// (an incident, a case): somebody on no record of the test's when it does not say who.
     /// </summary>
     protected async Task RestrictFromPublicAsync(string recordType, Guid recordId, Guid? personNameId = null, string kind = CourtOrderKinds.TexasNondisclosure)
@@ -300,13 +301,7 @@ public abstract class MasterIndexHarness : IDisposable
         order.AddScopeLine(recordType, recordId, null, CourtOrders.Restrict, personNameId, null, null, UserA, DateTime.UtcNow);
         db.Add(order);
         db.Entry(order.ScopeLines.Single()).Property(nameof(CourtOrderScopeLine.DoneAtUtc)).CurrentValue = DateTime.UtcNow;
-        if (recordType != CourtOrders.CaseRecord)
-        {
-            if (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleOrDefaultAsync(r => r.RecordId == recordId) is { } mark)
-                mark.Set(mark.Flags | RecordRestrictions.Nondisclosed, DateTime.UtcNow);
-            else
-                db.Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, RecordRestrictions.Nondisclosed, DateTime.UtcNow));
-        }
+        await CourtOrderMarking.PutOnAsync(db, [(recordType, recordId)], JurisdictionId, AgencyA, CancellationToken.None);
         await db.SaveChangesAsync();
     }
 

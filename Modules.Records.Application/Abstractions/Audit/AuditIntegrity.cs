@@ -23,8 +23,8 @@ public static class AuditAlertKinds
     public const string VerifierOverdue = "VerifierOverdue";
 
     /// <summary>
-    /// Records that a court order had removed are back, as after a restored backup, and somebody has to deal with them, or with
-    /// the journal of carried-out orders (roadmap 1.20, D29).
+    /// Records that a court order had removed are back, or are without the mark it put on them, as after a restored backup, and somebody has to
+    /// know of it, or to deal with them or with the journal of carried-out orders (roadmap 1.20, D29).
     /// </summary>
     public const string RestoredRecords = "RestoredRecords";
 
@@ -38,7 +38,7 @@ public static class AuditAlertKinds
         Break => "A break in an audit log",
         KeyUnavailable => "An audit key cannot be read",
         VerifierOverdue => "The audit verification is overdue",
-        RestoredRecords => "Records a court order removed are back",
+        RestoredRecords => "Records were not as a court order left them",
         _ => kind,
     };
 }

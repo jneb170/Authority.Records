@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -87,6 +88,8 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
             (HttpMethod.Put, $"/api/v1/users/{target.UserId}", Save(target, agency, [RoleNames.Officer])),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/password-reset", null),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/unlock", null),
+            (HttpMethod.Get, $"/api/v1/users/{target.UserId}/narrative-templates", null),
+            (HttpMethod.Delete, $"/api/v1/users/{target.UserId}/narrative-templates", null),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/mfa-reset", null),
             (HttpMethod.Delete, $"/api/v1/users/{target.UserId}", null),
         };
@@ -117,6 +120,7 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
                      (HttpMethod.Post, "/api/v1/users"), (HttpMethod.Put, $"/api/v1/users/{target.UserId}"),
                      (HttpMethod.Post, $"/api/v1/users/{target.UserId}/password-reset"), (HttpMethod.Post, $"/api/v1/users/{target.UserId}/unlock"),
                      (HttpMethod.Post, $"/api/v1/users/{target.UserId}/mfa-reset"), (HttpMethod.Delete, $"/api/v1/users/{target.UserId}"),
+                     (HttpMethod.Delete, $"/api/v1/users/{target.UserId}/narrative-templates"),
                  })
         {
             var body = method == HttpMethod.Delete ? null : Save(target, agency, [RoleNames.Officer]);
@@ -215,6 +219,8 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
                          (HttpMethod.Post, $"/api/v1/users/{id}/password-reset", null),
                          (HttpMethod.Post, $"/api/v1/users/{id}/unlock", null),
                          (HttpMethod.Post, $"/api/v1/users/{id}/mfa-reset", null),
+                         (HttpMethod.Get, $"/api/v1/users/{id}/narrative-templates", null),
+                         (HttpMethod.Delete, $"/api/v1/users/{id}/narrative-templates", null),
                          (HttpMethod.Delete, $"/api/v1/users/{id}", null),
                      })
             {
@@ -652,6 +658,39 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.Null(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(officer.UserId.ToString()));
         Assert.Empty(await MembershipsAsync(officer.UserId));
         await NotFoundAsync(await admin.GetAsync($"/api/v1/users/{officer.UserId}"));
+    }
+
+    /// <summary>Roadmap 3.11 PR 13b: what somebody kept for themselves is theirs until they leave, then the administrator's to delete unread.</summary>
+    [Fact]
+    public async Task The_narrative_templates_of_somebody_who_has_left_are_counted_and_deleted_and_go_with_a_deleted_account()
+    {
+        var agency = await AgencyAsync("Left Police");
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency));
+        var leaver = await UserAsync(RoleNames.Officer, agency);
+        var deleted = await UserAsync(RoleNames.Officer, agency);
+        foreach (var account in new[] { leaver, deleted })
+        {
+            using var theirs = await host.SignedInAsync(account);
+            await JsonAsync(await theirs.PostAsync("/api/v1/me/narrative-templates",
+                new { name = "Marker name", offenseCodes = Array.Empty<string>(), text = "Marker text" }), HttpStatusCode.Created);
+        }
+        var url = $"/api/v1/users/{leaver.UserId}/narrative-templates";
+
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await admin.GetAsync(url))).GetProperty("count").ValueKind);
+        Assert.Equal("narrative-template.still-writes",
+            Problem.Code(await Problem.ReadAsync(await admin.DeleteAsync(url), HttpStatusCode.UnprocessableEntity)));
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/users/{leaver.UserId}", Save(leaver, agency, [RoleNames.Officer], isActive: false))).StatusCode);
+        var answer = (await JsonAsync(await admin.GetAsync(url))).GetRawText();
+        Assert.Equal("""{"count":1}""", answer);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(url)).StatusCode);
+        Assert.Equal(0, (await JsonAsync(await admin.GetAsync(url))).GetProperty("count").GetInt32());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{deleted.UserId}")).StatusCode);
+        using var scope = host.Services.CreateScope();
+        var templates = scope.ServiceProvider.GetRequiredService<IPeoplesOwnTemplates>();
+        Assert.Equal(0, await templates.CountAsync(deleted.UserId, default));
     }
 
     [Fact]

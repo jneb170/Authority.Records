@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -243,5 +244,36 @@ public sealed partial class ReleaseCopyFlowTests
             Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync(f => f.CopyId == copyId));
         }
         Assert.Contains("Complainanta", await IssuedTextAsync(copyId));
+    }
+
+    /// <summary>
+    /// An arrest that somebody restricted as sensitive is the clerk's to decide (D12), so a clerk who cannot open it cannot decide it, and the copy
+    /// must not go out without a word of it: whoever can open it prepares and issues the copy, as for any part that somebody cannot read.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_that_the_issuer_cannot_open_is_not_left_off_the_copy_without_a_word()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-SN1", "Heronwick", "Ada");
+        var opened = await ArrestAsync(report, Adult, "AR-26-SN2", "Bystandera", "Kim");
+        await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Sensitive);
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        Assert.DoesNotContain((await WorkbenchAsync(copyId)).Sections.SelectMany(s => s.Elements), e => e.Protection == nameof(ReleaseProtection.Unreadable));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSensitive])));
+        ActAs(UserB, AgencyA);
+        var copy = await WorkbenchAsync(copyId);
+        Assert.Empty(Of(copy, $"arrest.{arrestId}."));
+        Assert.NotEmpty(Of(copy, $"arrest.{opened}."));
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), Element(copy, ReleaseCopies.ArrestsSection).Protection);
+        var shown = JsonSerializer.Serialize(copy);
+        Assert.DoesNotContain(arrestId.ToString(), shown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Heronwick", shown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("release.unreadable", (await Assert.ThrowsAsync<DomainException>(() => IssueAsync(copyId))).Code);
+
+        ActWith(Clerk);
+        await IssueAsync(copyId);
+        Assert.Contains("Heronwick", await IssuedTextAsync(copyId));
     }
 }

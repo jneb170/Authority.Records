@@ -10,14 +10,15 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 
 /// <summary>
 /// One line of the carried-out journal (roadmap 1.20, D29 and A4): which rows and files went when a scope line was carried out,
-/// by table and internal id, and nothing of who they were about. It is kept in the accounts database and again in a file, both
+/// by table and internal id, and nothing of who they were about; or which record a line put under nondisclosure, or that such an order was
+/// lifted (PR 6b), so that a restored backup without the mark, or with it still on, is found out. It is kept in the accounts database and again in a file, both
 /// outside the records database, so that a restored backup of the records can be found out. Written as an intent before the
 /// records are deleted for good, and marked complete once they are.
 /// </summary>
 /// <remarks>
 /// An intent alone deletes nothing and proves nothing: the attempt that wrote it may have been rolled back, and its records are
-/// then still the agency's. Only the entry that the scope line itself names (<c>CourtOrderScopeLine.JournalEntryId</c>), or one
-/// marked complete, was carried out. Any other is reported, never acted on.
+/// then still the agency's. Only the entry that the scope line itself names (<c>CourtOrderScopeLine.JournalEntryId</c>), or for a lift the
+/// order's own (<c>CourtOrderLift.JournalEntryId</c>), or one marked complete, was carried out. Any other is reported, never acted on.
 /// </remarks>
 public sealed class CourtOrderJournalEntry
 {
@@ -32,6 +33,18 @@ public sealed class CourtOrderJournalEntry
 
     /// <summary>The form with <see cref="CourtOrderJournalContent.Identity"/> (PR 8b), and with texts or without. Only an entry of a mistaken identity has it.</summary>
     public const int FormatWithIdentity = 3;
+
+    /// <summary>
+    /// The form with <see cref="CourtOrderJournalContent.Mark"/> (PR 6b): the line marked its record and took nothing. An older version does not know it,
+    /// and hides the record until somebody has dealt with it (A4).
+    /// </summary>
+    public const int FormatOfMark = 4;
+
+    /// <summary>
+    /// The <see cref="Disposition"/> of the entry that says that an order of nondisclosure was lifted (D20). It is about the whole order, so
+    /// <see cref="LineId"/> is the order's id.
+    /// </summary>
+    public const string Lifted = "Lift";
 
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
@@ -71,7 +84,9 @@ public sealed class CourtOrderJournalEntry
         LineId = lineId;
         Disposition = disposition;
         RecordsEpoch = recordsEpoch;
-        Format = content.Identity is not null ? FormatWithIdentity : content.Texts is null ? FormatOfRows : FormatWithTexts;
+        Format = content.Mark is not null ? FormatOfMark
+            : content.Identity is not null ? FormatWithIdentity
+            : content.Texts is null ? FormatOfRows : FormatWithTexts;
         Content = JsonSerializer.Serialize(content, CourtOrderJournalFileStore.Json);
         ContentSha256 = Digest(Content);
         WrittenAtUtc = nowUtc;
@@ -99,8 +114,8 @@ public sealed class CourtOrderJournalEntry
     public void Complete(DateTime nowUtc) => CompletedAtUtc ??= nowUtc;
 }
 
-/// <summary>What went with one scope line.</summary>
-/// <param name="RecordType">The kind of record the line named.</param>
+/// <summary>What went with one scope line, or what it marked.</summary>
+/// <param name="RecordType">The kind of record the line named; for a lift, the order itself.</param>
 /// <param name="RecordId">Its internal id.</param>
 /// <param name="Rows">
 /// The rows deleted, by table: each row's id, or for a table whose rows have no id of their own, the column and id it was
@@ -113,6 +128,7 @@ public sealed class CourtOrderJournalEntry
 /// <param name="Files">The files to delete, by store and key.</param>
 /// <param name="Texts">The texts of records that stay which somebody read for this line (D23, D29); null when there was none.</param>
 /// <param name="Identity">For a mistaken identity: what doing it again needs beside the rows; null for any other line.</param>
+/// <param name="Mark">For a line that marked its record, and for a lift: what writing the order again needs; null for any other line. Nothing went, so all else is empty.</param>
 public sealed record CourtOrderJournalContent(
     string RecordType,
     Guid RecordId,
@@ -120,7 +136,21 @@ public sealed record CourtOrderJournalContent(
     IReadOnlyList<CourtOrderJournalEmptied> Emptied,
     IReadOnlyList<CourtOrderJournalFile> Files,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CourtOrderJournalText>? Texts = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalIdentity? Identity = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalIdentity? Identity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalMark? Mark = null)
+{
+    public static CourtOrderJournalContent OfMark(string recordType, Guid recordId, CourtOrderJournalMark mark) =>
+        new(recordType, recordId, new Dictionary<string, IReadOnlyList<string>>(), [], [], Mark: mark);
+}
+
+/// <summary>
+/// The order that put its records under a mark (PR 6b): as much as it takes to write it again in a restored register that does not have it, since
+/// only an order can be lifted. It says no name, court or cause number.
+/// </summary>
+/// <param name="Year">With <paramref name="Number"/>, the agency's own number of the order.</param>
+/// <param name="KindCode">One of <see cref="Modules.Records.Domain.Common.CourtOrderKinds"/>.</param>
+/// <param name="PersonNameId">For an incident or a case: the name record of the person the order protects, whose details a release copy withholds.</param>
+public sealed record CourtOrderJournalMark(int Year, long Number, string KindCode, Guid? PersonNameId);
 
 /// <summary>What became of a wrongly named person's place on a record that stays (D17). It says who has it now, by id, and not who had it.</summary>
 /// <param name="Basis">One of <see cref="Modules.Records.Domain.Common.CourtOrders.IdentityBases"/>.</param>
