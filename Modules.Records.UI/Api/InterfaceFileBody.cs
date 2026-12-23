@@ -80,6 +80,11 @@ internal static class InterfaceFileBody
         {
             return (null, TextBodyRefusal.TooLarge);
         }
+        // The server's own least rate for a body, which ends one that stalls before its time is over.
+        catch (BadHttpRequestException refused) when (refused.StatusCode == StatusCodes.Status408RequestTimeout)
+        {
+            return (null, TextBodyRefusal.TookTooLong);
+        }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             return (null, TextBodyRefusal.TookTooLong);

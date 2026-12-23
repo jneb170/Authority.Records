@@ -15,6 +15,7 @@ using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.UI.Api.Systems;
+using Shared.Infrastructure.Interfaces.Keys;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 using static Modules.Records.UI.Tests.Api.Systems.SystemsMessageHost;
 
@@ -229,7 +230,7 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync($"/api/v1/interfaces/messages/{tested}", liveKey, host.NextAddress())).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/v1/interfaces/messages/{tested}")).StatusCode);
 
-        // Each miss is a row of the asker's agency; a system reading of its own message writes none.
+        // Each key's miss is a row of the asker's agency; a system reading of its own message writes none.
         await StatusAsync(sisterKey, await HandedInAsync(sisterKey, Call("26-7", 1)));
         var misses = (await host.RequestRowsAsync(agency)).Where(r => r.RequestName == "GetReceivedMessageStatusQuery").ToList();
         Assert.Equal(3, misses.Count);
@@ -299,7 +300,7 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         const string practice = "/api/v1/systems/messages/loopback-test-in";
         var connection = await SystemsApiHost.ConnectionAsync(admin);
         var key = await KeyAsync(admin, connection, "Test");
-        var largest = new string('a', ReceiveInterfaceMessageCommand.MaxContentBytes);
+        var largest = new string('a', ReceiveInterfaceMessageCommand.MaxContentBytes - InterfaceMessageVolume.RowBytes); // a megabyte with its rows
         for (var i = 0; i < SystemsMessageHost.MegabytesPerDay; i++)
             Assert.Equal(HttpStatusCode.Accepted, (await host.HandInAsync(key, Json(largest), path: practice)).StatusCode);
 
@@ -355,6 +356,10 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         var body = document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("requestBody").GetProperty("content");
         Assert.EndsWith("/" + SystemsContract.CallSchema, body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString(), StringComparison.Ordinal);
         Assert.Equal("26-104533", body.GetProperty("application/json").GetProperty("example").GetProperty("call-number").GetString());
+        // Every route says what any of them can answer.
+        var operations = document.GetProperty("paths").EnumerateObject().SelectMany(p => p.Value.EnumerateObject()).ToList();
+        Assert.Equal(3, operations.Count);
+        Assert.All(operations, o => Assert.All(["401", "429", "503"], status => Assert.True(o.Value.GetProperty("responses").TryGetProperty(status, out _), status)));
         var header = Assert.Single(document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("parameters")
             .EnumerateArray(), p => p.GetProperty("in").GetString() == "header");
         Assert.Equal(("Idempotency-Key", 200, false), (header.GetProperty("name").GetString(), header.GetProperty("schema").GetProperty("maxLength").GetInt32(),

@@ -152,7 +152,11 @@ public static class SystemsApi
         var systems = endpoints.MapGroup(ApiRoutes.Systems)
             .WithTags("Systems")
             .RequireAuthorization(withKey)
-            .RequireRateLimiting(KeyRateLimitPolicy);
+            .RequireRateLimiting(KeyRateLimitPolicy)
+            // What any of them can answer: no key that works, a limit, and a call that could not be recorded.
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         systems.MapGet("/ping", (ISender sender, CancellationToken ct) => sender.Send(new PingInterfaceQuery(), ct))
             .Produces<InterfacePingDto>()
@@ -173,7 +177,6 @@ public static class SystemsApi
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithMetadata(new RequestSizeLimitAttribute(ReceiveInterfaceMessageCommand.MaxContentBytes + 1))
             .WithSummary("Hand in a message")
             .WithDescription("One message, of a type the connection takes (ping lists them). It is stored, and answered 202 with its id "
@@ -226,7 +229,7 @@ public static class SystemsApi
                     "A message is at most 1 MB. Send one call at a time.");
             case TextBodyRefusal.TookTooLong:
                 return ApiProblems.Problem(StatusCodes.Status408RequestTimeout, ApiProblems.MessageTimeoutCode, "Message took too long",
-                    $"The message did not arrive within {(int)allowed.TotalSeconds} seconds. Send it again.");
+                    $"The message stopped arriving, or took longer than {(int)allowed.TotalSeconds} seconds. Send it again.");
             case TextBodyRefusal.Compressed:
                 return WrongType("Send the message as it is, not compressed.");
             default:

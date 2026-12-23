@@ -41,13 +41,19 @@ vi.mock('./api', async (original) => {
 const makeKey = vi.fn();
 const replaceKey = vi.fn();
 const revokeKey = vi.fn();
-vi.mock('./connectionKeys', async (original) => ({
-  ...(await original<typeof import('./connectionKeys')>()),
-  connectionKeysQuery: (id: string) => ({ queryKey: ['keys', id], queryFn: () => Promise.resolve(keys) }),
-  makeKey: (...args: unknown[]) => makeKey(...args) as unknown,
-  replaceKey: (...args: unknown[]) => replaceKey(...args) as unknown,
-  revokeKey: (...args: unknown[]) => revokeKey(...args) as unknown,
-}));
+vi.mock('./connectionKeys', async (original) => {
+  const real = await original<typeof import('./connectionKeys')>();
+  return {
+    ...real,
+    connectionKeysQuery: (id: string) => ({
+      queryKey: real.connectionKeysQuery(id).queryKey,
+      queryFn: () => Promise.resolve(keys),
+    }),
+    makeKey: (...args: unknown[]) => makeKey(...args) as unknown,
+    replaceKey: (...args: unknown[]) => replaceKey(...args) as unknown,
+    revokeKey: (...args: unknown[]) => revokeKey(...args) as unknown,
+  };
+});
 
 const { KeysScreen } = await import('./KeysScreen');
 const { ApiProblem } = await import('../../api/problems');
@@ -153,6 +159,20 @@ describe('Keys', () => {
     expect(screen.getByRole('textbox', { name: /Networks/ })).toHaveValue('10.1');
   });
 
+  it('reads the keys again when only the answer was lost', async () => {
+    await open(cad(), { canMake: ['Test'] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    makeKey.mockImplementation(() => {
+      keys = { takesKeys: true, canMake: [], keys: [aKey()] };
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    expect(await screen.findByText('Could not make the key')).toBeInTheDocument();
+    // Behind the dialog, which stays open with what was typed.
+    expect(await screen.findByText(/ar_test_0123456789abcdef, ending 9f3a/)).toBeInTheDocument();
+  });
+
   it('replaces a key with its networks filled in, and says when the old one stops', async () => {
     replaceKey.mockResolvedValue({ secret, key: aKey({ id: 'k2' }) });
     const used = aKey({ networks: ['203.0.113.0/24'], lastUsedUtc: '2026-12-02T15:00:00' });
@@ -220,7 +240,11 @@ describe('Keys', () => {
     expect(screen.getByText(/refused to anything that calls from outside/)).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    // A network named here would only shut the practice system itself out.
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('It works from this server alone.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    expect(makeKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'Test', []);
     const made = await screen.findByRole('region', { name: 'The new test key' });
     expect(made).toHaveTextContent('it works for a program on this server, and from nowhere else.');
     expect(made).not.toHaveTextContent('Give it to the people');

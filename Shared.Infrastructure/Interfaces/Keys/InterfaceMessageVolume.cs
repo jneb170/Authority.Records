@@ -11,13 +11,20 @@ namespace Shared.Infrastructure.Interfaces.Keys;
 /// </summary>
 public sealed class InterfaceMessageVolume(IOptions<InterfaceSystemsOptions> options) : IDisposable
 {
+    /// <summary>
+    /// What keeping a message takes beside its text: its row, its access row in the audit trail and their indexes. Counted, so
+    /// that very many very small messages are bounded too, and the rows of refused ones.
+    /// </summary>
+    public const int RowBytes = 2 * UnitBytes;
+
     private const int UnitBytes = 1024;
     private const int PartsOfADay = 24 * 12;
 
     private readonly PartitionedRateLimiter<Guid> _connections = PartitionedRateLimiter.Create<Guid, Guid>(connection =>
         RateLimitPartition.GetTokenBucketLimiter(connection, _ =>
         {
-            var aDay = Math.Clamp(options.Value.MegabytesPerDay, 1, 1024 * 1024) * UnitBytes;
+            // At least 2: more than the largest message, which could otherwise never be let in.
+            var aDay = Math.Clamp(options.Value.MegabytesPerDay, 2, 1024 * 1024) * UnitBytes;
             return new TokenBucketRateLimiterOptions
             {
                 TokenLimit = aDay,
@@ -27,10 +34,10 @@ public sealed class InterfaceMessageVolume(IOptions<InterfaceSystemsOptions> opt
             };
         }));
 
-    /// <summary>Takes a message's size from what is left; false, with when to try again, when it is more than that.</summary>
+    /// <summary>Takes what a message of <paramref name="bytes"/> bytes needs from what is left; false, with when to try again, when it is more than that.</summary>
     public bool TryTake(Guid connectionId, int bytes, [NotNullWhen(false)] out TimeSpan? retryAfter)
     {
-        using var lease = _connections.AttemptAcquire(connectionId, Math.Max(1, (bytes + UnitBytes - 1) / UnitBytes));
+        using var lease = _connections.AttemptAcquire(connectionId, (bytes + RowBytes + UnitBytes - 1) / UnitBytes);
         retryAfter = lease.IsAcquired ? null
             : lease.TryGetMetadata(MetadataName.RetryAfter, out var after) ? after : TimeSpan.FromDays(1) / PartsOfADay;
         return lease.IsAcquired;

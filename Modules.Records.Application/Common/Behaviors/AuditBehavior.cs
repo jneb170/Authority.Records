@@ -607,6 +607,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // Where from too: the same user on two devices, or the API beside a page, is two reads with a row each, even
         // before sign-in issues a session id (PR 4).
         var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
+        // What an outside system asks for and does not find is one read whatever it named and from where: a program that asks
+        // by wrong or guessed ids would otherwise add a row with every call (roadmap 1G.0 PR 11).
+        if (entry.Source == AuditSources.Interface && entry.Outcome == AuditOutcomes.NotFound)
+            return $"{entry.SessionId}@{entry.Source}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}")) + "\n" + reportShown;
         // The criteria in full, not the row's payload, which is only a length when they are long and "provided" for
         // every redacted value.

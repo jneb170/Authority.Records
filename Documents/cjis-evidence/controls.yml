@@ -1398,9 +1398,9 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      An outside system's key ends after at most 365 days, whatever the agency sets, and the agency is told a
-      month before. Nothing makes a password expire, and
-      a password found on the banned list later is not looked for.
+      An outside system's key ends after at most 365 days, whatever the agency sets, and the Interfaces pages say so
+      from a month before a live one does. Nothing makes a password expire, and a password found on the banned list
+      later is not looked for.
     closed_by: [1.5 PR 6b]
     evidence:
       - test: InterfaceKeyTests.No_key_lives_past_a_year_and_a_shorter_life_is_the_agencys_choice

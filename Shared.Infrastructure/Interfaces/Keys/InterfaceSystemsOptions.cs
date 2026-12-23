@@ -17,7 +17,10 @@ public sealed class InterfaceSystemsOptions
     /// <summary>How long a message has to arrive once its call began; then 408 <c>message-timeout</c>, and its place is free.</summary>
     public int MessageTimeoutSeconds { get; init; } = 30;
 
-    /// <summary>What one connection's system may hand in over a day, in megabytes; more answers 429 <c>rate-limited</c>.</summary>
+    /// <summary>
+    /// What one connection's system may hand in over a day, in megabytes (at least 2), each message counted with 2 KB for its rows;
+    /// more answers 429 <c>rate-limited</c>.
+    /// </summary>
     /// <remarks>A busy dispatch center sends some tens a day: thousands of messages of a few KB each.</remarks>
     public int MegabytesPerDay { get; init; } = 256;
 

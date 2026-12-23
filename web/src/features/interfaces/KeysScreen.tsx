@@ -106,13 +106,17 @@ function Keys({
   };
 
   const submit = async ({ mode, replaces }: Asking, networks: string[]) => {
-    const answer = replaces
-      ? await replaceKey(connection.id, replaces.id, networks)
-      : await makeKey(connection.id, mode, networks);
-    // Shown before the list is read again: whatever becomes of that, this is the only time the key is here.
-    setMade(answer);
-    setAsking(undefined);
-    void keysChanged(queryClient, connection.id);
+    try {
+      const answer = replaces
+        ? await replaceKey(connection.id, replaces.id, networks)
+        : await makeKey(connection.id, mode, networks);
+      // Shown before the list is read again: whatever becomes of that, this is the only time the key is here.
+      setMade(answer);
+      setAsking(undefined);
+    } finally {
+      // After a failure too: where only the answer was lost, the key is made, and the list is what says so.
+      void keysChanged(queryClient, connection.id);
+    }
   };
 
   const revoke = async (key: ConnectionKey) => {
@@ -370,7 +374,7 @@ function KeyDialog({
   onSubmit: (networks: string[]) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [networks, setNetworks] = useState(replaces?.networks.join('\n') ?? '');
+  const [networks, setNetworks] = useState(inside ? '' : (replaces?.networks.join('\n') ?? ''));
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const what = mode === 'Live' ? 'live' : 'test';
@@ -407,17 +411,22 @@ function KeyDialog({
         {problem !== undefined && (
           <ProblemMessage error={problem} action={replaces ? 'Could not replace the key' : 'Could not make the key'} />
         )}
-        <TextField
-          label="Networks it may call from"
-          multiline
-          rows={3}
-          spellCheck={false}
-          placeholder="203.0.113.0/24"
-          description={`One a line, at most ${networksMax}. Left blank, it works from ${inside ? 'this server' : 'anywhere'}.`}
-          help={`The public address or range ${other} calls from. Ask whoever runs its network. A key somebody copies is then of no use elsewhere.`}
-          value={networks}
-          onChange={setNetworks}
-        />
+        {/* A key for practice works from this server alone: any network named would only shut its own system out. */}
+        {inside ? (
+          <p className={styles.note}>It works from this server alone.</p>
+        ) : (
+          <TextField
+            label="Networks it may call from"
+            multiline
+            rows={3}
+            spellCheck={false}
+            placeholder="203.0.113.0/24"
+            description={`One a line, at most ${networksMax}. Left blank, it works from anywhere.`}
+            help={`The public address or range ${other} calls from. Ask whoever runs its network. A key somebody copies is then of no use elsewhere.`}
+            value={networks}
+            onChange={setNetworks}
+          />
+        )}
         <div className={styles.dialogActions}>
           <Button onPress={onCancel} isDisabled={busy}>
             Cancel
