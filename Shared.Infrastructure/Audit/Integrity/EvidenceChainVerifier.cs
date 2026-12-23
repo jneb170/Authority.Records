@@ -16,7 +16,7 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// An entry is believed only once it checks out itself (<see cref="AuditRowContents.StandingAsync"/>): its content, its MAC and, once it is
 /// sealed, its chain hash. So an event whose entry fails is failed, whatever the custody digest in it says, and an unknown custody key or
 /// form is "could not be checked" only in an entry the trail vouches for (review of #685). An entry sealed in this epoch that names a key
-/// that cannot be read was changed to name it.
+/// that cannot be read was changed to name it, and so was any entry written after that key was replaced, sealed or not.
 /// </para>
 /// <para>
 /// An event and its entry deleted together leave nothing here to compare. The place the entry had is then missing from its log, which 1.4's
@@ -41,7 +41,7 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
     {
         var context = db as AppDbContext ?? throw new InvalidOperationException("The audit trail is in the records database's own context.");
         var log = AuditChains.For(AuditCategories.Change, item.JurisdictionId, item.AgencyId);
-        var (trail, sealedThisEpochFrom) = await TrailAsync(log, cancellationToken);
+        var (trail, keysOf) = await TrailAsync(log, cancellationToken);
         var ids = await context.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.AggregateId == item.Id && r.EventType == EntryType)
             .Select(r => r.Id).ToListAsync(cancellationToken);
@@ -50,6 +50,11 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
         var contents = await AuditRowContents.ReadAsync(context, keys, rows, subjects, cancellationToken);
 
         var events = chain.ToDictionary(e => e.Id);
+        // An act is recorded after those before it in the chain, whatever its own row says.
+        var recordedAt = new Dictionary<Guid, DateTime>();
+        var latest = DateTime.MinValue;
+        foreach (var e in chain.OrderBy(e => e.Sequence))
+            recordedAt[e.Id] = latest = e.RecordedAtUtc > latest ? e.RecordedAtUtc : latest;
         var found = new Dictionary<Guid, EvidenceEventCheck>();
         var without = unreadable.Select(_ => new EvidenceEntryWithoutEvent(EntryAltered: true)).ToList();
         var unanswered = new List<(Guid EventId, AuditLogReadModel Row)>();
@@ -57,8 +62,8 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
         foreach (var row in rows.OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id))
         {
             var content = contents[row.Id];
-            var standing = await StandingAsync(row, content, item, log, sealedThisEpochFrom, cancellationToken);
             var eventId = CustodyDigest.EventIdOf(row.Payload);
+            var standing = await StandingAsync(row, content, item, log, keysOf, eventId is { } named && recordedAt.TryGetValue(named, out var at) ? at : null, cancellationToken);
             if (eventId is { } id && events.TryGetValue(id, out var custodyEvent))
             {
                 var check = standing == AuditRowStanding.Altered
@@ -88,15 +93,35 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
         return new EvidenceChainCheck(found, without, trail);
     }
 
-    /// <summary>What 1.4 says of <paramref name="log"/> in the current epoch, and the first place in it that this epoch sealed.</summary>
-    private async Task<(EvidenceTrailState State, long? SealedThisEpochFrom)> TrailAsync(string log, CancellationToken cancellationToken)
+    /// <summary>Which entries of the log can honestly name a key that cannot be read.</summary>
+    /// <param name="SealedThisEpochFrom">None from this place on, the first that the current epoch sealed; null when it sealed none, or its head is not genuine.</param>
+    /// <param name="Integrity">From when to when each integrity key was the one entries were written with.</param>
+    private sealed record KeysOfLog(long? SealedThisEpochFrom, IReadOnlyDictionary<Guid, (DateTime CreatedUtc, DateTime? RetiredUtc)> Integrity)
     {
+        /// <summary>
+        /// Whether an entry that nothing vouches for says of itself, or its event says, that it was written when its key was no longer in use. One
+        /// the sealer could not check carries a MAC made with the key that replaced the one it had, or with a later one.
+        /// </summary>
+        public bool NamesOneOfAnotherTime(AuditLogReadModel row, DateTime? recordedAt)
+        {
+            if (row.RowMacKeyId is not { } id || !Integrity.TryGetValue(id, out var key))
+                return false;
+            var until = row.SealFlag == AuditSealFlags.Unverified ? key.CreatedUtc : key.RetiredUtc;
+            return row.OccurredOnUtc >= until || recordedAt >= until;
+        }
+    }
+
+    /// <summary>What 1.4 says of <paramref name="log"/> in the current epoch.</summary>
+    private async Task<(EvidenceTrailState State, KeysOfLog Keys)> TrailAsync(string log, CancellationToken cancellationToken)
+    {
+        async Task<bool> IsGenuineAsync(Guid keyId, Func<Guid, byte[]> canonical, string mac) =>
+            await keys.FindAsync(keyId, cancellationToken) is { State: AuditKeyState.Available, Key: { } key } && key.Verifies(canonical(keyId), mac);
+
         await using var scope = scopes.CreateAsyncScope();
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var epoch = await auth.AuditEpochs.MaxAsync(e => (int?)e.Number, cancellationToken) ?? 0;
         var head = await auth.AuditChainHeads.AsNoTracking().FirstOrDefaultAsync(h => h.ChainId == log && h.Epoch == epoch, cancellationToken);
-        var isHeadGenuine = head is null || (await keys.FindAsync(head.KeyId, cancellationToken) is { State: AuditKeyState.Available, Key: { } key }
-            && key.Verifies(head.Canonical(head.KeyId), head.Mac));
+        var isHeadGenuine = head is null || await IsGenuineAsync(head.KeyId, head.Canonical, head.Mac);
 
         var found = auth.AuditChainBreaks.AsNoTracking().Where(b => b.ChainId == log);
         var breaks = found.Where(b => b.Epoch == epoch);
@@ -106,20 +131,36 @@ public sealed class EvidenceChainVerifier(AuditKeyRing keys, AuditCustodyKeyRing
             foreach (var settled in await breaks.OrderByDescending(b => b.DetectedUtc).Take(AuditIntegrityService.BreaksRead).ToListAsync(cancellationToken))
                 open |= !await AuditBreakReporter.ChecksOutAsync(keys, settled, cancellationToken);
         // Settled, or of an epoch before this one, whose check finds again what is still wrong.
-        var before = await found.Where(b => b.Epoch != epoch || b.AcknowledgedUtc != null).MaxAsync(b => (DateTime?)b.DetectedUtc, cancellationToken);
-        return (new EvidenceTrailState(open, await AuditVerifierRuns.LastCompletedAsync(scopes, keys, cancellationToken), before), isHeadGenuine ? head?.FirstSequence : null);
+        var before = await found.Where(b => b.Epoch != epoch || b.AcknowledgedUtc != null).GroupBy(b => b.ChainId)
+            .Select(g => new { Count = g.Count(), LastFound = g.Max(b => b.DetectedUtc), Accepted = g.Count(b => b.AcknowledgedUtc != null), LastAccepted = g.Max(b => b.AcknowledgedUtc) })
+            .FirstOrDefaultAsync(cancellationToken);
+        var progress = await auth.AuditChainVerifications.AsNoTracking().FirstOrDefaultAsync(v => v.ChainId == log && v.Epoch == epoch, cancellationToken);
+        var readInFull = progress is not null && progress.FullVerifiedUtc != default && await IsGenuineAsync(progress.KeyId, progress.Canonical, progress.Mac)
+            ? progress.FullVerifiedUtc
+            : (DateTime?)null;
+
+        var state = new EvidenceTrailState(open, await AuditVerifierRuns.LastCompletedAsync(scopes, keys, cancellationToken), readInFull,
+            before is null ? null : new EvidenceTrailFindings(before.Count, before.LastFound, before.Accepted, before.LastAccepted));
+        var integrity = await auth.AuditKeys.AsNoTracking().Where(k => k.Purpose == AuditKeyPurposes.Integrity)
+            .Select(k => new { k.Id, k.CreatedUtc, k.RetiredUtc }).ToDictionaryAsync(k => k.Id, k => (k.CreatedUtc, k.RetiredUtc), cancellationToken);
+        return (state, new KeysOfLog(isHeadGenuine ? head?.FirstSequence : null, integrity));
     }
 
+    /// <param name="recordedAt">When the event the row is about was recorded, at the earliest; null when it has none here.</param>
     private async Task<AuditRowStanding> StandingAsync(
-        AuditLogReadModel row, AuditRowContent content, EvidenceItem item, string log, long? sealedThisEpochFrom, CancellationToken cancellationToken)
+        AuditLogReadModel row, AuditRowContent content, EvidenceItem item, string log, KeysOfLog keysOf, DateTime? recordedAt, CancellationToken cancellationToken)
     {
         // Emptied, by what the trail says of it with a key that is gone: as little can be said of the entry itself. One sealed in this epoch was
         // emptied after that, under keys this epoch reads.
-        var believed = content.IsAsWritten(row) || (content.KeyUnavailable && !(row.ChainSequence >= sealedThisEpochFrom));
+        var believed = content.IsAsWritten(row) || (content.KeyUnavailable && !(row.ChainSequence >= keysOf.SealedThisEpochFrom));
         var standing = row.Category == AuditCategories.Change && row.JurisdictionId == item.JurisdictionId
-            ? await AuditRowContents.StandingAsync(keys, row, believed, log, cancellationToken, sealedThisEpochFrom)
+            ? await AuditRowContents.StandingAsync(keys, row, believed, log, cancellationToken, keysOf.SealedThisEpochFrom)
             : AuditRowStanding.Altered;
-        return standing == AuditRowStanding.Genuine && !content.IsAsWritten(row) ? AuditRowStanding.KeyUnavailable : standing;
+        if (standing == AuditRowStanding.Genuine && !content.IsAsWritten(row))
+            standing = AuditRowStanding.KeyUnavailable;
+        // Taken out of its place in the log, an entry is not one that this epoch sealed any more, but it is still one of its time: by its own word or,
+        // as nothing vouches for that now, by its event's or that of any event before it.
+        return standing == AuditRowStanding.KeyUnavailable && keysOf.NamesOneOfAnotherTime(row, recordedAt) ? AuditRowStanding.Altered : standing;
     }
 
     private async Task<EvidenceEventCheck> CheckAsync(

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.Dispositions;
@@ -108,32 +109,36 @@ public sealed partial class EvidenceHoldFlowTests
         var hold = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, held.Item, Note: "Xylophone: wait for the appeal."));
         await Send(new LiftEvidenceHoldCommand(hold, "The appeal is over."));
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item, Note: "Quokka: the civil suit."));
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.CourtOrder, held.Item, Court: "County Court 2", OrderNumber: "PR-26-7"));
 
-        var chain = await PrintAsync(held);
-        AssertVerified(chain);
-        Assert.Equal(["Court order", "Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
-        Assert.Contains("the civil suit", RowsOf(chain, "holds").Single(r => r[0] == "Legal hold")[3]);
-        var lifted = RowsOf(chain, "holds").Single(r => r[0] == "Prosecutor's hold");
-        Assert.Contains("Commander Osei", lifted[2]);
-        Assert.Contains("wait for the appeal", lifted[3]);
-        Assert.Contains("The appeal is over.", lifted[4]);
-
-        // Neither that one is an order's, which a legal hold with no more than that beside one with particulars would tell, nor that the paper
-        // could be leaving one out.
-        AsCommander(Permissions.CourtOrderRead);
-        chain = await PrintAsync(held);
-        Assert.Equal(["Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
-        var bare = RowsOf(chain, "holds").Single(r => r[0] == "Legal hold");
-        Assert.All(bare.Skip(1), Assert.Null);
-        Assert.DoesNotContain("Quokka", Words(chain), StringComparison.Ordinal);
-        Assert.Contains("Particulars of legal holds in force (no permission)", chain.NotIncluded);
-        Assert.DoesNotContain("court order", Words(chain), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("register", Words(chain), StringComparison.OrdinalIgnoreCase);
+        // Whoever prints it, as it is read outside the agency: neither that one is an order's, which a legal hold with no more than that beside one
+        // with particulars would tell, nor that the paper could be leaving one out.
+        RecordReport chain;
+        foreach (var without in new string[][] { [], [Permissions.CourtOrderRead] })
+        {
+            AsCommander(without);
+            chain = await PrintAsync(held);
+            AssertVerified(chain);
+            Assert.Equal(["Court order", "Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+            // One somebody placed for an order they name is no secret of the register's.
+            Assert.Equal("County Court 2\nPR-26-7", RowsOf(chain, "holds").Single(r => r[0] == "Court order")[3]);
+            var lifted = RowsOf(chain, "holds").Single(r => r[0] == "Prosecutor's hold");
+            Assert.Contains("Commander Osei", lifted[2]);
+            Assert.Contains("wait for the appeal", lifted[3]);
+            Assert.Contains("The appeal is over.", lifted[4]);
+            var bare = RowsOf(chain, "holds").Single(r => r[0] == "Legal hold");
+            Assert.All(bare.Skip(1), Assert.Null);
+            Assert.DoesNotContain("Quokka", Words(chain), StringComparison.Ordinal);
+            Assert.Contains("Particulars of legal holds in force", chain.NotIncluded);
+            foreach (var word in new[] { "Quill", $"CR-{_orders}", CourtOrders.FormatNumber(2026, _orders), "register" })
+                Assert.DoesNotContain(word, Words(chain), StringComparison.OrdinalIgnoreCase);
+        }
 
         // Without evidence.hold: why, and no more; what was lifted is named as left out.
         AsCommander(Permissions.CourtOrderRead, Permissions.EvidenceHold);
         chain = await PrintAsync(held);
-        Assert.Equal(["Legal hold"], RowsOf(chain, "holds").Select(r => r[0]));
+        Assert.Equal(["Court order", "Legal hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+        Assert.DoesNotContain("PR-26-7", Words(chain), StringComparison.Ordinal);
         Assert.Contains(chain.NotIncluded, n => n.StartsWith("Particulars of holds", StringComparison.Ordinal));
     }
 
@@ -178,24 +183,90 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
-    public async Task An_order_of_the_register_that_a_disposal_rests_on_is_printed_by_its_number_only_for_who_may_open_the_register()
+    public async Task Of_an_order_of_the_register_that_a_disposal_rests_on_the_paper_tells_nobody()
     {
         var held = await ShelvedItemAsync(await RoomAsync());
         var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
         await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
 
+        // Not to whoever may open the register either: who reads the paper may not.
         AsCommander();
         var chain = await PrintAsync(held);
-        Assert.Equal(CourtOrders.FormatNumber(2026, _orders), FieldOf(chain, "Order of the register"));
-        // What it says and of whom stays in the register.
-        foreach (var word in new[] { "Quill", $"CR-{_orders}" })
-            Assert.DoesNotContain(word, Words(chain), StringComparison.Ordinal);
+        AssertVerified(chain);
+        Assert.StartsWith("90000: destroy", FieldOf(chain, "Request"), StringComparison.Ordinal);
+        foreach (var word in new[] { "Quill", $"CR-{_orders}", CourtOrders.FormatNumber(2026, _orders), "register" })
+            Assert.DoesNotContain(word, Words(chain), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["Legal hold"], RowsOf(chain, "holds").Select(r => r[0]));
+    }
 
-        AsCommander(Permissions.CourtOrderRead);
+    [Fact]
+    public async Task A_request_that_was_changed_and_cancelled_says_what_was_asked_before_who_cancelled_it_and_why()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        AsCustodian();
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate with { DestructionMethodCode = "Smelting", Reason = "Said better now." }));
+        await Send(new CancelEvidenceDispositionCommand(asked.Id, "Wombat: the case was opened again."));
+
+        AsCommander();
+        var chain = await PrintAsync(held);
+        AssertVerified(chain);
+        Assert.Equal(("Said better now.", "Smelting", "Wombat: the case was opened again."), (FieldOf(chain, "Reason"), FieldOf(chain, "Method"), FieldOf(chain, "Why it was cancelled")));
+        Assert.EndsWith(", Tech Cole", FieldOf(chain, "Cancelled"), StringComparison.Ordinal);
+        Assert.EndsWith(", Tech Cole", FieldOf(chain, "Terms changed"), StringComparison.Ordinal);
+        var before = Assert.Single(chain.Sections.Single(s => s.Code == "disposition").Blocks.OfType<ReportTable>().Last().Rows);
+        Assert.Equal($"Reason: {Incinerate.Reason}\nMethod: Incineration", before[^1]);
+
+        // What was typed is for whoever works on it.
+        ActAs(Reader, AgencyA);
+        ActWith(new HashSet<string> { Permissions.EvidenceRead, Permissions.RecordsPrint });
         chain = await PrintAsync(held);
-        Assert.Null(FieldOf(chain, "Order of the register"));
-        Assert.DoesNotContain(CourtOrders.FormatNumber(2026, _orders), Words(chain), StringComparison.Ordinal);
+        Assert.Equal("Not shown to the person who printed this", FieldOf(chain, "Why it was cancelled"));
+        Assert.DoesNotContain("Wombat", Words(chain), StringComparison.Ordinal);
+        Assert.DoesNotContain(Incinerate.Reason!, Words(chain), StringComparison.Ordinal);
+    }
+
+    /// <summary>An item written off is found and taken in again under a new tag: each paper says that there is the other.</summary>
+    [Fact]
+    public async Task An_item_that_left_says_what_its_holds_do_not_and_the_tag_the_same_property_came_back_under()
+    {
+        var drop = await RoomAsync();
+        var held = await ShelvedItemAsync(drop);
+        await SetStatusAsync<Incident>(held.Incident, RecordStatus.Open);
+        await MissingAsync(held);
+        AsCommander();
+        const string mayHaveLeft = "may have left while one was in force";
+        var chain = await PrintAsync(held);
+        Assert.Equal(["Its report is open"], RowsOf(chain, "holds").Select(r => r[0]));
+        Assert.DoesNotContain(mayHaveLeft, Words(chain), StringComparison.Ordinal);
+
+        // A report that is open does not keep a missing item from being written off.
+        var request = await ApprovedAsync(EvidenceDispositionKind.WriteOff, GivenUp, held);
+        AsCustodian();
+        await Send(new CarryOutEvidenceDispositionCommand(request, 1, [held.Item]));
+        AsCommander();
+        chain = await PrintAsync(held);
+        AssertVerified(chain);
+        Assert.Empty(RowsOf(chain, "holds"));
+        Assert.Contains(mayHaveLeft, Assert.Single(chain.Sections.Single(s => s.Code == "holds").Blocks.OfType<ReportNote>()).Text, StringComparison.Ordinal);
+        Assert.Null(FieldOf(chain, "Same property under another tag"));
+
+        var incident = await CreateIncidentAsync();
+        var again = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incident, await EntryAsync(InvolvementOwnerTypes.Incident, incident, held.Property), EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-2"), DropOffLocationId: drop));
+        chain = await PrintAsync(held);
+        Assert.Equal($"{again.TagNumber} (in custody)", FieldOf(chain, "Same property under another tag"));
+        Assert.Contains(again.Id, chain.AlsoNames.Select(s => s.RecordId!.Value));
+        chain = await PrintAsync(held with { Item = again.Id });
+        Assert.Equal($"{held.Tag} (no longer in custody)", FieldOf(chain, "Same property under another tag"));
+
+        // Out of the printing person's sight it is not named, and the paper says that there could be one.
+        await using (var db = CreateDb())
+            await db.EvidenceItems.Where(i => i.Id == again.Id).ExecuteUpdateAsync(s => s.SetProperty(i => i.AgencyId, AgencyB));
+        chain = await PrintAsync(held);
+        Assert.Null(FieldOf(chain, "Same property under another tag"));
+        Assert.Contains("Any custody of the same property under a tag that is not in the printing person's sight", chain.NotIncluded);
     }
 
     /// <summary>As many requests as a page holds: the page after the last answers with the last again.</summary>

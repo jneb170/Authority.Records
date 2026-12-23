@@ -35,15 +35,16 @@ public sealed class TestCustodyKeys : IDisposable
 
     /// <summary>
     /// Gives the services of a records test both rings, the interceptor that MACs each audit row as it is saved, and the check of an evidence
-    /// chain against those rows, as <c>AddInfrastructure</c> registers them.
+    /// chain against those rows, as <c>AddInfrastructure</c> registers them. Over the rings of now: what is saved after
+    /// <see cref="LoseDataProtectionKeys"/> is saved with the keys of the process that began then.
     /// </summary>
     public void AddTo(IServiceCollection services)
     {
-        services.AddSingleton(Ring);
-        services.AddSingleton(AuditRing);
+        services.AddTransient(_ => Ring);
+        services.AddTransient(_ => AuditRing);
         services.AddSingleton<AuditSealSignal>();
-        services.AddSingleton<AuditRowMacInterceptor>();
-        services.AddTransient(_ => Verification()); // over the rings of now
+        services.AddTransient<AuditRowMacInterceptor>();
+        services.AddTransient(_ => Verification());
     }
 
     /// <summary>The check of an evidence chain with these keys and what this accounts database says of the trail.</summary>

@@ -114,7 +114,10 @@ public sealed partial class EvidenceCustodyFlowTests
         As(Tech);
         var events = (await Send(new GetEvidenceChainQuery(item)))!.Events;
         Assert.Equal(Enum.GetValues<EvidenceCustodyKind>().Except(EvidenceDispositionActs).Order(), events.Select(e => e.Kind).Distinct().Order());
-        Assert.Equal((Verified, ""), (CheckOf(chain).Heading, string.Join(' ', chain.NotIncluded.Where(n => !n.Contains("no permission")))));
+        Assert.Equal(Verified, CheckOf(chain).Heading);
+        // What no such paper says is named on each, whether or not there is any.
+        Assert.Equal(["Any custody of the same property under a tag that is not in the printing person's sight",
+            "Whom a disposition request asked to return the item to, and the grounds and notices it gives under the law of the state"], chain.NotIncluded.Where(n => !n.Contains("no permission")));
         Assert.StartsWith($"When this was printed, each of the {events.Count} entries below agreed", CheckOf(chain).Body);
         var rows = RowsOf(chain, "chain");
         Assert.Equal(Enumerable.Range(1, events.Count).Select(n => n.ToString()), rows.Select(r => r[0]));
@@ -144,7 +147,7 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal(["As submitted", "As submitted again", "Fixed at acceptance", "Recounted", "Repackaged or resealed", "Reclassification confirmed"],
             RowsOf(chain, "values").Select(r => r[2]!.Split(", confirmed by")[0]));
         Assert.Equal(["$340.25", "$340.25", "$340.20", "$340.10", "$340.10"], RowsOf(chain, "values").Take(5).Select(r => r[4]));
-        Assert.Equal("Safekeeping, Currency", RowsOf(chain, "values")[^1][^1]);
+        Assert.Equal("Safekeeping, Currency, retention class Currency", RowsOf(chain, "values")[^1][^1]);
 
         // The item, by its report, and the access row and the log name what was printed.
         var tag = (await ItemOfAsync(item)).TagNumber;
@@ -154,6 +157,32 @@ public sealed partial class EvidenceCustodyFlowTests
         var output = Assert.Single(await OutputsAsync());
         Assert.Equal((RecordOutputs.EvidenceChain, (Guid?)item, "Example County District Attorney", Investigator), (output.OutputType, output.SubjectId, output.Recipient, output.ByUserId));
         Assert.Contains(incident, chain.AlsoNames.Select(s => s.RecordId!.Value));
+    }
+
+    /// <summary>The check covers codes. What the agency calls one can be changed at any time, and would else change what a verified entry says.</summary>
+    [Fact]
+    public async Task A_code_whose_word_was_changed_is_printed_with_it_and_a_change_of_the_retention_class_alone_is_said()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        As(Tech);
+        var asked = await Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, "Blood was found on it", EvidenceRetentionClasses.Biological));
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(item, asked.EventId, true, null));
+        await ActAsync(Tech, ToLab(item));
+        await AtTheConsoleAsync(db => db.PicklistItems.Where(p => p.PicklistType == PicklistTypes.EvidenceExternalParty && p.Value == "CrimeLaboratory")
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Label, "Court")));
+
+        var chain = await PrintChainAsync(Tech, item);
+        Assert.Equal(Verified, CheckOf(chain).Heading);
+        Assert.Contains("the agency's words for its codes are printed as they are today", CheckOf(chain).Body);
+        Assert.Equal("Court (code CrimeLaboratory): Analyst Kim (L-55)", RowsOf(chain, "chain")[^1][4]);
+        // The standard word stands alone.
+        Assert.Contains("Purpose: Laboratory analysis\n", RowsOf(chain, "chain")[^1][2]);
+
+        Assert.Contains("Held as: Evidence, General evidence, retention class Biological evidence. Before: Evidence, General evidence, retention class General evidence", RowsOf(chain, "chain").Single(r => r[2]!.StartsWith("Reclassification confirmed", StringComparison.Ordinal))[2]);
+        Assert.Equal("Evidence, General evidence, retention class Biological evidence", RowsOf(chain, "values")[^1][^1]);
+        Assert.Equal("Biological evidence", Field(chain, "Retention class"));
     }
 
     private static readonly EvidenceCustodyKind[] EvidenceDispositionActs =
@@ -209,6 +238,9 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.DoesNotContain(number, System.Text.Json.JsonSerializer.Serialize(chain.Sections.SelectMany(s => s.Blocks).Select(b => (object)b)), StringComparison.Ordinal);
         Assert.Empty(chain.AlsoNames);
         Assert.Equal(Verified, CheckOf(chain).Heading);
+        // The note is not printed, and the paper says that there is one.
+        Assert.Contains("The property room's note on the item, which is no part of its chain", chain.NotIncluded);
+        Assert.DoesNotContain("Unprinted", System.Text.Json.JsonSerializer.Serialize(chain.Sections.SelectMany(s => s.Blocks).Select(b => (object)b).Append(chain.NotIncluded)), StringComparison.Ordinal);
 
         // Neither one who sees neither, nor one without the permissions, nor another agency's item: nothing is printed.
         await Assert.ThrowsAsync<InvalidOperationException>(() => PrintChainAsync(Detective, item));
@@ -271,13 +303,39 @@ public sealed partial class EvidenceCustodyFlowTests
                 await Send(new RecordInventoryScansCommand(count.Id, locations["MAIN-GEN"], [(await ItemOfAsync(item)).TagNumber]));
             await Send(new CompleteEvidenceInventoryCommand(count.Id));
         }
-        // One nobody completed says nothing.
+        // An audit, by somebody with no part in the room.
+        void AsAuditor()
+        {
+            ActAs(Dispatcher, AgencyA);
+            ActWith(new HashSet<string> { Permissions.EvidenceRead, Permissions.EvidenceAudit, Permissions.RecordsPrint });
+        }
+        AsAuditor();
+        var audit = await Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Audit, locations["MAIN-GEN"]));
+        await Send(new RecordInventoryScansCommand(audit.Id, locations["MAIN-GEN"], [(await ItemOfAsync(item)).TagNumber]));
+        await Send(new CompleteEvidenceInventoryCommand(audit.Id));
+        // One nobody completed says nothing, and the paper says that it does not list one.
         As(Tech);
         await Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Inventory, locations["MAIN-GEN"]));
 
+        const string audits = "Audits (no permission)";
         var chain = await PrintChainAsync(Tech, item);
         Assert.Equal(["Found where it was expected", "NOT FOUND"], RowsOf(chain, "counts").Select(r => r[^1]));
         Assert.All(RowsOf(chain, "counts"), r => Assert.StartsWith("Inventory ", r[0], StringComparison.Ordinal));
+        Assert.Contains(audits, chain.NotIncluded);
+        Assert.Contains("not one that is still open or was called off", BlockOf<ReportNote>(chain, "counts").Text);
+
+        AsAuditor();
+        chain = await Send(new PrintEvidenceChainCommand(item));
+        Assert.Equal(["Inventory", "Inventory", "Audit"], RowsOf(chain, "counts").Select(r => r[0]!.Split(' ')[0]));
+        Assert.DoesNotContain(audits, chain.NotIncluded);
+        Assert.Contains(audit.Id, chain.AlsoNames.Select(s => s.RecordId!.Value));
+
+        // Who took the item in prints it within their own scope, and is told that inventories are left out too.
+        ActAs(Investigator, AgencyA);
+        ActWith(new HashSet<string> { Permissions.EvidenceRead, Permissions.RecordsPrint }, new Dictionary<string, PermissionScope> { [Permissions.EvidenceRead] = PermissionScope.Own });
+        chain = await Send(new PrintEvidenceChainCommand(item));
+        Assert.Empty(RowsOf(chain, "counts"));
+        Assert.Contains("Inventories the printing person had no part in (no permission)", chain.NotIncluded);
     }
 
     // ---- What the check finds ----
@@ -294,7 +352,7 @@ public sealed partial class EvidenceCustodyFlowTests
         var chain = await PrintChainAsync(Tech, item);
         Assert.Equal(NotVerified, CheckOf(chain).Heading);
         foreach (var words in said)
-            Assert.Contains(words, CheckOf(chain).Body, StringComparison.Ordinal);
+            Assert.True(CheckOf(chain).Body.Contains(words, StringComparison.Ordinal), $"\"{words}\" is not in:\n{CheckOf(chain).Body}");
         return chain;
     }
 
@@ -375,7 +433,7 @@ public sealed partial class EvidenceCustodyFlowTests
     {
         var locations = await SeedAsync();
         var (robbed, other) = (await InStorageAsync(locations), await InStorageAsync(locations));
-        Assert.Contains("and reads the whole log every week. It has not run yet.", CheckOf(await PrintChainAsync(Tech, robbed)).Body);
+        Assert.Contains("No completed run of that check can be shown.", CheckOf(await PrintChainAsync(Tech, robbed)).Body);
 
         await AtTheConsoleAsync(async db => 1 + await db.Database.ExecuteSqlRawAsync("CREATE TABLE Kept AS SELECT * FROM EvidenceItems WHERE Id = {0}", robbed));
         await ActAsync(Tech, On(EvidenceCustodyKind.Moved, robbed) with { LocationId = locations["MAIN-BULK"] });
@@ -383,9 +441,20 @@ public sealed partial class EvidenceCustodyFlowTests
         await ActAsync(Tech, On(EvidenceCustodyKind.Moved, other) with { LocationId = locations["MAIN-BULK"] });
         await _keys.SealAsync(CreateDb, verify: true);
         var body = CheckOf(await PrintChainAsync(Tech, robbed)).Body;
-        Assert.Contains("and reads the whole log every week. It last ran ", body);
-        Assert.Contains(", and nothing it found in the log that holds this item's records is unsettled.", body);
-        Assert.DoesNotContain("has found something in the log before", body);
+        const string time = @"\d{2}/\d{2}/\d{4} \d{2}:\d{2} C[SD]T \(UTC-0[56]:00\)";
+        Assert.Matches($@"It last ran {time}, last read the whole log {time}, and has nothing open in the log that holds this item's records\.", body);
+        Assert.DoesNotContain("found something in that log before", body);
+        // When it read the log whole is believed only as the application wrote it.
+        foreach (var hours in new[] { 1, -1 })
+        {
+            await _keys.InAccountsAsync(async db =>
+            {
+                foreach (var read in await db.AuditChainVerifications.ToListAsync())
+                    db.Entry(read).Property(v => v.FullVerifiedUtc).CurrentValue = read.FullVerifiedUtc.AddHours(hours);
+                await db.SaveChangesAsync();
+            });
+            Assert.Equal(hours > 0, CheckOf(await PrintChainAsync(Tech, robbed)).Body!.Contains(", has no reading of the whole log to show, and has nothing open", StringComparison.Ordinal));
+        }
 
         await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE EvidenceItemId = {0} AND Sequence = 3", robbed));
         await AtTheConsoleAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AggregateId == robbed && r.Payload!.Contains("\"Sequence\":3")).ExecuteDeleteAsync());
@@ -416,13 +485,25 @@ public sealed partial class EvidenceCustodyFlowTests
                 found.Acknowledge(Tech, "Looked into.", DateTime.UtcNow, key);
             await db.SaveChangesAsync();
         });
-        // Settled is somebody's word for it: the paper says that there was something, and leaves nobody to think that there never was.
-        foreach (var item in new[] { robbed, other })
+        // Settled is somebody's word for it: the paper says that there was something and who called it settled, as what is gone is still gone.
+        async Task SaysAsync(Guid item, string said)
         {
             var check = CheckOf(await PrintChainAsync(Tech, item));
             Assert.Equal(Verified, check.Heading);
-            Assert.Matches(@"That check has found something in the log before, the last time \d{2}/\d{2}/\d{4} \d{2}:\d{2} C[SD]T \(UTC-0[56]:00\), which is no longer open\.", check.Body);
+            Assert.True(Regex.IsMatch(check.Body, said), $"{said}\ndoes not match:\n{check.Body}");
         }
+        foreach (var item in new[] { robbed, other })
+            await SaysAsync(item, $@"It has found something in that log before: 1 finding, the latest first found {time}\. A person accepted it as known, the last time {time}\. That puts nothing back: "
+                + "what was found may still be so. Whether any of it had to do with this item is not said by the check made here.");
+
+        // And of an epoch before this one, which nobody accepted.
+        await _keys.InAccountsAsync(async db =>
+        {
+            var key = await _keys.AuditRing.CurrentAsync(CancellationToken.None);
+            db.AuditChainBreaks.Add(AuditChainBreak.Detected(AuditChains.For(AuditCategories.Change, JurisdictionId, null), 0, 1, AuditBreakKinds.MissingRows, null, DateTime.UtcNow, key));
+            await db.SaveChangesAsync();
+        });
+        await SaysAsync(other, $@"before: 2 findings, the latest first found {time}\. A person accepted 1 of them as known, .* 1 of them is from before that check was begun again, and nobody accepted it\. Whether");
     }
 
     /// <summary>
@@ -436,17 +517,21 @@ public sealed partial class EvidenceCustodyFlowTests
         var before = await InStorageAsync(locations);
         await _keys.SealAsync(CreateDb);
         var lost = (await _keys.AuditRing.CurrentAsync(CancellationToken.None)).Id;
+        var lostCustody = (await _keys.Ring.CurrentAsync(CancellationToken.None)).Id;
         _keys.LoseDataProtectionKeys();
         await _keys.SealAsync(CreateDb);
         var (seal, custody) = (await InStorageAsync(locations), await InStorageAsync(locations));
         await _keys.SealAsync(CreateDb);
 
-        async Task AlterAsync(Guid item, Func<AuditLogReadModel, string> payload, bool unseal)
+        async Task AlterAsync(Guid item, Func<AuditLogReadModel, string> payload, bool unseal, DateTime? writtenAt = null)
         {
             await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE EvidenceCustodyEvents SET ToLocationPath = 'Elsewhere' WHERE EvidenceItemId = {0} AND Sequence = 2", item));
             await AtTheConsoleAsync(async db =>
             {
-                var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.AggregateId == item && r.Payload!.Contains("\"Sequence\":2"));
+                var id = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AggregateId == item && r.Payload!.Contains("\"Sequence\":2")).Select(r => r.Id).SingleAsync();
+                if (writtenAt is { } then)
+                    await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.OccurredOnUtc, then));
+                var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Id == id);
                 row.ScrubPayload(_ => payload(row));
                 var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == row.Id).OrderBy(s => s.Ordinal).ToListAsync()));
                 var changed = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == row.Id).ExecuteUpdateAsync(s => s
@@ -460,8 +545,32 @@ public sealed partial class EvidenceCustodyFlowTests
 
         await AlterAsync(seal, row => row.Payload, unseal: false);
         await FailedAsync(seal, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
+        Assert.Equal("Verified", Entry(await PrintChainAsync(Tech, seal), 1).Check);
         await AlterAsync(custody, row => CustodyDigest.WithStamp(row.Payload, CustodyDigest.Read(row.Payload)! with { KeyId = Guid.NewGuid() }), unseal: true);
         await FailedAsync(custody, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
+
+        // Both keys the lost ones, out of its place in the log and even as if it were written before they were lost: an act before it was not. The
+        // same once the sealer, which could not check it, has it in the log again, and once a person accepted what the check found of it.
+        var (unplaced, backdated) = (await InStorageAsync(locations), await InStorageAsync(locations));
+        await _keys.SealAsync(CreateDb);
+        var longAgo = DateTime.UtcNow.AddDays(-2);
+        foreach (var item in new[] { unplaced, backdated })
+        {
+            await AlterAsync(item, row => CustodyDigest.WithStamp(row.Payload, CustodyDigest.Read(row.Payload)! with { KeyId = lostCustody }), unseal: true, writtenAt: item == backdated ? longAgo : null);
+            if (item == backdated)
+                await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE EvidenceCustodyEvents SET RecordedAtUtc = {1} WHERE EvidenceItemId = {0} AND Sequence = 2", item, longAgo));
+            await FailedAsync(item, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
+        }
+        await _keys.SealAsync(CreateDb, verify: true);
+        await _keys.InAccountsAsync(async db =>
+        {
+            var key = await _keys.AuditRing.CurrentAsync(CancellationToken.None);
+            foreach (var found in await db.AuditChainBreaks.ToListAsync())
+                found.Acknowledge(Tech, "Looked into.", DateTime.UtcNow, key);
+            await db.SaveChangesAsync();
+        });
+        foreach (var item in new[] { unplaced, backdated })
+            await FailedAsync(item, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
 
         // What was sealed before the keys were lost is no failure.
         var chain = await PrintChainAsync(Tech, before);
@@ -488,7 +597,8 @@ public sealed partial class EvidenceCustodyFlowTests
         }
         var chain = await PrintChainAsync(Tech, emptied);
         Assert.Equal("Could not be checked in full", CheckOf(chain).Heading);
-        Assert.StartsWith("Nothing was found wrong with the entries below.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now.", CheckOf(chain).Body);
+        Assert.StartsWith("Nothing was found wrong with the other entries below.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now. Whether it was changed is not known.\n",
+            CheckOf(chain).Body);
         Assert.Equal(["Verified", "Could not be checked"], RowsOf(chain, "chain").Select(r => r[^1]));
 
         // With its event gone too there is nothing for the emptied record to answer to: it is found, and which it was is not known.
@@ -499,7 +609,7 @@ public sealed partial class EvidenceCustodyFlowTests
         _keys.LoseDataProtectionKeys();
         chain = await PrintChainAsync(Tech, item);
         Assert.Equal("Could not be checked", CheckOf(chain).Heading);
-        Assert.Contains("Entries 1 and 2 could not be checked", CheckOf(chain).Body);
+        Assert.StartsWith("No entry below could be compared with its record in the audit trail.\nEntries 1 and 2 could not be checked", CheckOf(chain).Body);
         // What needs no key is still compared.
         await AtTheConsoleAsync(db => db.EvidenceItems.Where(i => i.Id == item).ExecuteUpdateAsync(s => s.SetProperty(i => i.Quantity, 9)));
         await FailedAsync(item, "- The item's own record of its values", "Entries 1 and 2 could not be checked");

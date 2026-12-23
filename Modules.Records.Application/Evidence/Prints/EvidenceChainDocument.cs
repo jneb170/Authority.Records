@@ -24,13 +24,16 @@ internal sealed record EvidenceChainCount(
     string ConductorName, string? WitnessName, EvidenceInventoryResult Result, string? ScannedLocationPath);
 
 /// <summary>Everything a chain of custody prints, already cut to what the printing person may see.</summary>
-/// <param name="Orders">The register's numbers of its orders that the requests rest on, by id: none for whoever may not open the register.</param>
+/// <param name="OtherTags">The other times the same property was taken in that the printing person may see, the first tag first.</param>
 /// <param name="Reports">How the reports they may see are named, by id: the item's own, and those that hold it.</param>
 /// <param name="WithholdsVehicle">The description was copied from a vehicle record, whose identifiers they may not see.</param>
 internal sealed record EvidenceChainContent(
     EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, EvidenceChainFindings Check, EvidenceChainRelease? Release, bool ToJuvenile,
-    IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyDictionary<Guid, string> Orders, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
-    IReadOnlyDictionary<Guid, string> Reports, bool WithholdsVehicle);
+    IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
+    IReadOnlyDictionary<Guid, string> Reports, IReadOnlyList<EvidenceChainOtherTag> OtherTags, bool WithholdsVehicle);
+
+/// <summary>Another time the same property was taken into evidence: its chain of custody is a paper of its own.</summary>
+internal sealed record EvidenceChainOtherTag(Guid ItemId, string TagNumber, bool InCustody);
 
 /// <summary>
 /// What the check of a chain found, with the chain's own rules (D21, D25): each event against the audit trail and the trail against the events
@@ -91,9 +94,16 @@ internal sealed class EvidenceChainDocument(
         new("intake", "As described when it was taken in", [Intake()]),
         new("values", "Values", [Values()]),
         new("chain", "Chain of custody", [Chain()]),
-        new("holds", "Holds", [Holds()]),
+        new("holds", "Holds",
+        [
+            Holds(),
+            new ReportNote("A hold that follows from an open or voided report, an open case or a prosecution is shown only while it is in force and the item is in custody. "
+                + "This paper does not say when one began or ended."
+                + (_state.Status == EvidenceStatus.Disposed ? " The item has left custody, and may have left while one was in force: an item can be written off, kept by an outside party, returned or "
+                    + "transferred for good under some of them." : "")),
+        ]),
         new("disposition", "Disposition", Dispositions()),
-        new("counts", "Audits and inventories", [Counts()]),
+        new("counts", "Audits and inventories", [Counts(), new ReportNote("Only a completed count is listed: not one that is still open or was called off.")]),
     ];
 
     // ---- The check ----
@@ -102,38 +112,57 @@ internal sealed class EvidenceChainDocument(
     {
         var check = content.Check;
         var log = check.Trail.Log;
-        const string scope = "The check covers the entries of the chain and what the item is. Holds, disposition requests, audits and inventories are printed as they are recorded.";
+        const string scope = "The check covers the entries of the chain and what the item is. Holds, disposition requests, audits and inventories are printed as they are recorded. "
+            + "The report's number and the agency's words for its codes are printed as they are today: the check covers the codes, and one whose word is not the standard one is "
+            + "printed beside it.";
         string[] open =
         [
             .. check.NotChecked.Count == 0 ? Array.Empty<string>() :
-                [$"{Entries(check.NotChecked)} could not be checked: a key or a record that the check needs cannot be read now.{(log.HasOpenFindings ? "" : " That is no finding that anything was changed.")}"],
+                [$"{Entries(check.NotChecked)} could not be checked: a key or a record that the check needs cannot be read now. Whether {(check.NotChecked.Count == 1 ? "it was" : "they were")} "
+                    + "changed is not known."],
             .. !log.HasOpenFindings ? Array.Empty<string>() :
                 ["The audit trail's own check found something in the log that holds this item's records that is not settled yet. It may have nothing to do with this item, but until it is "
                     + "settled an entry removed together with its record in the trail cannot be ruled out."],
         ];
-        // Settled, and so no bar to "verified": but whoever relies on the paper may ask what it was.
-        string[] before = log is { HasOpenFindings: false, SettledFindingAtUtc: { } found }
-            ? [$"That check has found something in the log before, the last time {Time(found)}, which is no longer open. Whether it had to do with this item is not said by the check made here."]
-            : [];
+        string[] trail = log.HasOpenFindings ? [] : [TrailsOwnCheck(log), .. log.Settled is { } settled ? [FoundBefore(settled)] : Array.Empty<string>()];
         if (check.HasFailed)
             return new ReportText("NOT VERIFIED", null, string.Join("\n", ["This chain of custody does not agree with the audit trail:", .. Failures().Select(f => $"- {f}"), .. open, scope]));
+        if (check.NotChecked.Count == _chain.Count)
+            return new ReportText("Could not be checked", null, string.Join("\n", ["No entry below could be compared with its record in the audit trail.", .. open, .. trail, scope]));
         if (open.Length > 0)
-            return new ReportText(check.NotChecked.Count == _chain.Count ? "Could not be checked" : "Could not be checked in full", null,
-                string.Join("\n", ["Nothing was found wrong with the entries below.", .. open, .. before.Length > 0 ? [TrailsOwnCheck(log)] : Array.Empty<string>(), .. before, scope]));
+            return new ReportText("Could not be checked in full", null,
+                string.Join("\n", [$"Nothing was found wrong with the {(check.NotChecked.Count > 0 ? "other " : "")}entries below.", .. open, .. trail, scope]));
         return new ReportText("Verified against the audit trail", null, string.Join("\n",
         [
             $"When this was printed, {(_chain.Count == 1 ? "the one entry" : $"each of the {Number(_chain.Count)} entries")} below agreed with the record of it that the agency's tamper-evident audit trail "
                 + "keeps, every record the trail has of this item's custody had its entry below, and what the item's own record says agreed with its chain.",
-            TrailsOwnCheck(log),
-            .. before,
+            .. trail,
             scope,
         ]));
     }
 
+    /// <summary>What the check made here cannot see, who looks for it, and how far they have looked: the reader of a verified paper is told all three.</summary>
     private string TrailsOwnCheck(EvidenceTrailState log) =>
-        "An entry removed together with its record in the trail leaves nothing here to compare. The trail's own check is for that: it looks for missing records every day, and reads "
-        + "the whole log every week. "
-        + (log.CheckedAtUtc is { } at ? $"It last ran {Time(at)}, and nothing it found in the log that holds this item's records is unsettled." : "It has not run yet.");
+        "An entry removed together with its record in the trail leaves nothing here to compare. The trail's own check is for that: every day it looks for records missing from the log, and "
+        + "every week it reads the whole log, which alone finds a record rewritten to be about something else. A record removed within moments of being written, before the trail "
+        + "had sealed it, leaves nothing for either to find. "
+        + (log.CheckedAtUtc is not { } at ? "No completed run of that check can be shown."
+            : $"It last ran {Time(at)}, {(log.ReadInFullAtUtc is { } whole ? $"last read the whole log {Time(whole)}" : "has no reading of the whole log to show")}, and has nothing open in the log "
+                + "that holds this item's records.");
+
+    /// <summary>Settled, and so no bar to "verified". But settling puts nothing back, and whoever relies on the paper may ask what it was.</summary>
+    private string FoundBefore(EvidenceTrailFindings found)
+    {
+        var unsettled = found.Count - found.Accepted;
+        return $"It has found something in that log before: {Number(found.Count)} {(found.Count == 1 ? "finding" : "findings")}, the latest first found {Time(found.LastFoundAtUtc)}."
+            + (found.LastAcceptedAtUtc is { } accepted
+                ? $" A person accepted {(found.Accepted == found.Count ? found.Count == 1 ? "it" : "them" : $"{Number(found.Accepted)} of them")} as known, the last time {Time(accepted)}. That puts nothing "
+                    + "back: what was found may still be so."
+                : "")
+            + (unsettled > 0 ? $" {(unsettled == found.Count ? found.Count == 1 ? "It is" : "They are" : $"{Number(unsettled)} of them {(unsettled == 1 ? "is" : "are")}")} from before that check was begun again, and nobody "
+                + $"accepted {(unsettled == 1 ? "it" : "them")}." : "")
+            + " Whether any of it had to do with this item is not said by the check made here.";
+    }
 
     private IEnumerable<string> Failures()
     {
@@ -181,9 +210,12 @@ internal sealed class EvidenceChainDocument(
     private ReportFields Item() => new(
     [
         new("Tag", _item.TagNumber),
+        new("Same property under another tag", content.OtherTags.Count == 0 ? null
+            : string.Join(", ", content.OtherTags.Select(t => t.InCustody ? $"{t.TagNumber} (in custody)" : $"{t.TagNumber} (no longer in custody)"))),
         new("Report", content.Reports.TryGetValue(_item.OwnerId, out var report) ? $"{report}, item {Number(_item.ReportItemNumber)}" : NotShown),
         new("Held as", Reason(_state.Classification.Reason)),
-        new("Category", words(PicklistTypes.EvidenceCategory, _state.Classification.CategoryCode)),
+        new("Category", Word(PicklistTypes.EvidenceCategory, _state.Classification.CategoryCode)),
+        new("Retention class", EvidenceRetentionClasses.Label(_state.Classification.RetentionClass)),
         new("Taken in by", EvidencePrintRules.Person(_state.SubmittedBy)),
         new("Taken in", _chain.Count > 0 ? Time(_chain[0].OccurredAtUtc) : null),
         new("Status when printed", Status()),
@@ -270,7 +302,7 @@ internal sealed class EvidenceChainDocument(
 
     private string Classification(EvidenceClassification c) => string.Join(", ", new[]
     {
-        Reason(c.Reason), words(PicklistTypes.EvidenceCategory, c.CategoryCode),
+        Reason(c.Reason), Word(PicklistTypes.EvidenceCategory, c.CategoryCode), $"retention class {EvidenceRetentionClasses.Label(c.RetentionClass)}",
         c.SeizureBasis is { } basis ? Basis(basis) : null,
         c.IsFromPawnshop is { } pawnshop ? pawnshop ? "from a pawnshop" : "not from a pawnshop" : null,
     }.OfType<string>());
@@ -305,7 +337,7 @@ internal sealed class EvidenceChainDocument(
             yield return $"Of {EntryOf(refersTo)}";
 
         if (e.PurposeCode is { } purpose)
-            yield return $"Purpose: {words(PicklistTypes.EvidenceCheckoutPurpose, purpose)}";
+            yield return $"Purpose: {Word(PicklistTypes.EvidenceCheckoutPurpose, purpose)}";
         if (e.DueOn is { } due)
             yield return $"Due back: {Day(due)}";
         if (e.ExternalReference is { } reference)
@@ -321,7 +353,7 @@ internal sealed class EvidenceChainDocument(
         if (e.DispositionRequestId is { } request)
             yield return content.Requests.FirstOrDefault(r => r.Id == request) is { } known ? $"On disposition request {Number(known.RecordNumber)}" : "On a disposition request";
         if (e.DestructionMethodCode is { } method)
-            yield return $"Method: {words(PicklistTypes.EvidenceDestructionMethod, method)}";
+            yield return $"Method: {Word(PicklistTypes.EvidenceDestructionMethod, method)}";
         if (e.ReviewOn is { } review)
             yield return $"To be looked at again: {Day(review)}";
         if (e.Kind == EvidenceCustodyKind.ReleasedToOwner)
@@ -367,7 +399,7 @@ internal sealed class EvidenceChainDocument(
 
     private string? Endpoint(EvidenceEndpoint? at) =>
         at is null ? null
-        : at.Party is { } party ? $"{words(PicklistTypes.EvidenceExternalParty, party.PartyCode)}: {Line(EvidencePrintRules.Named(party.PersonName, party.PersonNumber))}"
+        : at.Party is { } party ? $"{Word(PicklistTypes.EvidenceExternalParty, party.PartyCode)}: {Line(EvidencePrintRules.Named(party.PersonName, party.PersonNumber))}"
         : at.User is { } user ? EvidencePrintRules.Person(user)
         : at.Location is { } location ? EvidencePrintRules.OneLine(location.Path)
         : null;
@@ -398,13 +430,18 @@ internal sealed class EvidenceChainDocument(
                     new("Asked for", $"{Time(request.RequestedAtUtc)}, {EvidencePrintRules.OneLine(request.RequestedByName)}"),
                     new("The item on it", Standing(onIt)),
                     new("Reason", request.WordsWithheld ? NotShown : Line(request.Terms.Reason)),
-                    new("To", request.Terms.PartyCode is { } party ? words(PicklistTypes.EvidenceExternalParty, party) : null),
+                    new("To", Word(PicklistTypes.EvidenceExternalParty, request.Terms.PartyCode)),
+                    new("Reference", request.WordsWithheld ? null : Line(request.Terms.PartyReference)),
+                    new("Method", Word(PicklistTypes.EvidenceDestructionMethod, request.Terms.DestructionMethodCode)),
+                    new("To be looked at again", Day(request.Terms.ReviewOn)),
                     new("Court order", request.WordsWithheld || request.Terms.OrderNumber is null ? null : Line($"{request.Terms.OrderCourt}, {request.Terms.OrderNumber}")),
-                    new("Order of the register", request.Terms.CourtOrderId is { } order && content.Orders.TryGetValue(order, out var number) ? number : null),
                     new("Condition of the order", request.WordsWithheld ? null : Line(request.Terms.OrderCondition)),
                     new("Carried out", onIt.Outcome is { } done
                         ? $"{Time(done.CarriedOutAtUtc)}, {EvidencePrintRules.OneLine(done.CarriedOutByName)}{(done.AwaitsWitness ? "; NOT CONFIRMED by its witness" : "")}, {EntryOf(done.CustodyEventId)}"
                         : null),
+                    new("Terms changed", request.EarlierTerms.Count > 0 ? $"{Time(request.Terms.RecordedAtUtc)}, {EvidencePrintRules.OneLine(request.Terms.RecordedByName)}" : null),
+                    new("Cancelled", request.CancelledAtUtc is { } cancelled ? By(cancelled, request.CancelledByName) : null),
+                    new("Why it was cancelled", request.CancelledAtUtc is null ? null : request.WordsWithheld ? NotShown : Line(request.CancelReason)),
                 ]));
                 blocks.Add(new ReportTable(["Sign-off or decision", "When", "By", "Particulars", "Still counts"],
                 [
@@ -418,15 +455,31 @@ internal sealed class EvidenceChainDocument(
                         d.Approved ? "Approved" : "Denied", Time(d.DecidedAtUtc), EvidencePrintRules.OneLine(d.DecidedByName), Line(d.Note), YesNo(d.Stands),
                     ]))).OrderBy(x => x.At).Select(x => x.Row),
                 ], "No sign-off and no decision.", Widths: [2.2f, 2.2f, 1.8f, 3, 1]));
+                if (request.EarlierTerms.Count > 0)
+                    blocks.Add(new ReportTable(["Asked for before", "By", "What was asked"],
+                        request.EarlierTerms.Reverse().Select(t => (IReadOnlyList<string?>)[Time(t.RecordedAtUtc), EvidencePrintRules.OneLine(t.RecordedByName), Terms(t, request.WordsWithheld)]).ToList(),
+                        Widths: [2.2f, 1.8f, 6.4f]));
             }
         return blocks.Count > 0 ? blocks : [new ReportNote("The item is on no disposition request.")];
     }
+
+    /// <summary>What a request asked for before it was changed: a sign-off or a decision on it no longer counts.</summary>
+    private string? Terms(EvidenceDispositionTermsDto terms, bool withheld) => string.Join("\n", new[]
+    {
+        withheld ? $"Reason: {NotShown}" : Line(terms.Reason) is { } reason ? $"Reason: {reason}" : null,
+        Word(PicklistTypes.EvidenceExternalParty, terms.PartyCode) is { } party ? $"To: {party}" : null,
+        Line(terms.PartyReference) is { } reference ? $"Reference: {reference}" : null,
+        Word(PicklistTypes.EvidenceDestructionMethod, terms.DestructionMethodCode) is { } method ? $"Method: {method}" : null,
+        Day(terms.ReviewOn) is { } review ? $"To be looked at again: {review}" : null,
+        terms.OrderNumber is null ? null : $"Court order: {Line($"{terms.OrderCourt}, {terms.OrderNumber}")}",
+        Line(terms.OrderCondition) is { } condition ? $"Condition of the order: {condition}" : null,
+    }.OfType<string>());
 
     private string Standing(EvidenceDispositionItemDto item) => item.State switch
     {
         EvidenceDispositionItemState.CarriedOut => "Carried out",
         EvidenceDispositionItemState.Open => "Open",
-        var left => $"{(left == EvidenceDispositionItemState.Removed ? "Taken off" : left.ToString())}{(item.EndedAtUtc is { } at ? $" {Time(at)}" : "")}",
+        var left => $"{(left == EvidenceDispositionItemState.Removed ? "Taken off" : left.ToString())}{(item.EndedAtUtc is { } at ? $" {By(at, item.EndedByName)}" : "")}",
     };
 
     // ---- Counts ----
@@ -453,6 +506,7 @@ internal sealed class EvidenceChainDocument(
     // ---- Words ----
 
     private string Time(DateTime utc) => printer.TimeWithOffset(utc);
+    private string By(DateTime utc, string? name) => name is null ? Time(utc) : $"{Time(utc)}, {EvidencePrintRules.OneLine(name)}";
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
     private static string? Day(DateOnly? day) => day?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
     private static string YesNo(bool value) => value ? "Yes" : "No, set aside since";
@@ -471,7 +525,17 @@ internal sealed class EvidenceChainDocument(
 
     private string? Lines(params string?[] texts) => string.Join("\n", texts.Select(Line).OfType<string>()) is { Length: > 0 } lines ? lines : null;
 
-    private string? Word(string picklist, string? code) => code is null ? null : words(picklist, code);
+    /// <summary>
+    /// The agency's word for a code. The check covers the code alone, and a word can be changed on the picklist at any time: so where it is not
+    /// the standard one, the code is printed with it.
+    /// </summary>
+    private string? Word(string picklist, string? code)
+    {
+        if (code is null)
+            return null;
+        var word = words(picklist, code);
+        return word == code || PicklistDefaults.For(picklist).Contains((code, word)) ? word : $"{word} (code {code})";
+    }
 
     private static string Reason(EvidenceCustodyReason reason) => reason switch
     {

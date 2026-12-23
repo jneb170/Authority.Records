@@ -31,10 +31,12 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// <remarks>
 /// <para>
 /// Needs <c>evidence.read</c> besides <c>records.print</c>, and the item in sight of both. Everything else is as its own page shows it to the caller
-/// (D24): the report by number only when they may see it, a hold from a court order as a legal hold without <c>court-order.read</c> (and the paper
-/// does not say that it could be one), an audit only with <c>evidence.audit</c>. Whatever else is left out for want of a permission is named on the
-/// first page, whether or not there is any of it.
-/// A victim with a pseudonym is named by it to everyone, as on every print (1.27).
+/// (D24): the report by number only when they may see it, an audit only with <c>evidence.audit</c>. Whatever is left out is named on the first page,
+/// whether or not there is any of it. A victim with a pseudonym is named by it to everyone, as on every print (1.27).
+/// </para>
+/// <para>
+/// Of the court order register it tells nobody, whoever prints it, as it is read outside the agency: an order's hold is a legal hold, and every
+/// legal hold in force is printed without a particular.
 /// </para>
 /// <para>
 /// Printed from what is checked: the acts, the values and the classification come from the chain, and the tag, the report and the description,
@@ -91,7 +93,8 @@ public sealed class PrintEvidenceChainHandler(
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
         var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, holds, printer, cancellationToken);
 
-        var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, await OrdersAsync(requests, cancellationToken), holds, counts, reports,
+        var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
+            await OtherTagsAsync(agencyId, item, cancellationToken),
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
             WithholdsVehicle: item.IntakeCopy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead));
         var document = new EvidenceChainDocument(content, printer, await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken), pseudonyms);
@@ -116,6 +119,7 @@ public sealed class PrintEvidenceChainHandler(
                     .Distinct().Select(r => AuditSubject.ById(AuditSubjects.FromOwnerType(r.Type), r.Id)),
                 .. requests.Select(r => AuditSubject.ById(AuditSubjects.EvidenceDisposition, r.Id)),
                 .. counts.Select(c => AuditSubject.ById(AuditSubjects.EvidenceInventory, c.Id)),
+                .. content.OtherTags.Select(t => AuditSubject.ById(AuditSubjects.EvidenceItem, t.ItemId)),
             ],
         };
     }
@@ -138,16 +142,22 @@ public sealed class PrintEvidenceChainHandler(
     }
 
     /// <summary>
-    /// The item's holds as the caller is shown them, but for a legal hold in force, which says no more than that to anyone who may not know of an
-    /// order of the register. Such an order reads to them as a legal hold without a particular; on the page they must be able to tell a hold they
-    /// can lift from one they cannot (D24), and a paper that leaves the agency has no such need.
+    /// The item's holds as the caller is shown them, but for a legal hold in force, which says no more than that. An order of the register reads
+    /// as one: beside a legal hold with particulars, one without any would tell whoever gets the paper that an order may be behind it. On the item's
+    /// page the caller must be able to tell a hold they can lift from one they cannot (D24); a paper that leaves the agency has no such need.
     /// </summary>
-    private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken)
-    {
-        var holds = (await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [];
-        return db.Access.CanReadCourtOrders ? holds
-            : holds.Select(h => h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(h.Reason) : h).Distinct().ToList();
-    }
+    private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken) =>
+        ((await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [])
+            .Select(h => h.CourtOrderId is not null || h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold) : h)
+            .Distinct().ToList();
+
+    /// <summary>
+    /// The other times the agency took the same property in, of those the caller may see: a thing written off and found, or given back and taken
+    /// again, has a tag and a chain for each time, and a paper about one says that there are others.
+    /// </summary>
+    private async Task<IReadOnlyList<EvidenceChainOtherTag>> OtherTagsAsync(Guid agencyId, EvidenceItem item, CancellationToken cancellationToken) =>
+        await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.PropertyItemId == item.PropertyItemId && i.Id != item.Id)
+            .OrderBy(i => i.TagNumber).Select(i => new EvidenceChainOtherTag(i.Id, i.TagNumber, i.Status != EvidenceStatus.Disposed)).ToListAsync(cancellationToken);
 
     /// <summary>Every disposition request the item is or was on, as the caller is shown it, the earliest first.</summary>
     private async Task<IReadOnlyList<EvidenceDispositionDto>> RequestsAsync(Guid itemId, CancellationToken cancellationToken)
@@ -164,19 +174,6 @@ public sealed class PrintEvidenceChainHandler(
             if (number >= page.TotalPages)
                 return requests;
         }
-    }
-
-    /// <summary>
-    /// How the register numbers each of its orders that a request rests on. Only a caller who may open the register is told of one, and by its number
-    /// alone: what the order says, and of whom, stays in the register, as the paper leaves the agency.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, string>> OrdersAsync(IReadOnlyList<EvidenceDispositionDto> requests, CancellationToken cancellationToken)
-    {
-        var ids = requests.Select(r => r.Terms.CourtOrderId).OfType<Guid>().Distinct().ToList();
-        return ids.Count == 0 || !db.Access.CanReadCourtOrders
-            ? new Dictionary<Guid, string>()
-            : await db.CourtOrders.AsNoTracking().Where(o => ids.Contains(o.Id)).Select(o => new { o.Id, o.Year, o.Number })
-                .ToDictionaryAsync(o => o.Id, o => CourtOrders.FormatNumber(o.Year, o.Number), cancellationToken);
     }
 
     /// <summary>
@@ -260,7 +257,7 @@ public sealed class PrintEvidenceChainHandler(
             .Distinct().ToList();
     }
 
-    /// <summary>What the caller may not see, named whether or not there is any of it, so that the paper is not taken for the whole.</summary>
+    /// <summary>What the caller may not see and what this paper never says, named whether or not there is any of it, so that it is not taken for the whole.</summary>
     private List<string> NotIncluded(EvidenceChainContent content)
     {
         var left = new List<string>();
@@ -268,12 +265,15 @@ public sealed class PrintEvidenceChainHandler(
             left.Add("The report the item was taken in on, and its description there (not in the printing person's sight)");
         if (content.WithholdsVehicle)
             left.Add("The vehicle's make, model, color and numbers (no permission)");
-        if (!currentUser.HasPermission(Permissions.EvidenceHold))
-            left.Add("Particulars of holds, and holds since lifted (no permission)");
-        else if (!db.Access.CanReadCourtOrders)
-            left.Add("Particulars of legal holds in force (no permission)");
+        left.Add("Any custody of the same property under a tag that is not in the printing person's sight");
+        if (content.Item.Notes is not null)
+            left.Add("The property room's note on the item, which is no part of its chain");
+        left.Add(currentUser.HasPermission(Permissions.EvidenceHold)
+            ? "Particulars of legal holds in force"
+            : "Particulars of holds, and holds since lifted (no permission)");
         if (content.Requests.Any(r => r.WordsWithheld))
             left.Add("Part of what was written on a disposition request (no permission)");
+        left.Add("Whom a disposition request asked to return the item to, and the grounds and notices it gives under the law of the state");
         if (!currentUser.HasPermission(Permissions.EvidenceAudit))
         {
             left.Add("Audits (no permission)");

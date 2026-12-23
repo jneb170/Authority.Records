@@ -37,11 +37,22 @@ public sealed record EvidenceEntryWithoutEvent(bool EntryAltered, int? Sequence 
 /// </summary>
 /// <param name="HasOpenFindings">It found something there that nobody has settled.</param>
 /// <param name="CheckedAtUtc">When its scheduled run last completed; null when none has, or it cannot be told.</param>
-/// <param name="SettledFindingAtUtc">
-/// When it last found something there that is no longer open; null when it never did. Settling a finding is a person's word that it is a known
-/// exception, and takes nothing back, so a paper that relies on the log says that there was one.
+/// <param name="ReadInFullAtUtc">
+/// When it last read that log whole, which is what finds an entry rewritten to be about something else; null when it never did, or it cannot be told.
 /// </param>
-public sealed record EvidenceTrailState(bool HasOpenFindings, DateTime? CheckedAtUtc, DateTime? SettledFindingAtUtc = null);
+/// <param name="Settled">What it found there that is no longer open; null when there is none.</param>
+public sealed record EvidenceTrailState(
+    bool HasOpenFindings, DateTime? CheckedAtUtc, DateTime? ReadInFullAtUtc = null, EvidenceTrailFindings? Settled = null);
+
+/// <summary>
+/// The findings of the trail's own check in a log that are no longer open. Accepting one is a person's word that it is a known exception, and puts
+/// nothing back: the check finds it again each time. So a paper that relies on the log says that there were some.
+/// </summary>
+/// <param name="Count">How many: those a person accepted, and those of an epoch before the current one, whose check finds again what is still wrong.</param>
+/// <param name="LastFoundAtUtc">When the latest was first found.</param>
+/// <param name="Accepted">How many of them a person accepted.</param>
+/// <param name="LastAcceptedAtUtc">When a person last accepted one; null when nobody did.</param>
+public sealed record EvidenceTrailFindings(int Count, DateTime LastFoundAtUtc, int Accepted, DateTime? LastAcceptedAtUtc);
 
 /// <summary>The check of an item's whole chain, both ways: each event has its entry, and each entry its event.</summary>
 /// <param name="Events">What was found of each event of the chain, by its id.</param>

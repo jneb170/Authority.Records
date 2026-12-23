@@ -222,6 +222,9 @@ public sealed class RecordVisibilityCoverageTests
         // The receipt of a hand-off (1.11 PR 7a) reads past the caller's scope the items whose hand-off they recorded themselves:
         // whoever gave an item to a court clerk no longer holds it. The report's restrictions are applied (WhereEvidenceReportAllows).
         ["Evidence/Prints/EvidencePrintRequests.cs"] = 1,
+        // The reports of the items one reason was typed for together with the item printed (1.11 PR 7b-1, D21), whoever may see them: a victim of
+        // one of them who has a pseudonym is named by it in that reason. Nothing of those items or reports is shown.
+        ["Evidence/Prints/PrintEvidenceChain.cs"] = 1,
         // The same for a reporting or arresting officer a save names (post-MVP item 1, D21): the read models are the sources
         // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
         // of those rows is shown.
