@@ -18,6 +18,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { typedSearchState } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList } from '../../lists/listSettings';
 import { VehiclePicklists, restoreVehicle, vehicleKeys, vehicleListQuery, type VehicleListParams } from './api';
 import { vehicleTypeLabel, vehicleTypes } from './display';
 import {
@@ -40,6 +41,7 @@ import styles from './vehicles.module.css';
 
 export function VehicleListScreen({ params }: { params: VehicleListParams }) {
   const navigate = useNavigate({ from: '/vehicles' });
+  const { hidden } = useRecordList('vehicles');
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: page, error, isFetching } = useQuery(vehicleListQuery(params));
@@ -199,6 +201,7 @@ export function VehicleListScreen({ params }: { params: VehicleListParams }) {
               <DataTable
                 label="Vehicles"
                 columns={listColumns}
+                hidden={hidden}
                 rows={page?.items ?? []}
                 rowKey={(v) => v.id}
                 rowHref={(v) => `/app/vehicles/${v.id}`}

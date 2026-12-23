@@ -1,5 +1,6 @@
 // The signed-in user's own settings as the server answers them, for tests: nothing chosen unless a test says otherwise.
 import type { MySetting, MySettings } from '../api/mySettings';
+import { recordLists, type RecordList } from '../lists/recordLists';
 
 const defaults: Record<string, string> = {
   Density: 'auto',
@@ -9,6 +10,12 @@ const defaults: Record<string, string> = {
   HotkeySave: 'Alt+S',
   StartingScreen: 'Home',
   Theme: 'system',
+  ...Object.fromEntries(
+    recordLists.flatMap(({ columnsKey, filterKey, filters }: RecordList) => [
+      [columnsKey, 'None'],
+      ...(filterKey && filters?.[0] ? [[filterKey, filters[0].id]] : []),
+    ]),
+  ),
 };
 
 /** What a test says of one setting: a string is the user's own value, in use; anything else is laid over what they are given. */

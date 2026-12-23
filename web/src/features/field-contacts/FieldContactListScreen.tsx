@@ -16,6 +16,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   fieldContactListQuery,
@@ -92,6 +94,7 @@ export function contactColumns(
 
 export function FieldContactListScreen({ params }: { params: FieldContactListParams }) {
   const navigate = useNavigate({ from: '/field-contacts' });
+  const { hidden, everything } = useRecordList('field-contacts');
   const user = useCurrentUser();
   const { data: settings } = useAgencySettings();
   const { data: page, error, isFetching } = useQuery(fieldContactListQuery(params, user.userId));
@@ -117,7 +120,7 @@ export function FieldContactListScreen({ params }: { params: FieldContactListPar
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<FieldContactListParams>) =>
+  const update = (change: Partial<FieldContactListParams> & Everything) =>
     void navigate({ search: toSearch({ ...params, ...change }) });
   const when = (at: string) =>
     settings ? formatInstant(utcInstant(at), settings.timeZoneId, settings.timeDisplayFormat) : '…';
@@ -147,9 +150,10 @@ export function FieldContactListScreen({ params }: { params: FieldContactListPar
         maySeeDeleted={hasPermission(user, Permissions.fieldContactDelete)}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
+      <StartingFilterNote list="field-contacts" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load the field contacts" />
       ) : (
@@ -157,6 +161,7 @@ export function FieldContactListScreen({ params }: { params: FieldContactListPar
           <DataTable
             label="Field contacts"
             columns={contactColumns(options, when)}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(c) => c.id}
             rowHref={(c) => `/app/field-contacts/${c.id}`}

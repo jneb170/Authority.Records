@@ -21,6 +21,8 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatWallClock } from '../../time/wallClock';
 import {
   CitationSort,
@@ -52,6 +54,7 @@ const searchText = (text: string) => text.trim() || undefined;
 
 export function CitationListScreen({ params }: { params: CitationListParams }) {
   const navigate = useNavigate({ from: '/citations' });
+  const { hidden, everything } = useRecordList('citations');
   const user = useCurrentUser();
   const description = useRouterState({ select: (s) => s.location.state.citationDescription });
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -74,7 +77,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
    * A change of the URL's filters, sort or page, with the description the new entry's state holds. No default for
    * `desc`: an explicit undefined (Clear) must remove the description, and a default parameter would put it back.
    */
-  const update = (change: Partial<CitationListParams>, desc: string | undefined, replace = false) =>
+  const update = (change: Partial<CitationListParams> & Everything, desc: string | undefined, replace = false) =>
     void navigate({
       search: (prev: Partial<CitationListParams>) => ({ ...prev, ...change }),
       state: (prev) => ({ ...prev, citationDescription: desc }),
@@ -200,8 +203,11 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
         key={JSON.stringify([params.issued, params.from, params.to, params.stopDataMissing])}
         params={params}
         description={description}
-        onApply={(f, desc, replace) => update({ ...f, page: 1 }, desc, replace)}
+        onApply={(f, desc, replace) =>
+          update({ ...f, everything: everything(hasFilters(f, desc)), page: 1 }, desc, replace)
+        }
       />
+      <StartingFilterNote list="citations" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load citations" />
       ) : (
@@ -209,6 +215,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           <DataTable
             label="Citations"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(c) => c.id}
             rowHref={(c) => `/app/citations/${c.id}`}

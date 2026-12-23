@@ -22,6 +22,8 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { sameBurst, typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import {
   ArrestSort,
   arrestListQuery,
@@ -44,6 +46,7 @@ const typingPauseMs = 300;
 
 export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }) {
   const navigate = useNavigate({ from: '/arrests' });
+  const { hidden, everything } = useRecordList('arrests');
   const typed = readArrestTyped(useTypedSearch(typedList));
   const params: ArrestListParams = { ...inUrl, q: safeNameTerm(typed.q) };
   const user = useCurrentUser();
@@ -60,7 +63,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
   }, []);
 
   /** A change of the list: `q` into the history entry's state (when it is part of the change), the rest into the URL. */
-  const update = (change: Partial<ArrestListParams>, replace = false) => {
+  const update = (change: Partial<ArrestListParams> & Everything, replace = false) => {
     const { q, ...inAddress } = change;
     void navigate({
       search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...inAddress }),
@@ -209,8 +212,11 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
           params.pastCustodyLimit,
         ])}
         params={params}
-        onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
+        onApply={(f, replace) =>
+          update({ ...f, everything: everything(hasFilters({ ...params, ...f })), page: 1 }, replace)
+        }
       />
+      <StartingFilterNote list="arrests" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load arrests" />
       ) : (
@@ -218,6 +224,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
           <DataTable
             label="Arrests"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(a) => a.id}
             rowHref={(a) => `/app/arrests/${a.id}`}

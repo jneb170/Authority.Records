@@ -96,6 +96,8 @@ export interface DataTableProps<T> {
   /** Names the table for assistive technology (its caption). */
   label: string;
   columns: DataColumn<T>[];
+  /** Ids of columns the user left out (roadmap 3.11 PR 9b). The list can still be sorted by one from the cards' "Sort by". */
+  hidden?: ReadonlySet<string>;
   rows: T[];
   rowKey: (row: T) => string;
   /** Makes each row a link (Enter or click opens it). */
@@ -110,7 +112,8 @@ export interface DataTableProps<T> {
 
 export function DataTable<T>({
   label,
-  columns,
+  columns: all,
+  hidden,
   rows,
   rowKey,
   rowHref,
@@ -120,11 +123,12 @@ export function DataTable<T>({
   isLoading,
   layout: forcedLayout = 'auto',
 }: DataTableProps<T>) {
+  const columns = hidden?.size ? all.filter((c) => !hidden.has(c.id)) : all;
   const sortColumn = sort && columns.find((c) => c.sortKey === sort.key);
   const descriptor: SortDescriptor | undefined = sortColumn
     ? { column: sortColumn.id, direction: sort.descending ? 'descending' : 'ascending' }
     : undefined;
-  const sortable = columns.filter((c) => c.sortKey);
+  const sortable = all.filter((c) => c.sortKey);
   const widths = columns.map(columnWidth);
   const needRem = widths.reduce((sum, w) => sum + w, 0);
   const { ref, layout, twoColumnCards } = useMeasuredLayout(needRem, forcedLayout);

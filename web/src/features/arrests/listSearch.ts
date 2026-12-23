@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { ArrestSort, type ArrestListParams } from './api';
+import { everythingParam } from '../../lists/listSettings';
 
 // GetArrestsPageQueryValidator: status at most 50. Longer would be a 400, so it falls back to no filter. The suspect's
 // name is not a URL parameter: it is kept in the history entry's state and sent in a POST body
@@ -27,6 +28,7 @@ export const arrestTypedKeys = Object.keys(arrestTypedSearch.shape);
 export const readArrestTyped = (state: unknown) => arrestTypedSearch.catch({}).parse(state ?? {});
 
 export const arrestListSearch = z.object({
+  ...everythingParam,
   from: date,
   to: date,
   status: text(50),

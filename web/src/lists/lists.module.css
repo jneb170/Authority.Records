@@ -1,0 +1,9 @@
+/* The line over a list that its starting filter shortens (StartingFilterNote.tsx). Tokens only (web/src/theme/tokens.css). */
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
