@@ -58,8 +58,11 @@ export function useReportUnsaved(unsaved: boolean) {
 }
 
 export interface UnsavedGuardOptions {
-  /** Whether a navigation inside the app asks first; by default whenever `unsaved`. */
-  shouldBlock?: () => boolean;
+  /**
+   * Whether a navigation inside the app asks first; by default whenever `unsaved`. It is told where the navigation goes: a
+   * change of the search parameters alone is a navigation too.
+   */
+  shouldBlock?: (move: { current: { pathname: string }; next: { pathname: string } }) => boolean;
   /** Whether closing or reloading the tab asks first; by default whenever `unsaved`. */
   beforeUnload?: () => boolean;
 }
@@ -73,7 +76,7 @@ export function useUnsavedGuard(unsaved: boolean, options: UnsavedGuardOptions =
   useReportUnsaved(unsaved);
   const { shouldBlock = () => unsaved, beforeUnload = () => unsaved } = options;
   return useBlocker({
-    shouldBlockFn: () => shouldBlock(),
+    shouldBlockFn: (move) => shouldBlock(move),
     enableBeforeUnload: () => !leavingOnPurpose && beforeUnload(),
     withResolver: true,
   });
