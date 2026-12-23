@@ -160,14 +160,14 @@ internal static class DemoHistory
             ["spray-painted tags on a wall", "a smashed window", "a damaged fence", "slashed tires on a parked car", "a broken light fixture", "damaged signage"],
             ["NoSolvabilityFactors", "HandledByPatrol"]),
 
-        new("assault", 7, ["13B"], null, "I", ["dps:13990001|Assault Causing Bodily Injury"], ["taproom", "elm415", "park", "5th-main", "quickstop", "willow1450"], (19, 8), 0.45, ["ProbableCause", "OnView"], "Persons",
+        new("assault", 7, ["13B"], null, "I", ["dps:13990001|Assault Causing Bodily Injury"], ["taproom", "elm415", "park", "5th-main", "quickstop", "willow1450"], (19, 8), 0.45, ["OnView"], "Persons",
             ["Assault: a fight at {P} left one person with {I}.",
              "Assault at {P}: an argument became physical and one person had {I}."],
             ["I ({O}) responded to {P} on a disturbance. Two people had been arguing and one struck the other, leaving {I}. Both were separated and interviewed.\n\nThe victim wanted the offender held accountable. Witnesses gave consistent accounts."],
             ["a split lip", "a bruised cheek", "a laceration above an eye", "a swollen jaw", "scratches on the neck"],
             ["VictimDeclines", "VictimDeclines", "NoSolvabilityFactors"], Injuries: ["M"], Circumstances: null),
 
-        new("aggravated-assault", 2, ["13A"], null, "I", ["Aggravated Assault"], ["elm415", "willow1450", "taproom", "5th-main"], (21, 6), 0.55, ["ProbableCause", "Warrant"], "Persons",
+        new("aggravated-assault", 2, ["13A"], null, "I", ["Aggravated Assault"], ["elm415", "willow1450", "taproom", "5th-main"], (21, 6), 0.55, ["OnView", "Warrant"], "Persons",
             ["Aggravated assault at {P}: the victim was attacked with {I}.",
              "Aggravated assault reported at {P}: the victim was threatened with {I}."],
             ["I ({O}) responded to {P}. The victim reported being threatened and attacked with {I}, and was seen by EMS.\n\nThe scene was photographed and statements were taken. The offender left before officers arrived. The report went to investigations."],
@@ -181,7 +181,7 @@ internal static class DemoHistory
             ["text messages", "phone calls", "messages on social media", "visits to the door"],
             ["VictimDeclines", "NoSolvabilityFactors", "HandledByPatrol"]),
 
-        new("drugs", 6, ["35A", "35B"], null, "S", ["dps:35620008|Possession of Marijuana < 2 oz", "Possession of Drug Paraphernalia"], ["park", "5th-main", "oak-center", "storage"], (20, 8), 0.65, ["OnView", "ProbableCause"], "Persons",
+        new("drugs", 6, ["35A", "35B"], null, "S", ["dps:35620008|Possession of Marijuana < 2 oz", "Possession of Drug Paraphernalia"], ["park", "5th-main", "oak-center", "storage"], (20, 8), 0.65, ["OnView"], "Persons",
             ["Narcotics: {I} found at {P}.",
              "Drug possession at {P}: {I} found during a contact."],
             ["I ({O}) contacted a person at {P} after hours. A strong odor of marijuana came from the vehicle, and a search found {I}.\n\nThe substance was field tested and tagged, and the evidence was taken to the property room."],
@@ -209,7 +209,7 @@ internal static class DemoHistory
             ["a card used for purchases the owner did not make", "money sent for an online sale that never shipped", "a loan application opened in their name", "a call from a person posing as the utility company"],
             ["NoSolvabilityFactors", "NoSolvabilityFactors", "ReferredToOtherAgency"]),
 
-        new("robbery", 2, ["120"], null, "I", ["dps:12990003|Robbery"], ["quickstop", "pharmacy", "5th-main", "oak-center"], (20, 8), 0.45, ["OnView", "ProbableCause"], "Persons",
+        new("robbery", 2, ["120"], null, "I", ["dps:12990003|Robbery"], ["quickstop", "pharmacy", "5th-main", "oak-center"], (20, 8), 0.45, ["OnView"], "Persons",
             ["Robbery at {P}: {I}.",
              "Robbery reported at {P}: {I}."],
             ["I ({O}) responded to a robbery at {P}. The victim reported that {I}, and the offender left on foot.\n\nUnits searched the area. Video was requested, and the report went to investigations."],

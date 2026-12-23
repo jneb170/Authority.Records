@@ -113,14 +113,14 @@ statute site before relying on them.
 
 | Rule | Source | Tag |
 |---|---|---|
-| A person arrested must be taken before a magistrate without unnecessary delay and not later than 48 hours after arrest. Presentation by videoconference is allowed | CCP art. 15.17(a); art. 14.06(a) | V |
+| A person arrested must be taken before a magistrate without unnecessary delay and not later than 48 hours after arrest. Presentation by videoconference is allowed | CCP art. 15.17(a); art. 14.06(a) | V (again 2026-12-23) |
 | The constitutional backstop for a warrantless arrest is a probable cause determination within 48 hours | *County of Riverside v. McLaughlin*, as described in a Texas House bill analysis | SC |
 | Many counties set a 24-hour local policy for magistration | Judicial training material | SC; this is local practice, not statute |
 | At magistration the person is told the accusation and of any affidavit filed, and their rights: to retain counsel, to remain silent, to have an attorney present during any interview, to end the interview, to an examining trial, and to request appointed counsel. The magistrate admits the person to bail if allowed by law | CCP art. 15.17(a) | V |
 | A magistrate who cannot appoint counsel forwards a request for counsel without unnecessary delay and not later than 24 hours after the request | CCP art. 15.17(a) | V |
 | A record is made of the communication between the person and the magistrate, of the magistrate telling the person of the right to request counsel, asking whether they want it, and whether they requested it. The record may be forms or recordings | CCP art. 15.17(a), (e), (f) | V |
 | When a magistrate finds no probable cause, written findings go in the record within 24 hours | CCP art. 15.17(h) | V |
-| A foreign national's consulate may have to be notified | Vienna Convention; CCP art. 15.17 | R |
+| An arrested foreign national is told without delay that their consulate can be told, and it is told if they ask; for some countries, listed by the State Department on a page without a date, it is told in any case | State Department, "Consular Notification and Access" (travel.state.gov) | V (2026-12-23) |
 | Warrantless arrest authority is defined by offense type and circumstance | CCP ch. 14 | R |
 
 The officer's sworn probable cause affidavit is what the magistrate reads for a
@@ -133,10 +133,10 @@ probable cause:
 
 | Rule | Tag |
 |---|---|
-| Misdemeanor: release on bond of not more than $5,000 by the 24th hour after arrest; a personal bond if the person cannot obtain a surety or deposit the money | V (art. 17.033(a)) |
-| Felony: release on bond of not more than $10,000 by the 48th hour after arrest; a personal bond on the same condition | V (art. 17.033(b)) |
+| Misdemeanor: release on bond of not more than $5,000 by the 24th hour after arrest; a personal bond if the person cannot obtain a surety or deposit the money | V (art. 17.033(a), again 2026-12-23) |
+| Felony: release on bond of not more than $10,000 by the 48th hour after arrest; a personal bond on the same condition | V (art. 17.033(b), again 2026-12-23) |
 | On the state's application, which must say why probable cause has not been determined, a magistrate may postpone release for not more than 72 hours after arrest | V (art. 17.033(c)) |
-| If the person was taken to a hospital or other medical facility before magistration, the 24 and 48 hour periods run from the documented time of medical release | V (art. 17.033(d)) |
+| If the person was taken to a hospital or other medical facility before magistration, the 24 and 48 hour periods run from the documented time of medical release | V (art. 17.033(d), again 2026-12-23) |
 | The current article has no variation by county size | V |
 
 ## Bail

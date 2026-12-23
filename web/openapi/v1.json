@@ -1601,6 +1601,438 @@
         ],
         "type": "object"
       },
+      "ArrestClockDto": {
+        "properties": {
+          "dueAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "endedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "fromDayStart": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "law": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limitHours": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "startedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "warnAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "state",
+          "startedAt",
+          "fromDayStart",
+          "limitHours",
+          "dueAt",
+          "warnAt",
+          "endedAt",
+          "law"
+        ],
+        "type": "object"
+      },
+      "ArrestCustodyAnswerDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ArrestCustodyDto": {
+        "properties": {
+          "affidavitWritten": {
+            "type": "boolean"
+          },
+          "alwaysAsked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestCustodyAnswerDto"
+            },
+            "type": "array"
+          },
+          "atFiling": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bookedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "clocks": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestClockDto"
+            },
+            "type": "array"
+          },
+          "consularNotice": {
+            "$ref": "#/components/schemas/ConsularNoticeDto"
+          },
+          "consularRightsAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "consulateToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "countryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "facilityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foreignNational": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "magistrateAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "magistrateName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "medicalReleaseAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "probableCauseAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "releaseMethodId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "facilityId",
+          "placeName",
+          "bookedAt",
+          "medicalReleaseAt",
+          "magistrateAt",
+          "magistrateName",
+          "probableCauseAt",
+          "releasedAt",
+          "releaseMethodId",
+          "affidavitWritten",
+          "foreignNational",
+          "countryId",
+          "consularRightsAt",
+          "consulateToldAt",
+          "version",
+          "timeZoneId",
+          "answers",
+          "alwaysAsked",
+          "consularNotice",
+          "clocks",
+          "warning",
+          "atFiling"
+        ],
+        "type": "object"
+      },
+      "ArrestCustodyRequest": {
+        "properties": {
+          "affidavitWritten": {
+            "default": false,
+            "type": "boolean"
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bookedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "consularRightsAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "consulateToldAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "countryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "facilityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foreignNational": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "magistrateAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "magistrateName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "medicalReleaseAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "probableCauseAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "releaseMethodId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -1837,6 +2269,18 @@
               "boolean"
             ]
           },
+          "magistrateDue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "pastCustodyLimit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "sort": {
             "type": [
               "null",
@@ -1892,6 +2336,12 @@
               "boolean"
             ]
           },
+          "magistrateDue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "page": {
             "format": "int32",
             "type": [
@@ -1904,6 +2354,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "pastCustodyLimit": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "sort": {
@@ -7516,6 +7972,12 @@
           "ambiguousLocalTime": {
             "type": "string"
           },
+          "arrestLimitsSet": {
+            "type": "boolean"
+          },
+          "arrestMagistrateLimitSet": {
+            "type": "boolean"
+          },
           "arrestNumberAsked": {
             "type": "boolean"
           },
@@ -7615,7 +8077,9 @@
           "evidenceRecordsPawnshop",
           "evidenceTakesStateTerms",
           "organizationRequiredFields",
-          "arrestNumberAsked"
+          "arrestNumberAsked",
+          "arrestLimitsSet",
+          "arrestMagistrateLimitSet"
         ],
         "type": "object"
       },
@@ -7962,6 +8426,21 @@
         },
         "required": [
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "ConsularNoticeDto": {
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "url"
         ],
         "type": "object"
       },
@@ -10404,6 +10883,50 @@
           "agencyName",
           "homeAgencyId",
           "agencies"
+        ],
+        "type": "object"
+      },
+      "CustodyTimeDto": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "zone",
+          "atUtc"
+        ],
+        "type": "object"
+      },
+      "CustodyTimeRequest": {
+        "properties": {
+          "at": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AmbiguousTimeChoice"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at"
         ],
         "type": "object"
       },
@@ -51339,6 +51862,20 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "MagistrateDue",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PastCustodyLimit",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51576,6 +52113,20 @@
           {
             "in": "query",
             "name": "TrackingMissing",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "MagistrateDue",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PastCustodyLimit",
             "schema": {
               "type": "boolean"
             }
@@ -52274,6 +52825,81 @@
           }
         },
         "summary": "Close an open arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/custody": {
+      "get": {
+        "description": "answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestCustodyDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Where the arrested person went, the jail, the magistrate and the release, and the clocks that run from the arrest",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "put": {
+        "description": "Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, .probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrestCustodyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestCustodyDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record what became of the arrested person (needs no lock, and changes no approval)",
         "tags": [
           "Arrests"
         ]

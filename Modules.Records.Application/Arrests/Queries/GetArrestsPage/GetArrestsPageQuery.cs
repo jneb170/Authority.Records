@@ -22,6 +22,13 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 /// Only arrests that lack the state tracking number their charges need (<see cref="Tracking.ArrestsLackingNumber"/>); none in an agency
 /// that sets no days to report an arrest.
 /// </param>
+/// <param name="MagistrateDue">
+/// Only arrests of a person still held whom no magistrate has seen, within the agency's warning hours of its limit or past it
+/// (<see cref="Custody.ArrestsHeld"/>); none in an agency that sets no such limit.
+/// </param>
+/// <param name="PastCustodyLimit">
+/// Only arrests of a person still held past the magistrate limit or a release limit; none in an agency that sets none.
+/// </param>
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsPageQuery(
@@ -34,7 +41,9 @@ public sealed record GetArrestsPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
     bool StopDataMissing = false,
-    bool TrackingMissing = false)
+    bool TrackingMissing = false,
+    bool MagistrateDue = false,
+    bool PastCustodyLimit = false)
     : IRequest<PagedResult<ArrestDto>>;
 
 /// <summary>The columns the Arrests list sorts by. The values match the list's column keys.</summary>

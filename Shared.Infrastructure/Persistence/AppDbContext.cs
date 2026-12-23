@@ -127,6 +127,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<IncidentCitationLink> IncidentCitationLinks => Set<IncidentCitationLink>();
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
     public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
+    public DbSet<ArrestCustody> ArrestCustodies => Set<ArrestCustody>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();
@@ -442,7 +443,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// True for two saves of one arrest's numbers at once (post-MVP item 5, D4): the second's first set of numbers, or a suffix the
-    /// first has just taken, or a suffix for a charge line another save has just taken off the arrest. EF writes these rows before the
+    /// first has just taken, or a suffix for a charge line another save has just taken off the arrest; and for two first saves of its
+    /// custody record. EF writes these rows before the
     /// arrest's own update, so the second shows as this collision rather than the arrest's stale row version. A conflict to read again,
     /// as <see cref="IsCustodySequenceRace"/> is; by the table alone, as <see cref="IsDispositionRace"/> is.
     /// </summary>
@@ -455,7 +457,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _ => false,
     };
 
-    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes"];
+    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes", "ArrestCustodies"];
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -903,7 +905,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsArrestTrackingRace(ex))
         {
-            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers or charges at the same moment. Read them again and retry.", ex);
+            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers, charges or custody record at the same moment. Read them again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {

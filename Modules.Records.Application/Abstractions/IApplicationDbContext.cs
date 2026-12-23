@@ -51,6 +51,7 @@ public interface IApplicationDbContext
     DbSet<IncidentCitationLink> IncidentCitationLinks { get; }
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
     DbSet<ArrestTracking> ArrestTrackings { get; }
+    DbSet<ArrestCustody> ArrestCustodies { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
