@@ -230,9 +230,9 @@ controls:
     status: partly
     stops_at: >-
       Everything between a browser or another system and the host is sent over TLS. A browser's plain HTTP is only
-      redirected; another system's, whose call carries a key, is refused and its agency told. No boundary device filters
-      spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key set, typed addresses go to
-      Google.
+      redirected; another system's, whose call carries a key, is refused and recorded in its agency's audit log. No
+      boundary device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key
+      set, typed addresses go to Google.
     closed_by: [1.6I PR 6, 1.6 PR 8a, unplanned]
     evidence:
       - code: deploy/aws/Caddyfile#Strict-Transport-Security

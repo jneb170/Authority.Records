@@ -49,9 +49,11 @@ public static class RecordsApi
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, cancellationToken) =>
             {
-                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                // A limit of calls under way knows no time to wait, and only it does not.
+                var timed = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter);
+                if (timed)
                     context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                await SystemsApi.OnLimitedAsync(context.HttpContext);
+                await SystemsApi.OnLimitedAsync(context.HttpContext, atOnce: !timed);
                 await RateLimitRefusal(context.HttpContext).ExecuteAsync(context.HttpContext);
             };
             // One partition per client address. Behind Caddy that is the visitor's address: the container trusts

@@ -128,11 +128,12 @@ public static class SystemsApi
     /// A system's call turned away at its key's limit is in the audit trail as any other refusal is, and always says when to try
     /// again; nothing for a person's.
     /// </summary>
-    public static async Task OnLimitedAsync(HttpContext http)
+    /// <param name="atOnce">Whether it was the limit of calls under way, not the one of calls a minute.</param>
+    public static async Task OnLimitedAsync(HttpContext http, bool atOnce)
     {
         if (!ApiRoutes.IsSystemsRequest(http) || http.Features.Get<InterfaceCall>() is not { } call)
             return;
-        await LimitedAsync(http, call, InterfaceKeyRefusalReason.TooManyCalls);
+        await LimitedAsync(http, call, atOnce ? InterfaceKeyRefusalReason.TooManyAtOnce : InterfaceKeyRefusalReason.TooManyCalls);
     }
 
     private static async Task LimitedAsync(HttpContext http, InterfaceCall call, InterfaceKeyRefusalReason reason)

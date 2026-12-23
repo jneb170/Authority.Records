@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { interfaceKeys, type Connection } from './api';
-import { typedNetworks, type ConnectionKeys } from './connectionKeys';
+import { onReplacing, typedNetworks, type ConnectionKey, type ConnectionKeys } from './connectionKeys';
 import { aCadConnection, aConnection, aKey, cadFile, cadHttps, signed } from './testConnection';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -127,8 +127,17 @@ describe('Keys', () => {
     ).not.toContain(secret);
     expect(JSON.stringify(client.getMutationCache().getAll())).not.toContain(secret);
 
+    // A second one would take its place on the page, and it is shown nowhere else.
+    expect(screen.getByRole('button', { name: 'Make a live key' })).toBeDisabled();
     await user.click(within(made).getByRole('button', { name: 'Done' }));
     expect(document.body.textContent).not.toContain(secret);
+
+    // The next one starts afresh: "Copied." was about the first.
+    makeKey.mockResolvedValue({ secret: secret.replace('test', 'live'), key: aKey({ id: 'k2', mode: 'Live' }) });
+    await user.click(screen.getByRole('button', { name: 'Make a live key' }));
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    expect(await screen.findByRole('region', { name: 'The new live key' })).toBeInTheDocument();
+    expect(screen.queryByText('Copied.')).toBeNull();
   });
 
   it('keeps what was typed when the server refuses a network', async () => {
@@ -154,10 +163,27 @@ describe('Keys', () => {
     await user.click(screen.getByRole('button', { name: 'Replace the key' }));
     expect(await screen.findByRole('region', { name: 'The new test key' })).toBeInTheDocument();
     expect(replaceKey).toHaveBeenCalledExactlyOnceWith(connection.id, 'k1', ['203.0.113.0/24']);
+    expect(screen.getByRole('button', { name: /^Replace/ })).toBeDisabled();
     unmount();
+  });
 
-    await open(cad(), { keys: [aKey()] });
-    await user.click(screen.getByRole('button', { name: /^Replace/ }));
+  it('says which key stops, as the server does it', async () => {
+    const old = aKey();
+    const used = aKey({ lastUsedUtc: '2026-12-02T15:00:00' });
+    const before = aKey({ id: 'k0', state: 'WorkingUntilReplaced', canReplace: false });
+    const said = (key: ConnectionKey, ...others: ConnectionKey[]) =>
+      onReplacing({ takesKeys: true, canMake: [], keys: [key, ...others] }, key, 'dispatch');
+    // Never used, and yet it works on: somebody who sent it to the wrong place must not think it dead.
+    expect(said(old)).toMatch(/^The old key keeps working .* revoke it as well\.$/);
+    expect(said(old, { ...before, state: 'Replaced' })).toBe(said(old));
+    expect(said(old, { ...before, mode: 'Live' })).toBe(said(old));
+    expect(said(used)).toBe(said(old));
+    expect(said(used, before)).toBe(`${said(used)} The one before it stops now.`);
+    for (const state of ['WorkingUntilReplaced', 'ReplacedWaiting'] as const)
+      expect(said(old, { ...before, state })).toMatch(/never used, so it stops now\. The one before it keeps working/);
+
+    await open(cad(), { keys: [old, before] });
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Replace/ }));
     expect(screen.getByText(/never used, so it stops now/)).toBeInTheDocument();
   });
 

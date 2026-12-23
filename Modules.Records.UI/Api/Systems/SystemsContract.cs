@@ -62,7 +62,7 @@ internal static class SystemsContract
     public static string ExampleXml() =>
         "<call>" + string.Concat(Example.Select(e => $"<{e.Field}>{System.Security.SecurityElement.Escape(e.Value.ToString())}</{e.Field}>")) + "</call>";
 
-    /// <summary>Puts the contract in the document: the message's schema, and what the message route's body may be.</summary>
+    /// <summary>Puts the contract in the document: the message's schema, and what the message route takes: its body and the header.</summary>
     public static void Describe(OpenApiDocument document)
     {
         var schemas = document.Components!.Schemas ??= new Dictionary<string, IOpenApiSchema>();
@@ -71,6 +71,16 @@ internal static class SystemsContract
         if (document.Paths.FirstOrDefault(p => p.Key.EndsWith("/messages/{type}", StringComparison.Ordinal)).Value
                 ?.Operations?.GetValueOrDefault(HttpMethod.Post) is not { } receive)
             throw new InvalidOperationException("The systems document has no message route to describe.");
+        // Read from the request by hand, so the document would not have it: a client made from it must send it.
+        (receive.Parameters ??= []).Add(new OpenApiParameter
+        {
+            Name = SystemsApi.SourceMessageIdHeader,
+            In = ParameterLocation.Header,
+            Required = false,
+            Description = "Your own identifier of this message. The same message sent again with the same one, when no answer came, is "
+                + "stored once. Without it, each time it is sent is a new message.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = InterfaceMessage.SourceMessageIdMaxLength },
+        });
         receive.RequestBody = new OpenApiRequestBody
         {
             Required = true,

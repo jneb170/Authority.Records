@@ -100,8 +100,8 @@ public sealed class InterfaceKeyCallLog(
         return retryAfter;
     }
 
-    /// <summary>Records a call turned away because its key, a good one, is past its own limit for the minute.</summary>
-    public Task LimitedAsync(InterfaceCall call, IPAddress? address, InterfaceKeyRefusalReason reason = InterfaceKeyRefusalReason.TooManyCalls) =>
+    /// <summary>Records a call turned away because its key, a good one, is past a limit of its own.</summary>
+    public Task LimitedAsync(InterfaceCall call, IPAddress? address, InterfaceKeyRefusalReason reason) =>
         RefusedAsync(new InterfaceKeyRefusal(reason, InterfaceKeyNamed.Of(call)), address);
 
     /// <summary>Writes the counts of the minutes that are over, or of every one as the host stops.</summary>

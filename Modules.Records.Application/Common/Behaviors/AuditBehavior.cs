@@ -432,6 +432,14 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                 described["Criteria"] = JsonNode.Parse(kept);
             payload = described.ToJsonString();
         }
+        // An outside system's row names the connection it called for, a refusal's too, which names no message (roadmap 1G.0,
+        // D33): its key's identifier is the session's.
+        if (origin.InterfaceConnectionId is { } connectionId)
+        {
+            var withConnection = JsonNode.Parse(payload)!.AsObject();
+            withConnection["ConnectionId"] = connectionId; // as the rows of the systems routes' door have it
+            payload = withConnection.ToJsonString();
+        }
 
         return new AuditAccessEntry
         {

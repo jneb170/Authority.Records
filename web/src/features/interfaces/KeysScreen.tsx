@@ -29,6 +29,7 @@ import {
   makeKey,
   neededMode,
   networksMax,
+  onReplacing,
   practiceDispatch,
   replaceKey,
   revokeKey,
@@ -177,7 +178,7 @@ function Keys({
       cell: (k) => (
         <span className={styles.actions}>
           {k.canReplace && (
-            <Button isDisabled={busy} onPress={() => start(() => setAsking({ mode: k.mode, replaces: k }))}>
+            <Button isDisabled={busy || !!made} onPress={() => start(() => setAsking({ mode: k.mode, replaces: k }))}>
               Replace <span className="sr-only">the key ending {k.lastFour}</span>
             </Button>
           )}
@@ -205,6 +206,8 @@ function Keys({
             <Button
               key={mode}
               variant={mode === neededMode(connection.status) ? 'primary' : 'secondary'}
+              // Another would take the place of the one on screen, which is shown nowhere else and never again.
+              isDisabled={!!made}
               onPress={() => start(() => setAsking({ mode }))}
             >
               Make a {mode === 'Live' ? 'live' : 'test'} key
@@ -214,7 +217,14 @@ function Keys({
       />
       <div ref={outcome} tabIndex={-1}>
         {made && (
-          <NewKey made={made} other={other} practice={practice} inside={inside} onDone={() => setMade(undefined)} />
+          <NewKey
+            key={made.key.id}
+            made={made}
+            other={other}
+            practice={practice}
+            inside={inside}
+            onDone={() => setMade(undefined)}
+          />
         )}
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
         {problem !== undefined && (
@@ -263,6 +273,7 @@ function Keys({
       {asking && (
         <KeyDialog
           asking={asking}
+          keys={keys}
           other={other}
           practice={practice}
           inside={inside}
@@ -321,7 +332,8 @@ function NewKey({
           ? 'The practice dispatch system on this server has it already; nobody needs to copy it.'
           : inside
             ? 'It is for practice: it works for a program on this server, and from nowhere else.'
-            : `Give it to the people who run ${other} in a way only they can read, never in an open e-mail. If it is lost, replace it.`}
+            : `Give it to the people who run ${other} in a way only they can read, never in an open e-mail. If it is lost, replace it.`}{' '}
+        Another key can be made after Done.
       </p>
       <div className={styles.newKeyRow}>
         {/* A code element cannot be named (ARIA 1.2): the group around it carries the name. */}
@@ -342,6 +354,7 @@ function NewKey({
 
 function KeyDialog({
   asking: { mode, replaces },
+  keys,
   other,
   practice,
   inside,
@@ -349,6 +362,7 @@ function KeyDialog({
   onCancel,
 }: {
   asking: Asking;
+  keys: ConnectionKeys;
   other: string;
   practice: boolean;
   inside: boolean;
@@ -384,9 +398,7 @@ function KeyDialog({
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
           {replaces
-            ? replaces.lastUsedUtc
-              ? `The old key keeps working for the time your agency’s settings give, so that ${other} can change to the new one without a break.`
-              : 'The old key was never used, so it stops now.'
+            ? onReplacing(keys, replaces, other)
             : mode === 'Live'
               ? `Whoever holds it can send real calls as ${other}, from the day the connection is turned on.`
               : 'It works while the connection is in test. What comes in with it adds nothing to your records.'}

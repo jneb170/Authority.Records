@@ -12,6 +12,7 @@ using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.UI.Api.Systems;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -183,7 +184,11 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         Assert.Single(rows, r => r.Outcome == AuditOutcomes.Succeeded);
         Assert.Contains(rows, r => r.Outcome == AuditOutcomes.Rejected && r.Payload.Contains("connection-paused", StringComparison.Ordinal));
         Assert.All(rows, r => Assert.DoesNotContain("VELLICHOR", r.Message + r.Payload, StringComparison.Ordinal));
+        // A refused one names no message, so its connection is all that says where it came in (D33).
+        Assert.All(rows, r => Assert.Equal(connection, ConnectionOf(r)));
     }
+
+    private static Guid ConnectionOf(AuditLogReadModel row) => JsonDocument.Parse(row.Payload).RootElement.GetProperty("ConnectionId").GetGuid();
 
     [Fact]
     public async Task An_identifier_used_for_another_message_is_refused_so_that_no_update_is_lost()
@@ -250,8 +255,10 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
             Assert.Equal((AuditSubjects.InterfaceMessage, id), (row.RecordType, row.AggregateId));
             Assert.Equal("Received a message from an outside system (ReceiveInterfaceMessage).", row.Message);
             Assert.NotNull(row.ClientAddress);
+            Assert.Equal(connection, ConnectionOf(row));
+            var rest = row.Message + row.Payload.Replace(connection.ToString(), "", StringComparison.Ordinal); // its digits are no call's number
             foreach (var secret in new[] { "SOURCE-778899", "26-1", "VELLICHOR", key[25..] })
-                Assert.DoesNotContain(secret, row.Message + row.Payload, StringComparison.Ordinal);
+                Assert.DoesNotContain(secret, rest, StringComparison.Ordinal);
         }
     }
 
@@ -274,6 +281,8 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
 
         Assert.Equal("rate-limited", await CodeAsync(refused, HttpStatusCode.TooManyRequests));
         Assert.Equal(TimeSpan.FromSeconds(1), refused.Headers.RetryAfter?.Delta);
+        var row = Assert.Single(await host.AuthenticationRowsAsync(), r => r.AgencyId == agency && r.ActionType == AuthenticationActions.KeyRefused);
+        Assert.EndsWith("was refused: the key had as many calls under way as one key may.", row.Message, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, (await host.CallAsync("/api/v1/systems/ping", other, host.NextAddress())).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(Connections)).StatusCode);
         foreach (var lease in underWay)
@@ -346,6 +355,10 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         var body = document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("requestBody").GetProperty("content");
         Assert.EndsWith("/" + SystemsContract.CallSchema, body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString(), StringComparison.Ordinal);
         Assert.Equal("26-104533", body.GetProperty("application/json").GetProperty("example").GetProperty("call-number").GetString());
+        var header = Assert.Single(document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("parameters")
+            .EnumerateArray(), p => p.GetProperty("in").GetString() == "header");
+        Assert.Equal(("Idempotency-Key", 200, false), (header.GetProperty("name").GetString(), header.GetProperty("schema").GetProperty("maxLength").GetInt32(),
+            header.TryGetProperty("required", out var required) && required.GetBoolean()));
         // The agency's own words for what a code means are no part of what is sent.
         foreach (var ours in new[] { "about-child", "report-needed", "type-received-code", "crosswalk" })
             Assert.DoesNotContain(ours, schema.GetRawText(), StringComparison.OrdinalIgnoreCase);

@@ -48,6 +48,9 @@ public enum InterfaceKeyRefusalReason
     /// <summary>The key works, and has made more calls this minute than one key may.</summary>
     TooManyCalls,
 
+    /// <summary>The key works, and has as many calls under way as one key may.</summary>
+    TooManyAtOnce,
+
     /// <summary>The key works, and its system has handed in more today than one connection's may.</summary>
     TooMuchSent,
 }
@@ -65,6 +68,9 @@ public sealed record InterfaceKeyNamed(Guid JurisdictionId, Guid AgencyId, Guid 
 /// <summary>A refused call: why, and the key it named when it is one of ours.</summary>
 public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, InterfaceKeyNamed? Key = null)
 {
+    /// <summary>Whether the key was a good one, turned away only for how much is done with it.</summary>
+    public bool KeyWorks => Reason is InterfaceKeyRefusalReason.TooManyCalls or InterfaceKeyRefusalReason.TooManyAtOnce or InterfaceKeyRefusalReason.TooMuchSent;
+
     /// <summary>Why, in the words of an audit row.</summary>
     public static string Words(InterfaceKeyRefusalReason reason) => reason switch
     {
@@ -87,6 +93,7 @@ public sealed record InterfaceKeyRefusal(InterfaceKeyRefusalReason Reason, Inter
         InterfaceKeyRefusalReason.ModuleOff => "the agency has switched interfaces off",
         InterfaceKeyRefusalReason.AgencyInactive => "the agency is not active",
         InterfaceKeyRefusalReason.TooManyCalls => "the key made more calls in a minute than one key may",
+        InterfaceKeyRefusalReason.TooManyAtOnce => "the key had as many calls under way as one key may",
         InterfaceKeyRefusalReason.TooMuchSent => "its system handed in more in a day than one connection's may",
         _ => reason.ToString(),
     };

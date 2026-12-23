@@ -146,6 +146,17 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         Assert.Equal(1, Audit.Door.Count(r => r.Message.StartsWith($"{Limits.RefusedPerMinute} more calls", StringComparison.Ordinal)));
     }
 
+    /// <summary>A dispatch system past a limit of its own does not have the calls beside it at its address told to wait.</summary>
+    [Fact]
+    public async Task A_good_key_past_a_limit_of_its_own_does_not_use_up_its_addresss_refusals()
+    {
+        foreach (var reason in new[] { InterfaceKeyRefusalReason.TooManyCalls, InterfaceKeyRefusalReason.TooManyAtOnce, InterfaceKeyRefusalReason.TooMuchSent })
+            for (var i = 0; i <= Limits.RefusedPerMinute; i++)
+                await Calls.LimitedAsync(Call(), Dispatch, reason);
+
+        Assert.Null(await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.UnknownKey), Dispatch));
+    }
+
     /// <summary>Neither somebody trying a stolen key nor a broken program beside a dispatch system keeps a key's use from its agency.</summary>
     [Fact]
     public async Task A_key_tried_behind_a_flood_of_other_calls_is_still_in_its_agencys_trail()

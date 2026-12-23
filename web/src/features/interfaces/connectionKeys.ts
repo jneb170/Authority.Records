@@ -78,6 +78,25 @@ export const keyName = (key: ConnectionKey) =>
 export const currentKey = (keys: ConnectionKeys, mode: KeyMode) =>
   keys.keys.find((k) => k.mode === mode && (k.state === 'Working' || k.state === 'WaitingForConnection'));
 
+/**
+ * What becomes of the old key when it is replaced, as InterfaceConnection.ReplaceKey does it: no third key ever works. The
+ * old one keeps its time, and one replaced before it that still had some stops; but where the old one was never used, it is
+ * the one that stops, and the one before it, which the other system still calls with, keeps its time.
+ */
+export function onReplacing(keys: ConnectionKeys, old: ConnectionKey, other: string) {
+  const earlier = keys.keys.some(
+    (k) =>
+      k.id !== old.id && k.mode === old.mode && (k.state === 'WorkingUntilReplaced' || k.state === 'ReplacedWaiting'),
+  );
+  if (earlier && !old.lastUsedUtc)
+    return 'The old key was never used, so it stops now. The one before it keeps working for the time it was given.';
+  return (
+    `The old key keeps working for the time your agency’s settings give, so that ${other} can change to the new one ` +
+    `without a break. If somebody may have seen it, revoke it as well.` +
+    (earlier ? ' The one before it stops now.' : '')
+  );
+}
+
 /** Which key the other system needs now: a test one until the connection is on, then a live one. */
 export const neededMode = (status: ConnectionStatus): KeyMode => (inTestMode(status) ? 'Test' : 'Live');
 
