@@ -1,8 +1,9 @@
-// An evidence item's page (roadmap 1.11 PRs 9 and 10a; GET /api/v1/evidence/{id} and its chain): what it is as taken in, its values,
+// An evidence item's page (roadmap 1.11 PRs 9, 10a and 10b; GET /api/v1/evidence/{id} and its chain): what it is as taken in, its values,
 // where it is and what waits on it, the chain of custody oldest first with corrections and late entries marked, and the acts
 // the user may record (by their permissions and the item's state; the server decides). A receiver or witness confirms here,
 // in their own session (D5, D7). A custodian corrects an event where it stands in the chain (D6) and asks for a
-// reclassification, which someone else answers (D2). Printed from the browser, the page prints only a pointer (PrintPointer): prints of evidence
+// reclassification, which someone else answers (D2). What holds the item and how long it is kept (HoldsPanel), and the requests to
+// dispose of it, are cards of their own. Printed from the browser, the page prints only a pointer (PrintPointer): prints of evidence
 // are their own logged outputs. A tag's address (/evidence/by-tag/X) opens the item with that tag.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,14 +36,26 @@ import {
 } from './api';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
 import { CustodyActForm, actDone, valuesOf, type BatchKind } from './CustodyActForm';
-import { endpointText, personText, valuesText, whereText, formatDate } from './display';
+import { codeLabel, endpointText, personText, valuesText, whereText, formatDate } from './display';
 import { correctionOffer, mayPrintReceipt } from './chainActs';
 import { CorrectionForm } from './CorrectionForm';
 import { DueText, EvidencePrintPointer, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { ItemPrints, ReceiptButton } from './EvidencePrints';
+import { destructionMethods, itemDispositionsQuery } from './dispositionApi';
+import { DispositionStatusBadge } from './DispositionsScreen';
+import { ItemHolds } from './HoldsPanel';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
 import { itemOffers } from './itemActs';
-import { classLabel, kindLabels, reasonLabels, seizureBasisLabels } from './labels';
+import {
+  attestationLabels,
+  classLabel,
+  dispositionKindLabels,
+  identificationLabels,
+  kindLabels,
+  reasonLabels,
+  seizureBasisLabels,
+  type Identification,
+} from './labels';
 import { AnswerReclassification, ReclassifyForm } from './Reclassification';
 import styles from './evidence.module.css';
 
@@ -157,6 +170,7 @@ function EvidenceItemView({
       <div className={styles.layout}>
         <div className={styles.column}>
           <Whereabouts item={item} chain={chain.data} settings={settings} when={when} />
+          <ItemHolds item={item} settings={settings} />
           <WhatItIs item={item} when={when} />
           <ChainOfCustody item={item} chain={chain} when={when} onDone={recorded} />
         </div>
@@ -183,6 +197,7 @@ function EvidenceItemView({
               />
             </section>
           )}
+          <ItemDispositions item={item} />
           {offers.reclassify && (
             <Reclassify
               item={item}
@@ -197,6 +212,54 @@ function EvidenceItemView({
         </div>
       </div>
     </>
+  );
+}
+
+/** The requests to dispose of the item, or to keep it, and the way to ask for one while none is open. */
+function ItemDispositions({ item }: { item: EvidenceItem }) {
+  const user = useCurrentUser();
+  const { data, error } = useQuery(itemDispositionsQuery(item.id));
+  const requests = data?.items ?? [];
+  // Asking stays offered beside an open request: the item may have been taken off that one. The server refuses it while it is still on one.
+  const mayAsk = hasPermission(user, Permissions.evidenceCustody) && item.status !== 'Disposed' && !item.disposedKind;
+  if (data && requests.length === 0 && !mayAsk) return null;
+  return (
+    <section className={styles.card} aria-labelledby="evidence-dispositions-title">
+      <h2 id="evidence-dispositions-title" className={styles.cardTitle}>
+        Disposition requests
+      </h2>
+      {error ? (
+        <ProblemMessage error={error} action="Could not load the requests" />
+      ) : !data ? (
+        <p aria-busy="true" className={styles.muted}>
+          Loading the requests…
+        </p>
+      ) : requests.length === 0 ? (
+        <p className={styles.muted}>Nobody has asked to dispose of this item.</p>
+      ) : (
+        <ul className={styles.chain}>
+          {requests.map((r) => (
+            <li key={r.id} className={styles.eventHead}>
+              <Link
+                to="/evidence/dispositions/$dispositionId"
+                params={{ dispositionId: r.id }}
+                className={styles.targetLink}
+              >
+                Request {r.recordNumber}: {dispositionKindLabels[r.kind].toLowerCase()}
+              </Link>
+              <DispositionStatusBadge status={r.status} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {mayAsk && (
+        <div className={styles.actions}>
+          <Link className={styles.secondaryLink} to="/evidence/dispositions/new" search={{ tag: item.tagNumber }}>
+            Ask to dispose of it or keep it
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -552,9 +615,52 @@ function ChainEvent({
           )}
         </p>
       )}
+      <DispositionDetails event={e} />
       {e.reason && <p className={styles.prewrap}>Reason: {e.reason}</p>}
       {children}
     </li>
+  );
+}
+
+/** What an act that carried out a disposition says besides: the request, how, who took it and by what identification, and what was confirmed. */
+function DispositionDetails({ event: e }: { event: CustodyEvent }) {
+  const user = useCurrentUser();
+  const methods = useQuery({
+    ...picklistQuery(destructionMethods),
+    enabled: Boolean(e.destructionMethodCode) && hasPermission(user, Permissions.picklistRead),
+  });
+  const isReturn = e.kind === 'ReleasedToOwner';
+  return (
+    <>
+      {e.dispositionRequestId && (
+        <p>
+          On{' '}
+          <Link to="/evidence/dispositions/$dispositionId" params={{ dispositionId: e.dispositionRequestId }}>
+            its disposition request
+          </Link>
+        </p>
+      )}
+      {e.destructionMethodCode && <p>How: {codeLabel(methods.data)(e.destructionMethodCode)}</p>}
+      {e.reviewOn && <p>To be looked at again on {formatDate(e.reviewOn)}</p>}
+      {isReturn && (
+        <p>
+          Went back to{' '}
+          {e.recipientNotShown ? 'someone you may not see in the name index' : (e.recipientName ?? 'its owner')}
+          {'. '}
+          {e.receivedByName
+            ? `Taken by ${e.receivedByName}.`
+            : e.wordsWithheld
+              ? 'Who took it is withheld.'
+              : 'They took it themselves.'}
+        </p>
+      )}
+      {e.identificationSeen && (
+        <p>Identification shown: {identificationLabels[e.identificationSeen as Identification].toLowerCase()}</p>
+      )}
+      {e.attestations.map((a) => (
+        <p key={a}>Confirmed: {attestationLabels[a]}.</p>
+      ))}
+    </>
   );
 }
 
@@ -627,11 +733,13 @@ function WaitingForYou({
           settings={settings}
           title="Confirm as witness"
           text={
-            witnessed
-              ? `${personText(witnessed.recordedByName, witnessed.recordedByNumber)} named you as witness of: ${kindLabels[witnessed.kind].toLowerCase()}, ${valuesText(witnessed.newValues ?? item, labels.packaging)}. Confirm only what you saw.`
-              : 'You are named as witness. Confirm only what you saw.'
+            witnessed?.kind === 'Destroyed'
+              ? `${personText(witnessed.recordedByName, witnessed.recordedByNumber)} recorded that this item was destroyed and named you as the witness. Confirm it only if you saw it destroyed: its custody then ends, and cannot be brought back.`
+              : witnessed
+                ? `${personText(witnessed.recordedByName, witnessed.recordedByNumber)} named you as witness of: ${kindLabels[witnessed.kind].toLowerCase()}, ${valuesText(witnessed.newValues ?? item, labels.packaging)}. Confirm only what you saw.`
+                : 'You are named as witness. Confirm only what you saw.'
           }
-          button="I witnessed it"
+          button={witnessed?.kind === 'Destroyed' ? 'I saw it destroyed' : 'I witnessed it'}
           onDone={() => onDone(`Your confirmation as witness of tag ${item.tagNumber} is recorded.`)}
         />
       )}

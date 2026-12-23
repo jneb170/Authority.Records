@@ -14472,6 +14472,22 @@
         ],
         "type": "object"
       },
+      "EvidenceInventoryWitnessDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ],
+        "type": "object"
+      },
       "EvidenceItemDto": {
         "properties": {
           "categoryCode": {
@@ -61792,6 +61808,30 @@
           }
         },
         "summary": "Open a count of a storage location and every location beneath it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/witnesses": {
+      "get": {
+        "description": "The agency's other active users, by name, whatever their roles: a witness records nothing in the system. Needs evidence.custody or evidence.audit, as opening a count does. You are not listed. The witness of an act on an item is one of GET /evidence/people instead.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EvidenceInventoryWitnessDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users who may be named as a count's witness",
         "tags": [
           "Evidence"
         ]

@@ -368,6 +368,10 @@ public static class EvidenceApiEndpoints
                 + "the conductor; they are not asked to confirm it. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these "
                 + "locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One "
                 + "count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.");
+        counts.MapGet("/witnesses", (ISender sender, CancellationToken ct) => sender.Send(new GetEvidenceInventoryWitnessesQuery(), ct))
+            .WithSummary("The agency's users who may be named as a count's witness")
+            .WithDescription("The agency's other active users, by name, whatever their roles: a witness records nothing in the system. Needs evidence.custody or "
+                + "evidence.audit, as opening a count does. You are not listed. The witness of an act on an item is one of GET /evidence/people instead.");
         counts.MapGet("/{id:guid}", async (Guid id, EvidenceInventoryShow? show, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceInventoryQuery(id, show ?? EvidenceInventoryShow.Discrepancies, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct)
                     is { } count ? Results.Ok(count) : ApiProblems.NotFound("evidence inventory"))

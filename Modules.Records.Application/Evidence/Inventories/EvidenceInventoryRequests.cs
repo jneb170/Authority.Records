@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
@@ -94,6 +95,19 @@ public sealed record GetEvidenceInventoriesPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<EvidenceInventoryListItemDto>>;
 
+/// <summary>
+/// Who may be named as a count's witness, for the form that opens one (roadmap 1.11 PR 10b): the agency's other active users, as
+/// <see cref="EvidencePeople.CountWitnessAsync"/> asks (the owner, 21 December 2026: any active user may stand by, a commander or an
+/// auditor who does no act on evidence included). Told to who may open a count, of either kind, and to nobody else (403): unlike
+/// <see cref="GetEvidencePeopleQuery"/>, it names people who have no part in evidence. An act on an item never takes its witness from here.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetEvidenceInventoryWitnessesQuery : IRequest<IReadOnlyList<EvidenceInventoryWitnessDto>>;
+
+/// <param name="Name">Their name; "User without a name" for an account with none set, never its email.</param>
+public sealed record EvidenceInventoryWitnessDto(Guid UserId, string Name);
+
 /// <summary>The columns the list of counts sorts by.</summary>
 public static class EvidenceInventorySortFields
 {
@@ -159,6 +173,23 @@ public sealed class GetEvidenceInventoriesPageValidator : AbstractValidator<GetE
         RuleFor(q => q.SortField).Must(EvidenceInventorySortFields.All.Contains).WithMessage("Unknown sort column.");
         RuleFor(q => q.Status).IsInEnum().When(q => q.Status is not null);
         RuleFor(q => q.Kind).IsInEnum().When(q => q.Kind is not null);
+    }
+}
+
+public sealed class GetEvidenceInventoryWitnessesHandler(
+    ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyModules modules, IUserDirectory directory)
+    : IRequestHandler<GetEvidenceInventoryWitnessesQuery, IReadOnlyList<EvidenceInventoryWitnessDto>>
+{
+    public async Task<IReadOnlyList<EvidenceInventoryWitnessDto>> Handle(GetEvidenceInventoryWitnessesQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceItemRules.RequireAgency(tenant);
+        if (!currentUser.HasPermission(Permissions.EvidenceAudit))
+            EvidenceInventoryRules.EnsureMayRun(currentUser, modules, agencyId, EvidenceInventoryKind.Inventory);
+        var me = tenant.GetUserId();
+        return [.. (await directory.GetAgencyUsersAsync(agencyId, cancellationToken))
+            .Where(u => u.IsActive && u.UserId != me)
+            .Select(u => new EvidenceInventoryWitnessDto(u.UserId, OrganizationDtos.ShownName(u, managesUsers: false)))
+            .OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase).ThenBy(w => w.UserId)];
     }
 }
 

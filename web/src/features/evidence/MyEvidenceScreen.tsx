@@ -1,8 +1,9 @@
-// My evidence (roadmap 1.11 PR 9; GET /api/v1/evidence/mine): what waits on the signed-in user, in the order it needs them.
+// My evidence (roadmap 1.11 PRs 9 and 10b; GET /api/v1/evidence/mine): what waits on the signed-in user, in the order it needs them.
 // Hand-offs on their way to them and acts naming them as witness first (each confirmed on the item's page, in their own
 // session), then submissions handed to them as custodian, then what they hold, then their own submissions not yet accepted.
-// Each group lists at most 200 items, by tag; a row opens the item.
-import { useEffect } from 'react';
+// Each group lists at most 200 items, by tag; a row opens the item. The witness of items destroyed at once confirms them together
+// (ConfirmDestructions, PR 10b).
+import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ScanLine } from 'lucide-react';
@@ -15,6 +16,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { maxPageSize, myEvidenceQuery, type EvidenceListItem, type MyEvidence } from './api';
 import { todayIn } from './actTime';
+import { ConfirmDestructions } from './ConfirmDestructions';
 import { listColumns } from './EvidenceListScreen';
 import { EvidencePrintPointer, useEvidenceLabels } from './EvidenceParts';
 import styles from './evidence.module.css';
@@ -115,7 +117,11 @@ export function MyEvidenceScreen() {
       ) : (
         <div className={styles.groups}>
           {groups.map((g) => (
-            <GroupCard key={g.key} group={g} rows={data[g.key]} columns={columns} />
+            <GroupCard key={g.key} group={g} rows={data[g.key]} columns={columns}>
+              {g.key === 'toWitness' && hasPermission(user, Permissions.evidenceIntake) && (
+                <ConfirmDestructions rows={data.toWitness} />
+              )}
+            </GroupCard>
           ))}
         </div>
       )}
@@ -127,10 +133,12 @@ function GroupCard({
   group,
   rows,
   columns,
+  children,
 }: {
   group: Group;
   rows: EvidenceListItem[];
   columns: ReturnType<typeof listColumns>;
+  children?: ReactNode;
 }) {
   const id = `my-evidence-${group.key}`;
   return (
@@ -152,6 +160,7 @@ function GroupCard({
           The first {maxPageSize} are shown. The evidence list’s “Held by me” tab pages through every item you hold.
         </p>
       )}
+      {children}
     </section>
   );
 }

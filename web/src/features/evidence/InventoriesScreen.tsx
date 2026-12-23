@@ -27,6 +27,7 @@ import { asFieldErrors, placeServerErrors, without, type Errors } from './formEr
 import {
   inventoryKeys,
   inventoryListQuery,
+  inventoryWitnessesQuery,
   openInventory,
   type InventoryListItem,
   type InventoryListParams,
@@ -232,6 +233,7 @@ function OpenForm({
   const queryClient = useQueryClient();
   const locations = useQuery(locationsQuery);
   const people = useQuery(peopleQuery);
+  const witnesses = useQuery(inventoryWitnessesQuery);
   const [v, setV] = useState<Record<string, string>>({ kind: kinds[0] ?? '', conductor: me, witness: '' });
   const [errors, setErrors] = useState<Errors>({});
   const [other, setOther] = useState<string[]>([]);
@@ -356,11 +358,12 @@ function OpenForm({
           id={id('witness')}
           label="Witness"
           help="A second person there for the count, named in its record. They are not asked to confirm it."
-          // The people list leaves out the user reading it, who may stand by while another custodian counts.
+          // Any active user of the agency, a commander or an auditor too (they record nothing in the system). The list leaves out the user
+          // reading it, who may stand by while another custodian counts.
           options={[
             { id: '', label: 'No witness' },
             ...(conductor === me ? [] : [meOption]),
-            ...others.map((p) => ({ id: p.userId, label: p.name })),
+            ...(witnesses.data ?? []).map((p) => ({ id: p.userId, label: p.name })),
           ]}
           selectedKey={v.witness ?? ''}
           onSelectionChange={(key) => set('witness', key)}

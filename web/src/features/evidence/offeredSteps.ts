@@ -1,0 +1,79 @@
+// What a disposition request offers the user now (roadmap 1.11, D14 to D16; PR 10b), decided in one place from the request as the server
+// told it: who may sign as case officer, decide or carry an item out is the server's own answer for this reader, never worked out here.
+// The rest follows the permissions and the state of each item, so nobody is offered a step that is sure to be refused.
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, type CurrentUser } from '../../auth/session';
+import type { Disposition, DispositionItem } from './dispositionApi';
+
+export type Step =
+  'signOffAsCaseOfficer' | 'recordProsecutor' | 'approve' | 'deny' | 'carryOut' | 'change' | 'remove' | 'cancel';
+
+/** The step, and the items it may name; `change` and `cancel` are about the whole request. */
+export interface OfferedStep {
+  step: Step;
+  items: DispositionItem[];
+}
+
+export const isOpen = (d: Pick<Disposition, 'status'>) => d.status === 'Requested' || d.status === 'Approved';
+
+/** The item's approval still counts. */
+export const isApproved = (item: DispositionItem) => item.decisions.some((x) => x.stands && x.approved);
+
+/** The user asked for it: opened the request or set any version of its terms. Such a user records no prosecutor's sign-off on it (D15). */
+export const askedForIt = (d: Disposition, userId: string) =>
+  d.requestedByUserId === userId || [d.terms, ...d.earlierTerms].some((t) => t.recordedByUserId === userId);
+
+/** Carried out in part: its terms are fixed from then on. */
+export const partCarriedOut = (d: Pick<Disposition, 'items'>) => d.items.some((i) => i.state === 'CarriedOut');
+
+export function offeredSteps(d: Disposition, user: CurrentUser): OfferedStep[] {
+  if (!isOpen(d)) return [];
+  const custody = hasPermission(user, Permissions.evidenceCustody);
+  const approves = hasPermission(user, Permissions.evidenceApproveDisposition);
+  // A destruction its witness has not confirmed keeps its item as it is, and the request from being changed or cancelled.
+  const open = d.items.filter((i) => i.state === 'Open' && !i.outcome?.awaitsWitness);
+  const awaitsWitness = d.items.some((i) => i.outcome?.awaitsWitness);
+  const steps: OfferedStep[] = [];
+  const offer = (step: Step, items: DispositionItem[]) => {
+    if (items.length > 0) steps.push({ step, items });
+  };
+  offer(
+    'signOffAsCaseOfficer',
+    open.filter((i) => i.callerMaySignAsCaseOfficer),
+  );
+  if (custody && !askedForIt(d, user.userId))
+    offer(
+      'recordProsecutor',
+      open.filter((i) => i.signOffsNeeded.includes('Prosecutor')),
+    );
+  const mayDecide = open.filter((i) => i.callerMayDecide);
+  offer('approve', mayDecide);
+  offer('deny', mayDecide);
+  offer(
+    'carryOut',
+    open.filter((i) => i.callerMayCarryOut),
+  );
+  if (custody && !awaitsWitness && !partCarriedOut(d) && !d.partNotShown && !d.wordsWithheld) offer('change', open);
+  // The last item is not taken off a request nothing of which was carried out: it is cancelled. Some may be out of sight.
+  if (custody && (open.length > 1 || partCarriedOut(d) || d.partNotShown)) offer('remove', open);
+  if ((custody || approves) && !awaitsWitness) steps.push({ step: 'cancel', items: [] });
+  return steps;
+}
+
+/** Why somebody who approves disposals is offered no decision on a request that waits for one, or undefined. */
+export function whyNoDecision(d: Disposition, user: CurrentUser): string | undefined {
+  if (!isOpen(d) || !hasPermission(user, Permissions.evidenceApproveDisposition)) return undefined;
+  const waiting = d.items.filter((i) => i.state === 'Open' && !i.outcome?.awaitsWitness && !isApproved(i));
+  if (waiting.length === 0 || waiting.some((i) => i.callerMayDecide)) return undefined;
+  if (d.partNotShown) return 'Part of this request is out of your sight, so someone who sees all of it decides.';
+  return askedForIt(d, user.userId)
+    ? 'You asked for this, so someone else approves or denies it.'
+    : 'You had a part in these items (their custody, a sign-off, or the end of a hold on them), so someone else approves or denies this.';
+}
+
+/** Whether the only thing between the user and recording the prosecutor's sign-off is that they asked for the disposal. */
+export const leavesProsecutorToOthers = (d: Disposition, user: CurrentUser) =>
+  isOpen(d) &&
+  hasPermission(user, Permissions.evidenceCustody) &&
+  askedForIt(d, user.userId) &&
+  d.items.some((i) => i.state === 'Open' && i.signOffsNeeded.includes('Prosecutor'));
