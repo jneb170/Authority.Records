@@ -111,7 +111,7 @@ public sealed class PublishRegionPicklistHandler(
             db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), own, tenant, tokenizer, again));
             await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
         }
-        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger, cancellationToken);
+        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger);
     }
 }
 
@@ -133,7 +133,7 @@ public sealed class WithdrawRegionPicklistHandler(
             db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.None, own, tenant, tokenizer));
             await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
         }
-        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger, cancellationToken);
+        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger);
     }
 }
 
@@ -156,13 +156,15 @@ internal static class RegionPicklistWrites
 
     /// <summary>
     /// Two administrators publishing at once: the second's save meets the first's new row or its new version, nothing of it
-    /// is kept, and the person is told so in words. Any other failure stays what it is.
+    /// is kept, and the person is told so in words. Any other failure stays what it is. A request called off is called off
+    /// before the save, never in it: what is saved has to be copied.
     /// </summary>
     public static async Task SaveAsync(IApplicationDbContext db, JurisdictionPicklist list, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException ex)
         {
@@ -193,22 +195,23 @@ internal static class RegionPicklistWrites
 
     /// <summary>
     /// Copies the list, as saved, into each active agency's own. One that can't be saved (an administrator there changed an
-    /// item at the same moment) is named and passed over: the others get theirs, and publishing again finishes it. Its own
-    /// trail says so, since the region's row says the list was published to every agency.
+    /// item at the same moment) is named and passed over, whatever the reason: the others get theirs, and publishing again
+    /// finishes it. Its own trail says so at once, since the region's row says the list was published to every agency. An
+    /// administrator who closes the page calls none of it off: the list is the region's by now, and an agency left without it
+    /// would have only the row that says it was published.
     /// </summary>
     public static async Task<RegionPicklistPublishedDto> CopyToAgenciesAsync(
-        IApplicationDbContext db, JurisdictionPicklist list, ITenantProvider tenant, IAgencyDirectory directory, ISender sender, ILogger logger,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, JurisdictionPicklist list, ITenantProvider tenant, IAgencyDirectory directory, ISender sender, ILogger logger)
     {
         var (copied, failed) = (new List<string>(), new List<string>());
-        foreach (var agency in await directory.ListActiveAsync(list.JurisdictionId, cancellationToken))
+        foreach (var agency in await directory.ListActiveAsync(list.JurisdictionId, CancellationToken.None))
         {
             try
             {
-                if (await sender.Send(new CopyRegionPicklistCommand(list.PicklistType, agency.Id), cancellationToken))
+                if (await sender.Send(new CopyRegionPicklistCommand(list.PicklistType, agency.Id), CancellationToken.None))
                     copied.Add(agency.Name);
             }
-            catch (Exception ex) when (ex is DbUpdateException or DomainException)
+            catch (Exception ex)
             {
                 logger.LogWarning(ex, "The region's {PicklistType} list was not copied to agency {AgencyId}.", list.PicklistType, agency.Id);
                 failed.Add(agency.Name);
@@ -221,10 +224,9 @@ internal static class RegionPicklistWrites
                         + (list.IsDeleted ? "stopping its publication" : "publishing it") + " again finishes it.",
                     payload: new { list.PicklistType, list.Edition, Withdrawn = list.IsDeleted },
                     agencyId: agency.Id));
+                await db.SaveChangesAsync(CancellationToken.None);
             }
         }
-        if (failed.Count > 0)
-            await db.SaveChangesAsync(cancellationToken);
         return new RegionPicklistPublishedDto(list.Edition, copied, failed);
     }
 

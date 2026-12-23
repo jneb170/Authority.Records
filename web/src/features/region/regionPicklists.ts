@@ -79,8 +79,13 @@ export function effectChanges(e: RegionPicklistEffect): string[] {
   if (e.switchedOff.length) lines.push(`Stops offering ${named(e.switchedOff)}.`);
   if (e.ownStops.length) lines.push(`Its own wording or choice is put aside for ${named(e.ownStops)}.`);
   if (e.ownItemsStop)
-    lines.push(`${counted(e.ownItemsStop, 'One item only it has is', 'items only it has are')} switched off.`);
-  if (e.ownResumes) lines.push(counted(e.ownResumes, 'One item goes back to how it was', 'items go back to how they were') + ' before the lock.');
+    lines.push(
+      `${counted(e.ownItemsStop, 'One item the region’s list does not have is', 'items the region’s list does not have are')} switched off.`,
+    );
+  if (e.ownResumes)
+    lines.push(
+      counted(e.ownResumes, 'One item goes back to how it was', 'items go back to how they were') + ' before the lock.',
+    );
   return lines;
 }
 
@@ -93,7 +98,9 @@ export function effectKeeps(e: RegionPicklistEffect): string[] {
   if (e.ownItems) {
     // Items are matched by code alone, and the region is not shown an agency's own: the count is what prompts the call.
     const twice = ' If one of them is a new item under another code, it offers both: ask before you publish.';
-    lines.push(`Keeps ${counted(e.ownItems, 'one item', 'items')} of its own.${e.added.length ? twice : ''}`);
+    lines.push(
+      `Keeps ${counted(e.ownItems, 'one item', 'items')} the region’s list does not have.${e.added.length ? twice : ''}`,
+    );
   }
   if (e.notForItsState.length) lines.push(`Isn’t given ${named(e.notForItsState)}: marked for another state.`);
   return lines;

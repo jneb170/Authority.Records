@@ -49,7 +49,8 @@ interface Draft {
   edition: number;
 }
 type Editing = { kind: 'new' } | { kind: 'change'; item: DraftItem };
-type Review = { kind: 'publish' | 'withdraw'; agencies: RegionPicklistAgency[] };
+/** What is confirmed is what was reviewed: the list and its edition as they were then, whatever has loaded since. */
+type Review = { kind: 'publish' | 'withdraw'; draft: Draft; agencies: RegionPicklistAgency[] };
 
 const reviewButtonId = 'review-region-picklist';
 const addButtonId = 'add-region-picklist-item';
@@ -140,7 +141,8 @@ function RegionPicklistEditor({ list }: { list: RegionPicklist }) {
     setProblem(undefined);
     setChecking(kind);
     try {
-      setReview({ kind, agencies: await previewRegionPicklist(list.type, kind === 'publish' ? draft : undefined) });
+      const agencies = await previewRegionPicklist(list.type, kind === 'publish' ? draft : undefined);
+      setReview({ kind, draft, agencies });
     } catch (e) {
       setProblem(e);
     } finally {
@@ -271,7 +273,6 @@ function RegionPicklistEditor({ list }: { list: RegionPicklist }) {
       {review && (
         <ReviewDialog
           list={list}
-          draft={draft}
           review={review}
           onClose={() => setReview(undefined)}
           onLoadNewest={() => void loadNewest()}
@@ -305,7 +306,9 @@ function ListState({ list }: { list: RegionPicklist }) {
           ? `The region does not publish this list: each agency has its own. ${
               list.items.length > 0
                 ? `Below are the items agencies start with. ${
-                    list.items.some((i) => !i.isActive) ? 'One that only some states’ agencies start with is switched off. ' : ''
+                    list.items.some((i) => !i.isActive)
+                      ? 'One that only some states’ agencies start with is switched off. '
+                      : ''
                   }Change them to suit the region, then publish.`
                 : 'Agencies start with none. Add the items they should all have, then publish.'
             }`
@@ -378,7 +381,7 @@ function ItemTable({
             <Pencil aria-hidden="true" />
             Change <span className="sr-only">{i.label}</span>
           </Button>
-          {!i.cannotBeSwitchedOff && i.published && (
+          {!i.cannotBeSwitchedOff && (
             <Button onPress={() => onSwitch(i)}>
               {i.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
               {i.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{i.label}</span>
@@ -529,14 +532,12 @@ function ItemDialog({
 /** What the change does to each agency, and the one button that saves it. */
 function ReviewDialog({
   list,
-  draft,
   review,
   onClose,
   onLoadNewest,
   onDone,
 }: {
   list: RegionPicklist;
-  draft: Draft;
   review: Review;
   onClose: () => void;
   onLoadNewest: () => void;
@@ -546,6 +547,7 @@ function ReviewDialog({
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const { draft } = review;
   const withdraw = review.kind === 'withdraw';
   const changed = review.agencies.filter((a) => effectChanges(a.effect).length > 0);
   const kept = review.agencies.filter((a) => effectKeeps(a.effect).length > 0);
@@ -628,7 +630,7 @@ function ReviewDialog({
           </details>
         )}
         {isConflict(problem) ? (
-          <StatusMessage kind="error" title="Not saved: someone else changed this list since you opened it">
+          <StatusMessage kind="error" title="Not saved: this list has changed since you opened it">
             <p>Load the newest list and make your changes again. What you changed here is discarded.</p>
           </StatusMessage>
         ) : (

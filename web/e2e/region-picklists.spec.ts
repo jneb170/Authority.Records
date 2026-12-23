@@ -112,7 +112,7 @@ test('a region administrator adds a jail, locks the list and publishes it after 
   const dialog = page.getByRole('dialog', { name: 'Publish Booking Facility' });
   await expect(dialog.getByRole('heading', { name: 'Check before you publish' })).toBeFocused();
   await expect(dialog).toContainText('2 of 2 agencies change:');
-  await expect(dialog).toContainText('2 items only it has are switched off.');
+  await expect(dialog).toContainText('2 items the region’s list does not have are switched off.');
   expect(sent.published).toEqual([]);
 
   await dialog.getByRole('button', { name: 'Publish to the region' }).click();

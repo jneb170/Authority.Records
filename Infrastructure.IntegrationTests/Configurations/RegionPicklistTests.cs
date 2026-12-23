@@ -1,4 +1,5 @@
 using FluentValidation;
+using MediatR;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,20 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         var context = services.Single(d => d.ServiceType == typeof(AppDbContext));
         services.Replace(ServiceDescriptor.Transient(typeof(AppDbContext), context.ImplementationType!));
         services.Replace(ServiceDescriptor.Transient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>()));
+        services.AddTransient<IPipelineBehavior<CopyRegionPicklistCommand, bool>>(_ => new BeforeCopy(this));
+    }
+
+    /// <summary>What happens as the list is about to be copied to an agency.</summary>
+    private Action<Guid> _beforeCopy = _ => { };
+
+    private sealed class BeforeCopy(RegionPicklistTests test) : IPipelineBehavior<CopyRegionPicklistCommand, bool>
+    {
+        public Task<bool> Handle(CopyRegionPicklistCommand request, RequestHandlerDelegate<bool> next, CancellationToken cancellationToken)
+        {
+            test._beforeCopy(request.AgencyId);
+            cancellationToken.ThrowIfCancellationRequested();
+            return next(cancellationToken);
+        }
     }
 
     [Fact]
@@ -159,7 +174,8 @@ public sealed class RegionPicklistTests : MasterIndexHarness
             Assert.Equal(codes.Distinct(), codes);
 
             // Published as it is offered, it gives neither state's agencies what only the other's start with, and takes nothing away.
-            await PublishAsync(type, false, [.. start.Items.Select(i => new RegionPicklistEntry(i.Value, i.Label, i.IsActive))]);
+            var published = await PublishAsync(type, false, [.. start.Items.Select(i => new RegionPicklistEntry(i.Value, i.Label, i.IsActive))]);
+            Assert.Empty(published.NotCopiedTo);
             Assert.Equal(before.Texas.Order(), (await LabelsAsync(AgencyA, type)).Order());
             Assert.Equal(before.Oklahoma.Order(), (await LabelsAsync(AgencyB, type)).Order());
         }
@@ -216,6 +232,60 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         Assert.Equal((1, "Birch Police"), (second.Edition, string.Join(", ", second.CopiedTo)));
         Assert.Equal(0, (await ListsAsync()).Single(l => l.Type == Jails).AgenciesWithout);
         Assert.Single(await RegionRowsAsync());
+    }
+
+    [Fact]
+    public async Task Whatever_stops_one_agencys_copy_the_others_get_theirs_and_its_own_trail_says_so()
+    {
+        _beforeCopy = agency =>
+        {
+            if (agency == AgencyA)
+                throw new TimeoutException("The database took too long.");
+        };
+        var result = await PublishAsync(Jails, false, On("County", "County jail"));
+
+        Assert.Equal("Birch Police | Alder Police", $"{string.Join(", ", result.CopiedTo)} | {string.Join(", ", result.NotCopiedTo)}");
+        await using var db = CreateDb();
+        Assert.Equal(AgencyA, (await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "RegionPicklistNotCopied")).AgencyId);
+    }
+
+    [Fact]
+    public async Task A_publish_whose_page_is_closed_once_it_is_saved_still_reaches_every_agency()
+    {
+        using var closed = new CancellationTokenSource();
+        _beforeCopy = agency =>
+        {
+            if (agency == AgencyB)
+                closed.Cancel();
+        };
+        await AsRegionAdminAsync(async () =>
+        {
+            using var scope = Provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new PublishRegionPicklistCommand(Jails, [On("County", "County jail")], true, 0), closed.Token);
+        });
+        Assert.True(closed.IsCancellationRequested);
+        Assert.Equal(["County jail"], await LabelsAsync(AgencyA, Jails));
+        Assert.Equal(["County jail"], await LabelsAsync(AgencyB, Jails));
+
+        // Called off before it is saved, it changes nothing.
+        await AsRegionAdminAsync(async () =>
+        {
+            using var scope = Provider.CreateScope();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                scope.ServiceProvider.GetRequiredService<ISender>().Send(new WithdrawRegionPicklistCommand(Jails, 1), closed.Token));
+        });
+        Assert.True((await AgencyViewAsync(AgencyA, Jails)).Locked);
+    }
+
+    [Fact]
+    public async Task An_agency_keeps_its_list_as_it_is_once_the_region_stops_publishing()
+    {
+        await PublishAsync(Releases, false, On("Bond", "Bond posted"));
+        await WithdrawAsync(Releases);
+
+        // Adding an item seeds a list first, which must not bring back the defaults the region left out.
+        await CreateAsync(AgencyA, Releases, "Local", "A local way");
+        Assert.Equal(["Bond posted", "A local way"], await LabelsAsync(AgencyA, Releases));
     }
 
     [Fact]

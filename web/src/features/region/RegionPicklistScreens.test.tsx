@@ -2,7 +2,7 @@
 // publish is reviewed by agency first; the lock; a list somebody else published meanwhile; the agencies a publish missed.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -223,13 +223,47 @@ it('never publishes over a newer list, and offers to load it', async () => {
   await user.click(button('Review and publish'));
   const dialog = await screen.findByRole('dialog');
   await user.click(within(dialog).getByRole('button', { name: 'Publish to the region' }));
-  expect(await within(dialog).findByText(/someone else changed this list since you opened it/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/this list has changed since you opened it/)).toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Publish to the region' })).not.toBeInTheDocument();
 
   mock.list.mockResolvedValue({ ...jails, edition: 4, items: jails.items.slice(0, 1) });
   await user.click(within(dialog).getByRole('button', { name: 'Load the newest list' }));
   expect(await screen.findByText('This is the list as the region has it now.')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText('City holding')).not.toBeInTheDocument());
+});
+
+it('confirms the edition that was reviewed, whatever has loaded since', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mock.list.mockResolvedValue(jails);
+  render(
+    <QueryClientProvider client={client}>
+      <RegionPicklistScreen type="BookingFacility" />
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Stop publishing' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Stop publishing Booking Facility' });
+
+  // Another administrator publishes, and this window loads the list again when it is next looked at.
+  mock.list.mockResolvedValue({
+    ...jails,
+    edition: 4,
+    items: jails.items.map((i) => ({ ...i, label: `Newer ${i.label}` })),
+  });
+  await act(() => client.invalidateQueries());
+  expect(await screen.findAllByText('Newer County jail')).not.toHaveLength(0);
+  await user.click(within(dialog).getByRole('button', { name: 'Stop publishing' }));
+  expect(mock.withdraw).toHaveBeenCalledWith('BookingFacility', 3);
+});
+
+it('can switch on, or remove, an item of a list that was never published', async () => {
+  const user = userEvent.setup();
+  const items = jails.items.map((i) => ({ ...i, published: false, isActive: i.value !== 'City' }));
+  await screenOf({ published: false, edition: 0, items });
+  expect(screen.getByText(/One that only some states’ agencies start with is switched off/)).toBeInTheDocument();
+  await user.click(button('Switch on City holding'));
+  expect(button('Switch off City holding')).toHaveFocus();
+  expect(button('Remove City holding')).toBeInTheDocument();
 });
 
 it('names the agencies a publish missed until it is published again', async () => {

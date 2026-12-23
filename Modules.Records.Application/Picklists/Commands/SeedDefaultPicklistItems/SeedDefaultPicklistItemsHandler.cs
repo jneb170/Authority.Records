@@ -33,6 +33,10 @@ public sealed class SeedDefaultPicklistItemsHandler : IRequestHandler<SeedDefaul
             await StartFromRegionAsync(regionList, agencyId, cancellationToken);
             return;
         }
+        // One the region gave the agency and has stopped publishing stays as the agency has it, for the same reason.
+        if (await _dbContext.JurisdictionPicklistCopies.AnyAsync(
+                c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.PicklistType == request.PicklistType, cancellationToken))
+            return;
 
         // Protection order types and conditions follow the agency's state (roadmap 1.18, D8): a Texas agency gets the
         // Texas ones, every other state the generic list. Seeding adds only what the agency does not hold, so a state

@@ -103,6 +103,11 @@ public sealed class RegionPicklistPlanTests
         var lifted = _agency.Take(Open(("Other", "Other", false), ("Jail", "Central jail", true), ("Hospital", "Hospital", true)));
         Assert.Equal((1, 4), (lifted.Effect.OwnItems, lifted.Effect.OwnResumes));
         Assert.Equal((false, true), (lifted.OwnStops, lifted.OwnReturns));
+        // What goes back to the agency's own does not come to match the region's.
+        Assert.Empty(lifted.Effect.Changed);
+        Assert.Equal(["Hospital"], lifted.Effect.SwitchedOff);
+        Assert.Equal(["Central jail"], lifted.Effect.KeepsOwnLabel);
+        Assert.Equal(["Other"], lifted.Effect.StillOffered);
         Assert.Equal(
             before.Select(i => (i.Value, i.Label, i.IsActive)).Order(), _agency.Snapshot().Select(i => (i.Value, i.Label, i.IsActive)).Order());
         // It never chose an order, so it has the region's, as it would have with no lock.
@@ -154,6 +159,31 @@ public sealed class RegionPicklistPlanTests
         Assert.Equal((0, 1), (withdrawn.Effect.OwnItemsStop, withdrawn.Effect.OwnResumes));
 
         static (bool, bool) Own(RegionPicklistPlan plan) => (plan.OwnStops, plan.OwnReturns);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("Medical center", true)]
+    public void A_product_default_the_regions_list_leaves_out_is_the_agencys_own_only_where_it_changed_it(string? relabelled, bool isOwn)
+    {
+        if (relabelled is not null)
+            _agency.Edit("Hospital", label: relabelled);
+        var locked = _agency.Take(Locked(("Jail", "Jail", true), ("Other", "Other", true)));
+        Assert.Equal((1, isOwn, false), (locked.Effect.OwnItemsStop, locked.OwnStops, locked.OwnReturns));
+
+        var withdrawn = _agency.Take(RegionList.None);
+        Assert.Equal((1, false, isOwn), (withdrawn.Effect.OwnResumes, withdrawn.OwnStops, withdrawn.OwnReturns));
+        Assert.True(_agency["Hospital"].IsActive);
+    }
+
+    [Fact]
+    public void The_first_copy_of_a_list_the_agency_has_as_it_is_changes_no_item()
+    {
+        var list = Open(("Jail", "Jail", true), ("Hospital", "Hospital", true), ("Other", "Other", true));
+        var plan = _agency.Take(list);
+        Assert.Equal((false, false, 3), (plan.IsDone, plan.ChangesItems, plan.Changed.Count));
+        Assert.True(_agency.Take(Open(("Jail", "County jail", true))).ChangesItems);
+        Assert.True(_agency.Take(Open(("Annex", "Annex", true))).ChangesItems);
     }
 
     /// <summary>An agency could edit a locked list while an older version of the application ran: the region's page then says so, and a publish puts it right.</summary>

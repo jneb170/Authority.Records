@@ -203,7 +203,7 @@ public static class AgencyDefaults
         var seeded = new List<string>();
         // Each list starts from the region's where it publishes one (roadmap 3.11, D31), those with no default items included.
         foreach (var type in SeededPicklists().Union(regionLists.Keys).Where(t => !withItems.Contains(t)))
-            if (RegionPicklists.Start(db, jurisdictionId, agencyId, type, PicklistDefaults.For(type), state, regionLists.GetValueOrDefault(type)) > 0)
+            if (RegionPicklists.Start(db, jurisdictionId, agencyId, type, PicklistDefaults.For(type, state), state, regionLists.GetValueOrDefault(type)) > 0)
                 seeded.Add(type);
         return seeded;
     }

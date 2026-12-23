@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Picklists.Region;
 /// Copies the region's list, as published, into one agency's own (roadmap 3.11, D31), in one save: every change or none, each
 /// with its change row in that agency's audit trail as an administrator's own would have. Publishing sends one for each
 /// agency, so an agency whose list could not be saved holds up no other. A list the region no longer publishes gives the
-/// agency back what a lock had put aside. Returns whether anything was changed; copying again changes nothing.
+/// agency back what a lock had put aside. Returns whether an item was added or changed; copying again changes nothing.
 /// </summary>
 [RequiresPermission(Permissions.JurisdictionSettings)]
 [Audited(AuditKind.Admin)]
@@ -52,7 +52,8 @@ public sealed class CopyRegionPicklistHandler(IApplicationDbContext db, ITenantP
         }
         RegionPicklists.Add(db, jurisdictionId, agency.Id, request.PicklistType, plan.Added);
         await db.SaveChangesAsync(cancellationToken);
-        return true;
+        // The first copy of a list the agency already has as it is keeps only the record of what it was given.
+        return plan.ChangesItems;
     }
 
     /// <summary>As the Picklists page changes an item, so the same events, and change rows, are written, for what changed alone.</summary>

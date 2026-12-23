@@ -106,7 +106,7 @@ describe('what a publish does to an agency', () => {
       'Changes to match: City holding.',
       'Stops offering Old jail.',
       'Its own wording or choice is put aside for City holding.',
-      'One item only it has is switched off.',
+      'One item the region’s list does not have is switched off.',
       '2 items go back to how they were before the lock.',
     ]);
     expect(
@@ -119,10 +119,10 @@ describe('what a publish does to an agency', () => {
     ]);
   });
 
-  it('says an agency keeps items of its own, which may be new ones under another code', () => {
-    expect(effectKeeps({ ...none, ownItems: 1 })).toEqual(['Keeps one item of its own.']);
+  it('says an agency keeps items the region’s list does not have, which may be new ones under another code', () => {
+    expect(effectKeeps({ ...none, ownItems: 1 })).toEqual(['Keeps one item the region’s list does not have.']);
     expect(effectKeeps({ ...none, ownItems: 3, added: ['County jail'] })).toEqual([
-      'Keeps 3 items of its own. If one of them is a new item under another code, it offers both: ask before you publish.',
+      'Keeps 3 items the region’s list does not have. If one of them is a new item under another code, it offers both: ask before you publish.',
     ]);
   });
 
