@@ -85,7 +85,7 @@ describe('ItemHolds', () => {
     expect(within(list).getByText('From a related report.')).toBeInTheDocument();
     expect(screen.getByText('The law keeps it for 40 years.')).toBeInTheDocument();
     expect(screen.getByText('Until the case officer and the prosecutor sign it off')).toBeInTheDocument();
-    expect(screen.getByText(/^No day can be given yet/)).toBeInTheDocument();
+    expect(screen.getByText(/^No day can be given:/)).toBeInTheDocument();
     expect(screen.queryAllByRole('button')).toEqual([]);
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -118,10 +118,19 @@ describe('ItemHolds', () => {
     );
     show(<ItemHolds item={anItem()} settings={settings} />);
     await u.click(await screen.findByRole('button', { name: 'Lift the hold: Legal hold' }));
+    expect(screen.queryByText(/It holds a whole report/)).not.toBeInTheDocument();
     await u.type(screen.getByRole('textbox', { name: /^Reason/ }), 'The appeal is over');
     await u.click(screen.getByRole('button', { name: 'Lift the hold' }));
     expect(await screen.findByText(/Someone lifted this hold already/)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /^Reason/ })).toHaveValue('The appeal is over');
+  });
+
+  it('says from an item’s page that lifting a report’s hold lets go of every item on the report', async () => {
+    const u = userEvent.setup();
+    answers.set('GET /api/v1/evidence/{id}/holds', { holds: [aHold({ onUnseenReport: true })], retention });
+    show(<ItemHolds item={anItem()} settings={settings} />);
+    await u.click(await screen.findByRole('button', { name: 'Lift the hold: Legal hold' }));
+    expect(screen.getByText(/It holds a whole report: every item of evidence on that report/)).toBeInTheDocument();
   });
 
   it('places nothing on an item whose custody has ended', async () => {

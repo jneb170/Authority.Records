@@ -153,7 +153,7 @@ describe('EvidenceListScreen', () => {
         { item: aListItem(), retention: { eligibleOn: '2026-12-01', rules: ['Intake:180'], law: [] } },
         {
           item: aListItem({ id: 'id-2', tagNumber: 'E26-00043' }),
-          retention: { eligibleOn: null, rules: ['OnSignOff'], law: [] },
+          retention: { eligibleOn: null, rules: ['ReportClosed:30'], law: [] },
         },
       ],
       pageNumber: 1,
@@ -164,7 +164,8 @@ describe('EvidenceListScreen', () => {
     const table = await screen.findByRole('grid', { name: 'Evidence: Kept long enough' });
     expect(await within(table).findByText('Dec 1, 2026')).toBeInTheDocument();
     expect(within(table).getByText('180 days from its intake')).toBeInTheDocument();
-    expect(within(table).getByText('On its sign-offs')).toBeInTheDocument();
+    // Listed, so its day has come: the day is withheld, which says nothing of sign-offs (D24).
+    expect(within(table).getByText('Not shown: a related report decides it')).toBeInTheDocument();
     expect(screen.queryByRole('search')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
     expect(lastListQuery()).toBeUndefined();

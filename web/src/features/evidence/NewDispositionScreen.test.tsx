@@ -172,6 +172,21 @@ describe('NewDispositionScreen', () => {
     });
   });
 
+  it('asks again whether the order directs this when another order is chosen', async () => {
+    const u = userEvent.setup();
+    session.permissions = [...session.permissions, 'court-order.read'];
+    const anOrder = (id: string, number: string) => ({ id, number, kindLabel: 'Release', statusLabel: 'Active' });
+    answers.set('GET /api/v1/court-orders', { items: [anOrder('o1', '296-1'), anOrder('o2', '296-2')] });
+    show(<NewDispositionScreen tag="E26-00042" />);
+    await screen.findByRole('button', { name: 'Send the request' });
+    await choose(u, /What should become of it/, 'Destroy');
+    await choose(u, /Order of the register/, '296-1, Release (active)');
+    await u.click(screen.getByRole('radio', { name: 'Yes' }));
+    expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked();
+    await choose(u, /Order of the register/, '296-2, Release (active)');
+    expect(screen.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+  });
+
   it('asks for what the state’s law asks only where it asks, and shows each item refused with why', async () => {
     const u = userEvent.setup();
     agency.evidenceTakesStateTerms = true;

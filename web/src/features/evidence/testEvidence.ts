@@ -251,6 +251,7 @@ export const aRequestItem = (over: Partial<DispositionItem> = {}): DispositionIt
   attestationsNeeded: [],
   isCaseOfficer: false,
   callerMaySignAsCaseOfficer: false,
+  callerMayRecordProsecutor: false,
   callerMayDecide: false,
   callerMayCarryOut: false,
   signOffs: [],

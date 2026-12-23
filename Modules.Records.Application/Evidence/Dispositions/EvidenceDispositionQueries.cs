@@ -164,6 +164,10 @@ public sealed record EvidenceDispositionTermsDto(
 /// <param name="CallerMaySignAsCaseOfficer">
 /// It still needs the case officer's sign-off, and the caller may give it: as its case officer, or as a supervisor in place of one who left.
 /// </param>
+/// <param name="CallerMayRecordProsecutor">
+/// It still needs the prosecutor's sign-off, and the caller may record it: they hold <c>evidence.custody</c>, and neither asked for the item's
+/// disposition nor approved it.
+/// </param>
 /// <param name="CallerMayDecide">
 /// The caller may approve or deny it: it has no approval that counts, and they see all of the request, hold the permission and had no part in
 /// the item.
@@ -191,6 +195,7 @@ public sealed record EvidenceDispositionItemDto(
     IReadOnlyList<EvidenceAttestation> AttestationsNeeded,
     bool IsCaseOfficer,
     bool CallerMaySignAsCaseOfficer,
+    bool CallerMayRecordProsecutor,
     bool CallerMayDecide,
     bool CallerMayCarryOut,
     EvidenceDispositionOutcomeDto? Outcome,
@@ -331,6 +336,8 @@ public sealed class GetEvidenceDispositionHandler(
                 seesWords ? verdict?.NotBefore : null, seesWords ? verdict?.ProsecutorAttests : null, seesWords && verdict is not null ? verdict.Attestations.Order().ToList() : [],
                 isOpen && access.OwnCases.ContainsKey(item.Id),
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
+                isOpen && !awaitsWitness && carriesOut && Needed(item.Id).Contains(EvidenceSignOffKind.Prosecutor)
+                    && !disposition.AskedBy(item.Id).Contains(me) && !disposition.HasApproved(item.Id, me),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
                     && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
                 isOpen && !awaitsWitness && carriesOut && !access.PartUnseen && !recipientGone

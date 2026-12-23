@@ -84,7 +84,7 @@ export const dispositionQuery = (id: string) =>
       unwrap(() => api.GET('/api/v1/evidence-dispositions/{id}', { signal, params: { path: { id } } })),
   });
 
-/** The items whose time to be kept has run, with why (D13): the first day first. It takes no filter. */
+/** The items whose time to be kept has run, with why (D13): the earliest intake first. It takes no filter. */
 export const eligibleQuery = (page: number, pageSize: number) =>
   queryOptions({
     queryKey: [...evidenceKeys.all, 'eligible', page, pageSize],

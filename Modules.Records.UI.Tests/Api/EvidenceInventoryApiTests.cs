@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -85,6 +88,14 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         using var agency = await NewAgencyAsync();
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
         var elsewhere = await host.CreateUserAsync(RoleNames.EvidenceTechnician, Guid.NewGuid());
+        var left = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(left.UserId.ToString()))!;
+            user.IsActive = false;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
         async Task<Dictionary<Guid, string>> WitnessesAsync(ApiClient client) =>
             (await JsonAsync(await client.GetAsync($"{Route}/witnesses"))).EnumerateArray().ToDictionary(
                 w => w.GetProperty("userId").GetGuid(), w => w.GetProperty("name").GetString()!);
@@ -93,7 +104,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         // Neither the auditor nor the dispatcher acts on evidence, so GET /evidence/people offers neither.
         Assert.Equal((agency.AuditorAccount.DisplayName, dispatcher.DisplayName),
             (seenByTech[agency.AuditorAccount.UserId], seenByTech[dispatcher.UserId]));
-        Assert.DoesNotContain(seenByTech.Keys, id => id == agency.TechAccount.UserId || id == elsewhere.UserId);
+        Assert.DoesNotContain(seenByTech.Keys, id => id == agency.TechAccount.UserId || id == elsewhere.UserId || id == left.UserId);
         Assert.Contains(agency.TechAccount.UserId, (await WitnessesAsync(agency.Auditor)).Keys);
 
         // One of them is taken as the witness, and who may open no count is not told who works at the agency.

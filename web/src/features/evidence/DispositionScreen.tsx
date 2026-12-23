@@ -153,7 +153,10 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
               </h2>
               {noDecision && <p>{noDecision}</p>}
               {leavesProsecutorToOthers(request, user) && (
-                <p>You asked for this, so another custodian records the prosecutor’s sign-off.</p>
+                <p>
+                  You asked for this, put an item on it or approved it, so another custodian records the prosecutor’s
+                  sign-off.
+                </p>
               )}
             </section>
           )}
@@ -226,6 +229,11 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
           Someone you may not see in the name index.
         </Fact>
       )}
+      {request.kind === 'ReturnToOwner' && !t.recipientName && !t.recipientNotShown && (
+        <Fact label="Goes back to" wide>
+          Not shown to you.
+        </Fact>
+      )}
       {t.partyCode && <Fact label="Outside party">{labels.party(t.partyCode)}</Fact>}
       {t.partyReference && <Fact label="Their reference">{t.partyReference}</Fact>}
       {t.destructionMethodCode && (
@@ -281,7 +289,8 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
       ) : (
         request.wordsWithheld && (
           <Fact label="Reason" wide>
-            Withheld: it may say what you may not read.
+            Withheld: it may say what you may not read. So is anything else typed on the request: a reference, a court
+            order, or what the state’s law asks for.
           </Fact>
         )
       )}

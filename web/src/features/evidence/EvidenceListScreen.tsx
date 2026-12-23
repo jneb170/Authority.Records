@@ -59,7 +59,7 @@ const tabDescriptions: Record<EvidenceTab, string> = {
   missing:
     'Items confirmed missing. One reported missing keeps its status until a second person confirms it, and says so under Where.',
   eligible:
-    'Items whose time to be kept has run and that nothing holds, the earliest day first. None of them goes without a request, its sign-offs and an approval.',
+    'Items whose time to be kept has run and that nothing holds, the earliest intake first. None of them goes without a request, its sign-offs and an approval.',
 };
 
 export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
@@ -332,7 +332,9 @@ function eligibleColumns(ctx: ColumnContext): DataColumn<EligibleItem>[] {
       id: 'since',
       header: 'May go since',
       width: 7.5,
-      cell: (e) => (e.retention.eligibleOn ? formatDate(e.retention.eligibleOn) : 'On its sign-offs'),
+      // An item is listed because its day has come, so a day left out is one the reader may not know (D24).
+      cell: (e) =>
+        e.retention.eligibleOn ? formatDate(e.retention.eligibleOn) : 'Not shown: a related report decides it',
     },
     {
       id: 'rules',

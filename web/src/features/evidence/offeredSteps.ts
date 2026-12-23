@@ -1,5 +1,6 @@
 // What a disposition request offers the user now (roadmap 1.11, D14 to D16; PR 10b), decided in one place from the request as the server
-// told it: who may sign as case officer, decide or carry an item out is the server's own answer for this reader, never worked out here.
+// told it: who may sign as case officer, record the prosecutor's sign-off, decide or carry an item out is the server's own answer for this
+// reader, never worked out here.
 // The rest follows the permissions and the state of each item, so nobody is offered a step that is sure to be refused.
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
@@ -19,7 +20,7 @@ export const isOpen = (d: Pick<Disposition, 'status'>) => d.status === 'Requeste
 /** The item's approval still counts. */
 export const isApproved = (item: DispositionItem) => item.decisions.some((x) => x.stands && x.approved);
 
-/** The user asked for it: opened the request or set any version of its terms. Such a user records no prosecutor's sign-off on it (D15). */
+/** The user asked for it: opened the request or set any version of its terms. Only to say why; the server says what they may do. */
 export const askedForIt = (d: Disposition, userId: string) =>
   d.requestedByUserId === userId || [d.terms, ...d.earlierTerms].some((t) => t.recordedByUserId === userId);
 
@@ -41,11 +42,10 @@ export function offeredSteps(d: Disposition, user: CurrentUser): OfferedStep[] {
     'signOffAsCaseOfficer',
     open.filter((i) => i.callerMaySignAsCaseOfficer),
   );
-  if (custody && !askedForIt(d, user.userId))
-    offer(
-      'recordProsecutor',
-      open.filter((i) => i.signOffsNeeded.includes('Prosecutor')),
-    );
+  offer(
+    'recordProsecutor',
+    open.filter((i) => i.callerMayRecordProsecutor),
+  );
   const mayDecide = open.filter((i) => i.callerMayDecide);
   offer('approve', mayDecide);
   offer('deny', mayDecide);
@@ -70,12 +70,17 @@ export function whyNoDecision(d: Disposition, user: CurrentUser): string | undef
   if (d.partNotShown) return 'Part of this request is out of your sight, so someone who sees all of it decides.';
   return askedForIt(d, user.userId)
     ? 'You asked for this, so someone else approves or denies it.'
-    : 'You had a part in these items (their custody, a sign-off, or the end of a hold on them), so someone else approves or denies this.';
+    : 'You had a part in these items (putting them on the request, their custody, a sign-off, or the end of a hold on them), so someone else approves or denies this.';
 }
 
-/** Whether the only thing between the user and recording the prosecutor's sign-off is that they asked for the disposal. */
+/** Whether an item needs the prosecutor's sign-off that this custodian may not record, having asked for its disposal or approved it. */
 export const leavesProsecutorToOthers = (d: Disposition, user: CurrentUser) =>
   isOpen(d) &&
   hasPermission(user, Permissions.evidenceCustody) &&
-  askedForIt(d, user.userId) &&
-  d.items.some((i) => i.state === 'Open' && i.signOffsNeeded.includes('Prosecutor'));
+  d.items.some(
+    (i) =>
+      i.state === 'Open' &&
+      !i.outcome?.awaitsWitness &&
+      i.signOffsNeeded.includes('Prosecutor') &&
+      !i.callerMayRecordProsecutor,
+  );

@@ -138,7 +138,13 @@ describe('DispositionScreen', () => {
     const u = userEvent.setup();
     session.userId = 'cora';
     answers.set(`POST ${path}/sign-offs`, { status: 'Requested' });
-    show(aRequest({ items: [aRequestItem({ prosecutorMustAttest: 'the drugs are no longer needed' })] }));
+    show(
+      aRequest({
+        items: [
+          aRequestItem({ callerMayRecordProsecutor: true, prosecutorMustAttest: 'the drugs are no longer needed' }),
+        ],
+      }),
+    );
     expect(await steps()).toContain('Record the prosecutor’s sign-off');
     await u.click(screen.getByRole('button', { name: 'Record the prosecutor’s sign-off' }));
     await u.click(screen.getByRole('button', { name: 'Record the sign-off' }));
@@ -313,7 +319,7 @@ describe('DispositionScreen', () => {
 
   it('changes what is asked for, keeping what the terms say and sending no field of another kind', async () => {
     const u = userEvent.setup();
-    answers.set(`PUT ${path}`, { status: 'Requested' });
+    answers.set(`PUT ${path}`, { status: 'Requested', termsVersion: 2 });
     show(aRequest());
     await steps();
     await u.click(screen.getByRole('button', { name: 'Change the request' }));
@@ -335,6 +341,68 @@ describe('DispositionScreen', () => {
       addTags: ['E26-00050'],
       terms: { reason: 'The case is over', destructionMethodCode: 'Incineration', partyCode: null, state: null },
     });
+  });
+
+  it('says that nothing changed where the server took the same terms again', async () => {
+    const u = userEvent.setup();
+    answers.set(`PUT ${path}`, { status: 'Requested', termsVersion: 1 });
+    show(aRequest());
+    await steps();
+    await u.click(screen.getByRole('button', { name: 'Change the request' }));
+    await u.type(screen.getByRole('textbox', { name: /^Reason/ }), ' ');
+    await u.click(screen.getByRole('button', { name: 'Save the change' }));
+    expect(await screen.findByText(/^Nothing was changed/)).toBeInTheDocument();
+    expect(screen.queryByText(/signed off and approved again/)).not.toBeInTheDocument();
+  });
+
+  it('offers the prosecutor’s sign-off only of the items the server lets the user record', async () => {
+    const u = userEvent.setup();
+    session.userId = 'cora';
+    show(
+      aRequest({
+        items: [
+          aRequestItem({ callerMayRecordProsecutor: true }),
+          // The user put this one on the request.
+          aRequestItem({ itemId: 'item-2', tagNumber: 'E26-00043' }),
+        ],
+      }),
+    );
+    await steps();
+    expect(screen.getByText(/put an item on it or approved it/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Record the prosecutor’s sign-off' }));
+    const form = screen.getByRole('form', { name: 'Record the prosecutor’s sign-off' });
+    expect(form).toHaveTextContent('For tag E26-00042.');
+    expect(form).not.toHaveTextContent('E26-00043');
+  });
+
+  it('asks again for what is confirmed when an item is added to those chosen', async () => {
+    const u = userEvent.setup();
+    const ready = { signOffsNeeded: [], callerMayCarryOut: true, attestationsNeeded: ['NoObjectionReceived' as const] };
+    show(
+      aRequest({
+        status: 'Approved',
+        items: [aRequestItem(ready), aRequestItem({ ...ready, itemId: 'item-2', tagNumber: 'E26-00043' })],
+      }),
+    );
+    await steps();
+    await u.click(screen.getByRole('button', { name: 'Record the destruction' }));
+    await u.click(screen.getByRole('checkbox', { name: 'E26-00043' }));
+    const confirm = screen.getByRole('checkbox', { name: /No written objection/ });
+    await u.click(confirm);
+    expect(confirm).toBeChecked();
+    await u.click(screen.getByRole('checkbox', { name: 'E26-00043' }));
+    expect(confirm).not.toBeChecked();
+    await u.click(screen.getByRole('checkbox', { name: 'E26-00043' }));
+    expect(confirm).toBeChecked();
+  });
+
+  it('says that the people to choose a witness from could not be read', async () => {
+    const u = userEvent.setup();
+    answers.set('GET /api/v1/evidence/people', new Error('offline'));
+    show(aRequest({ status: 'Approved', items: [aRequestItem({ signOffsNeeded: [], callerMayCarryOut: true })] }));
+    await steps();
+    await u.click(screen.getByRole('button', { name: 'Record the destruction' }));
+    expect(await screen.findByText(/Could not load the people to choose from/)).toBeInTheDocument();
   });
 
   it('closes an open step when the request changes under it, and says that nothing was sent', async () => {
@@ -471,7 +539,22 @@ describe('DispositionScreen', () => {
     expect(await steps()).toEqual(['Take items off', 'Cancel the request']);
     expect(screen.getByText(/Part of this request is out of your sight/)).toBeInTheDocument();
     expect(screen.getByText('Someone you may not see in the name index.')).toBeInTheDocument();
-    expect(screen.getByText('Withheld: it may say what you may not read.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Withheld: it may say what you may not read. So is anything else typed on the request/),
+    ).toBeInTheDocument();
+  });
+
+  it('says of a return whose recipient the reader is not told that it is not shown, never leaving it out', async () => {
+    session.permissions = ['evidence.read'];
+    show(
+      aRequest({
+        kind: 'ReturnToOwner',
+        wordsWithheld: true,
+        terms: someTerms({ reason: null, destructionMethodCode: null }),
+      }),
+    );
+    expect(await steps()).toEqual([]);
+    expect(screen.getByText('Goes back to').nextElementSibling).toHaveTextContent('Not shown to you.');
   });
 
   it('prints the record however the request stands, for who may print', async () => {

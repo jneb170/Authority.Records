@@ -449,7 +449,7 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
         <dd>
           {retention.eligibleOn
             ? `${formatDate(retention.eligibleOn)}, if nothing holds it then`
-            : 'No day can be given yet: something that keeps it has not ended, or it goes only on sign-offs.'}
+            : 'No day can be given: something that keeps it has not ended, it goes only on sign-offs, or a related report decides it whose day is not known or not shown to you.'}
         </dd>
       </div>
       {reviewOn && (
@@ -628,7 +628,11 @@ function LiftForm({ hold, onDone, onCancel }: { hold: Hold; onDone: () => Promis
     <StepForm
       formId={formId}
       title={`Lift the hold: ${holdReasonLabels[hold.reason]}`}
-      intro="The hold and its end stay on file. Whoever lifts it does not decide what becomes of the evidence."
+      intro={`${
+        hold.ownerType || hold.onUnseenReport
+          ? 'It holds a whole report: every item of evidence on that report is let go of, not one alone. '
+          : ''
+      }The hold and its end stay on file. Whoever lifts it does not decide what becomes of the evidence.`}
       form={form}
       labels={{ reason: 'Reason', court: 'Court', number: 'Releasing order’s number' }}
       submitLabel="Lift the hold"

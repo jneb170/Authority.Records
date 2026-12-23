@@ -369,6 +369,9 @@ function OpenForm({
           onSelectionChange={(key) => set('witness', key)}
           error={errors.witness}
         />
+        {witnesses.error && (
+          <ProblemMessage error={witnesses.error} action="Could not load the people to choose from" />
+        )}
         <div className={styles.formActions}>
           <Button type="submit" variant="primary" isDisabled={busy} isPending={busy}>
             {isAudit ? 'Open the audit' : 'Open the inventory'}

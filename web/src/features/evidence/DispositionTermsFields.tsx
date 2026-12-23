@@ -85,6 +85,9 @@ export function DispositionTermsFields({
 
   return (
     <>
+      {parties.error && <ProblemMessage error={parties.error} action="Could not load the outside parties" />}
+      {methods.error && <ProblemMessage error={methods.error} action="Could not load the methods" />}
+      {orders.error && <ProblemMessage error={orders.error} action="Could not load the court orders" />}
       {fields.has('recipient') && <RecipientField form={form} error={errors.recipient} id={id('recipient')} />}
       {fields.has('party') && (
         <SelectField
@@ -133,7 +136,11 @@ export function DispositionTermsFields({
                   : []),
               ]}
               selectedKey={form.v('order')}
-              onSelectionChange={form.set('order')}
+              onSelectionChange={(order) => {
+                form.set('order')(order);
+                // The answer was about the order named before.
+                form.set('directs')('');
+              }}
               error={errors.order}
             />
           )}

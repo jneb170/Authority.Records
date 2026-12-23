@@ -12,6 +12,7 @@ import { Button } from '../../components/Button';
 import { DateTimeField } from '../../components/DateTimeField';
 import { fieldId } from '../../components/form';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
@@ -525,7 +526,8 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
   );
   const values = useFormValues({}, form.clear);
   const [occurrence, setOccurrence] = useState<Occurrence>('');
-  const [attested, setAttested] = useState<ReadonlySet<Attestation>>(new Set());
+  // Each thing confirmed, with the items it was confirmed of.
+  const [attested, setAttested] = useState<Partial<Record<Attestation, string[]>>>({});
   const today = todayIn(settings.timeZoneId);
   const inTime = (i: DispositionItem) => !i.mayGoOn || i.mayGoOn <= today;
   // Already with the party the request names: nobody hands it over now.
@@ -535,10 +537,13 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
   const choice = useChosen(offered.items, (i) => inTime(i) && !(someHere && isThere(i)), maxCarriedOut);
   const destroys = kind === 'Destroy';
   const people = useQuery({ ...peopleQuery, enabled: destroys });
-  useReportUnsaved(values.changed || attested.size > 0);
+  useReportUnsaved(values.changed || Object.values(attested).some((of) => of.length > 0));
 
   // One box for each thing asked of any item chosen; what none of them asks for is a 400, so it is not sent.
   const asked = [...new Set(choice.named.flatMap((i) => i.attestationsNeeded))];
+  const askedOf = (a: Attestation) => choice.named.filter((i) => i.attestationsNeeded.includes(a)).map((i) => i.itemId);
+  // A tick is for the items it stood beside: one chosen since asks for it again.
+  const isAttested = (a: Attestation) => askedOf(a).every((item) => attested[a]?.includes(item));
   const isReturn = kind === 'ReturnToOwner';
   const toAParty = goesToAParty(kind);
   const stillHere = !toAParty || choice.named.some((i) => !isThere(i));
@@ -557,7 +562,7 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
       found.witness = 'Name the second person who watched it.';
     if (toAParty && stillHere && !values.text('taker')) found.taker = 'Name who took it for them.';
     if (isReturn && !values.v('identification')) found.identification = 'Say what identification they showed.';
-    if (asked.some((a) => !attested.has(a))) found.attests = 'Confirm each of these, or do not carry it out yet.';
+    if (asked.some((a) => !isAttested(a))) found.attests = 'Confirm each of these, or do not carry it out yet.';
     const time = checkActTime(values.v('when'), occurrence, values.v('reason'), zone, settings);
     if (time) found[time.field] = time.message;
     const taker = values.text('taker');
@@ -664,6 +669,7 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
           error={form.errors.witness}
         />
       )}
+      {people.error && <ProblemMessage error={people.error} action="Could not load the people to choose from" />}
       {toAParty && stillHere && (
         <>
           {text('taker', 'Who took it for them', 150, { isRequired: true, autoCapitalize: 'words' })}
@@ -704,12 +710,9 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
             <CheckboxField
               key={a}
               label={attestationLabels[a]}
-              isSelected={attested.has(a)}
+              isSelected={isAttested(a)}
               onChange={(on) => {
-                const next = new Set(attested);
-                if (on) next.add(a);
-                else next.delete(a);
-                setAttested(next);
+                setAttested({ ...attested, [a]: on ? askedOf(a) : [] });
                 form.clear('attests');
               }}
             />
@@ -775,12 +778,25 @@ function ChangeStep({ request, settings, title, onDone, onCancel }: StepProps) {
       found.reason = 'Nothing is changed yet.';
     const left = mayAdd && textLeftIn(id('tags'));
     if (left) found.tags = left;
+    // The server says whether what is asked for changed: a space more, for one, is no change.
+    let version = request.termsVersion;
     await form.send(
       found,
-      () => changeDisposition(request.id, request.termsVersion, termsBody(fields, values.v), tags),
+      async () => {
+        ({ termsVersion: version } = await changeDisposition(
+          request.id,
+          request.termsVersion,
+          termsBody(fields, values.v),
+          tags,
+        ));
+      },
       () =>
         onDone(
-          values.changed ? 'The request is changed. It is signed off and approved again.' : 'The items are added.',
+          version !== request.termsVersion
+            ? 'The request is changed. It is signed off and approved again.'
+            : tags.length > 0
+              ? 'The items are added.'
+              : 'Nothing was changed: the request asks for the same as before.',
         ),
     );
   };
