@@ -295,8 +295,9 @@ public sealed class ReadToDecideCoverageTests
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
                 + "incidents the reader sees."),
-            ["Printing/VictimVehicles.cs"] = (7,
-                "The vehicles any record ties to a victim with a pseudonym, and their plates, VINs and owner-applied numbers: which rows show a "
+            ["Printing/VictimVehicles.cs"] = (8,
+                "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on the victim's own reports among them, and "
+                + "their plates, VINs and owner-applied numbers: which rows show a "
                 + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
             ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (4, "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name."),
