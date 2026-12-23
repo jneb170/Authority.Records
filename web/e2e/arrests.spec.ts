@@ -416,7 +416,7 @@ for (const [width, height] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await custody.getByRole('button', { name: 'Edit the custody record' }).click();
-    await fillDateTime(custody, 'Seen by a magistrate', hoursAgo(12));
+    await fillDateTime(custody, 'Seen by a magistrate', hoursAgo(4));
     await custody.getByRole('button', { name: 'Probable cause was found then too' }).click();
     await custody.getByRole('textbox', { name: 'Magistrate', exact: true }).fill('Hon. Linda Marsh');
     await page.keyboard.press('Enter');

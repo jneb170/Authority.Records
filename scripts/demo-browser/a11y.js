@@ -159,7 +159,7 @@ const DEFAULT_PAGES = [
     // Arrest to court PR 4: the custody record open for editing with a foreign national's questions (no lock is taken), and
     // the arrest whose limit is past (the seeded burglary's, whose magistrate nobody recorded), found by the list's filter.
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the custody record")', '#arrest-custody [role="radiogroup"] label:has-text("Yes")'], waitFor: '#arrest-custody a[href*="travel.state.gov"]', as: 'arrest custody' },
-    { route: '/app/arrests?pastCustodyLimit=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
+    { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
