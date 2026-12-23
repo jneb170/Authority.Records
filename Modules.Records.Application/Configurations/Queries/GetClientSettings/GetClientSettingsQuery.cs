@@ -135,7 +135,7 @@ public sealed class GetClientSettingsHandler(
             IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields)),
             // The ones that apply to the caller: the agency's, each replaced by the caller's own where they set one (roadmap 5.3).
             // The screen that changes them reads the two apart (GET /api/v1/me/settings).
-            Hotkeys: await MyHotkeysReader.InUseAsync(db, tenantProvider, currentUser, roles, settings, cancellationToken),
+            Hotkeys: await MyHotkeys.InUseAsync(db, tenantProvider, currentUser, roles, settings, cancellationToken),
             HasStateCitationForm: settings.State.HasTexasCitationForm,
             CitationMinimumWaivedOnEarlierHearingDemand: settings.State.CitationMinimumWaivedOnEarlierHearingDemand,
             CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)),

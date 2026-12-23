@@ -15,9 +15,9 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Configurations.Mine;
 
 /// <summary>
-/// The one path a person's own settings change by (roadmap 3.11, D25 to D28), whichever route asked: <c>/me/settings</c>, or
-/// <c>/me/hotkeys</c> for its last release. The values have been through their settings' rules; what is judged here is what
-/// depends on the layers above and on the person's other values: a lock, and two shortcuts with the same keys.
+/// The one path a person's own settings change by (roadmap 3.11, D25 to D28). The values have been through their settings'
+/// rules; what is judged here is what depends on the layers above and on the person's other values: a lock, and two shortcuts
+/// with the same keys.
 /// </summary>
 internal static class OwnSettings
 {

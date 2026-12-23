@@ -3,7 +3,6 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Configurations.Mine;
-using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Pins;
 using Modules.Records.Domain.Entities;
 
@@ -74,26 +73,6 @@ public static class MyWorkApiEndpoints
             .WithSummary("Unpin a record")
             .WithDescription("Needs records.read. 204 whether or not the record was pinned.");
 
-        // The user's own keyboard shortcuts as they were read and set before /me/settings held them (roadmap 5.3; 3.11, D29): kept for
-        // one more release, for a page that was open when this version was installed. It reads and writes the same values.
-        me.MapGet("/hotkeys", (ISender sender, CancellationToken ct) => sender.Send(new GetMyHotkeysQuery(), ct))
-            .Produces<MyHotkeysDto>()
-            .WithSummary("Your keyboard shortcuts (older route: use GET /me/settings)")
-            .WithDescription("Kept for one more release; /me/settings lists the same shortcuts with who set and who locked each. Needs config.read. "
-                + "agency: the shortcuts you have without your own, which a reset goes back to. overrides: "
-                + "the ones you set for yourself, null for an action you have not changed; one your region or agency has locked, or whose keys another action has in this "
-                + "agency, is listed though it is not in use. effective: what applies to you, and what "
-                + "/agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.");
-
-        me.MapPut("/hotkeys", (SetMyHotkeysRequest body, ISender sender, CancellationToken ct) =>
-                sender.Send(new SetMyHotkeysCommand(body.New, body.Modify, body.Save, body.Release), ct))
-            .Produces<MyHotkeysDto>()
-            .WithSummary("Set your keyboard shortcuts (older route: use PUT /me/settings)")
-            .WithDescription("Kept for one more release. Needs config.read. Sets all four at once, in every agency you work in: a value is your own shortcut for that action, null or empty goes back "
-                + "to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 "
-                + "(validation, on the field) for something that is not a shortcut, one the browser keeps for itself, one two of your "
-                + $"shortcuts would share, or a new one for an action your region or agency has locked. 422 {SharedDemoAccount.OwnSettingsCode} for the shared demo account, which keeps none. Returns what GET returns.");
-
         // What the user chose for themselves on every device (roadmap 3.11, D25 to D29). Whose comes from the session only. Any
         // signed-in user, one who works in no agency included.
         me.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetMySettingsQuery(), ct))
@@ -129,6 +108,3 @@ public sealed record SetMySettingsRequest(IReadOnlyList<MySettingChange> Setting
 {
     public SetMySettingsCommand ToCommand() => new(Settings);
 }
-
-/// <summary>The shortcut the user wants for each action; null or empty goes back to the agency's.</summary>
-public sealed record SetMyHotkeysRequest(string? New, string? Modify, string? Save, string? Release);

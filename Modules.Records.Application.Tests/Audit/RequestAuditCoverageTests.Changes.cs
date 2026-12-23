@@ -40,8 +40,6 @@ public sealed partial class RequestAuditCoverageTests
             "a new court order in the register; its subject is typed text, matched to records only later",
         [typeof(Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates.ScanNameDuplicatesCommand)] =
             "a scan of the whole name index, about no one record",
-        [typeof(Modules.Records.Application.Hotkeys.SetMyHotkeysCommand)] =
-            "the user's own keyboard shortcuts, not a record",
         [typeof(Modules.Records.Application.Configurations.Mine.SetMySettingsCommand)] =
             "the user's own theme, density, keyboard shortcuts and starting screen, not a record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
