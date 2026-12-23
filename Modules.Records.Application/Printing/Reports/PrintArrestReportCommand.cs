@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
@@ -140,6 +141,8 @@ internal sealed class ArrestReportBuilder(
         // to the person, so a pseudonym in force withholds them. The SID identifies the person in the state's criminal history
         // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
         var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
+        var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id), cancellationToken);
+        var custodyLabel = await ReportParts.LabelsAsync(db, tenant, [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId], cancellationToken);
         ReportField[] Number(string label, string? value) =>
             value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
 
@@ -161,6 +164,10 @@ internal sealed class ArrestReportBuilder(
                     .. Number("Booking number", tracking?.BookingNumber),
                     .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
                 ]),
+                .. custody?.Answer is null ? [] : new ReportBlock[]
+                {
+                    new ReportFields(CustodyLines.Of(custody, (at, zone) => p.WallClock(at, zone), custodyLabel, pseudonyms.Text, personPseudonym is not null)),
+                },
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
                     new("Date of birth", personPseudonym is null ? ReportPrinter.Date(person?.DateOfBirth) : PseudonymSubstitution.WithheldCell),

@@ -15,8 +15,9 @@ Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one, 
 - [x] **PR 2: the screens for PR 1.** Each charge's counts, order, offense date and family violence on the arrest and
       the new-arrest form; the "Booking and tracking numbers" section; "tracking number missing", by a setting of days;
       finding an arrest by its numbers; the filing form's counts; the demo's numbers. Opus `high`, 2 rounds.
-- [ ] **PR 3: the custody section and the arrest types, on the server.** Packet
-      [arrest-to-court-pr3.md](../build-packets/arrest-to-court-pr3.md). Opus `xhigh`, 3 rounds.
+- [x] **PR 3: the custody section and the arrest types, on the server.** Where the arrested person went, the jail,
+      magistrate, release and consulate, kept beside the arrest; the clocks that run from it, by the agency's limits; two
+      list filters; the arrest types a new agency starts with. One additive migration. Opus `xhigh`, 3 rounds.
 - [ ] **PR 4: the custody and arrest type screens.** Packet
       [arrest-to-court-pr4.md](../build-packets/arrest-to-court-pr4.md). Opus `high`, 2 rounds.
 
@@ -39,6 +40,10 @@ session.
 | DPS takes a date of offense and a family violence flag (Y or blank) for each charge | DPS CCH Data Dictionary 1.8, "Date of Offense", "Domestic Violence Indicator" |
 | The arresting agency starts the report for a felony, a misdemeanor with possible confinement, and a fine-only misdemeanor involving family violence; the arrest is reported not later than the seventh day after it | CCP art. 66.252(b), (e): texas.public.law (copy of 26 May 2025) and FindLaw ("current as of January 01, 2026") |
 | DPS strongly encourages, and does not require, reporting other Class C arrests | DPS Adult Training Manual, "Misdemeanor Class C arrests" |
+| A person arrested, with or without a warrant, is taken before a magistrate "not later than 48 hours after the person is arrested" | CCP arts. 14.06(a), 15.17(a): texas.public.law (copy of 26 May 2025) and FindLaw ("current as of January 01, 2026"), read 23 December 2026 |
+| A person arrested without a warrant and held, for whom no magistrate has found probable cause, is released on bond "not later than the 24th hour" after the arrest for a misdemeanor and the 48th for a felony. A magistrate may postpone it, on the State's application, to at most 72 hours. If the person was taken to a hospital before a magistrate saw them, the hours count from the documented medical release | CCP art. 17.033(a) to (d): the same copies, read 23 December 2026 |
+| An officer tells an arrested foreign national without delay that their consulate can be told, and tells it if they ask. For some countries it is told whether or not they ask | U.S. State Department, "Consular Notification and Access" (travel.state.gov), read 23 December 2026; its page of those countries carries no date |
+| NIBRS data element 43: O, on view; S, summoned or cited, "not taken into custody"; T, taken into custody "based on a warrant and/or previously submitted incident report" | FBI NIBRS User Manual, data element 43 |
 
 **Not verified**, so nothing in PR 1 depends on it: any change to chapter 66 by a law effective in 2026, and how DPS
 wants several counts of one charge reported (one TRS per count is the dictionary's own wording, "charges and/or
@@ -60,10 +65,20 @@ Builder decisions; the owner may change any of them.
 | D8 | **The same TRN on two arrests is shown, not refused.** One person's one arrest has one TRN, but two reports of it can exist, and refusing would tell a user that an arrest they may not see holds it. The answer lists the other arrests the reader may see |
 | D9 | **What another system sends back stays an outside reference** (the interface engine's D24), shown beside these. When a jail or Livescan connection sends a number, a person still types or accepts it here |
 | D10 | **The filing packet carries the numbers to the prosecutor**: booking number, TRN and SID on the cover, the TRS and offense dates with each charge. The filing form's charges start from the arrest's counts (the form does so from PR 2). A packet already sent keeps the copy that was sent |
+| D11 | **Where the person went is one of five fixed answers**: taken to jail, cited and released, released without charges, held at a hospital, turned over to another agency. Not a picklist, because the message that tells a jail of an arrest reads it (1G.0, D26). Each answer takes its own fields, and a field it does not take is refused: a person cited and released has no jail. A record without an answer says nothing, so taking the answer back clears it |
+| D12 | **The custody record is not part of the officer's report**, as the numbers are not (D4): no lock, no amendment, no new approval, its own version, in every status but archived. It raises its own event with the old and the new answer |
+| D13 | **The limits are settings with the state's law as default.** An agency may set fewer hours than its state's law, not more. Where no law is on file there is no default, no law is cited and only the hours gone are shown. The clocks are worked out when asked for and never stored |
+| D14 | **An arrest with no charge yet, or one whose level is not on file, counts as a misdemeanor**: the shorter limit is the safe one to be wrong by. Which arrest types were made on a warrant is a setting (`Warrant; WarrantOtherAgency`); a person who turned themself in is not among them, because not all are wanted on one, and a clock shown for nothing is seen while a missing one is not. An arrest on view cannot be named there |
+| D15 | **Whom the clocks count**: a person in jail or at a hospital, not released. An arrest nobody has answered for counts for seven days, unless its type says that the agency holds nobody (a summons, another agency's arrest; an arrest on another agency's warrant is this one's, whoever reports it to NIBRS), so that a forgotten answer does not hide a person who waits. After that it is taken for one from before the custody record. A juvenile's arrest does not count (post-MVP item 6 has their rules), nor does an archived one. Which arrest is a juvenile's goes by the record's own restriction, so by the age at the conduct: an adult arrested for what they did as a child is among them |
+| D16 | **Foreign nationals**: whether, of which country, and when the person and the consulate were told. The list of countries that must be told in every case is not stored, because it changes and carries no date: the general rule is shown with a link. The nationality is on the arrest report, which stays with those who work the case, and on nothing released to the public. The audit log and the event say that "Nationality and consulate" changed, never which of its parts, because only a foreign national has a country or a consulate to tell; a refused save is kept the same way (`CustodyRefusals`) |
+| D17 | **The arrest's type and the answer can disagree** (a summons, and taken to jail). It is said, and nothing is changed or refused: only the officer knows which one is wrong |
+| D18 | **Arrest types say how the arrest came about**, so a new agency starts with on view, warrant, warrant from another agency, turned self in, summons or citation, other agency. An agency that has "Custodial" and "Probable cause" keeps them; no row is changed or switched off |
+| D19 | **A magistrate who saw the person does not stop the release clock; a finding of probable cause does.** Art. 17.033 asks whether a magistrate has determined probable cause, and an appearance recorded without a finding is either an incomplete record or a person who must be let go. Both are worth seeing. On a warrant, probable cause was found before the arrest, so that is the one time that may be older than it: a person who turned themself in on a warrant has it recorded and no release limit then runs, and where the arrest's type says nothing of a warrant the page warns that the time may be wrong |
+| D20 | **A hospital stay moves the release limit only while no magistrate has seen the person.** Art. 17.033(d) is for a person taken there before they are taken to a magistrate. When they were taken there is not recorded, so a magistrate's time before the medical release, or with none yet, is read as the hospital coming after it, and the limit counts from the arrest. For a magistrate who came to the bedside that shows a limit too early, which D14 prefers to one not shown |
 
 ## Design
 
-Later PRs' design is in their packets. PR 1's is what was built, below.
+Later PRs' design is in their packets. What was built is below.
 
 ## As built
 
@@ -169,3 +184,54 @@ the newest, whose TRN is missing.
 **Left for later items:** attempt or conspiracy (DPS's General Offense Character), the warrant and the bond of a charge,
 the incident a charge belongs to when an arrest covers several, proposing the SID to the person's record, and the queue
 of arrests waiting to be reported to DPS (1G.4).
+
+### PR 3: the custody section and the arrest types, on the server
+
+**The record.** `ArrestCustody` is a row beside the arrest (`ArrestCustodies`, one per arrest, deleted with it), made by the first
+save that gives an answer. `ArrestCustodyAnswers.FieldsOf` says what each answer takes (D11). `GET` and
+`PUT /api/v1/arrests/{id}/custody` read and save it whole: a field left out is cleared. Refusals are named for the field
+(`arrest.custody.booked-at`). It is read with `arrest.read` and saved with `arrest.write` and its scope.
+
+- Times are typed on the clock of the arrest's zone and stored as instants, by the agency's rule for a time that happens
+  twice or never. None may be in the future, nor before the arrest but for a finding of probable cause (D19). One already
+  saved is not measured again when the arrest's own time is corrected later, and one sent back as it was shown stays the
+  same instant.
+- A move to another jail is a change of the jail, not a release: the magistrate's clock still runs.
+- The two new picklists are `BookingFacility` (the agency's own jails, no defaults) and `CustodyReleaseMethod`. The second
+  fills itself with its defaults the first time an agency's empty list is read, as every list that has them does.
+- `atFiling` says "in custody" for the filing form while the person is held, for PR 4 to start that form with.
+
+**The clocks.** `ArrestCustodyClocks` works them out for one arrest; `ArrestsHeld` says which arrests count (D15), and asks the
+same question in the database for the list. A test reads every kind of arrest at every edge both ways.
+
+- **Seen by a magistrate**: from the arrest; stops at the magistrate or the release. Shown in every state.
+- **Release, if no magistrate finds probable cause**: only without a warrant and only with a limit; stops at the finding or
+  the release, not at a magistrate who only saw the person (D19). In Texas it counts from the medical release where there is
+  one, and waits while the person is at the hospital without one, until a magistrate has seen them (D20;
+  `StateProfile.ReleaseCountsFromMedicalRelease`). The magistrate's clock does not wait.
+- **At the limit is in time, a second after is past.** "Due" starts the agency's warning hours before it (24 before the
+  magistrate's limit, 6 before a release limit). Hours are elapsed hours, so a change to or from daylight saving time adds
+  or takes none.
+- **An arrest whose time of day is not known** counts from the start of its day and says so (`fromDayStart`): the hours shown
+  are the most it can have been, so a screen says "up to". A release limit that counts from a medical release does not say so.
+  (The packet said "at least", which is wrong.)
+- **Known limit:** the 72-hour postponement a magistrate may grant (17.033(c)) is not recorded, so such a person shows as past
+  the release limit.
+
+**The settings** (area "Arrests"): hours to see a magistrate (48 in Texas), hours to release without probable cause for a
+misdemeanor (24) and a felony (48), the two warnings, and the types made on a warrant. Client settings say whether any limit is
+set (`arrestLimitsSet`) and whether the magistrate's is (`arrestMagistrateLimitSet`), for PR 4 to offer the two filters.
+
+**The list.** `magistrateDue` (not seen, within the warning hours or past) and `pastCustodyLimit` (past the magistrate's or a release
+limit) on `GET /arrests` and the export. Like `trackingMissing` they are not asked of deleted arrests, and they leave out
+what the reader may not see.
+
+**Arrest types and NIBRS (D18).** The default map gained `WarrantOtherAgency=T; TurnedSelfIn=T`, so each default type has a code. The map
+is read for an agency that has set none, and its two new entries name values that no agency had by default. The demo's
+"Probable cause" arrests are "On view" on a fresh database.
+
+**Prints.** The arrest report prints what is recorded, without the clocks, and withholds the country under a pseudonym; a
+protected victim's name in the hospital's or the magistrate's text is replaced as in any typed text. As the court order
+return package holds the whole report, it holds the whole record. The table is in the court order catalog as part of the
+arrest, and its two typed texts are among those the free-text review reads. A release copy has none of it.
+

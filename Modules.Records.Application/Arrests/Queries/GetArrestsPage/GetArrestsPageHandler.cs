@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Abstractions;
@@ -17,9 +18,12 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyTimeZoneProvider? _timeZones;
+    private readonly TimeProvider _clock;
 
-    public GetArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetArrestsPageHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
@@ -43,6 +47,18 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         {
             var lacking = await ArrestsLackingNumber.QueryAsync(_dbContext, cancellationToken);
             arrests = arrests.Where(a => lacking.Contains(a.Id));
+        }
+
+        if (request.MagistrateDue)
+        {
+            var due = await ArrestsHeld.MagistrateDueAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+            arrests = arrests.Where(a => due.Contains(a.Id));
+        }
+
+        if (request.PastCustodyLimit)
+        {
+            var past = await ArrestsHeld.PastALimitAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+            arrests = arrests.Where(a => past.Contains(a.Id));
         }
 
         // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the
