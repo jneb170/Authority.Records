@@ -468,11 +468,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         bare.ScrubPayload(payload => RemoveStamp(payload));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, bare));
 
-        // A version this build does not know (a newer image's row, after a rollback) could not be checked; none below 1 exists.
+        // A version this build does not know (a newer image's row, after a rollback) is said to be that; none below 1 exists.
         var newer = rows[chain[2].Id];
         var stamped = CustodyDigest.Read(newer.Payload)!;
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = CustodyDigest.CurrentVersion + 1 }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
 
@@ -650,11 +650,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             checks.Add(await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
         Assert.Equal([CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.Matches], checks);
 
-        // A key no key of the installation has: could not be checked, never verified.
+        // A key id no key of the installation has: said to be that, never verified.
         var row = rows[chain[2].Id];
         var stamp = CustodyDigest.Read(row.Payload)!;
         row.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamp with { KeyId = Guid.NewGuid() }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
     }
 
     public async Task A_context_without_the_custody_key_saves_no_custody_event()

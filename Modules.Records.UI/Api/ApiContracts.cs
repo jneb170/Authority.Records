@@ -816,6 +816,9 @@ public sealed record PrintEvidenceLocationLabelsRequest(IReadOnlyList<Guid>? Loc
 public sealed record PrintEvidenceReceiptRequest(
     IReadOnlyList<Modules.Records.Application.Evidence.Prints.EvidenceHandOffInput>? HandOffs = null);
 
+/// <summary>Optional body of <c>POST /api/v1/evidence/{id}/print</c>: who the copy is for, printed on it and logged.</summary>
+public sealed record PrintEvidenceChainRequest(string? Recipient = null);
+
 /// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
 public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);
 

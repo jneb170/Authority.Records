@@ -224,7 +224,9 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             return null;
 
         var events = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
-        var (hidden, wordsHidden) = await RecipientHiddenAsync(agencyId, events, cancellationToken);
+        var (recipient, hidden, wordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, events, cancellationToken);
+        if (recipient is { } person && !hidden)
+            await EvidenceRecipients.RecordShownAsync(db, currentUser, [person], cancellationToken);
         // An event is corrected at most once (the replay refuses a second correction of it).
         var correctedBy = events.Where(e => e.CorrectsEventId is not null).ToDictionary(e => e.CorrectsEventId!.Value, e => e.Id);
         return new EvidenceChainDto(item.Id, item.TagNumber, events.Select(e => new EvidenceCustodyEventDto(
@@ -241,29 +243,6 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested,
             hidden ? null : e.RecipientName, wordsHidden ? null : e.ReceivedByName, e.IdentificationSeen, RecipientNotShown: hidden && e.RecipientName is not null,
             WordsWithheld: wordsHidden && e.RecipientName is not null)).ToList());
-    }
-
-    /// <summary>
-    /// Whom the item went back to is out of the reader's sight, by the name record its request has now (D17). It goes back once, so one answer
-    /// does for the chain.
-    /// </summary>
-    /// <returns>Whether that person is hidden; and whether what was typed of the return is, as anyone its request ever named is.</returns>
-    private async Task<(bool Recipient, bool Words)> RecipientHiddenAsync(Guid agencyId, IReadOnlyList<EvidenceCustodyEvent> events, CancellationToken cancellationToken)
-    {
-        if (events.FirstOrDefault(e => e.Kind == EvidenceCustodyKind.ReleasedToOwner)?.DispositionRequestId is not { } requestId)
-            return (false, false);
-        var recipient = await db.EvidenceDispositionRequests.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && r.Id == requestId)
-            .Select(r => new { r.JurisdictionId, r.RecipientNameId })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (recipient?.RecipientNameId is not { } nameId)
-            return (true, true);
-        // By the record it was merged into, as for the words, should the request not have followed a merge.
-        var person = (await EvidenceRecipients.SurvivorsAsync(db, recipient.JurisdictionId, [nameId], cancellationToken))[nameId];
-        if (await EvidenceRecipients.IsUnseenAsync(db, currentUser, recipient.JurisdictionId, person, cancellationToken))
-            return (true, true);
-        await EvidenceRecipients.RecordShownAsync(db, currentUser, [person], cancellationToken);
-        return (false, (await EvidenceRecipients.RequestsWithUnseenAsync(db, currentUser, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
     }
 }
 

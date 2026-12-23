@@ -120,6 +120,30 @@ internal static class EvidenceRecipients
         return named.Where(r => unseen.Contains(survivors[r.Name])).Select(r => r.Id).ToHashSet();
     }
 
+    /// <summary>
+    /// Whom the item of a chain went back to (D17), by the name record its request has now, and whether the caller may see them. It goes back
+    /// once, so one answer does for the chain.
+    /// </summary>
+    /// <returns>That person, null when it went back to nobody or nobody can be found; whether they are hidden from the caller; and whether what was
+    /// typed of the return is, as anyone its request ever named is.</returns>
+    public static async Task<(Guid? Recipient, bool IsHidden, bool AreWordsHidden)> OfChainAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, IReadOnlyList<EvidenceCustodyEvent> events, CancellationToken cancellationToken)
+    {
+        if (events.FirstOrDefault(e => e.Kind == EvidenceCustodyKind.ReleasedToOwner)?.DispositionRequestId is not { } requestId)
+            return (null, false, false);
+        var recipient = await db.EvidenceDispositionRequests.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.Id == requestId)
+            .Select(r => new { r.JurisdictionId, r.RecipientNameId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (recipient?.RecipientNameId is not { } nameId)
+            return (null, true, true);
+        // By the record it was merged into, as for the words, should the request not have followed a merge.
+        var person = (await SurvivorsAsync(db, recipient.JurisdictionId, [nameId], cancellationToken))[nameId];
+        return await IsUnseenAsync(db, user, recipient.JurisdictionId, person, cancellationToken)
+            ? (person, true, true)
+            : (person, false, (await RequestsWithUnseenAsync(db, user, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
+    }
+
     /// <summary>Records on the request's audit row that the true names of victims with a pseudonym among <paramref name="shown"/> were shown (1.27).</summary>
     public static Task RecordShownAsync(
         IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken) =>
