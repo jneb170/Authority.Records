@@ -59,6 +59,7 @@ import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { incidentAttachmentOwner } from './incidentAttachments';
 import { incidentNarrativeOwner, incidentSupplementOwner } from './incidentNarratives';
+import { DigitalEvidenceCard } from '../evidence/DigitalEvidenceCard';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
@@ -932,6 +933,12 @@ function IncidentEditor({
                 approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
               />
             </section>
+          )}
+
+          {/* Digital evidence (roadmap 1.11, D22): the recordings other systems hold, part of the report whatever the evidence
+              module's switch; withheld, not shown empty, without records.read. It needs no lock on the report. */}
+          {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && (
+            <DigitalEvidenceCard incident={incident} settings={settings} user={user} />
           )}
 
           {/* Vehicles (roadmap 1.9): withheld, not shown empty, without vehicle.read. It needs no lock on the report. */}

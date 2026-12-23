@@ -83,6 +83,7 @@
 
 .headerActions {
   display: flex;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -288,6 +289,37 @@
   gap: var(--space-2);
 }
 
+/* The storage locations: a list in a list, each level set in from the one above it. */
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.treeInside {
+  margin-top: var(--space-1);
+  padding-left: var(--space-4);
+  border-left: var(--border-width) solid var(--color-border);
+}
+
+.treeItem {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: var(--touch-target);
+  text-align: left;
+  white-space: normal;
+}
+
+.treeChosen {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+}
+
 /* The Property card's line naming the item's tag. */
 .tagLine {
   margin: 0;
@@ -367,4 +399,9 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
+}
+
+/* A digest has nowhere to break. */
+.hash {
+  overflow-wrap: anywhere;
 }

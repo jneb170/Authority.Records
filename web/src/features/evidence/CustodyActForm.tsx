@@ -35,7 +35,7 @@ import { locationLabel, storageLocationByCode } from './display';
 import { weightUnits, type CustodyKind } from './labels';
 import styles from './evidence.module.css';
 
-/** The acts a batch records (EvidenceBatchActs.Acts), less recounts and reseals, which come with the item's later screens. */
+/** The acts a batch records (EvidenceBatchActs.Acts). */
 export type BatchKind = Extract<
   CustodyKind,
   | 'Accepted'
@@ -51,6 +51,8 @@ export type BatchKind = Extract<
   | 'ReportedMissing'
   | 'MissingConfirmed'
   | 'Found'
+  | 'Recounted'
+  | 'Resealed'
 >;
 
 /** Each act as a button or a choice reads it. */
@@ -68,6 +70,8 @@ export const actLabels: Record<BatchKind, string> = {
   ReportedMissing: 'Report missing',
   MissingConfirmed: 'Confirm missing',
   Found: 'Record it found',
+  Recounted: 'Recount it',
+  Resealed: 'Repackage or reseal it',
 };
 
 /** What each act said once recorded, for the screen's notice. */
@@ -85,6 +89,8 @@ export const actDone: Record<BatchKind, string> = {
   ReportedMissing: 'reported missing: a second person confirms it',
   MissingConfirmed: 'confirmed missing',
   Found: 'recorded found',
+  Recounted: 'recounted: the new count stands once the witness confirms it',
+  Resealed: 'repackaged or resealed: the change stands once the witness confirms it',
 };
 
 /** The permission each act needs (EvidenceBatchActs.Acts); the scan station offers only those the user holds. */
@@ -102,10 +108,14 @@ export const actPermission: Record<BatchKind, string> = {
   ReportedMissing: Permissions.evidenceCustody,
   MissingConfirmed: Permissions.evidenceApproveDisposition,
   Found: Permissions.evidenceCustody,
+  Recounted: Permissions.evidenceCustody,
+  Resealed: Permissions.evidenceCustody,
 };
 
 const intoStorage: BatchKind[] = ['Accepted', 'Moved', 'CheckedIn', 'Found'];
 const withSeal: BatchKind[] = ['Accepted', 'CheckedIn'];
+/** A custodian's change of an item's values, which its witness confirms (D4): the counts, or the packaging and seal. */
+const changesValues: BatchKind[] = ['Recounted', 'Resealed'];
 const reasonRequired: BatchKind[] = ['Rejected', 'ReportedMissing'];
 
 type GoesTo = '' | 'me' | 'user' | 'party';
@@ -120,7 +130,7 @@ export interface CustodyActFormProps {
   /** A location label scanned elsewhere (the scan station's tag field), chosen here when the act takes a location. */
   scannedLocation?: { code: string; at: number } | undefined;
   settings: AgencySettings;
-  onRecorded: (result: BatchRecorded, kind: BatchKind) => void | Promise<void>;
+  onRecorded: (result: BatchRecorded, kind: BatchKind, sent: CustodyEventsRequest) => void | Promise<void>;
   /** A refused batch's items, for a screen that marks them; without it the refusal is shown here. */
   onRefused?: ((refusals: BatchRefusal[]) => void) | undefined;
   onCancel?: (() => void) | undefined;
@@ -153,7 +163,9 @@ export function CustodyActForm({
   // A resubmission starts from the item's values, which the submitter confirms or corrects.
   // An acceptance of one item confirms or corrects its values (D4), so it starts from them, as a resubmission does.
   const countsValues = (k: BatchKind | undefined) =>
-    k === 'Resubmitted' || (k === 'Accepted' && Boolean(item) && 'itemIds' in target && target.itemIds.length === 1);
+    k === 'Resubmitted' ||
+    (k !== undefined && changesValues.includes(k)) ||
+    (k === 'Accepted' && Boolean(item) && 'itemIds' in target && target.itemIds.length === 1);
   const startValues = (k: BatchKind | undefined): Record<string, string> =>
     countsValues(k) && item ? valuesOf(item) : {};
   const [v, setV] = useState<Record<string, string>>(() => startValues(kinds[0]));
@@ -176,7 +188,7 @@ export function CustodyActForm({
   const locations = useQuery(locationsQuery);
   const people = useQuery({
     ...peopleQuery,
-    enabled: kind === 'HandedOver' || kind === 'CheckedOut' || kind === 'Resubmitted',
+    enabled: kind !== undefined && ['HandedOver', 'CheckedOut', 'Resubmitted', ...changesValues].includes(kind),
   });
   const goesToParty = (kind === 'CheckedOut' || kind === 'HandedOver') && v.goesTo === 'party';
   const parties = useQuery({ ...picklistQuery(EvidencePicklists.party), enabled: canReadPicklists && goesToParty });
@@ -245,6 +257,12 @@ export function CustodyActForm({
       if (v.dropOff === 'custodian' && blank(v.custodian)) e.custodian = 'Choose the custodian.';
       checkValues(v, e);
     }
+    if (changesValues.includes(k)) {
+      checkValues(v, e);
+      if (blank(v.witness)) e.witness = 'Name the second person who confirms it.';
+      if (Object.keys(e).length === 0 && item && sameValues(v, valuesOf(item)))
+        e[k === 'Recounted' ? 'quantity' : 'seal'] = 'Nothing is changed yet: enter what you found.';
+    }
     const time = checkActTime(v.when ?? '', occurrence, v.reason ?? '', zone, settings);
     if (time && !e[time.field]) e[time.field] = time.message;
     return e;
@@ -261,8 +279,11 @@ export function CustodyActForm({
     if (withSeal.includes(k)) b.sealIntact = v.sealIntact === 'intact';
     // Sent only when the custodian found them different: otherwise the server keeps the values as submitted.
     if (k === 'Accepted' && countsValues(k) && item) {
-      const found = valuesBody(v);
-      if (JSON.stringify(found) !== JSON.stringify(valuesBody(valuesOf(item)))) b.values = found;
+      if (!sameValues(v, valuesOf(item))) b.values = valuesBody(v);
+    }
+    if (changesValues.includes(k)) {
+      b.values = valuesBody(v);
+      b.witnessUserId = text(v.witness);
     }
     if (k === 'CheckedOut' || k === 'HandedOver') {
       if (v.goesTo === 'me') b.userId = user.userId;
@@ -329,7 +350,8 @@ export function CustodyActForm({
     if (targetError || Object.keys(found).length > 0) return;
     setBusy(true);
     try {
-      const result = await recordCustodyEvents(body(kind));
+      const sent = body(kind);
+      const result = await recordCustodyEvents(sent);
       // A tag's lookup goes stale without a fetch: the scan station clears its list next, so fetching each scanned tag
       // again would be thrown away, and a later scan of the tag fetches it afresh.
       void queryClient.invalidateQueries({ queryKey: evidenceKeys.byTagAll, refetchType: 'none' });
@@ -337,7 +359,7 @@ export function CustodyActForm({
       setV(startValues(kind));
       setOccurrence('');
       setRound((n) => n + 1);
-      await onRecorded(result, kind);
+      await onRecorded(result, kind, sent);
     } catch (e) {
       const refusals = batchRefusals(e);
       if (refusals && onRefused) {
@@ -495,6 +517,31 @@ export function CustodyActForm({
               canReadPicklists={canReadPicklists}
               legend="What you find (as submitted: correct what differs)"
             />
+          )}
+          {k && changesValues.includes(k) && (
+            <>
+              <ValuesFields
+                id={id}
+                v={v}
+                set={set}
+                errors={errors}
+                packaging={pick(packaging.data)}
+                canReadPicklists={canReadPicklists}
+                legend={k === 'Recounted' ? 'What you count' : 'How it is packaged now'}
+                show={k === 'Recounted' ? 'counts' : 'packaging'}
+              />
+              <SelectField
+                id={id('witness')}
+                label="Witness"
+                isRequired
+                help="A second person present, who confirms it in their own session. The change stands once they do."
+                options={peopleOptions(false)}
+                selectedKey={v.witness}
+                onSelectionChange={(key) => set('witness', key)}
+                placeholder={people.isLoading ? 'Loading…' : 'Choose the witness'}
+                error={errors.witness}
+              />
+            </>
           )}
           {(k === 'CheckedOut' || k === 'HandedOver') && (
             <>
@@ -779,7 +826,14 @@ export function valuesBody(v: Record<string, string>): ValuesInput {
   };
 }
 
-/** The values of one item: pieces, packaging, seal, a counted amount (currency only) and a gross weight (drugs only). */
+/** Whether two sets of fields say the same of an item, as the server would take them. */
+const sameValues = (a: Record<string, string>, b: Record<string, string>) =>
+  JSON.stringify(valuesBody(a)) === JSON.stringify(valuesBody(b));
+
+/**
+ * The values of one item: pieces, packaging, seal, a counted amount (currency only) and a gross weight (drugs only); or only the
+ * counts, or only the packaging and seal, as a recount and a reseal each change.
+ */
 export function ValuesFields({
   id,
   v,
@@ -788,6 +842,7 @@ export function ValuesFields({
   packaging,
   canReadPicklists,
   legend = 'What it is packaged as',
+  show = 'all',
 }: {
   id: (name: string) => string;
   v: Record<string, string>;
@@ -796,21 +851,26 @@ export function ValuesFields({
   packaging: { id: string; label: string }[];
   canReadPicklists: boolean;
   legend?: string;
+  show?: 'all' | 'counts' | 'packaging';
 }) {
+  const counts = show !== 'packaging';
+  const packed = show !== 'counts';
   return (
     <fieldset className={styles.fieldset}>
       <legend>{legend}</legend>
-      <TextField
-        id={id('quantity')}
-        label="Pieces"
-        isRequired
-        inputMode="numeric"
-        value={v.quantity ?? ''}
-        onChange={(x) => set('quantity', x)}
-        maxLength={6}
-        error={errors.quantity}
-      />
-      {canReadPicklists && (
+      {counts && (
+        <TextField
+          id={id('quantity')}
+          label="Pieces"
+          isRequired
+          inputMode="numeric"
+          value={v.quantity ?? ''}
+          onChange={(x) => set('quantity', x)}
+          maxLength={6}
+          error={errors.quantity}
+        />
+      )}
+      {packed && canReadPicklists && (
         <SelectField
           id={id('packaging')}
           label="Packaging"
@@ -820,37 +880,43 @@ export function ValuesFields({
           error={errors.packaging}
         />
       )}
-      <TextField
-        id={id('seal')}
-        label="Seal number"
-        value={v.seal ?? ''}
-        onChange={(x) => set('seal', x)}
-        maxLength={30}
-        spellCheck={false}
-        autoCapitalize="characters"
-        error={errors.seal}
-      />
-      <TextField
-        id={id('amount')}
-        label="Amount counted"
-        help="Currency only: the amount counted, in dollars."
-        inputMode="decimal"
-        value={v.amount ?? ''}
-        onChange={(x) => set('amount', x)}
-        maxLength={20}
-        error={errors.amount}
-      />
-      <TextField
-        id={id('weight')}
-        label="Gross weight"
-        help="Drugs only: the weight with the packaging."
-        inputMode="decimal"
-        value={v.weight ?? ''}
-        onChange={(x) => set('weight', x)}
-        maxLength={20}
-        error={errors.weight}
-      />
-      {!(v.weight ?? '').trim() ? null : (
+      {packed && (
+        <TextField
+          id={id('seal')}
+          label="Seal number"
+          value={v.seal ?? ''}
+          onChange={(x) => set('seal', x)}
+          maxLength={30}
+          spellCheck={false}
+          autoCapitalize="characters"
+          error={errors.seal}
+        />
+      )}
+      {counts && (
+        <>
+          <TextField
+            id={id('amount')}
+            label="Amount counted"
+            help="Currency only: the amount counted, in dollars."
+            inputMode="decimal"
+            value={v.amount ?? ''}
+            onChange={(x) => set('amount', x)}
+            maxLength={20}
+            error={errors.amount}
+          />
+          <TextField
+            id={id('weight')}
+            label="Gross weight"
+            help="Drugs only: the weight with the packaging."
+            inputMode="decimal"
+            value={v.weight ?? ''}
+            onChange={(x) => set('weight', x)}
+            maxLength={20}
+            error={errors.weight}
+          />
+        </>
+      )}
+      {counts && (v.weight ?? '').trim() !== '' && (
         <SelectField
           id={id('unit')}
           label="Weight unit"

@@ -308,6 +308,17 @@ const DEFAULT_PAGES = [
     { route: '/app/evidence/scan' },
     { route: '/app/evidence/scan', clicks: ['section[aria-labelledby="scan-act-title"] button[type="submit"]'], waitFor: '[role="alert"]', as: 'scan station error' },
     { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
+    // The property room (roadmap 1.11 PR 10a): the storage locations with one chosen, the counts and the form that opens one,
+    // the count the demo completed (DemoEvidence.cs: one discrepancy), the list's Missing tab, an item's correction and
+    // reclassification forms, and a report's digital evidence with its form (the draft no review holds, 26-004595).
+    { route: '/app/evidence/locations', clicks: ['button:has-text("General shelving")'], waitFor: 'h2:has-text("General shelving")', as: 'storage location' },
+    { route: '/app/evidence/inventories' },
+    { route: '/app/evidence/inventories', clicks: ['button:has-text("Open a count")', 'button:has-text("Open the inventory")'], waitFor: '[role="alert"]', as: 'open a count error' },
+    { route: '/app/evidence/inventories?status=Completed', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("What the count says")', as: 'inventory' },
+    { route: '/app/evidence?tab=missing', as: 'evidence missing' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button[aria-label^="Correct event 2"]'], waitFor: 'h3:has-text("Correct event 2")', as: 'evidence correction' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button:has-text("Ask to change its category or class")'], waitFor: 'button:has-text("Ask to reclassify it")', as: 'evidence reclassify' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a recording")'], waitFor: 'h3:has-text("Add a recording")', as: 'incident digital evidence' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
     { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
