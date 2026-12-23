@@ -11,6 +11,7 @@ using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -215,7 +216,12 @@ public sealed class IncidentReleaseBuilder(
             if (p.Can(Permissions.ArrestRead))
             {
                 elements.AddRange(await ArrestsAsync(incident.Id, protections, p, cancellationToken));
-                withholdsUnseen = protections.ArrestsUnderOrder.Any(id => !elements.Any(e => e.Key.StartsWith($"arrest.{id}.", StringComparison.Ordinal)));
+                bool IsUnseen(Guid id) => !elements.Any(e => e.Key.StartsWith($"arrest.{id}.", StringComparison.Ordinal));
+                withholdsUnseen = protections.ArrestsUnderOrder.Any(IsUnseen);
+                // One that this caller cannot open for another reason, such as a Sensitive mark, is the clerk's to decide (D12): left off without
+                // a word, the copy would say that nothing was withheld. Somebody who can open it decides it, as for any part they cannot read.
+                if (protections.ArrestsOnReport.Except(protections.ArrestsUnderOrder).Any(IsUnseen))
+                    elements.Add(Unreadable(ReleaseCopies.ArrestsSection, Arrests, "Arrests", basic: true));
             }
             else if (protections.ArrestIds.Count > 0)
                 elements.Add(Unreadable(ReleaseCopies.ArrestsSection, Arrests, "Arrests", basic: true));
@@ -510,6 +516,9 @@ internal sealed class ReleaseProtections
     /// has no part for one that was made on it and taken off since.
     /// </summary>
     public List<Guid> ArrestsUnderOrder { get; } = [];
+
+    /// <summary>The arrests on the report now, whatever the caller can open, but for those that are held for a court order.</summary>
+    public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
@@ -1024,6 +1033,8 @@ internal sealed class ReleaseProtections
             result._readArrests.Add(arrest.Id);
             if (!arrest.IsDeleted)
                 result.ArrestIds.Add(arrest.Id);
+            if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+                result.ArrestsOnReport.Add(arrest.Id);
             var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
             // Whatever the arrest is of, a business's too.
             if (guard == Guard.Nondisclosed || nondisclosedRecords.Contains(arrest.Id) || unnamedNondisclosed.Contains(arrest.Id))
@@ -1317,7 +1328,7 @@ internal static class ReleaseDecideReads
             .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
 
     /// <summary>
-    /// Whom the carried-out orders of nondisclosure name on a report or on its case (3.3 D15), read whatever the caller may know of
+    /// Whom the carried-out orders of nondisclosure that were not lifted name on a report or on its case (3.3 D15, D20), read whatever the caller may know of
     /// the register: who a report under such an order keeps from the public. The one place that decides it. <c>OfReport</c>: a line
     /// on the report itself names them, not only one on its case, which can be about somebody the report never had.
     /// </summary>
@@ -1325,7 +1336,7 @@ internal static class ReleaseDecideReads
         IApplicationDbContext db, RecordAccess access, Guid incidentId, CancellationToken cancellationToken)
     {
         var caseIds = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => c.IncidentId == incidentId).Select(c => c.Id).ToListAsync(cancellationToken);
-        var lines = await db.CourtOrders.AsNoTracking().ReadToDecide(access)
+        var lines = await db.CourtOrders.AsNoTracking().ReadToDecide(access).WhereNotLifted()
             .SelectMany(o => o.ScopeLines)
             .Where(l => l.Disposition == CourtOrders.Restrict && l.DoneAtUtc != null && l.PersonNameId != null
                         && ((l.RecordType == CourtOrders.IncidentRecord && l.RecordId == incidentId)
