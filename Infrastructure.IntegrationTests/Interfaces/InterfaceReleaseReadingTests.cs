@@ -184,6 +184,14 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
 
         await Send(new OpenArrestCommand(arrestId));
         Assert.True((await PrepareAsync(connection, arrestId, approved))!.Release.Sends);
+
+        // Every other review status, and one there is not yet, is not approved.
+        foreach (var status in ReviewStatuses.All.Append("Escalated"))
+        {
+            await using (var db = CreateDb())
+                await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ReviewStatus, status));
+            Assert.Equal(status is ReviewStatuses.Approved or ReviewStatuses.NotRequired, await PrepareAsync(connection, arrestId, approved) is not null);
+        }
     }
 
     [Fact]

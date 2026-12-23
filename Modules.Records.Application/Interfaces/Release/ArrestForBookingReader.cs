@@ -126,7 +126,8 @@ internal static class ArrestForBookingReader
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
                     OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
                     UnderNondisclosure = ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
-                    Approved = !ReviewStatuses.AwaitsApproval(a.ReviewStatus),
+                    // By what an approved report is, not by what waits: a review status that comes later is not approved until somebody decides.
+                    Approved = a.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.NotRequired,
                 },
                 a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);
         }).ToList();

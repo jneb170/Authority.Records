@@ -27,6 +27,9 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
     private void AsInterfaceAdmin(params string[] without) =>
         ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead, .. without]).ToHashSet());
 
+    /// <summary>Opens what is held for an order, and may not read the register: a role can hold the one without the other.</summary>
+    private void AsCustodianWithoutTheRegister() => ActWith(Permissions.Agency.Except([Permissions.CourtOrderRead]).ToHashSet());
+
     private Task<WouldBeSentDto> AskAsync(InterfaceConnection connection, ArrestForBookingTrigger trigger = ArrestForBookingTrigger.Recorded, Guid? facility = null) =>
         Send(new GetWouldBeSentQuery(connection.Id, ArrestForBookingMessage.Key, First, LastDay, trigger, facility));
 
@@ -130,19 +133,20 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         var connection = await ConnectionAsync(connectorKey: JailKey);
         await ArrestAsync("AR-26-0133");
         var named = await ArrestAsync("AR-26-0134", last: "Named");
-        async Task<string> AskAsAdminAsync()
+        async Task<string> AskAsAdminAsync(bool carriesOut)
         {
-            AsInterfaceAdmin();
+            if (carriesOut) AsCustodianWithoutTheRegister(); else AsInterfaceAdmin();
             ActAs(UserB, AgencyA);
             var answer = await AskAsync(connection);
             Assert.True(answer.CourtOrdersLeftOut);
             return JsonSerializer.Serialize(answer);
         }
 
-        var before = await AskAsAdminAsync();
+        var before = await AskAsAdminAsync(carriesOut: false);
         await LogOrderAsync(kind, disposition, named, retainClosed);
 
-        Assert.Equal(before, await AskAsAdminAsync());
+        Assert.Equal(before, await AskAsAdminAsync(carriesOut: false));
+        Assert.Equal(before, await AskAsAdminAsync(carriesOut: true));
         Assert.Contains("AR-26-0134", before);
         // Who carries orders out is told, and the decision itself never leaves the order out.
         AsCustodian();
@@ -267,6 +271,30 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         // Who reads the register and carries nothing out: the nondisclosure's line alone.
         ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
         Assert.Equal(undisclosed, Assert.Single((await LedgerPageAsync()).Items).RecordId);
+    }
+
+    /// <summary>
+    /// 3.3, D21: the arrest carries no mark, so whoever sees arrests sees this one, and a line that said why it was held back would tell
+    /// a custodian who may not read the register that the register names it.
+    /// </summary>
+    [Fact]
+    public async Task A_line_held_back_for_an_order_is_not_shown_to_who_carries_orders_out_and_may_not_read_the_register()
+    {
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: JailKey);
+        var named = await ArrestAsync("AR-26-0165", last: "Named");
+        await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, named);
+        await HoldBackAsync(connection, named);
+        AsCustodian();
+        Assert.Equal("AR-26-0165", Assert.Single((await LedgerPageAsync()).Items).RecordNumber);
+
+        AsCustodianWithoutTheRegister();
+        ActAs(UserB, AgencyA);
+
+        foreach (var reason in new InterfaceWithheldReason?[] { null, InterfaceWithheldReason.HeldForCourtOrder })
+        {
+            var page = await LedgerPageAsync(reason: reason);
+            Assert.Equal((0, true), (page.TotalCount, page.CourtOrdersLeftOut));
+        }
     }
 
     [Fact]

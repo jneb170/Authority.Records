@@ -53,8 +53,9 @@ public sealed record InterfaceLedgerEntryDto(
 
 /// <summary>One page of the ledger.</summary>
 /// <param name="CourtOrdersLeftOut">
-/// Lines about a court order are not among them, because the reader does not carry orders out. True for such a reader whether or not
-/// there are any, so that it tells them nothing.
+/// Some or all lines about court orders are not among them, because the reader does not both carry orders out and read the register:
+/// one under nondisclosure is shown to who reads the register, one held for an order to who does both. True for such a reader whether
+/// or not there are any, so that it tells them nothing.
 /// </param>
 public sealed record InterfaceLedgerPageDto(
     IReadOnlyList<InterfaceLedgerEntryDto> Items, int TotalCount, int PageNumber, int PageSize, bool CourtOrdersLeftOut) : IAuditSubjects
@@ -143,18 +144,21 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
     /// <summary>
     /// The entries <paramref name="access"/> may be shown (D23, D33). One held back as sealed is shown to every reader of the ledger,
     /// with no number: that a sealed record was not sent is what the ledger is for. Any other line about a record that is sealed or
-    /// held for an order now is the custodian's, and one about an order of nondisclosure a reader's of the register.
+    /// held for an order now is the custodian's. One about an order of nondisclosure is a reader's of the register, and one held back
+    /// for an order a custodian's who reads it: the line does not say whether the arrest carries the order's mark or only the register
+    /// names it, as the dry run has it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>).
     /// </summary>
     private static IQueryable<InterfaceLedgerEntry> ShownTo(RecordAccess access, IQueryable<InterfaceLedgerEntry> entries)
     {
         if (!access.CanReadCourtOrders)
             entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Nondisclosure));
+        if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
+            entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Held));
         if (InterfaceReleaseReading.IsCustodian(access) || access.RestrictedRecords is not { } restricted)
             return entries;
         const int ordered = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
-        return entries.Where(e => (e.ReasonNames == null || !e.ReasonNames.Contains(Held))
-                                  && ((e.ReasonNames != null && e.ReasonNames.Contains(Sealed))
-                                      || !restricted.Any(r => r.RecordId == e.RecordId && (r.Restrictions & ordered) != 0)));
+        return entries.Where(e => (e.ReasonNames != null && e.ReasonNames.Contains(Sealed))
+                                  || !restricted.Any(r => r.RecordId == e.RecordId && (r.Restrictions & ordered) != 0));
     }
 
     private static InterfaceLedgerEntryDto Item(InterfaceLedgerEntry entry, string connectionName, string? number)
