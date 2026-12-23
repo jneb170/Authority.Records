@@ -14,7 +14,8 @@ import type { components } from '../../api/schema.gen';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, UpdateArrestRequest } from './api';
 import { AmbiguousChoice } from './arrestForm';
-import type { IncidentRef, StagedCharge } from './links';
+import { toChargeInputs, type ChargeLine } from './chargeLines';
+import type { IncidentRef } from './links';
 
 export type CreateArrestRequest = components['schemas']['CreateArrestRequest'];
 
@@ -68,7 +69,7 @@ export interface NewArrestPicks {
   /** The primary incident first, when there is one. */
   primary: IncidentRef | undefined;
   others: IncidentRef[];
-  charges: StagedCharge[];
+  charges: ChargeLine[];
 }
 
 export const newArrestLabels: Record<keyof NewArrestValues, string> = {
@@ -172,20 +173,20 @@ export function toFollowUpRequest(
     primaryIncidentId: created.primaryIncidentId ?? null,
     incidentIdsToAdd: [],
     incidentIdsToRemove: [],
-    chargeIdsToAdd: picks.charges.map((c) => c.id),
+    chargeIdsToAdd: [],
     chargeIdsToRemove: [],
     atTimeOfName: null,
     expectedVersion: created.version ?? null,
     // API 1.25 PR 8: null keeps the flag the create set (the time is sent back as created), and nothing is copied
-    // afresh from the name. The create itself now takes arrestTypeId and chargeIds, which can replace this follow-up.
+    // afresh from the name. The create itself takes arrestTypeId and charges too, which can replace this follow-up.
     arrestedAtTimeUnknown: null,
     refreshAtTimeOfName: false,
     // Post-MVP item 1: null keeps the officers the create named (the creator as arresting officer).
     officers: null,
     // Null keeps the answer the create took.
     fromMotorVehicleStop: null,
-    // Arrest to court PR 1: null keeps the lines' counts, dates and answers. PR 2's screens send the lines instead of ids.
-    charges: null,
+    // The whole list, in the order entered (arrest to court, D2); none entered leaves the new arrest without any.
+    charges: picks.charges.length > 0 ? toChargeInputs(picks.charges) : null,
   } satisfies Required<UpdateArrestRequest>;
 }
 

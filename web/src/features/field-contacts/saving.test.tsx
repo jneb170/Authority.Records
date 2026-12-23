@@ -2,7 +2,7 @@
 // requests, and one refused in between neither creates a second contact nor loses what was typed.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
@@ -117,6 +117,20 @@ describe('recording a contact', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle not in the index' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Plate seen' }), 'ABC123');
   }
+
+  it('asks which of two times only of a time that happens twice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-01T07:30:00Z') });
+    try {
+      show(<FieldContactCreateScreen />);
+      const began = await screen.findByLabelText('Began, date');
+      expect(began).toHaveValue('2026-11-01');
+      expect(screen.getByText(/that time happens twice/)).toBeInTheDocument();
+      fireEvent.change(began, { target: { value: '2026-10-31' } });
+      expect(screen.queryByText(/that time happens twice/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('puts the driver in the vehicle when a contact already entered is made a stop', async () => {
     show(<FieldContactCreateScreen />);

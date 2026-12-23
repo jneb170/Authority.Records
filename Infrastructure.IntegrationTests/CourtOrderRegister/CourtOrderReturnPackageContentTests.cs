@@ -176,12 +176,12 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             "Statelabel DL5550001", "FBI5550002", "LOC5550003", "1 First Ln", "2 Second Ln", "512-555-0101 ext. 11", "512-555-0102 ext. 12", "512-555-0103 ext. 13",
             "1HGCM82633A004352", "Vehicleremark");
         Assert.DoesNotContain("123-45-6789", rest);
-        // StopDataMissing is worked out for the agency's officers and is nothing the arrest holds.
-        Assert.Equal(35, typeof(ArrestDto).GetProperties().Length);
+        // StopDataMissing and TrackingMissing are worked out for the agency's officers and are nothing the arrest holds.
+        Assert.Equal(36, typeof(ArrestDto).GetProperties().Length);
         // The rest of the charge line and the numbers are in the arrest's own report, before this section.
         Holds(rest, "family violence");
         Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
-        Assert.Equal((5, 7), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
+        Assert.Equal((5, 8), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
     }
 
     [Fact]
