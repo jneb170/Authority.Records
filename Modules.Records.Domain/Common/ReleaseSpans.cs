@@ -35,8 +35,13 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// The code of the reason a release copy withholds it under when that is not a protected person's (an order of nondisclosure,
 /// 3.3 D26); null for theirs.
 /// </param>
+/// <param name="IsVehicleNumber">
+/// The plate, VIN or owner-applied number of a victim's vehicle (<see cref="ReleaseSpanFinder.VehicleNumberPatterns"/>): matched by its
+/// letters and digits, whatever stands between them. Roadmap 1.27, the owner's ruling of 23 December 2026.
+/// </param>
 public sealed record ProtectedTerm(
-    string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false, string? WithheldUnder = null);
+    string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false, string? WithheldUnder = null,
+    bool IsVehicleNumber = false);
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
@@ -147,12 +152,14 @@ public static class ReleaseSpanFinder
     }
 
     /// <summary>
-    /// How a protected term is looked for: a name or street line as whole words, a phone by its digits. Match them against
+    /// How a protected term is looked for: a name or street line as whole words, a phone by its digits, a vehicle's number by its
+    /// letters and digits. Match them against
     /// the text with its apostrophes folded (<see cref="FoldApostrophes"/>), as <see cref="Find"/> does.
     /// </summary>
     public static IEnumerable<Regex> TermPatterns(ProtectedTerm term) =>
         term.IsPhone ? PhonePatterns(term.Text)
         : term.IsDate ? DatePatterns(term.Text)
+        : term.IsVehicleNumber ? VehicleNumberPatterns(term.Text)
         : term.IsExact ? ExactPattern(FoldApostrophes(term.Text))
         : NamePatterns(FoldApostrophes(term.Text));
 
@@ -352,6 +359,21 @@ public static class ReleaseSpanFinder
             return null;
         var body = string.Join(@"[\s\-\./]*", chars.Select(c => Regex.Escape(c.ToString())));
         return new Regex($@"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+    }
+
+    /// <summary>
+    /// A vehicle's number as <see cref="CharactersPattern"/> finds it ("ABC-1234", "abc 1234"). One of letters alone (a personal plate,
+    /// HOPE) is also a word, so it is found only as a plate is written: in capitals, with nothing between them. Nothing for a number of
+    /// fewer than four characters, which would match too much else.
+    /// </summary>
+    public static IEnumerable<Regex> VehicleNumberPatterns(string value)
+    {
+        if (CharactersPattern(value) is not { } pattern)
+            yield break;
+        yield return value.Any(char.IsAsciiDigit)
+            ? pattern
+            : new Regex($@"(?<![A-Za-z0-9]){new string(value.Where(char.IsAsciiLetter).ToArray()).ToUpperInvariant()}(?![A-Za-z0-9])",
+                RegexOptions.CultureInvariant, Timeout);
     }
 
     /// <summary>

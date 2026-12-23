@@ -42,11 +42,31 @@ public static class PseudonymScreens
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
     /// <summary>
+    /// Why a text is refused that still holds what a form opened earlier was shown in place of a victim's details, now that the record
+    /// shows it whole: saving it would lose what it stands for. Or it was typed, which nothing tells from the first: hence the two ways out.
+    /// </summary>
+    public const string TextOutdatedMessage =
+        $"This text holds {PseudonymText.Withheld} in place of something the record may now show. Load the record again, or take it out if you typed it.";
+
+    /// <summary>
     /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
     /// (roadmap 1.27): the same answer whoever is named, so a guess at the hidden person is never confirmed.
     /// </summary>
     public const string LinkWithheldMessage =
         "This person is a victim who has a pseudonym. Only a user who may see the victim's name can change who is linked here.";
+
+    /// <summary>
+    /// Why a change to a vehicle that leads back to a victim, shown to the caller without its record and plate, is refused (the
+    /// owner's ruling of 23 December 2026): the same answer whichever plate or vehicle is sent.
+    /// </summary>
+    public const string VehicleWithheldMessage =
+        "This vehicle leads back to a victim who has a pseudonym. Only a user who may see the victim's name can change its record or plate here.";
+
+    /// <summary>The code of a refusal to take away the role that hides a victim's vehicle (<see cref="VehicleRoleHeldMessage"/>).</summary>
+    public const string VehicleRoleHeldCode = "involvement.vehicle.pseudonym";
+
+    public const string VehicleRoleHeldMessage =
+        "This is listed as the vehicle of a victim who has a pseudonym. Only a user who may see the victim's name can change its role or take it off the report.";
 
     /// <summary>Whether the agency's internal screens show victim pseudonyms in place of the names.</summary>
     public static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
@@ -367,7 +387,8 @@ internal sealed partial class ScreenPseudonyms
     /// The text to save in place of <paramref name="stored"/> when a user sends <paramref name="submitted"/> (roadmap
     /// 1.27). A screen shows a caller who may not see a victim's name the text with it replaced, so what they send back is
     /// that copy: unchanged, the stored text is kept; changed, it is refused, since saving it would put the replacements
-    /// into the record and lose what they hid. Anyone else's text is saved as sent.
+    /// into the record and lose what they hid. So is a copy sent back once the text is no longer screened, because a vehicle in it
+    /// is no longer tied to the victim. Anyone else's text is saved as sent.
     /// </summary>
     /// <param name="field">The request property named in the refusal, so the form shows it on the field.</param>
     public static async Task<string?> TextToSaveAsync(
@@ -386,14 +407,23 @@ internal sealed partial class ScreenPseudonyms
             return submitted;
         var shown = screen.Text(stored);
         if (string.Equals(shown, stored, StringComparison.Ordinal))
+        {
+            // Nothing is replaced now, but something was when the form was opened: what tied the vehicle to the victim (a driver, an
+            // owner, a contact) has since been taken away, which moves no version of this record.
+            if (WithheldIn(submitted) > WithheldIn(stored))
+                throw Refused(PseudonymScreens.TextOutdatedMessage);
             return submitted;
+        }
         // From here the caller was shown a copy: only that copy, sent back, is accepted (it keeps the stored text).
         // Anything else is refused alike, the stored text included, so a guess at it is never confirmed.
         // What the form sends back may differ from what it was shown by line endings or surrounding spaces only.
         static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
         if (Plain(shown) == Plain(submitted))
             return stored;
-        throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(field, PseudonymScreens.TextWithheldMessage)]);
+        throw Refused(PseudonymScreens.TextWithheldMessage);
+
+        static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
+        FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
     }
 
     /// <summary>
@@ -634,6 +664,17 @@ internal sealed class ScreenSubstitution
     /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
     public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));
 
+    /// <summary>
+    /// The vehicle is a victim's here (<see cref="VictimVehicles"/>), and the caller may not see its record or numbers, which would say
+    /// who the victim is; recorded when they may.
+    /// </summary>
+    public bool HidesVehicle(Guid? vehicleId, string? plate = null, string? vin = null) =>
+        Withholds(_substitution.VictimsWithVehicle(vehicleId, plate, vin));
+
+    /// <summary>As <see cref="HidesVehicle"/>, whoever asks: nothing is recorded.</summary>
+    public bool MatchesVehicle(Guid? vehicleId, string? plate = null, string? vin = null) =>
+        _substitution.VictimsWithVehicle(vehicleId, plate, vin).Count > 0;
+
     private bool Withholds(IReadOnlyList<PrintPseudonyms.Victim> victims)
     {
         if (victims.Count == 0)
@@ -644,7 +685,6 @@ internal sealed class ScreenSubstitution
             Record(victim);
         return false;
     }
-
 
     /// <summary>A person's name as matched against a victim's full names: first, middle and last, or null.</summary>
     public static string? PrintedName(string? first, string? middle, string? last) =>

@@ -36,6 +36,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { IncidentPropertySection } = await import('./IncidentPropertySection');
+const { vehicleWithheldHint } = await import('../../components/PseudonymNote');
 
 const settings = {
   timeZoneId: 'America/Chicago',
@@ -152,4 +153,19 @@ it('says once that the property actions add or change linked records, and says n
   );
   await screen.findByText(/voided/);
   expect(screen.queryByText(/add or change linked records/i)).not.toBeInTheDocument();
+});
+
+it('names no item, serial or record of a vehicle that leads back to a protected victim', async () => {
+  state.entries = [
+    entry({ propertyItemId: null, itemRecordNumber: 0, itemWithheld: true, propertyDescriptionLabel: 'Automobiles' }),
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(vehicleWithheldHint)).toBeInTheDocument();
+  expect(screen.getByText('Withheld')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Open property item/ })).not.toBeInTheDocument();
 });

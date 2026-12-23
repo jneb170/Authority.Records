@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -71,7 +72,9 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         app.LocationReadModels.Add(LocationReadModel.From(place));
         await app.SaveChangesAsync();
         var contact = TestFieldContacts.New(Database.TenantId, Database.AgencyId, place.Id, by, DateTime.UtcNow.Date.AddDays(-daysAgo).AddHours(10),
-            persons ?? [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Companion), TestFieldContacts.Unidentified(50, 60)]);
+            // The vehicles come with the edit below, and with them who was in which.
+            persons?.Select(p => p with { VehicleNumber = null }).ToArray()
+                ?? [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Companion), TestFieldContacts.Unidentified(50, 60)]);
         if (vehicles is not null)
         {
             contact.AcquireLock(new UserModificationContext(by), TimeSpan.FromMinutes(15));
@@ -218,6 +221,35 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Assert.Equal([untied.Id], onName.Contacts.Items.Select(i => i.Id));
         Assert.Equal([plain.Id], (await sections.Handle(new GetFieldContactsForVehicleQuery(car.Id), CancellationToken.None))!.Items.Select(i => i.Id));
         Assert.Equal([tied.Id], (await sections.Handle(new GetFieldContactsForLocationQuery(tied.LocationId!.Value), CancellationToken.None))!.Items.Select(i => i.Id));
+    }
+
+    /// <summary>The reads that say which vehicles are a protected victim's (<see cref="VictimVehicles"/>), each in the shape its SQL takes.</summary>
+    [PostgresFact]
+    public async Task The_vehicles_that_lead_back_to_a_victim_are_read_on_postgres()
+    {
+        Name NewName(string last, string first, int year = 1990) => new(Database.TenantId, Database.AgencyId, NameTypes.Person, last, first, null, null, null,
+            new DateTime(year, 5, 20), null, null, null, null, null, null, null, null, null, null, null, true, null);
+        var (victim, duplicate, namesake) = (NewName("PSEUDOVICTIM", "ALMA"), NewName("Pseudovictim", "Alma"), NewName("Pseudovictim", "Alma", 1961));
+        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND", VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352" });
+        await using (var app = Database.CreateAppContext())
+        {
+            app.AddRange(victim, duplicate, namesake, car);
+            app.NameMatchKeyReadModels.AddRange(new[] { victim, duplicate, namesake }.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, NameMatchKeyTypes.None)));
+            await app.SaveChangesAsync();
+        }
+        await ContactAsync(North, 2, persons: [TestFieldContacts.Named(duplicate, Author) with { VehicleNumber = 1 }],
+            vehicles: [new() { VehicleId = car.Id, Snapshot = ReportVehicleSnapshot.Of(car, null, Author), PlateNumber = "ABC1234", PlateStateCode = "TX" }]);
+
+        await using var db = ContextFor(PermissionScope.Own, PermissionScope.Own);
+        var duplicates = await VictimVehicles.DuplicatesAsync(
+            db, [new(victim.Id, [("Pseudovictim", "Alma")], new HashSet<DateTime> { new(1990, 5, 20) })], CancellationToken.None);
+        Assert.Equal([victim.Id, duplicate.Id], duplicates.Select(d => d.NameId).OrderBy(id => id == duplicate.Id));
+        var vehicles = await VictimVehicles.OfAsync(db, duplicates.ToDictionary(d => d.NameId, d => d.Person), CancellationToken.None);
+        Assert.True(vehicles[victim.Id].Holds(car.Id, null, null));
+        Assert.True(vehicles[victim.Id].Holds(null, "abc-1234", null));
+        Assert.True(vehicles[victim.Id].Holds(null, null, "1hgcm82633a004352"));
+        Assert.False(vehicles[victim.Id].Holds(Guid.NewGuid(), "ABC1235", null));
+        Assert.Empty(await VictimVehicles.OfPropertyAsync(db, [Guid.NewGuid()], CancellationToken.None));
     }
 
     [PostgresFact]

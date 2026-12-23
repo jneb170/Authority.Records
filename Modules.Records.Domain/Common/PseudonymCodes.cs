@@ -15,7 +15,7 @@ public static class PseudonymCodes
     /// <summary>A name this long is found inside other letters; a shorter one (Li, Ng) only as a word of its own.</summary>
     private const int FoundAnywhereLength = 3;
 
-    /// <summary>Whether <paramref name="code"/> holds one of the names, phone numbers, street lines or dates of birth.</summary>
+    /// <summary>Whether <paramref name="code"/> holds one of the names, phone numbers, street lines, dates of birth or vehicle numbers.</summary>
     public static bool Holds(string code, IReadOnlyCollection<ProtectedTerm> terms)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -30,6 +30,7 @@ public static class PseudonymCodes
         {
             if (term.IsPhone ? HoldsPhone(digits, term.Text)
                 : term.IsDate ? HoldsDate(digits, term.Text)
+                : term.IsVehicleNumber ? HoldsVehicleNumber(folded, term.Text)
                 : term.IsExact ? HoldsName(letters, words, term.Text)
                 : HoldsStreet(folded, term.Text))
                 return true;
@@ -129,6 +130,13 @@ public static class PseudonymCodes
             if (at == 0 || !char.IsDigit(code[at - 1]) || !char.IsDigit(line[0]))
                 return true;
         return false;
+    }
+
+    /// <summary>A plate, VIN or owner-applied number run together with other words (ABC1234_front.jpg); one of fewer than five characters, or of letters alone, is too common.</summary>
+    private static bool HoldsVehicleNumber(string folded, string number)
+    {
+        var wanted = LettersAndDigits(Fold(number));
+        return wanted.Length >= 5 && wanted.Any(char.IsDigit) && LettersAndDigits(folded).Contains(wanted, StringComparison.Ordinal);
     }
 
     /// <summary>The last seven digits, as a phone is compared elsewhere: the area code is often left out.</summary>

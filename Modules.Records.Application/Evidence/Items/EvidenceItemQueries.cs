@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -179,25 +180,25 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
         // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
         var withheld = copy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead);
         // Roadmap 1.27: a victim with a pseudonym in force on the report is not named in the description to a reader who may not see it.
-        var description = copy.Description;
-        if (showsReport && description is not null)
-        {
-            var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, item.OwnerType, item.OwnerId, cancellationToken);
-            description = (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents).Text(description);
-        }
-        else if (description is not null)
-            description = null; // a description is the report's: shown only with it
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, item.OwnerType, item.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents);
+        // A description is the report's: shown only with it.
+        var description = showsReport ? screen.Text(copy.Description) : null;
+        // Nor is a vehicle that leads back to one identified, by its numbers or by the item, whose page names it (the owner's ruling of 23 December
+        // 2026), whether or not the report is shown.
+        var ofVictim = !screen.IsNothing && screen.HidesVehicle(
+            (await VictimVehicles.OfPropertyAsync(db, [item.PropertyItemId], cancellationToken)).GetValueOrDefault(item.PropertyItemId), vin: copy.SerialNumberAsMarked);
 
         return new EvidenceItemDto(
-            item.Id, item.TagNumber, item.PropertyItemId,
+            item.Id, item.TagNumber, ofVictim ? null : item.PropertyItemId,
             showsReport ? item.OwnerType : null, showsReport ? item.OwnerId : null, showsReport ? item.ReportItemNumber : null,
             item.CustodyReason, item.CategoryCode, item.RetentionClass, item.SeizureBasis, item.IsFromPawnshop,
             new EvidenceIntakeCopyDto(copy.PropertyDescriptionCode, copy.IsIdentifiable, copy.ArticleTypeCode,
                 withheld ? null : copy.Make, withheld ? null : copy.Model,
-                withheld ? PropertySerialStates.Unknown : copy.SerialNumberState,
-                withheld ? null : copy.SerialNumberAsMarked, withheld ? null : copy.OwnerAppliedNumberAsMarked,
+                withheld || ofVictim ? PropertySerialStates.Unknown : copy.SerialNumberState,
+                withheld || ofVictim ? null : copy.SerialNumberAsMarked, withheld || ofVictim ? null : copy.OwnerAppliedNumberAsMarked,
                 withheld ? null : copy.Color, copy.Size, description, copy.GunTypeCode, copy.GunMakeCode, copy.Caliber, copy.BarrelLength,
-                copy.SourceRecordNumber, copy.CopiedAtUtc, withheld),
+                ofVictim ? 0 : copy.SourceRecordNumber, copy.CopiedAtUtc, withheld) { VictimVehicleWithheld = ofVictim },
             item.Quantity, item.PackagingCode, item.SealNumber, item.CurrencyAmount, item.GrossWeight, item.WeightUnit, item.Notes,
             item.SubmittedByUserId, item.SubmittedByName, item.SubmittedByNumber, item.SubmittedAtUtc,
             item.IntakeWitnessUserId, item.IntakeWitnessConfirmedAtUtc,
