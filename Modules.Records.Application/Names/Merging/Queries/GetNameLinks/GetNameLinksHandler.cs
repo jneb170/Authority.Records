@@ -159,9 +159,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             // Withheld as well from a reader whom the request itself does not tell who it is to, on whichever incident they have the pseudonym.
             var unseen = returns.Count > 0
                 && await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.NameId, cancellationToken);
-            // No address of its own until the disposition screens (1.11 PR 10).
             links.AddRange(returns.Select(r => unseen ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null) : new NameLinkDto(
-                NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", string.Empty, r.RequestedAtUtc, r.IsFixed)));
+                NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", $"{EvidenceDispositionPath}/{r.Id}", r.RequestedAtUtc, r.IsFixed)));
         }
 
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
@@ -327,6 +326,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
     /// <summary>A citation's address by its number: the React screen (classic retirement B6).</summary>
     private const string CitationPath = "/app/citations/by-number";
+    private const string EvidenceDispositionPath = "/app/evidence/dispositions";
 
     private static string OwnerPath(string ownerType) => ownerType switch
     {

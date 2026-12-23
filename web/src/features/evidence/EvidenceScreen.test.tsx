@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { anEvent, anItem, locations, people, settings } from './testEvidence';
+import { anEvent, anItem, aRequestRow, locations, people, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -107,6 +107,11 @@ beforeEach(() => {
     tagNumber: item.tagNumber,
     events: [submitted, accepted],
   });
+  answers.set('GET /api/v1/evidence/{id}/holds', {
+    holds: [],
+    retention: { eligibleOn: '2027-06-08', rules: ['Intake:180'], law: [] },
+  });
+  answers.set('GET /api/v1/evidence-dispositions', { items: [], pageNumber: 1, pageSize: 200, totalCount: 0 });
   answers.set('GET /api/v1/evidence-locations', locations);
   answers.set('GET /api/v1/evidence/people', people);
   answers.set('GET /api/v1/picklists/{type}', (init: unknown) => {
@@ -592,5 +597,74 @@ describe('EvidenceScreen', () => {
     expect(pointer).toHaveAttribute('aria-hidden', 'true');
     expect(pointer).toHaveTextContent('This page is not a printable copy of the record.');
     expect(document.body).toHaveAttribute('data-print-pointer', '1');
+  });
+
+  it('says how long it is kept and by which rule, and lists its requests with a way to ask for one', async () => {
+    answers.set('GET /api/v1/evidence-dispositions', {
+      items: [aRequestRow()],
+      pageNumber: 1,
+      pageSize: 200,
+      totalCount: 1,
+    });
+    show();
+    expect(await screen.findByText('Jun 8, 2027, if nothing holds it then')).toBeInTheDocument();
+    expect(screen.getByText('180 days from its intake')).toBeInTheDocument();
+    expect(screen.getByText('Nothing holds it.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Request 90001: destroy' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ask to dispose of it or keep it' })).toBeInTheDocument();
+    expect(
+      sent.find((s) => s.path === '/api/v1/evidence-dispositions')?.init as { params?: { query?: object } },
+    ).toMatchObject({ params: { query: { ItemId: item.id } } });
+  });
+
+  it('offers a reader without custody no request to make, and shows no card when there is none', async () => {
+    session.permissions = ['evidence.read'];
+    show();
+    await screen.findByText('180 days from its intake');
+    await waitFor(() => expect(screen.queryByText('Loading the requests…')).not.toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'Disposition requests' })).not.toBeInTheDocument();
+  });
+
+  it('tells the witness of a destruction what confirming does, and shows a return on the chain as the server tells it', async () => {
+    session.userId = 'inv';
+    session.permissions = ['evidence.read', 'evidence.intake'];
+    answers.set('GET /api/v1/evidence/{id}', {
+      ...item,
+      disposedKind: 'Destroyed',
+      pendingWitnessEventId: 'ev-3',
+      pendingWitnessUserId: 'inv',
+    });
+    const destroyed = anEvent({
+      id: 'ev-3',
+      sequence: 3,
+      kind: 'Destroyed',
+      recordedByName: 'Terry Technician',
+      recordedByNumber: null,
+      witnessUserId: 'inv',
+      witnessName: 'Ivy Investigator',
+      dispositionRequestId: 'd1',
+      destructionMethodCode: 'Incineration',
+      attestations: ['NoObjectionReceived'],
+    });
+    const returned = anEvent({
+      id: 'ev-4',
+      sequence: 4,
+      kind: 'ReleasedToOwner',
+      recipientNotShown: true,
+      wordsWithheld: true,
+      identificationSeen: 'DriverLicense',
+    });
+    answers.set('GET /api/v1/evidence/{id}/chain', {
+      itemId: item.id,
+      tagNumber: item.tagNumber,
+      events: [submitted, accepted, destroyed, returned],
+    });
+    show();
+    expect(await screen.findByRole('button', { name: 'I saw it destroyed' })).toBeInTheDocument();
+    expect(screen.getByText(/Confirm it only if you saw it destroyed/)).toBeInTheDocument();
+    expect(await screen.findByText('How: Incineration')).toBeInTheDocument();
+    expect(screen.getByText(/^Confirmed: No written objection/)).toBeInTheDocument();
+    expect(screen.getByText(/someone you may not see in the name index/)).toHaveTextContent('Who took it is withheld.');
+    expect(screen.getByText('Identification shown: driver license')).toBeInTheDocument();
   });
 });
