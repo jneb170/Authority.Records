@@ -42,7 +42,7 @@ export function FormerAdministratorsScreen() {
     } catch (e) {
       setProblem(e);
     } finally {
-      // Refused, the list may be out of date: they may have been given their role back.
+      // Refused, the list may be out of date.
       await queryClient.invalidateQueries({ queryKey: formerAdministratorsQuery.queryKey });
       setBusy(undefined);
       // The button went with the row, or was disabled while this ran.
@@ -94,8 +94,8 @@ export function FormerAdministratorsScreen() {
         meta="Narrative templates that jurisdiction administrators kept for themselves before they left"
       />
       <p className={styles.note}>
-        Nobody uses these templates now, and you delete them without being shown one. If somebody may come back, leave
-        theirs: they have them again with their role.
+        Nobody uses these templates now, and you delete them without being shown one. They stay until you do: nothing
+        deletes them by itself.
       </p>
       <p className={styles.note}>
         Somebody is listed once their Admin role is taken away on <a href={superPagesHome}>Jurisdictions</a>, under the
