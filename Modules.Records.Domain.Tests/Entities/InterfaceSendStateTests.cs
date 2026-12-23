@@ -209,4 +209,53 @@ public class InterfaceSendStateTests
         Assert.All(Enum.GetNames<InterfaceSendOutcome>(), n => Assert.True(n.Length <= InterfaceSendState.OutcomeMaxLength));
         Assert.All(Enum.GetNames<InterfaceFailureCause>(), n => Assert.True(n.Length <= InterfaceSendState.CauseMaxLength));
     }
+
+    /// <summary>D9: a person has it sent again though the other system refused just this, or has it already and lost it.</summary>
+    [Fact]
+    public void Sent_again_by_a_person_it_goes_though_it_was_refused_and_what_they_have_only_when_that_is_asked()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Refused("Not one of our codes.", Start.AddMinutes(1));
+        _state.SendAgain(alsoWhatTheyHave: false, behindOthers: false, Start.AddMinutes(2));
+        Assert.True(Ready(Start.AddMinutes(3)));
+        Try("a", Start.AddMinutes(3));
+        _state.Delivered(1, null, Start.AddMinutes(3));
+
+        _state.SendAgain(alsoWhatTheyHave: false, behindOthers: false, Start.AddMinutes(4));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(5)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(5)));
+
+        _state.SendAgain(alsoWhatTheyHave: true, behindOthers: false, Start.AddMinutes(6));
+        var again = Try("a", Start.AddMinutes(7));
+        Assert.Equal((true, 3L), (again.IsNew, again.Sequence));
+    }
+
+    [Fact]
+    public void A_message_that_was_never_answered_keeps_its_id_when_a_person_sends_it_again()
+    {
+        var first = Try("a", Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", tries: 1, TimeSpan.FromMinutes(1), Start.AddMinutes(1));
+        Assert.Equal(InterfaceSendOutcome.Failed, _state.Outcome);
+
+        _state.SendAgain(alsoWhatTheyHave: true, behindOthers: true, Start.AddMinutes(2));
+        Assert.Equal((0, true), (_state.Tries, _state.BehindOthers));
+        Assert.Equal(first with { IsNew = false }, Try("a", Start.AddMinutes(3)));
+    }
+
+    [Fact]
+    public void One_of_many_sent_again_goes_behind_what_changes_and_one_that_changed_keeps_its_place()
+    {
+        // Due since it was made: it changed.
+        _state.SendAgain(alsoWhatTheyHave: false, behindOthers: true, Start.AddMinutes(1));
+        Assert.Equal((false, Start), (_state.BehindOthers, _state.DueSinceUtc));
+
+        Try("a", Start.AddMinutes(2));
+        _state.Delivered(1, null, Start.AddMinutes(2));
+        _state.SendAgain(alsoWhatTheyHave: false, behindOthers: true, Start.AddMinutes(3));
+        _state.SendAgain(alsoWhatTheyHave: false, behindOthers: true, Start.AddMinutes(4));
+        Assert.True(_state.BehindOthers);
+
+        _state.Raise(Start.AddMinutes(5));
+        Assert.False(_state.BehindOthers);
+    }
 }

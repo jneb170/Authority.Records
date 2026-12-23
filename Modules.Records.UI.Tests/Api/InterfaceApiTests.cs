@@ -241,6 +241,55 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             await admin.PostAsync($"{rule}/discard", new { expectedRevision = live.GetProperty("revision").GetInt64() + 1 }), HttpStatusCode.UnprocessableEntity)));
     }
 
+    /// <summary>
+    /// Roadmap 1G.0 PR 12b: how sending stands takes interface.read, "send again" interface.replay and what was sent interface.content, for one agency only; and the list
+    /// of records is refused to who may not know of court orders, though they hold interface.read.
+    /// </summary>
+    [Fact]
+    public async Task How_sending_stands_and_send_again_answer_over_HTTP_to_who_may_ask()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var name = $"Bench {Unique()}";
+        var id = (await CreateAsync(admin, name)).GetProperty("id").GetGuid();
+        const string Deliveries = "/api/v1/interfaces/deliveries";
+
+        var stands = await JsonAsync(await admin.GetAsync($"{Deliveries}?connectionId={id}"));
+        var connection = Assert.Single(stands.GetProperty("connections").EnumerateArray());
+        Assert.Equal((name, "Setup", JsonValueKind.Null, "The connection is not live, so no record is sent on it."),
+            (connection.GetProperty("connectionName").GetString(), connection.GetProperty("status").GetString(), connection.GetProperty("problem").ValueKind,
+                connection.GetProperty("sendAgainRefusal").GetString()));
+        Assert.Empty((await JsonAsync(await admin.GetAsync(Deliveries))).GetProperty("connections").EnumerateArray());
+        Assert.Empty((await JsonAsync(await outsider.GetAsync($"{Deliveries}?connectionId={id}"))).GetProperty("connections").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(Deliveries)).StatusCode);
+
+        // An auditor reads the connections and carries no order out: told so, and refused the list whatever there is.
+        var told = await JsonAsync(await auditor.GetAsync($"{Deliveries}?connectionId={id}"));
+        Assert.True(told.GetProperty("courtOrdersLeftOut").GetBoolean());
+        Assert.False(told.GetProperty("mayListRecords").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(told.GetProperty("connections").EnumerateArray()).GetProperty("waiting").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.GetAsync($"{Connections}/{id}/deliveries/records?view=Waiting")).StatusCode);
+
+        var again = $"{Connections}/{id}/send-again";
+        var record = new { recordType = "Arrest", recordId = Guid.NewGuid() };
+        var period = new { from = "2026-12-01", to = "2026-12-02" };
+        foreach (var (route, body) in new (string, object)[] { ("record", record), ("failed", new { cause = "RecordRefused", reasonKey = "0" }), ("period", period) })
+        {
+            Assert.Equal("interface.send-again.connection", Problem.Code(await Problem.ReadAsync(await admin.PostAsync($"{again}/{route}", body), HttpStatusCode.UnprocessableEntity)));
+            Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PostAsync($"{again}/{route}", body)).StatusCode);
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync($"{again}/{route}", body), HttpStatusCode.NotFound)));
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{again}/{route}", new { })).StatusCode);
+        }
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync($"{again}/period", period with { to = "2027-02-01" }), HttpStatusCode.BadRequest)));
+
+        var content = $"/api/v1/interfaces/ledger/{Guid.NewGuid()}/content?recordType=Arrest&recordId={Guid.NewGuid()}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(content)).StatusCode);
+    }
+
     /// <summary>The reasons and outcomes a screen reads are names: a number would mean another reason once one is put in between.</summary>
     [Fact]
     public void What_the_ledger_and_the_dry_run_say_is_said_by_name()
@@ -251,6 +300,8 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("\"Withheld\"", JsonSerializer.Serialize(InterfaceLedgerOutcome.Withheld, options));
         Assert.Equal("\"NotConfirmed\"", JsonSerializer.Serialize(InterfaceLedgerOutcome.NotConfirmed, options));
         Assert.Equal("\"TurnedOff\"", JsonSerializer.Serialize(InterfaceRuleStatus.TurnedOff, options));
+        Assert.Equal("\"CredentialRefused\"", JsonSerializer.Serialize(InterfaceFailureCause.CredentialRefused, options));
+        Assert.Equal("\"Waiting\"", JsonSerializer.Serialize(InterfaceDeliveryView.Waiting, options));
         Assert.Equal("\"Approved\"", JsonSerializer.Serialize(ArrestForBookingTrigger.Approved, options));
     }
 }

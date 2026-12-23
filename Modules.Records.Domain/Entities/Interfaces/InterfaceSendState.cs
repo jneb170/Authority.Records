@@ -47,8 +47,9 @@ public sealed record InterfaceHandOver(Guid MessageId, long Sequence, bool IsNew
 /// an old event does so too, and the look then finds the content the other system has already: <see cref="InterfaceSendOutcome.NoChange"/>.
 /// </para>
 /// <para>
-/// It holds the record's id, no number, and of what was sent only a keyed digest. Nothing shows a row to a user: that a named record waits,
-/// failed or was looked at would tell of a court order (the specification, "As built: PR 12b-1").
+/// It holds the record's id, no number, and of what was sent only a keyed digest. Nothing shows a row to any other user: that a named record waits,
+/// failed or was looked at would tell of a court order (the specification, "As built: PR 12b-1"). The monitor counts them, and lists them only to
+/// who carries orders out and reads the register (PR 12b-2).
 /// </para>
 /// </remarks>
 public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwned
@@ -77,6 +78,9 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>How many times it was raised.</summary>
     public long Raises { get; private set; }
+
+    /// <summary>One of many that a person had sent again at once: what changes now goes before it (PR 12b).</summary>
+    public bool BehindOthers { get; private set; }
 
     /// <summary>The try under way; null when none is.</summary>
     public Guid? TryId { get; private set; }
@@ -149,8 +153,26 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         Raises++;
         RaisedUtc = nowUtc;
         DueSinceUtc ??= nowUtc;
+        BehindOthers = false;
         Tries = 0;
         NextTryUtc = null;
+    }
+
+    /// <summary>
+    /// A person has it sent again (D9): it is due though nothing changed, and goes though the other system refused just this before. Where
+    /// <paramref name="alsoWhatTheyHave"/>, it goes even if the other system has just this already, as a message of its own: they lost it. The release
+    /// decision is asked like for any send, and one that was never answered keeps its id, so the other side keeps it once.
+    /// </summary>
+    /// <param name="behindOthers">It is one of many, and lets what changes now go first.</param>
+    public void SendAgain(bool alsoWhatTheyHave, bool behindOthers, DateTime nowUtc)
+    {
+        // One that waits already because it changed keeps its place.
+        var keepsItsPlace = DueSinceUtc is not null && !BehindOthers;
+        Raise(nowUtc);
+        BehindOthers = behindOthers && !keepsItsPlace;
+        RefusedDigest = null;
+        if (alsoWhatTheyHave)
+            SentDigest = null;
     }
 
     /// <summary>

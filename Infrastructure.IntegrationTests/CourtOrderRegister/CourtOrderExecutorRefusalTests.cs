@@ -154,12 +154,16 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await using (var db = CreateDb())
         {
             db.InterfaceLedgerEntries.Add(Left());
+            // What it said goes with the record too (PR 12b-2).
+            db.InterfaceSentContents.Add(InterfaceSentContent.For(
+                InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, r.ArrestId, DateTime.UtcNow), Guid.NewGuid(), [1, 2, 3], DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
         await CarryOutAsync(orderId);
         await using var after = CreateDb();
         Assert.Single(await after.CourtOrderCopiesLeft.IgnoreQueryFilters().Where(c => c.Kind == CourtOrders.InterfaceMessageCopy).ToListAsync());
         Assert.Empty(await after.InterfaceLedgerEntries.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await after.InterfaceSentContents.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]

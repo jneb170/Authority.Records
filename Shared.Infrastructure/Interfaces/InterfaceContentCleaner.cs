@@ -30,7 +30,8 @@ public sealed class InterfaceContentCleanerOptions
 /// message keeps its summary, digest, outcome and tries, with the time its content was cleared; a message received in test
 /// mode more than 7 days ago is deleted whole, content and tries with it, since it was a test result and moved no record; and a
 /// crosswalk value no one has answered, last met before the period, is deleted (a message brought it: it is content too). A
-/// call for service is deleted after the agency's own period for calls, when it has set one (PR 5a, D34).
+/// call for service is deleted after the agency's own period for calls, when it has set one (PR 5a, D34). What a message to another system said is
+/// deleted as long after it was handed over (PR 12b); the ledger's line that says it left stays.
 /// </summary>
 /// <remarks>
 /// A hold on a record a message names (1.20R) will keep that message's content, and a hold on a call the call: no hold exists
@@ -64,8 +65,8 @@ public sealed class InterfaceContentCleaner(
     }
 
     /// <summary>
-    /// One pass over every agency with messages or unanswered crosswalk values. Returns what it cleared: contents, and test-mode
-    /// messages deleted (the unanswered values deleted are logged).
+    /// One pass over every agency with messages, received or sent, or unanswered crosswalk values. Returns what it cleared: contents, sent ones with them, and
+    /// test-mode messages deleted (the unanswered values deleted are logged).
     /// </summary>
     public async Task<(int Contents, int TestMessages)> RunOnceAsync(CancellationToken cancellationToken)
     {
@@ -82,6 +83,10 @@ public sealed class InterfaceContentCleaner(
                 .Concat(await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().AsNoTracking()
                     .Where(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet)
                     .Select(e => new { e.JurisdictionId, e.AgencyId })
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .Concat(await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking()
+                    .Select(c => new { c.JurisdictionId, c.AgencyId })
                     .Distinct()
                     .ToListAsync(cancellationToken))
                 .Select(a => (a.JurisdictionId, a.AgencyId))
@@ -169,6 +174,10 @@ public sealed class InterfaceContentCleaner(
         await messages.Where(m => m.ReceivedUtc < contentBefore && m.ContentClearedUtc == null && m.ContentDigest != null)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.ContentClearedUtc, now), cancellationToken);
 
+        var sent = await db.InterfaceSentContents.IgnoreQueryFilters()
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.HandedOverUtc < contentBefore)
+            .ExecuteDeleteAsync(cancellationToken);
+
         // A value of theirs no one has answered came from a message (D9) and goes with that message's content (D32), unless
         // a later message carries it again or someone answers it. An answered value is the agency's configuration and stays.
         var unanswered = await db.InterfaceCrosswalkEntries.IgnoreQueryFilters()
@@ -177,11 +186,11 @@ public sealed class InterfaceContentCleaner(
             .ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
-        if (contents > 0 || testMessages > 0 || unanswered > 0)
+        if (contents > 0 || sent > 0 || testMessages > 0 || unanswered > 0)
             logger.LogInformation(
-                "Interface content of agency {AgencyId}: {Contents} messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days, {Unanswered} unanswered crosswalk values deleted.",
-                agencyId, contents, (now - contentBefore).Days, testMessages, unanswered);
-        return (contents, testMessages);
+                "Interface content of agency {AgencyId}: {Contents} received and {Sent} sent messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days, {Unanswered} unanswered crosswalk values deleted.",
+                agencyId, contents, sent, (now - contentBefore).Days, testMessages, unanswered);
+        return (contents + sent, testMessages);
     }
 
     /// <summary>

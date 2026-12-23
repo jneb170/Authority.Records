@@ -259,6 +259,7 @@ public sealed class TypedTextAuditTests
                  {
                      typeof(InterfaceConnectionCreatedDomainEvent), typeof(InterfaceConnectionChangedDomainEvent),
                      typeof(InterfaceConnectionStatusChangedDomainEvent), typeof(InterfaceMessagesSentBackDomainEvent),
+                     typeof(InterfaceRecordsSentAgainDomainEvent),
                  })
             Assert.Contains("ConnectionName", AuditLogEntryFactory.TypedTextProperties(type));
 
@@ -277,6 +278,8 @@ public sealed class TypedTextAuditTests
             Message(new InterfaceMessagesSentBackDomainEvent(
                 id, agency, Typed, TestMode: false, Modules.Records.Domain.Entities.Interfaces.InterfaceMessageOutcome.Held,
                 Modules.Records.Domain.Entities.Interfaces.InterfaceHeldCause.UnmatchedCode, 23)));
+        Assert.Equal($"Interface connection \"{Masked}\": 1 record to be sent again (arrests of 2026-12-20 to 2026-12-20).",
+            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of 2026-12-20 to 2026-12-20", 1)));
     }
 
     [Fact]

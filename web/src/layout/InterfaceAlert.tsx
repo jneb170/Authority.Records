@@ -87,8 +87,18 @@ function Banner() {
 
 const messages = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'message' : 'messages'}`;
 
-/** "12 messages are held and 1 failed." */
-export function problemText({ held, failed, notProcessed }: InterfaceProblem): string {
+const records = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'record' : 'records'}`;
+
+/** What is wrong with a connection's other system (PR 12b), beside "it is not answering". */
+const refusals: Partial<Record<NonNullable<InterfaceProblem['sendProblem']>, string>> = {
+  CredentialRefused: 'It refuses our credential',
+  SlowDown: 'It asked us to slow down',
+};
+
+/** "It is not answering, so its records wait. 12 messages are held and 1 failed. 2 records could not be sent." */
+export function problemText({ held, failed, notProcessed, sendProblem, notSent, sendLate }: InterfaceProblem): string {
+  const sentences: string[] = [];
+  if (sendProblem) sentences.push(`${refusals[sendProblem] ?? 'It is not answering'}, so its records wait.`);
   const parts: string[] = [];
   if (held > 0) parts.push(`${messages(held)} ${held === 1 ? 'is' : 'are'} held`);
   if (failed > 0) parts.push(`${parts.length === 0 ? messages(failed) : failed.toLocaleString('en-US')} failed`);
@@ -97,5 +107,8 @@ export function problemText({ held, failed, notProcessed }: InterfaceProblem): s
       `${parts.length === 0 ? messages(notProcessed) : notProcessed.toLocaleString('en-US')} should have been worked through by now`,
     );
   const last = parts.pop();
-  return parts.length > 0 ? `${parts.join(', ')} and ${last}.` : `${last}.`;
+  if (last) sentences.push(parts.length > 0 ? `${parts.join(', ')} and ${last}.` : `${last}.`);
+  if (notSent > 0) sentences.push(`${records(notSent)} could not be sent.`);
+  if (sendLate > 0) sentences.push(`${records(sendLate)} should have been sent by now.`);
+  return sentences.join(' ');
 }

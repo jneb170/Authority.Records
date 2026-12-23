@@ -24,6 +24,13 @@ public sealed record InterfaceMessagesSentBackDomainEvent(
     int Messages) : DomainEvent;
 
 /// <summary>
+/// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many. A record a
+/// court sealed or holds is not in the number.
+/// </summary>
+public sealed record InterfaceRecordsSentAgainDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, string What, int Records) : DomainEvent;
+
+/// <summary>
 /// A key was made for a system to call in with (PR 3, D28; CJIS IA-5, AC-2(4)): by its identifier, never the key or its hash.
 /// <paramref name="NetworkRanges"/> is how many ranges it is held to, 0 for none.
 /// </summary>

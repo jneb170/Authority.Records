@@ -154,6 +154,23 @@ public static class InterfaceKindLabels
         _ => "Changed as the release table says",
     };
 
+    /// <summary>What went wrong with a send (D27), as the start of a sentence about the records it was met with.</summary>
+    public static string Of(InterfaceFailureCause cause) => cause switch
+    {
+        InterfaceFailureCause.NoAnswer => "The other system did not answer",
+        InterfaceFailureCause.TimedOut => "The other system answered too late",
+        InterfaceFailureCause.ServerError => "The other system failed",
+        InterfaceFailureCause.CredentialRefused => "The other system refused our credential",
+        InterfaceFailureCause.SlowDown => "The other system asked us to slow down",
+        InterfaceFailureCause.RecordRefused => "The other system refused the record",
+        InterfaceFailureCause.OurError => "A problem on our side",
+        _ => "Not known",
+    };
+
+    /// <summary>What is wrong with a connection whose records wait (<see cref="InterfaceConnectionHealth.HasProblem"/>), by why the last try failed.</summary>
+    public static string ProblemOf(InterfaceFailureCause cause) =>
+        cause is InterfaceFailureCause.CredentialRefused or InterfaceFailureCause.SlowDown ? Of(cause) : "The other system is not answering";
+
     public static string Of(InterfaceKeyState state) => state switch
     {
         InterfaceKeyState.Working => "Works",

@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { MessagesSearch, TrafficSearch } from './listSearch';
+import type { Deliveries, Delivery } from './deliveries';
 import type { Message, MessageGroup, MessageItem } from './messages';
 import { aCadConnection } from './testConnection';
 
@@ -128,6 +129,7 @@ const message = (change: Partial<Message> = {}, of: Partial<MessageItem> = {}): 
 let groups: MessageGroup[][] = [];
 let items: MessageItem[] = [];
 let opened: Message;
+let deliveries: Deliveries;
 const get = vi.fn();
 const post = vi.fn();
 const traffic = vi.fn();
@@ -140,6 +142,7 @@ vi.mock('../../api/client', async (original) => ({
       get(path, init.params);
       const answer = (data: unknown) => Promise.resolve({ data });
       if (path.endsWith('/groups')) return answer(groups.length > 1 ? groups.shift() : groups[0]);
+      if (path.endsWith('/interfaces/deliveries')) return answer(deliveries);
       if (path.endsWith('/content'))
         return answer({ messageId: item().id, itemCount: 1, callId: null, items: content });
       if (path.endsWith('/messages/{id}')) return answer(opened);
@@ -187,6 +190,7 @@ beforeEach(() => {
   groups = [[group()]];
   items = [item()];
   opened = message();
+  deliveries = { connections: [], courtOrdersLeftOut: false, mayListRecords: true };
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -635,4 +639,101 @@ it('drops an address that is no search of the monitor', () => {
   };
   expect(messagesSearch.parse(good)).toEqual(good);
   expect(trafficSearch.parse({ from: '2026-13-01', to: 5, hours: 'yes' })).toEqual({});
+});
+
+const delivery = (change: Partial<Delivery> = {}): Delivery => ({
+  connectionId: connection.id,
+  connectionName: 'County jail',
+  status: 'Live',
+  problem: null,
+  waiting: 0,
+  late: 0,
+  failures: [],
+  lastSentUtc: '2026-12-21T18:00:00',
+  sendAgainRefusal: null,
+  ...change,
+});
+const refused = {
+  cause: 'RecordRefused' as const,
+  label: 'The other system refused the record',
+  reason: 'Not one of our codes.',
+  reasonKey: 'aaaaaaaaaaaaaaaa',
+  records: 2,
+  firstUtc: '2026-12-21T15:00:00',
+  lastUtc: '2026-12-21T16:00:00',
+};
+const sendingSection = () => screen.findByRole('region', { name: 'Sent to other systems' });
+
+it('says nothing of sending to an agency that sends nothing by a rule', async () => {
+  monitor();
+  await screen.findByRole('heading', { name: 'Needs attention' });
+  await waitFor(() => expect(reads('/interfaces/deliveries')).toBe(1));
+  expect(screen.queryByRole('region', { name: 'Sent to other systems' })).toBeNull();
+});
+
+it('shows a system that is not answering, what waits for it and what could not be sent, without a word of which records', async () => {
+  deliveries.connections = [
+    delivery({
+      problem: {
+        cause: 'NoAnswer',
+        label: 'The other system is not answering',
+        sinceUtc: '2026-12-21T15:00:00',
+        failuresInRow: 4,
+        nextTryUtc: '2026-12-21T18:30:00',
+      },
+      waiting: 7,
+      failures: [refused],
+    }),
+  ];
+  const { container } = monitor();
+  const section = await sendingSection();
+  expect(section).toHaveTextContent('The other system is not answering, since 12/21/2026 09:00');
+  expect(section).toHaveTextContent('one is sent after 12/21/2026 12:30');
+  expect(section).toHaveTextContent('7 records wait to be sent.');
+  expect(section).toHaveTextContent('2 records could not be sent: the other system refused the record.');
+  expect(section).toHaveTextContent('Not one of our codes.');
+  expect(section).not.toHaveTextContent('court order');
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it('tells who may not know of court orders that it is not everything, and nothing of how many wait', async () => {
+  deliveries = { connections: [delivery({ waiting: null })], courtOrdersLeftOut: true, mayListRecords: false };
+  monitor();
+  const section = await sendingSection();
+  expect(section).toHaveTextContent('Records under a court order are not all told of here, whether or not there are any');
+  expect(section).not.toHaveTextContent('wait');
+  expect(section).not.toHaveTextContent('0');
+});
+
+it('sends the records of one failure again once that is confirmed', async () => {
+  deliveries.connections = [delivery({ failures: [refused, { ...refused, reasonKey: 'b', reason: 'Another.', records: 1 }] })];
+  post.mockResolvedValue({ records: 2, left: 0 });
+  monitor();
+  await userEvent.click(await screen.findByRole('button', { name: 'Send 2 again to County jail: Not one of our codes.' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Send 2 records again?' });
+  expect(post).not.toHaveBeenCalled();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Send again' }));
+
+  expect(await screen.findByText('2 records are to be sent again.')).toBeInTheDocument();
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/v1/interfaces/connections/{id}/send-again/failed', {
+    cause: 'RecordRefused',
+    reasonKey: 'aaaaaaaaaaaaaaaa',
+  });
+  await waitFor(() => expect(reads('/interfaces/deliveries')).toBe(2));
+});
+
+it('says why nothing can be sent again, and offers it to nobody who may not', async () => {
+  deliveries.connections = [
+    delivery({ status: 'Paused', waiting: 3, failures: [refused], sendAgainRefusal: 'The connection is paused. Turn it on first.' }),
+  ];
+  const first = monitor();
+  const section = await sendingSection();
+  expect(section).toHaveTextContent('They cannot be sent again now. The connection is paused. Turn it on first.');
+  expect(within(section).queryByRole('button')).toBeNull();
+  first.unmount();
+
+  user = { ...user, permissions: ['interface.read'] };
+  deliveries.connections = [delivery({ failures: [refused] })];
+  monitor();
+  expect(within(await sendingSection()).queryByRole('button')).toBeNull();
 });

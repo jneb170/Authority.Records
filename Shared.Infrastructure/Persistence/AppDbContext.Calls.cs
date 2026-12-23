@@ -20,4 +20,6 @@ public partial class AppDbContext
     public DbSet<InterfaceLedgerEntry> InterfaceLedgerEntries => Set<InterfaceLedgerEntry>();
     public DbSet<InterfaceRule> InterfaceRules => Set<InterfaceRule>();
     public DbSet<InterfaceSendState> InterfaceSendStates => Set<InterfaceSendState>();
+    public DbSet<InterfaceConnectionHealth> InterfaceConnectionHealth => Set<InterfaceConnectionHealth>();
+    public DbSet<InterfaceSentContent> InterfaceSentContents => Set<InterfaceSentContent>();
 }
