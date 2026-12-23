@@ -112,12 +112,10 @@ test('a body camera recording is named on the report, and withdrawn with a reaso
   const card = officer.getByRole('region', { name: 'Digital evidence' });
   await card.getByRole('button', { name: 'Add a recording' }).click();
   const form = card.getByRole('form', { name: 'Add a recording' });
-  await form.getByRole('button', { name: /System/ }).click();
-  await officer.getByRole('option', { name: 'Body-worn camera', exact: true }).click();
+  await choose(officer, /Choose the system that holds it/, 'Body-worn camera', true);
   const externalId = `AX-${Date.now()}`;
   await form.getByRole('textbox', { name: /Id in that system/ }).fill(externalId);
-  await form.getByRole('button', { name: /What it shows/ }).click();
-  await officer.getByRole('option', { name: 'Arrest', exact: true }).click();
+  await choose(officer, /Choose what it shows/, 'Arrest', true);
   await fillDateTime(form, 'When it was captured', '2026-01-10T09:15');
   await form.getByRole('button', { name: 'Add the recording' }).click();
   await expect(card.getByText('The recording is named on the report.')).toBeVisible();

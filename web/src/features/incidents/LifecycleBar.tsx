@@ -10,6 +10,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { TextField } from '../../components/fields';
+import { evidenceKeys } from '../evidence/api';
 import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
@@ -88,6 +89,8 @@ export function LifecycleBar({
         queryKey: incidentKeys.all,
         predicate: (q) => !(action.id === 'delete' && (q.queryKey[3] === 'readiness' || q.queryKey[3] === 'review')),
       });
+      // Voiding, closing and reopening change what the report holds of its evidence, shown on this page.
+      await queryClient.invalidateQueries({ queryKey: evidenceKeys.all });
       setAsking(undefined);
       onDone(action);
     } catch (error) {

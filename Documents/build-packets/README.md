@@ -120,7 +120,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 10b (its last: every server PR, PR 9 and PR 10a are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+  (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
@@ -274,9 +274,6 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 79 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
-  the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
-  questions 1 to 3. Recommended: each as the notes say.
 - **1.8 PR 3:** 1.1's review freeze covers attachments (the spec's A3; question 3 of
   [1.8-attack-notes](1.8-attack-notes.md), `Documents/rulings/1.8.md`).
 - **1.14 (after PR 3b):** PR 3b built 1.14's question 1 and corrected the 1.19 wording, as recommended. The
@@ -413,16 +410,6 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 | [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
 | [1.20R-pr8](1.20R-pr8.md) | carry-out over HTTP, the React screens and the demo | L | 8a Opus `xhigh`; 8b, 8c Opus `high` | 8a, 8b, 8c | 1.20R PR 6 and 7; questions 7 and 8 (8a) |
 | [1.20R-pr9](1.20R-pr9.md) | the documents | S | Sonnet `medium` |  | 1.20R PR 2 to 8 |
-
-### 1.11 Property and evidence custody
-
-Spec `Documents/specs/1.11-evidence-custody.md`. PR 10b is next, and the last: every server PR, PR 9 and PR 10a are built.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.11-pr10b](1.11-pr10b.md) | holds and dispositions on the screens (10a, the property room's screens, is built) | L | Opus `high` | proposed | nothing (every PR before it is built) |
-
-Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 
 ### 1.8 Attachments on any record
 

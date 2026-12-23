@@ -1,7 +1,8 @@
-// The evidence list (roadmap 1.11 PRs 9 and 10a; GET /api/v1/evidence): every item the user may see, the items they hold, the
+// The evidence list (roadmap 1.11 PRs 9, 10a and 10b; GET /api/v1/evidence): every item the user may see, the items they hold, the
 // checkouts past their due date, or the items confirmed missing, as tabs; filtered by status, reason held and storage location (with the locations beneath
 // it), or by the report it was taken in from; sorted by intake, tag or due date. The tab, filters, sort and page are in the
-// URL (codes and ids only). The server applies evidence.read's scope and the restricted reports' rules.
+// URL (codes and ids only). The server applies evidence.read's scope and the restricted reports' rules. The tab of what may go is a
+// list of its own (GET /evidence/eligible): the server works each item's day out, so it is not filtered, sorted or exported.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -28,10 +29,19 @@ import {
   type EvidenceTab,
 } from './api';
 import { todayIn } from './actTime';
-import { locationLabel, whereText, type PartyLabel } from './display';
+import { formatDate, locationLabel, whereText, type PartyLabel } from './display';
+import { eligibleQuery, type EligibleItem } from './dispositionApi';
 import { DueText, EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { hasFilters, noFilters, type EvidenceFilters, type EvidenceListSearch } from './listSearch';
-import { reasonLabels, reasons, statusLabels, statuses, type CustodyReason, type EvidenceStatus } from './labels';
+import {
+  reasonLabels,
+  reasons,
+  retentionRuleText,
+  statusLabels,
+  statuses,
+  type CustodyReason,
+  type EvidenceStatus,
+} from './labels';
 import styles from './evidence.module.css';
 
 const tabLabels: Record<EvidenceTab, string> = {
@@ -39,6 +49,7 @@ const tabLabels: Record<EvidenceTab, string> = {
   mine: 'Held by me',
   overdue: 'Overdue',
   missing: 'Missing',
+  eligible: 'Kept long enough',
 };
 
 const tabDescriptions: Record<EvidenceTab, string> = {
@@ -47,13 +58,19 @@ const tabDescriptions: Record<EvidenceTab, string> = {
   overdue: 'Checkouts and hand-offs past their due date, the longest overdue first.',
   missing:
     'Items confirmed missing. One reported missing keeps its status until a second person confirms it, and says so under Where.',
+  eligible:
+    'Items whose time to be kept has run and that nothing holds, the earliest intake first. None of them goes without a request, its sign-offs and an approval.',
 };
 
 export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
   const navigate = useNavigate({ from: '/evidence' });
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
-  const { data: page, error, isFetching } = useQuery(evidenceListQuery(params));
+  const isEligible = params.tab === 'eligible';
+  const list = useQuery({ ...evidenceListQuery(params), enabled: !isEligible });
+  const eligible = useQuery({ ...eligibleQuery(params.page, params.size), enabled: isEligible });
+  const { error, isFetching } = isEligible ? eligible : list;
+  const page = isEligible ? eligible.data : list.data;
   const labels = useEvidenceLabels();
   const canAct = hasPermission(user, Permissions.evidenceCustody) || hasPermission(user, Permissions.evidenceIntake);
   // The counts are for those who run them and those who answer for what they find; the server decides which each may read.
@@ -81,15 +98,15 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
   const update = (change: Partial<EvidenceListSearch>) =>
     void navigate({ search: (prev: EvidenceListSearch) => ({ ...prev, ...change }) });
 
-  const filtered = hasFilters(params) || Boolean(params.ownerId);
+  const filtered = !isEligible && (hasFilters(params) || Boolean(params.ownerId));
   const zone = settings?.timeZoneId;
-  const columns = listColumns({
+  const context: ColumnContext = {
     partyLabel: labels.party,
     categoryLabel: labels.category,
     meId: user.userId,
     when: (utc) => (settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…'),
     today: zone ? todayIn(zone) : '',
-  });
+  };
 
   return (
     <>
@@ -115,12 +132,17 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
                 Inventories and audits
               </Link>
             )}
-            <ExportCsvButton
-              user={user}
-              readPermission={Permissions.evidenceRead}
-              exportList={exportEvidence(params)}
-              fallbackName="evidence.csv"
-            />
+            <Link className={styles.secondaryLink} to="/evidence/dispositions" search={{}}>
+              Disposition requests
+            </Link>
+            {!isEligible && (
+              <ExportCsvButton
+                user={user}
+                readPermission={Permissions.evidenceRead}
+                exportList={exportEvidence(params)}
+                fallbackName="evidence.csv"
+              />
+            )}
             {canAct && (
               <Link className={styles.primaryLink} to="/evidence/scan">
                 <ScanLine aria-hidden="true" />
@@ -145,12 +167,16 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
             desc: undefined,
             // The Missing tab is a status itself.
             ...(key === 'missing' ? { status: undefined } : {}),
+            // What may go takes no filter, so none is left standing unseen for the next tab.
+            ...(key === 'eligible'
+              ? { status: undefined, reason: undefined, location: undefined, ownerType: undefined, ownerId: undefined }
+              : {}),
           })
         }
       >
         <div className={styles.column}>
           <p className={styles.muted}>{tabDescriptions[params.tab]}</p>
-          {params.ownerId && (
+          {!isEligible && params.ownerId && (
             <p>
               Items taken in from one report.{' '}
               <Link
@@ -166,46 +192,60 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
               </Link>
             </p>
           )}
-          <Filters
-            key={formKey}
-            params={params}
-            onApply={(f) => {
-              applied.current = filterKey(f);
-              update({ ...f, page: undefined });
-            }}
-          />
+          {!isEligible && (
+            <Filters
+              key={formKey}
+              params={params}
+              onApply={(f) => {
+                applied.current = filterKey(f);
+                update({ ...f, page: undefined });
+              }}
+            />
+          )}
           {error ? (
             <ProblemMessage error={error} action="Could not load the evidence" />
           ) : (
             <div className={styles.listCard}>
-              <DataTable
-                label={`Evidence: ${tabLabels[params.tab]}`}
-                columns={columns}
-                rows={page?.items ?? []}
-                rowKey={(i) => i.id}
-                rowHref={(i) => `/app/evidence/${i.id}`}
-                sort={{ key: params.sort, descending: params.desc }}
-                onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: undefined })}
-                isLoading={isFetching}
-                empty={
-                  filtered ? (
-                    <>
-                      No items match your filters.{' '}
-                      <Link to="/evidence" search={params.tab === 'all' ? {} : { tab: params.tab }}>
-                        Clear the filters
-                      </Link>
-                    </>
-                  ) : params.tab === 'mine' ? (
-                    'You hold no evidence.'
-                  ) : params.tab === 'overdue' ? (
-                    'Nothing is overdue.'
-                  ) : params.tab === 'missing' ? (
-                    'Nothing is missing.'
-                  ) : (
-                    'No evidence is recorded yet. An item is taken in from a report’s Property section.'
-                  )
-                }
-              />
+              {isEligible ? (
+                <DataTable
+                  label={`Evidence: ${tabLabels.eligible}`}
+                  columns={eligibleColumns(context)}
+                  rows={eligible.data?.items ?? []}
+                  rowKey={(e) => e.item.id}
+                  rowHref={(e) => `/app/evidence/${e.item.id}`}
+                  isLoading={isFetching}
+                  empty="Nothing may go yet: each item is held, or its time to be kept has not run."
+                />
+              ) : (
+                <DataTable
+                  label={`Evidence: ${tabLabels[params.tab]}`}
+                  columns={listColumns(context)}
+                  rows={list.data?.items ?? []}
+                  rowKey={(i) => i.id}
+                  rowHref={(i) => `/app/evidence/${i.id}`}
+                  sort={{ key: params.sort, descending: params.desc }}
+                  onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: undefined })}
+                  isLoading={isFetching}
+                  empty={
+                    filtered ? (
+                      <>
+                        No items match your filters.{' '}
+                        <Link to="/evidence" search={params.tab === 'all' ? {} : { tab: params.tab }}>
+                          Clear the filters
+                        </Link>
+                      </>
+                    ) : params.tab === 'mine' ? (
+                      'You hold no evidence.'
+                    ) : params.tab === 'overdue' ? (
+                      'Nothing is overdue.'
+                    ) : params.tab === 'missing' ? (
+                      'Nothing is missing.'
+                    ) : (
+                      'No evidence is recorded yet. An item is taken in from a report’s Property section.'
+                    )
+                  }
+                />
+              )}
               {page && (
                 <Pager
                   label="Evidence pages"
@@ -270,6 +310,44 @@ export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] 
       width: 6.5,
       sortKey: EvidenceSort.due,
       cell: (i) => <DueText dueOn={i.dueOn} status={i.status} today={ctx.today} />,
+    },
+  ];
+}
+
+/** What may go: the item as the list shows it, the day it may go since, and the rules that day comes from. */
+function eligibleColumns(ctx: ColumnContext): DataColumn<EligibleItem>[] {
+  const of = Object.fromEntries(listColumns(ctx).map((c) => [c.id, c]));
+  const same = (id: string): DataColumn<EligibleItem>[] => {
+    const column = of[id];
+    if (!column) return [];
+    // The server gives this list in one order.
+    return [{ ...column, sortKey: undefined, cell: (e) => column.cell(e.item) }];
+  };
+  return [
+    ...same('tag'),
+    ...same('status'),
+    ...same('category'),
+    ...same('where'),
+    {
+      id: 'since',
+      header: 'May go since',
+      width: 7.5,
+      // An item is listed because its day has come, so a day left out is one the reader may not know (D24).
+      cell: (e) =>
+        e.retention.eligibleOn ? formatDate(e.retention.eligibleOn) : 'Not shown: a related report decides it',
+    },
+    {
+      id: 'rules',
+      header: 'Kept for',
+      width: 15,
+      wraps: true,
+      cell: (e) => (
+        <span className={styles.lines}>
+          {[...e.retention.rules.map(retentionRuleText), ...e.retention.law].map((text) => (
+            <span key={text}>{text}</span>
+          ))}
+        </span>
+      ),
     },
   ];
 }

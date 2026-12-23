@@ -145,4 +145,30 @@ describe('EvidenceListScreen', () => {
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(sent.find((s) => s.path === '/api/v1/evidence/export')?.init.body).toMatchObject({ heldByMe: true });
   });
+
+  it('lists what has been kept long enough with the day and the rules, and no filter, sort or export', async () => {
+    session.permissions = ['evidence.read', 'evidence.custody', 'picklist.read', 'records.export'];
+    answers.set('GET /api/v1/evidence/eligible', {
+      items: [
+        { item: aListItem(), retention: { eligibleOn: '2026-12-01', rules: ['Intake:180'], law: [] } },
+        {
+          item: aListItem({ id: 'id-2', tagNumber: 'E26-00043' }),
+          retention: { eligibleOn: null, rules: ['ReportClosed:30'], law: [] },
+        },
+      ],
+      pageNumber: 1,
+      pageSize: 50,
+      totalCount: 2,
+    });
+    const { container } = show(withDefaults({ tab: 'eligible' }));
+    const table = await screen.findByRole('grid', { name: 'Evidence: Kept long enough' });
+    expect(await within(table).findByText('Dec 1, 2026')).toBeInTheDocument();
+    expect(within(table).getByText('180 days from its intake')).toBeInTheDocument();
+    // Listed, so its day has come: the day is withheld, which says nothing of sign-offs (D24).
+    expect(within(table).getByText('Not shown: a related report decides it')).toBeInTheDocument();
+    expect(screen.queryByRole('search')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+    expect(lastListQuery()).toBeUndefined();
+    expect((await axe(container)).violations).toEqual([]);
+  });
 });

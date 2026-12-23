@@ -549,6 +549,28 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
+    public async Task Whoever_put_an_item_on_a_request_is_told_that_someone_else_records_its_prosecutors_sign_off()
+    {
+        var drop = await RoomAsync();
+        var (knife, coat) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var asked = await AskAsync(knife);
+        async Task<List<string>> MayRecordAsync() =>
+            (await ReadAsync(asked.Id)).Items.Where(i => i.CallerMayRecordProsecutor).Select(i => i.TagNumber).ToList();
+
+        Assert.Empty(await MayRecordAsync()); // the custodian who asked
+        AsApprover();
+        Assert.Empty(await MayRecordAsync()); // no custody
+        AsCustodian(Custodian2);
+        Assert.Equal([knife.Tag], await MayRecordAsync());
+
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate, AddTags: [coat.Tag]));
+        Assert.Equal([knife.Tag], await MayRecordAsync()); // the coat is theirs
+        Assert.Equal(EvidenceDispositionCodes.SeparationOfDuties, await CodeAsync(() => ProsecutorSignsAsync(asked.Id, coat)));
+        await ProsecutorSignsAsync(asked.Id, knife);
+        Assert.Empty(await MayRecordAsync()); // signed
+    }
+
+    [Fact]
     public async Task Changed_terms_set_the_sign_offs_aside_and_whoever_read_the_old_ones_is_told()
     {
         var drop = await RoomAsync();

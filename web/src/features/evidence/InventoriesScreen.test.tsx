@@ -32,6 +32,8 @@ const people = [
   { userId: 'cora', name: 'Cora Custodian', isCustodian: true },
   { userId: 'inv', name: 'Ivy Investigator', isCustodian: false },
 ];
+// The witness may be anyone of the agency: a commander is on neither list of who handles evidence.
+const witnesses = [...people.map(({ userId, name }) => ({ userId, name })), { userId: 'cap', name: 'Casey Captain' }];
 const answers = new Map<string, unknown>();
 const sent: Sent[] = [];
 const reply = (method: string) => (path: string, init: Sent['init']) => {
@@ -73,6 +75,7 @@ beforeEach(() => {
   session.permissions = ['evidence.read', 'evidence.custody'];
   answers.set('GET /api/v1/evidence-locations', locations);
   answers.set('GET /api/v1/evidence/people', people);
+  answers.set(`GET ${counts}/witnesses`, witnesses);
   answers.set(`GET ${counts}`, {
     items: [
       {
@@ -121,11 +124,15 @@ describe('InventoriesScreen', () => {
     expect(bodies(counts)).toEqual([]);
     expect((await axe(container)).violations).toEqual([]);
     await choose(u, /Location to count/, 'Main property room (MAIN)');
+    await u.click(screen.getByRole('button', { name: /Conducted by/ }));
+    expect(await screen.findByRole('option', { name: 'Cora Custodian' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Casey Captain' })).not.toBeInTheDocument();
+    await u.keyboard('{Escape}');
     await choose(u, /Conducted by/, 'Cora Custodian');
     await choose(u, /Witness/, 'Cora Custodian');
     await u.click(screen.getByRole('button', { name: 'Open the inventory' }));
     expect(screen.getAllByText(/someone other than who conducts it/).length).toBeGreaterThan(0);
-    await choose(u, /Witness/, 'Ivy Investigator');
+    await choose(u, /Witness/, 'Casey Captain');
     await u.click(screen.getByRole('button', { name: 'Open the inventory' }));
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
@@ -134,7 +141,7 @@ describe('InventoriesScreen', () => {
       }),
     );
     expect(bodies(counts)).toEqual([
-      { kind: 'Inventory', locationId: 'loc-main', conductorUserId: 'cora', witnessUserId: 'inv' },
+      { kind: 'Inventory', locationId: 'loc-main', conductorUserId: 'cora', witnessUserId: 'cap' },
     ]);
   });
 
