@@ -111,7 +111,7 @@ test('Sign out on the lock screen goes to sign-in with no prompt, though the pag
   await expect(lock).toBeVisible();
   await lock.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  await expect(page).toHaveURL(/\/app\/sign-in$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(lock).toBeHidden();
   // Signed out, not still locked: the server answers that nobody is signed in.

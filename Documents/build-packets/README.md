@@ -397,8 +397,7 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
-| [1.20-pr5](1.20-pr5.md) | 5b: Obliterate (5a, the free-text review, is built) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
+| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built, and so is PR 5: 5a, the free-text review, and 5b, Obliterate) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
 | [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
@@ -598,7 +597,7 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
   before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
   ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
-  `Documents/rulings/3.11.md`). PRs 1 to 7 are built, but for the citation close rule, which waits until citations can be closed
+  `Documents/rulings/3.11.md`). PRs 1 to 11 are built (4b-2, which drops columns, waits for a deploy), but for the citation close rule, which waits until citations can be closed
   ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
   `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).

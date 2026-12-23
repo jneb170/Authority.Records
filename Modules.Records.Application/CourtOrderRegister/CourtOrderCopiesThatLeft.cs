@@ -70,7 +70,7 @@ public sealed class GetCourtOrderCopiesThatLeftValidator : AbstractValidator<Get
 }
 
 public sealed class GetCourtOrderCopiesThatLeftHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrderCopiesThatLeftQuery, CourtOrderCopiesThatLeftDto?>
 {
     public async Task<CourtOrderCopiesThatLeftDto?> Handle(GetCourtOrderCopiesThatLeftQuery request, CancellationToken cancellationToken)
@@ -82,7 +82,7 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         if (order is null)
             return null;
 
-        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         // Once the order is carried out the list is the one stored then: the rows it was read from are gone. Of one whose records are
         // removed again after a restore, some can be: then both. Before that nothing is stored.
         var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);

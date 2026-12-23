@@ -38,7 +38,14 @@ public interface ICourtOrderRemoval : IAsyncDisposable
 
 /// <summary>Why a line cannot be carried out, in words that name no person, number or kind of record (D25).</summary>
 /// <param name="LineId">The scope line.</param>
-public sealed record CourtOrderObstacle(Guid LineId, string Reason);
+public sealed record CourtOrderObstacle(Guid LineId, string Reason)
+{
+    /// <summary>
+    /// The records besides the line's own whose being there the reason tells of, by kind of scope line: it is said only to somebody who may open
+    /// them all.
+    /// </summary>
+    public IReadOnlyList<(string RecordType, Guid RecordId)> About { get; init; } = [];
+}
 
 /// <param name="Obstacles">Empty when the order can be carried out whole.</param>
 /// <param name="Survivors">The records that stay and had something to do with a removed one: their read models are written again.</param>
@@ -63,10 +70,16 @@ public sealed record CourtOrderRemovalPlan(
 /// <param name="AlsoOn">
 /// The records the order removes that it belongs to as well, as a narrative they share: it was read there too, so their rules hold for it.
 /// </param>
+/// <param name="IsFile">
+/// A file on a report the person is taken out of: <paramref name="Text"/> is what it was called, and the order waits until somebody has opened it and
+/// said whether it goes.
+/// </param>
+/// <param name="IsRemoved">A file that was taken off the report: only somebody who is shown such files can open it.</param>
 /// <param name="Reviewed">Somebody has decided it, against this scope and as it is now. So is the description of a request that goes whole.</param>
 public sealed record CourtOrderText(
     Guid LineId, string Store, Guid RowId, string Field, string Text, string Digest, int? MaxLength, bool CanRedact, bool CanDeleteRequest,
-    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed)
+    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed,
+    bool IsFile = false, bool IsRemoved = false)
 {
     /// <summary>Every record whose rules decide who may read it.</summary>
     public IEnumerable<(string Table, Guid Id)> Everywhere => Records.Concat(AlsoOn);

@@ -18,9 +18,16 @@ internal static class CourtOrderJournalForm
             "ReleaseRequests", "ReleaseRequestEntries"]; // a request the person made themselves (D23)
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
-    public static bool IsKnown(CourtOrderJournalContent content, CourtOrderTables tables) =>
+    public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
         CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject
-        && content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true
+        && disposition switch
+        {
+            CourtOrders.Remove => content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true,
+            // The record stays, and so does every other whole record (D14).
+            CourtOrders.Obliterate => content.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord
+                                      && !content.Rows.Keys.Any(CourtOrderRemoval.SubjectTables.Contains),
+            _ => false,
+        }
         && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
         && content.Files.All(IsFile)
         && (content.Texts is null || content.Texts.All(text => IsText(tables, text))

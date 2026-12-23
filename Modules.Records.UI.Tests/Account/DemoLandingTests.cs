@@ -24,7 +24,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var response = await ClickDemoAsync(client, "/account/login");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
         var me = await client.Http.GetAsync("/api/v1/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         var user = await me.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
@@ -47,7 +47,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var response = await ClickDemoAsync(client, signIn.PathAndQuery);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
     }
 
     [Theory]
@@ -115,7 +115,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
     }
 
     [Theory]
@@ -132,7 +132,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
             $"/Account/Login?handler=Demo&returnUrl={Uri.EscapeDataString("https://evil.example/")}");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", response.Headers.Location?.OriginalString);
     }
 
     [Theory]

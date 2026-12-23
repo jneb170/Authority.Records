@@ -84,7 +84,7 @@ function AgencySelect({ user }: { user: CurrentUser }) {
         onConfirm={() => void confirm()}
       >
         <p>
-          The app starts again in {target?.name}, at its home page. The pages open in your other tabs follow it, and a
+          The app starts again in {target?.name}, on your starting screen. The pages open in your other tabs follow it, and a
           tab with unsaved work asks you what to do with it. Records you have locked stay locked to you.
         </p>
         {problem !== undefined && <SwitchProblem error={problem} name={target?.name} />}

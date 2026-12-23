@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
@@ -334,6 +335,47 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.NotNull(await Send(new GetIncidentByIdQuery(r.IncidentId)));
         Assert.Equal(0, (await CheckAsync()).RemovedAgain);
+    }
+
+    /// <summary>
+    /// A person is taken out of a report that stays (PR 5b), with a filing, a copy that was given out and a blotter, and out of the same again
+    /// once a restored backup has put them back.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_person_goes_out_of_a_report_on_postgres_and_again_after_a_restore()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Shed", "Marlowe Quillfeather, the heron man, hid. Orson Vexley ran.");
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.PersonId, r.ArrestId);
+        await FileAsync(caseId, r.OtherId, r.OtherArrestId);
+        var copy = await DraftReleaseCopyAsync(r.IncidentId);
+        await IssueReleaseCopyAsync(copy);
+        await IssueBlotterAsync(r.IncidentId, AuditSubjects.Incident);
+        await DeliverOutboxAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.PersonId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Marlowe Quillfeather, the heron man,");
+        BackUp();
+
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
+        await RestoreAsync();
+        Assert.NotEmpty(await PlacesOfPersonAsync(r, r.ArrestId));
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 3, RemovedAgain: 3, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
+        await using var db = CreateDb();
+        Assert.Equal(r.OtherId, (await db.CaseFilings.SingleAsync()).DefendantNameId);
+        Assert.Equal("[redacted] hid. Orson Vexley ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.NotNull(await Send(new GetIncidentByIdQuery(r.IncidentId)));
+        Assert.Equal(new CourtOrderRestoreReport(3, 0, 0, 0, 0), await CheckAsync());
     }
 
     [PostgresFact]

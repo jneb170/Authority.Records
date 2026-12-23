@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Permissions } from '../auth/permissions';
 import { visibleNavigation } from './navigation';
-import { isPaletteKey, paletteHint, paletteItems } from './commandPalette';
+import { isPaletteKey, paletteHint, paletteItems } from './paletteItems';
 
 const all = visibleNavigation(Object.values(Permissions), false);
 const some = visibleNavigation([Permissions.recordsRead, Permissions.incidentRead], false);

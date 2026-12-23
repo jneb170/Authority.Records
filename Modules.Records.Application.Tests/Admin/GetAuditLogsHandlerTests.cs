@@ -363,6 +363,7 @@ public sealed class GetAuditLogsHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            modelBuilder.Ignore<CourtOrderLineInvolvement>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

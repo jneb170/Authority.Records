@@ -143,6 +143,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+        modelBuilder.Ignore<CourtOrderLineInvolvement>();
         ConfigureEntity<Incident>(modelBuilder);
         ConfigureEntity<Arrest>(modelBuilder);
         ConfigureEntity<ArrestNameSnapshot>(modelBuilder);

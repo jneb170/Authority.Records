@@ -240,6 +240,9 @@ const DEFAULT_PAGES = [
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
+    // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
+    { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
+    { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
     // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections the demo is seeded with
     // (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
     // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds

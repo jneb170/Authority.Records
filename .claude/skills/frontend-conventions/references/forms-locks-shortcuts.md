@@ -180,7 +180,7 @@ unless they set their own on My settings (`GET`/`PUT /api/v1/me/settings`, `feat
 change and a screen never reads the agency's keys apart. A save goes through `useSaveMySettings`, which reads `/agency/settings` again. The server refuses a conflict, a key the browser keeps and the command palette's
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 
-**The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
+**The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `paletteItems.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
 and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
 a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands). An agency hotkey bound to the same key wins.
 

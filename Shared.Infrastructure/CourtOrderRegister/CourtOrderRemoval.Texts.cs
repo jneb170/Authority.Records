@@ -39,8 +39,14 @@ internal sealed partial class CourtOrderRemoval
 
     private readonly List<(Guid Line, CourtOrderJournalText Text)> _textsJournaled = [];
 
-    /// <summary>The rows whose text changed and the records they belong to, whose earlier events carry the text as it was.</summary>
+    /// <summary>
+    /// The rows that stay and change otherwise than by a pointer emptied, with the records they belong to: a text redacted, or a person taken
+    /// out. Their earlier events carry what is taken away.
+    /// </summary>
     private readonly Dictionary<(string Table, Guid Id), Guid> _changedByText = [];
+
+    /// <summary>Of those, the ones with a text that was redacted.</summary>
+    private readonly Dictionary<(string Table, Guid Id), Guid> _redacted = [];
 
     /// <summary>How many texts a removal repeated put back in the state the journal says.</summary>
     public int TextsRedactedAgain { get; private set; }
@@ -52,7 +58,7 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task ReadTextsAsync(List<(string Table, Guid Id, Guid Line)> neighbours, CancellationToken cancellationToken)
     {
-        _textSeeds = neighbours.Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
+        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
             { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) }).ToList();
         var texts = await GatherTextsAsync(hold: !order.OnlyLook, cancellationToken);
         if (order.Again)
@@ -61,7 +67,7 @@ internal sealed partial class CourtOrderRemoval
             return;
         }
 
-        _texts = [.. _requestsDecided];
+        _texts = [.. _requestsDecided, .. _fileDecisions];
         var decided = await ReviewsAsync(cancellationToken);
         var above = await AboveAsync(texts.Select(t => (t.Table, t.Row)), cancellationToken);
         foreach (var text in texts)
@@ -117,18 +123,25 @@ internal sealed partial class CourtOrderRemoval
             new Dictionary<string, object?>(StringComparer.Ordinal) { [text.Column] = await _kept.StoredAsync(text.Table, text.Row, after, cancellationToken) }, IsRedaction: true));
         foreach (var record in above)
         {
-            if (!_changedByText.TryAdd(record, text.Line))
-                continue;
-            var set = new Dictionary<string, object?>(StringComparer.Ordinal);
-            if (_tables[record.Table].Columns("ContentVersion").Count > 0)
-                set[_tables[record.Table].Column("ContentVersion")] = Guid.NewGuid();
-            if (_tables[record.Table].Columns("RowVersion").Count > 0)
-                set[_tables[record.Table].Column("RowVersion")] = Guid.NewGuid().ToByteArray();
-            if (_tables[record.Table].VersionColumn is { } version)
-                set[version] = CourtOrderTables.OneMore;
-            if (set.Count > 0)
-                _edits.Add(new CourtOrderEdit(record.Table, record.Id, text.Line, [], set));
+            _redacted.TryAdd(record, text.Line);
+            MoveVersions(record, text.Line);
         }
+    }
+
+    /// <summary>Makes a row that stays another version of itself, once: whoever has it open has to open it again before they save.</summary>
+    private void MoveVersions((string Table, Guid Id) record, Guid line)
+    {
+        if (!_changedByText.TryAdd(record, line))
+            return;
+        var set = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (_tables[record.Table].Columns("ContentVersion").Count > 0)
+            set[_tables[record.Table].Column("ContentVersion")] = Guid.NewGuid();
+        if (_tables[record.Table].Columns("RowVersion").Count > 0)
+            set[_tables[record.Table].Column("RowVersion")] = Guid.NewGuid().ToByteArray();
+        if (_tables[record.Table].VersionColumn is { } version)
+            set[version] = CourtOrderTables.OneMore;
+        if (set.Count > 0)
+            _edits.Add(new CourtOrderEdit(record.Table, record.Id, line, [], set));
     }
 
     /// <param name="hold">Keeps other writers from the rows until the end: a text changed while the order is carried out is not the one that was read.</param>
@@ -226,7 +239,7 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// The records requests somebody decided should go whole (D23): made by the person about a removed record. One that is also about a
+    /// The records requests somebody decided should go whole (D23): made by the person about a removed record, or a report they are taken out of. One that is also about a
     /// record that stays, or under which a copy of one left, is not only theirs to forget.
     /// </summary>
     private async Task TakeRequestsAsync(CancellationToken cancellationToken)
@@ -261,7 +274,8 @@ internal sealed partial class CourtOrderRemoval
             .SelectMany(r => r.RecordLinks, (_, l) => l.RecordId).ToListAsync(cancellationToken);
         var copied = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.RequestId == requestId).Select(c => c.RecordId)
             .ToListAsync(cancellationToken);
-        return about.Count > 0 && about.Concat(copied).All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id));
+        return about.Count > 0 && about.Concat(copied)
+            .All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id) || _reportsCleared.ContainsKey(id));
     }
 
     /// <summary>
@@ -334,8 +348,8 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// What still has a text as it was before it was redacted, and is not reached here: the file of a release copy issued of the record
-    /// (PR 5b), and what dispatch sent, which its own retention deletes. Counted as found and not cleared.
+    /// What still has a record as it was before it changed, and is not reached here: what dispatch sent, which its own retention deletes.
+    /// Counted as found and not cleared.
     /// </summary>
     private async Task CountCopiesOfTextsAsync(CancellationToken cancellationToken)
     {
@@ -343,12 +357,6 @@ internal sealed partial class CourtOrderRemoval
         var ids = lines.Keys.ToList();
         if (ids.Count == 0)
             return;
-        var files = await (from copy in db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking()
-                           where ids.Contains(copy.RecordId) && copy.Status == ReleaseCopies.Issued
-                           join file in db.ReleaseCopyFiles.IgnoreQueryFilters() on copy.Id equals file.CopyId
-                           select new { file.Id, copy.RecordId }).ToListAsync(cancellationToken);
-        foreach (var file in files.Where(f => !_taken.Has("ReleaseCopyFiles", f.Id)))
-            NotCleared("ReleaseCopyFiles", lines[file.RecordId], 1);
         var messages = await (from named in db.Set<InterfaceMessageRecord>().IgnoreQueryFilters().AsNoTracking()
                               where ids.Contains(named.RecordId)
                               join content in db.InterfaceMessageContents.IgnoreQueryFilters() on named.MessageId equals content.MessageId
@@ -368,5 +376,7 @@ internal sealed partial class CourtOrderRemoval
         foreach (var text in await GatherTextsAsync(hold: false, cancellationToken))
             if (!_textsAfter.TryGetValue((text.Table, text.Row, text.Column), out var digest) || digest != text.Digest)
                 throw Moved();
+        if ((await FilesOfCopiesAsync(_redacted.Keys.Select(r => r.Id).ToList(), cancellationToken)).Count > 0)
+            throw Moved();
     }
 }

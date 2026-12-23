@@ -203,6 +203,12 @@ public static class CourtOrders
 
     public static readonly IReadOnlyList<string> Confirmations = [AnotherUser, SameUserMayConfirm];
 
+    /// <summary>The refusal of a line whose entries to take off a report are missing or not the person's.</summary>
+    public const string InvolvementCode = "court-order.involvement";
+
+    /// <summary>A report with a victim whose name is kept from the caller (1.27) is not theirs to decide on.</summary>
+    public const string PseudonymCode = "court-order.pseudonym";
+
     // ---- Lengths ----
 
     public const int KindCodeMaxLength = 40;
@@ -220,6 +226,8 @@ public static class CourtOrders
     public const int DueBasisMaxLength = 200;
     public const int MaxMatters = 50;
     public const int MaxScopeLines = 500;
+    /// <summary>One person's entries on one report that a line can take out: a role each, and those added again.</summary>
+    public const int MaxLineInvolvements = 100;
     /// <summary>
     /// Candidates set aside on one order: a matter's date matches every arrest and citation of that day, with their
     /// reports, so an order listing many conduct dates in a busy agency sets aside thousands (D8).
@@ -308,6 +316,15 @@ public static class CourtOrders
         disposition is Obliterate or ReIdentify
         || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
 
+    /// <summary>Whether the disposition deletes something for good, so that a line with it has an entry in the carried-out journal (D29).</summary>
+    public static bool TakesAway(string disposition) => disposition is Remove or Obliterate;
+
+    /// <summary>
+    /// Whether a line names the entries it takes off the report (D14): the person can also be on it as a victim or a witness, and stays
+    /// that unless somebody says otherwise. A case lists nobody itself: the people on it are its report's.
+    /// </summary>
+    public static bool NeedsInvolvements(string disposition, string recordType) => disposition == Obliterate && recordType == IncidentRecord;
+
     /// <summary>
     /// D14: why removing a whole report that concerns someone else needs the adviser's instruction on the line. Cites no
     /// statute: whether a shared report is "subject to the order" is a legal question for the adviser, in every state.
@@ -324,6 +341,14 @@ public static class CourtOrders
     public const string OtherPersonsRecordNote =
         "The person arrested, cited or named on this record is not one the name index matches to the order's subject. "
         + "Removing it destroys their record. Type the adviser's instruction.";
+
+    /// <summary>
+    /// Why taking someone out of a report needs the adviser's instruction: the person named on the line is not a name record the index
+    /// matches to the order's subject, and what is taken out is gone for good. Cites no statute.
+    /// </summary>
+    public const string OtherPersonTakenOutNote =
+        "The person this line takes out of the report is not one the name index matches to the order's subject. "
+        + "Taking them out destroys what the report holds about them. Type the adviser's instruction.";
 
     /// <summary>
     /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why
