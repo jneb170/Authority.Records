@@ -323,7 +323,12 @@ Rules for writing a migration that is safe to deploy and to roll back:
    proposes dropping it, and the migration is edited to leave it there, with a default (or nullable) where it is `NOT NULL`,
    so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
    release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
-   the model no longer has, and no test notices one left behind. A rename is an add, a copy and those two.
+   the model no longer has, and no test notices one left behind. If the values were copied somewhere first, that migration
+   checks the copy before it drops anything, and stops with a message that says what to install, by its full revision (the
+   migration stays in every later version, so "the version before" would soon be one without the copy): migrations run before the
+   start-up steps, so an upgrade that skips the release with the copy step would otherwise lose them
+   (`DropRegionSettingColumnsAndUserHotkeyOverrides` is the example; give the `RAISE` no `ERRCODE`, since Npgsql takes some
+   codes, `55000` among them, for a passing fault, and EF then hides the message behind advice to retry). A rename is an add, a copy and those two.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
    adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
    (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
@@ -480,7 +485,9 @@ newest copy of the journal back and check, as "After a restore" says.
 5. Restore keys and uploads from the same set if they are affected.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
-   that lacks a table or column.
+   that lacks a table or column. A dump taken before the versions of 22 and 23 December 2026 had copied a
+   region's own settings and people's own shortcuts is refused too, if it holds any: the log names the one version to
+   start on it first, which copies them (roadmap 3.11 PR 4b-2).
 7. Do what "After a restore: records a court ordered removed" says, before anybody uses the system.
 8. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.

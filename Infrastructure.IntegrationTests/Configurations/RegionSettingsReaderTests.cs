@@ -7,7 +7,6 @@ using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
-using Modules.Records.Application.Hotkeys;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -35,10 +34,10 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
     public async Task The_shortcuts_are_the_regions_for_each_agency_with_a_persons_own_over_them()
     {
         ActAs(UserA, AgencyA);
-        Assert.Equal(ClientHotkeysDto.Default, (await Send(new GetMyHotkeysQuery())).Agency);
+        Assert.Equal(ClientHotkeysDto.Default, await ShortcutsAsync());
 
         await StoreRegionAsync(_otherRegion, (ConfigurationKeys.HotkeyNew, "Alt+1"), (ConfigurationKeys.HotkeySave, "Alt+2"));
-        Assert.Equal(ClientHotkeysDto.Default, (await Send(new GetMyHotkeysQuery())).Agency);
+        Assert.Equal(ClientHotkeysDto.Default, await ShortcutsAsync());
 
         await StoreRegionAsync(JurisdictionId,
             (ConfigurationKeys.HotkeyNew, "Ctrl+N"), (ConfigurationKeys.HotkeyModify, "F4"),
@@ -47,16 +46,16 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
         foreach (var (user, agency) in new[] { (UserA, AgencyA), (UserB, AgencyB), (UserB, Guid.Empty) })
         {
             ActAs(user, agency);
-            Assert.Equal(regions, (await Send(new GetMyHotkeysQuery())).Agency);
-            Assert.Equal(regions, (await Send(new GetClientSettingsQuery())).Hotkeys);
+            Assert.Equal(regions, await ShortcutsAsync());
         }
 
         ActAs(UserB, AgencyB);
-        var mine = await Send(new SetMyHotkeysCommand(null, null, "Alt+J", null));
-        Assert.Equal((regions, regions with { Save = "Alt+J" }), (mine.Agency, mine.Effective));
-        Assert.Equal(regions with { Save = "Alt+J" }, (await Send(new GetClientSettingsQuery())).Hotkeys);
+        var mine = await Send(new SetMySettingsCommand([new MySettingChange(ConfigurationKeys.HotkeySave, "Alt+J")]));
+        var save = mine.Settings.Single(s => s.Key == ConfigurationKeys.HotkeySave);
+        Assert.Equal(("Alt+J", "Alt+G", SettingSource.Region), (save.Value, save.InheritedValue, save.InheritedSource));
+        Assert.Equal(regions with { Save = "Alt+J" }, await ShortcutsAsync());
         ActAs(UserA, AgencyA);
-        Assert.Equal(regions, (await Send(new GetMyHotkeysQuery())).Effective);
+        Assert.Equal(regions, await ShortcutsAsync());
     }
 
     [Fact]
@@ -160,10 +159,10 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
                 await db.SaveChangesAsync();
             }
             ActAs(UserA, AgencyA);
-            Assert.Equal(save, (await Send(new GetMyHotkeysQuery())).Agency.Save);
+            Assert.Equal(save, (await ShortcutsAsync()).Save);
             Assert.Equal(closes, IsOn(ConfigurationKeys.MustCloseAllArrests, JurisdictionId, AgencyA));
             ActAs(UserB, AgencyB);
-            Assert.Equal("Alt+G", (await Send(new GetMyHotkeysQuery())).Agency.Save);
+            Assert.Equal("Alt+G", (await ShortcutsAsync()).Save);
             Assert.True(IsOn(ConfigurationKeys.MustCloseAllArrests, JurisdictionId, AgencyB));
         }
     }
@@ -201,6 +200,9 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
         var rules = scope.ServiceProvider.GetRequiredService<IJurisdictionRulesService>();
         return key == ConfigurationKeys.MustCloseAllArrests ? rules.MustCloseAllArrests(jurisdiction, agency) : rules.MustCloseAllCitations(jurisdiction, agency);
     }
+
+    /// <summary>The keys the person acting presses, as the screens are given them.</summary>
+    private async Task<ClientHotkeysDto> ShortcutsAsync() => (await Send(new GetClientSettingsQuery())).Hotkeys;
 
     private async Task<bool> LinksAsync() => (await Send(new GetNameIndexSettingsQuery())).AutoLinkOnDefinitiveIdentifier;
 

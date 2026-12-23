@@ -272,7 +272,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         Assert.Equal(["Alder Police"], (await PreviewAsync(Save, "Alt+J", false)).KeysAlreadyUsed);
         // Setting it all the same is the region's to decide: another agency's choice does not stop it.
         await SetAsync(Save, "Alt+J", locked: false);
-        Assert.Equal("Alt+J", (await SendAsync(AgencyB, new GetMyHotkeysQuery())).Agency.Save);
+        Assert.Equal("Alt+J", (await ShortcutsAsync(AgencyB)).Save);
     }
 
     [Fact]
@@ -432,8 +432,8 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
 
         await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand(null, null, "Alt+S", null));
         Assert.Equal([(Save, "Alt+S")], await AgencyRowsAsync(AgencyA));
-        Assert.Equal(ClientHotkeysDto.Default, (await SendAsync(AgencyA, new GetMyHotkeysQuery())).Agency);
-        Assert.Equal("Alt+G", (await SendAsync(AgencyB, new GetMyHotkeysQuery())).Agency.Save);
+        Assert.Equal(ClientHotkeysDto.Default, await ShortcutsAsync(AgencyA));
+        Assert.Equal("Alt+G", (await ShortcutsAsync(AgencyB)).Save);
 
         var page = (await SendAsync(AgencyA, new GetAgencyHotkeysQuery())).Single(h => h.Action == HotkeyActions.Save);
         Assert.Equal(new AgencyHotkeyDto(HotkeyActions.Save, "Alt+S", "Alt+G", SettingSource.Agency, Locked: false), page);
@@ -470,7 +470,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand("Alt+B", "F2", "Alt+G", "Escape"));
         Assert.Equal([(ConfigurationKeys.HotkeyNew, "Alt+B"), (Save, "Alt+J")], await AgencyRowsAsync(AgencyA));
         await ResetAsync(Save);
-        Assert.Equal("Alt+J", (await SendAsync(AgencyA, new GetMyHotkeysQuery())).Agency.Save);
+        Assert.Equal("Alt+J", (await ShortcutsAsync(AgencyA)).Save);
     }
 
     [Theory]
@@ -492,7 +492,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
     public async Task Two_shortcuts_may_change_places()
     {
         await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand(null, "Alt+S", "F2", null));
-        var inUse = (await SendAsync(AgencyA, new GetMyHotkeysQuery())).Agency;
+        var inUse = await ShortcutsAsync(AgencyA);
         Assert.Equal(("Alt+S", "F2"), (inUse.Modify, inUse.Save));
 
         var refused = await Assert.ThrowsAsync<ValidationException>(() => SendAsync(AgencyA, new UpdateAgencyHotkeysCommand(null, "Alt+J", "Alt+J", null)));
@@ -524,7 +524,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         Assert.Empty(await AgencyRowsAsync(Guid.Empty));
         // The shortcuts page has nothing to offer there; the person still has shortcuts to press.
         Assert.Empty(await SendAsync(Guid.Empty, new GetAgencyHotkeysQuery()));
-        Assert.Equal(ClientHotkeysDto.Default, (await SendAsync(Guid.Empty, new GetMyHotkeysQuery())).Agency);
+        Assert.Equal(ClientHotkeysDto.Default, await ShortcutsAsync(Guid.Empty));
     }
 
     // ---- Support ----
@@ -552,6 +552,9 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         var agencies = (await ListAsync()).Single(s => s.Key == key).Agencies;
         return (agencies.Single(a => a.AgencyId == AgencyA).Use, agencies.Single(a => a.AgencyId == AgencyB).Use);
     }
+
+    /// <summary>The keys an officer of the agency who chose none of their own presses.</summary>
+    private async Task<ClientHotkeysDto> ShortcutsAsync(Guid agency) => (await SendAsync(agency, new GetClientSettingsQuery())).Hotkeys;
 
     private Task<T> SendAsync<T>(Guid agency, IRequest<T> request)
     {

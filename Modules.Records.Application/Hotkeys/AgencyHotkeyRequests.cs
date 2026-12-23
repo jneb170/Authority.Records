@@ -12,7 +12,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Hotkeys;
 
-// The agency's own shortcuts (roadmap 3.11, D15): what its people use unless they choose their own (HotkeyRequests). An
+// The agency's own shortcuts (roadmap 3.11, D15): what its people use unless they choose their own (MyHotkeys). An
 // action the agency chose nothing for has its region's keys, else the product's.
 
 /// <summary>The four shortcuts of the agency the user works in, as its Keyboard shortcuts page shows them; none for a user who works in none.</summary>
