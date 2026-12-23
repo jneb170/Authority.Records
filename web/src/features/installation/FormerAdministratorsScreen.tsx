@@ -21,11 +21,13 @@ import styles from './installation.module.css';
 
 export function FormerAdministratorsScreen() {
   const queryClient = useQueryClient();
-  const { data: people, error } = useQuery(formerAdministratorsQuery);
+  const { data: people, dataUpdatedAt, error } = useQuery(formerAdministratorsQuery);
   const [asking, setAsking] = useState<FormerAdministrator>();
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
+  // When the list on the page was read, if reading it again after a delete failed.
+  const [staleSince, setStaleSince] = useState<number>();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = 'Former administrators’ templates — Authority Records';
@@ -44,6 +46,8 @@ export function FormerAdministratorsScreen() {
     } finally {
       // Refused, the list may be out of date.
       await queryClient.invalidateQueries({ queryKey: formerAdministratorsQuery.queryKey });
+      const list = queryClient.getQueryState(formerAdministratorsQuery.queryKey);
+      setStaleSince(list?.status === 'error' ? list.dataUpdatedAt : undefined);
       setBusy(undefined);
       // The button went with the row, or was disabled while this ran.
       focusAfterDialog(() => heading.current);
@@ -109,6 +113,11 @@ export function FormerAdministratorsScreen() {
           action="Could not delete the templates"
           onDismiss={() => setProblem(undefined)}
         />
+      )}
+      {people && staleSince === dataUpdatedAt && (
+        <StatusMessage kind="warning" title="The list below could not be read again">
+          <p>It still shows who had left templates before. Reload the page to see who has now.</p>
+        </StatusMessage>
       )}
       <h2 ref={heading} tabIndex={-1} className={styles.listTitle}>
         Who left templates

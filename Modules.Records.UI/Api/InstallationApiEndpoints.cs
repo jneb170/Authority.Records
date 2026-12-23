@@ -68,7 +68,8 @@ public static class InstallationApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Super: delete, unread and for good, the narrative templates a former jurisdiction administrator left")
             .WithDescription("Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for "
-                + "an account that is not there or has a home agency. 204 too when none are left. Narratives already written from them are not changed. Audited.");
+                + "an account that is not there or has a home agency. 204 too when none are left. 409 concurrency when one changes at the same moment: then none is deleted. "
+                + "Narratives already written from them are not changed. Audited.");
 
         return installation;
     }

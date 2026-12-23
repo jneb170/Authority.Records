@@ -168,13 +168,14 @@ internal static class TemplateLayers
             throw Conflict();
     }
 
-    private static RecordVersionConflictException Conflict() => new("narrative template");
+    private static RecordVersionConflictException Conflict(string? message = null) => new("narrative template", message);
 
     /// <summary>
     /// Saves a change of the two tables. One that meets another's of the same row is refused, and nothing of it is kept, so that its
     /// change row never says it replaced what somebody else had already replaced.
     /// </summary>
-    public static async Task SaveAsync(IApplicationDbContext db, CancellationToken cancellationToken)
+    /// <param name="conflict">What to say when it is refused, in place of asking the person to reload the template they changed.</param>
+    public static async Task SaveAsync(IApplicationDbContext db, CancellationToken cancellationToken, string? conflict = null)
     {
         try
         {
@@ -182,7 +183,7 @@ internal static class TemplateLayers
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw Conflict();
+            throw Conflict(conflict);
         }
     }
 }

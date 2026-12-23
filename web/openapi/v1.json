@@ -70104,7 +70104,7 @@
     },
     "/api/v1/installation/former-administrators/{userId}/narrative-templates": {
       "delete": {
-        "description": "Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for an account that is not there or has a home agency. 204 too when none are left. Narratives already written from them are not changed. Audited.",
+        "description": "Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for an account that is not there or has a home agency. 204 too when none are left. 409 concurrency when one changes at the same moment: then none is deleted. Narratives already written from them are not changed. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -84339,7 +84339,7 @@
     },
     "/api/v1/users/{id}/narrative-templates": {
       "delete": {
-        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.",
+        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs; 409 concurrency when one changes at the same moment: then none is deleted. Narratives already written from them are not changed. 404 as for GET.",
         "parameters": [
           {
             "in": "path",

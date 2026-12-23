@@ -20,13 +20,20 @@ public interface IPeoplesOwnTemplates
     /// <summary>How many each of these people keeps; one who keeps none is left out.</summary>
     Task<IReadOnlyDictionary<Guid, int>> CountsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
 
-    /// <summary>Deletes every template of the person's own for good, with one change row that says how many.</summary>
+    /// <summary>
+    /// Deletes every template of the person's own for good, with one change row that says how many. All of them or, when one changes at
+    /// the same moment, none (<see cref="RecordVersionConflictException"/>).
+    /// </summary>
     Task DeleteAllAsync(Guid userId, CancellationToken cancellationToken);
 }
 
 internal sealed class PeoplesOwnTemplates(IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions roles, IAuditIdentifierTokenizer tokenizer)
     : IPeoplesOwnTemplates
 {
+    /// <summary>Whoever deletes them opened none, so there is no change of theirs to make again.</summary>
+    public const string ChangedMeanwhile =
+        "This person's narrative templates changed at the same moment, so nothing was deleted. Look at what is left now, then delete again if you still need to.";
+
     public Task<int> CountAsync(Guid userId, CancellationToken cancellationToken) => Of(userId).CountAsync(cancellationToken);
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
@@ -42,7 +49,7 @@ internal sealed class PeoplesOwnTemplates(IApplicationDbContext db, ITenantProvi
             return;
         db.LayerNarrativeTemplates.RemoveRange(templates);
         db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).DeletedUnread(userId, templates.Count));
-        await TemplateLayers.SaveAsync(db, cancellationToken);
+        await TemplateLayers.SaveAsync(db, cancellationToken, ChangedMeanwhile);
     }
 
     /// <summary>

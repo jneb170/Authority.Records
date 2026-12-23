@@ -37,7 +37,7 @@ public interface IUserRoleStore
     /// <summary>
     /// The accounts with no home agency, in every jurisdiction, active or not, with the agencies they are members of: a jurisdiction
     /// admin's (a member of each agency they set up), that of one who no longer is, and a Super user's. Only Super users manage them
-    /// (D37), so only a request of Super's may ask: each comes with its name and e-mail address.
+    /// (1.3, D37), so only a request of Super's may ask: each comes with its name and e-mail address.
     /// </summary>
     Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default);
 

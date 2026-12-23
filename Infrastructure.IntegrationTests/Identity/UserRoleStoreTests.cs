@@ -122,7 +122,7 @@ public sealed class UserRoleStoreTests : IDisposable
     [Fact]
     public async Task The_accounts_without_a_home_agency_are_read_in_every_jurisdiction_with_their_memberships_and_nobody_with_one()
     {
-        // Roadmap 3.11 PR 13c: only a Super user manages these (D37).
+        // Roadmap 3.11 PR 13c: only a Super user manages these (1.3, D37).
         var region = Shared.Infrastructure.Identity.Jurisdiction.Create("Travis County", "TX", "TRV");
         using (var scope = _provider.CreateScope())
         {

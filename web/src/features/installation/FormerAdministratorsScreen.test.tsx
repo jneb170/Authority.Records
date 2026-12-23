@@ -115,6 +115,25 @@ describe('the Former administrators’ templates screen', () => {
     expect(screen.queryByText(/are deleted\.$/)).toBeNull();
   });
 
+  it('says that the list is an old one when it could not be read after a delete', async () => {
+    const u = userEvent.setup();
+    mock.get.mockResolvedValueOnce([lee]).mockRejectedValue(
+      new ApiProblem(503, { status: 503, code: 'audit-unavailable', title: 'Unavailable' }),
+    );
+    show();
+
+    await u.click(within(await askFor(u, 'Lee Marsh')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('The narrative templates Lee Marsh kept are deleted.')).toBeInTheDocument();
+    expect(await screen.findByText('The list below could not be read again')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Lee Marsh/ })).toBeInTheDocument();
+
+    // Read again, it says so no longer.
+    mock.get.mockReset().mockResolvedValue([]);
+    await u.click(within(await askFor(u, 'Lee Marsh')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('No former administrator has left templates.')).toBeInTheDocument();
+    expect(screen.queryByText('The list below could not be read again')).toBeNull();
+  });
+
   it('says when the list could not be read', async () => {
     mock.get.mockRejectedValue(new ApiProblem(503, { status: 503, code: 'audit-unavailable', title: 'Unavailable' }));
     show();

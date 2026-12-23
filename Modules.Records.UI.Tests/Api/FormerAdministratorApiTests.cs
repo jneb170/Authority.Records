@@ -80,7 +80,14 @@ public sealed class FormerAdministratorApiTests(ApiTestHost host) : IClassFixtur
         var requests = rows.Where(r => r.Category == AuditCategories.Of(AuditKind.Admin)).ToList();
         // The refused one and the one that found none left; the one that deleted is the change row below.
         Assert.Equal(2, requests.Count(r => r.RequestName == nameof(DeleteFormerAdministratorTemplatesCommand)));
-        Assert.Equal(3, requests.Count(r => r.RequestName == nameof(GetFormerAdministratorTemplatesQuery)));
+        var looks = requests.Where(r => r.RequestName == nameof(GetFormerAdministratorTemplatesQuery)).ToList();
+        Assert.Equal(3, looks.Count);
+        // Each look names whom it showed: this person in the one between losing the role and the delete.
+        var shown = new List<Guid?>();
+        foreach (var look in looks)
+            shown.AddRange((await host.AuditSubjectsAsync(look.Id)).Select(s => s.RecordId));
+        Assert.Single(shown, administrator.UserId);
+        Assert.DoesNotContain(colleague.UserId, shown);
         // One change row, in no agency's trail and no region's: Super's log holds it.
         var change = Assert.Single(rows, r => r.Message == "1 own narrative template deleted unread by user administration.");
         Assert.Equal((administrator.UserId, null, null), (change.AggregateId, change.JurisdictionId, change.AgencyId));

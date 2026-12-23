@@ -17,7 +17,7 @@ public sealed record FormerAdministratorTemplatesDto(Guid UserId, string Name, s
 /// <summary>
 /// The people with no home agency who no longer write reports and left narrative templates of their own (roadmap 3.11, D32), in every
 /// jurisdiction, for Super. An agency's administrator clears the templates of its own people
-/// (<see cref="DeleteUserNarrativeTemplatesCommand"/>) and never manages an account with no home agency (D37), so nobody else can
+/// (<see cref="DeleteUserNarrativeTemplatesCommand"/>) and never manages an account with no home agency (1.3, D37), so nobody else can
 /// clear these. Needs <c>super.jurisdictions</c>, with which Super makes and unmakes jurisdiction administrators.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
