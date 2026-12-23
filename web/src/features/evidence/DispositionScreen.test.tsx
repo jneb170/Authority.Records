@@ -270,7 +270,12 @@ describe('DispositionScreen', () => {
   it('gives an item back on identification, naming who took it only when told, and warns that the name was merged', async () => {
     const u = userEvent.setup();
     session.permissions = [...custodian, 'records.read'];
-    answers.set('GET /api/v1/names/{id}', { id: 'n1', recordNumber: 12, lastOrBusinessName: 'Doe-Smith', firstName: 'Jane' });
+    answers.set('GET /api/v1/names/{id}', {
+      id: 'n1',
+      recordNumber: 12,
+      lastOrBusinessName: 'Doe-Smith',
+      firstName: 'Jane',
+    });
     answers.set(`POST ${path}/carry-out`, { status: 'Completed' });
     show(
       aRequest({
