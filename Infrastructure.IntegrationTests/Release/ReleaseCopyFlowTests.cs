@@ -748,6 +748,44 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
     }
 
+    /// <summary>
+    /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
+    /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_street_behind_a_childs_named_home_is_withheld_from_free_text(bool moved)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], City = "Austin", Address = "901 Larkspur Ln, Austin, TX 78701",
+        });
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            if (moved)
+            {
+                var involvement = await db.NameInvolvements.SingleAsync(x => x.NameId == child.Id);
+                db.Entry(involvement.Snapshot!).Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Harbor House, 901 Larkspur Ln, Austin, TX 78701";
+            }
+            else
+            {
+                db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            }
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Second", "Officers went to 901 Larkspur Ln in Austin."));
+
+        var workbench = await WorkbenchAsync(await CopyAsync(report));
+
+        var narrative = workbench.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements
+            .Single(e => e.Value?.Contains("Officers went", StringComparison.Ordinal) == true);
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal("901 Larkspur Ln", narrative.Value!.Substring(span.Start, span.Length));
+    }
+
     [Fact]
     public async Task A_recorded_social_security_number_is_withheld_from_free_text_under_its_own_section()
     {

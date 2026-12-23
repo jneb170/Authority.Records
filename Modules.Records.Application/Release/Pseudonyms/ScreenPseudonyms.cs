@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Printing;
@@ -630,6 +631,13 @@ internal sealed class ScreenSubstitution
 
     /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
     public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
+
+    /// <summary>
+    /// Someone else's address as the screen shows it: null when it is a victim's here (<see cref="HidesAddress"/>), and otherwise as
+    /// <see cref="Text"/> where it may lead with words somebody typed about the place (roadmap 1.12).
+    /// </summary>
+    public string? Address(string? address) =>
+        HidesAddress(null, address) ? null : AddressLines.MayLeadWithTypedText(address) ? Text(address) : address;
 
     /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
     public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));

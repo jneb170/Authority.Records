@@ -305,8 +305,10 @@ public sealed class IncidentReleaseBuilder(
         var street = location.Streets ?? LocationAddressFormatter.StreetLine(location);
         var place = LocationAddressFormatter.PlaceText(location);
         // D14: withheld at a protected person's recorded address; otherwise confirmed by the clerk when anyone is protected.
-        if (protections.IsProtectedAddress(locationId, street, out var under)
-            || (place is not null && protections.IsProtectedAddress(locationId, place, out under)))
+        // A place's one-line address is not printed, but it tells whose address the place is.
+        string[] lines = location.Kind == LocationKinds.Address ? [street] : [street, .. place is null ? [] : new[] { place }, .. AddressLines.Of(location.Address)];
+        string? under = null;
+        if (lines.Any(line => protections.IsProtectedAddress(locationId, line, out under)))
             return Plain("incident.location", OffenseReport, "Location", null, basic: true, ReleaseProtection.Withheld,
                 note: "The incident location is a protected person's recorded address.", withheldUnder: under);
         if (street.Length == 0)
@@ -940,8 +942,11 @@ internal sealed class ReleaseProtections
         var addresses = new Dictionary<Guid, string?>();
         void ProtectAddress(string address, string? under)
         {
-            result.AddTerms([StreetPart(address)], null, under);
-            Protect(result._protectedStreetLines, NormaliseStreet(StreetPart(address)), under);
+            foreach (var line in AddressLines.Of(address))
+            {
+                result.AddTerms([line], null, under);
+                Protect(result._protectedStreetLines, NormaliseStreet(line), under);
+            }
         }
         void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
         {
@@ -1293,9 +1298,6 @@ internal sealed class ReleaseProtections
             ? null
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
 
-    /// <summary>The street part of an address as the report copied it ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").</summary>
-    private static string StreetPart(string address) => address.Split(',')[0].Trim();
-
     /// <summary>Somebody by every name and date of birth the records give them.</summary>
     private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First)> Names, IReadOnlyList<DateTime?> Births)
     {
@@ -1529,7 +1531,7 @@ internal static class ReleaseDecideReads
             .Where(l => locationIds.Contains(l.Id))
             .Select(l => new
             {
-                l.Id, l.Kind, l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.Address, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                l.Id, l.Kind, l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
@@ -1543,12 +1545,17 @@ internal static class ReleaseDecideReads
                     LocationKinds.Address => [street],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
                     LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
-                    LocationKinds.NamedPlace => [street, l.CommonPlaceName, .. l.OtherNames],
-                    LocationKinds.DescribedPlace => [street, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null)],
-                    _ => [l.Coordinates],
+                    LocationKinds.NamedPlace => [street, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.DescribedPlace =>
+                        [street, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
+                    _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
                 };
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => (l.Id, line!.Trim())).Distinct();
             })
             .ToList();
+
+        // The street of a place whose record gives it only in its one-line address; its city alone says nothing.
+        static IEnumerable<string> OneLine(string? address, string city) => AddressLines.Of(address).Where(line =>
+            city.Trim().Length == 0 ? AddressLines.IsStreet(line) : !string.Equals(line, city.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 }

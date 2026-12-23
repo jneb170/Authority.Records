@@ -23,6 +23,7 @@ using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.Printing;
@@ -539,6 +540,88 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.StartsWith("Partnerly, Rex", suspect[1]);
         Assert.Equal(PseudonymSubstitution.WithheldCell, suspect[6]);
         Assert.Equal(PseudonymSubstitution.WithheldCell, suspect[7]);
+    }
+
+    /// <summary>An incident with a victim under a pseudonym who lives at <paramref name="home"/>, at the place <paramref name="scene"/>.</summary>
+    private async Task<Guid> ReportAtAsync(LocationContent home, LocationContent scene)
+    {
+        var places = new[] { home, scene }.Select(c => new LocationFactory().Create(JurisdictionId, c)).ToList();
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PSP"));
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        await using (var db = CreateDb())
+        {
+            db.Locations.AddRange(places);
+            db.Entry(await db.Names.SingleAsync(n => n.Id == victim)).Property(nameof(Name.PrimaryLocationId)).CurrentValue = places[0].Id;
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == incidentId)).Property(nameof(Incident.LocationId)).CurrentValue = places[1].Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        return incidentId;
+    }
+
+    private static string? LocationOf(RecordReport printed) =>
+        printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).Single(f => f.Label == "Location").Value;
+
+    /// <summary>Roadmap 1.12: the same house recorded a second time as a named place, or the other way round, is still the victim's home.</summary>
+    [Theory]
+    [InlineData(null, "Larkspur Apartments", null)]
+    [InlineData("Larkspur Apartments", null, null)]
+    [InlineData("Larkspur Apartments", null, "100 Larkspur Ln, Austin, TX 78701")]
+    public async Task The_victims_home_is_withheld_whichever_record_of_it_has_the_places_name(string? homeName, string? sceneName, string? oneLine)
+    {
+        LocationContent Home(string? name, string? address) => new()
+        {
+            Kind = name is null ? LocationKinds.Address : LocationKinds.NamedPlace, PlaceNames = name is null ? [] : [name], City = "Austin",
+            // With its street in its one-line address alone, where it has one.
+            StreetNumber = address is null ? "100" : null, StreetAddress = address is null ? "Larkspur Ln" : "", Address = address,
+        };
+        var incidentId = await ReportAtAsync(Home(homeName, oneLine), Home(sceneName, null));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "V1 went back to 100 Larkspur Ln."));
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(printed));
+        Assert.DoesNotContain("Larkspur", Printed(printed));
+    }
+
+    /// <summary>Roadmap 1.12: a place's description is text somebody typed, which can name the victim as a narrative can.</summary>
+    [Fact]
+    public async Task A_victims_name_in_a_places_description_prints_as_the_pseudonym()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent { Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Alma Pseudovictim's shop", City = "Austin" });
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", LocationOf(printed));
+        Assert.DoesNotContain("Pseudovictim", Printed(printed));
+
+        var row = new DailyIncidentRow(incidentId, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+            null, false, [], "Trailer behind Alma Pseudovictim's shop, Austin", null, "Open", "Approved");
+        await using var db = CreateDb();
+        var given = await DailyActivityPseudonyms.ApplyAsync(db,
+            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [row], [], [], null, null, [], [], []), CancellationToken.None);
+        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", Assert.Single(given.Incidents!).Address);
+    }
+
+    /// <summary>Roadmap 1.12: a home whose description holds a comma is found by its record, which the day's rows do not carry.</summary>
+    [Fact]
+    public async Task The_daily_activity_report_withholds_a_home_known_by_its_description()
+    {
+        var home = new LocationContent { Kind = LocationKinds.DescribedPlace, PlaceDescription = "Blue trailer, second on the left", City = "Austin" };
+        var incidentId = await ReportAtAsync(home, home);
+
+        var row = new DailyIncidentRow(incidentId, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+            null, false, [], "Blue trailer, second on the left, Austin", null, "Open", "Approved");
+        await using var db = CreateDb();
+        var given = await DailyActivityPseudonyms.ApplyAsync(db,
+            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [row], [], [], null, null, [], [], []), CancellationToken.None);
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, Assert.Single(given.Incidents!).Address);
     }
 
     [Fact]

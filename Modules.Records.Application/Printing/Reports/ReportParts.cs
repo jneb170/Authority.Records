@@ -30,8 +30,7 @@ internal static class ReportParts
         NameSnapshotDto? person, Func<Guid?, string?> label, PseudonymSubstitution pseudonyms, bool withheld)
     {
         string? Kept(string? value) => !withheld || string.IsNullOrWhiteSpace(value) ? value : PseudonymSubstitution.WithheldCell;
-        string? Address(NameSnapshotAddressDto? address) => pseudonyms.IsVictimAddress(address?.LocationId, address?.Address)
-            ? PseudonymSubstitution.WithheldCell : Kept(address?.Address);
+        string? Address(NameSnapshotAddressDto? address) => Kept(pseudonyms.AddressCell(address?.LocationId, address?.Address));
         string? Phone(string? number, string? extension) => pseudonyms.IsVictimPhone(number)
             ? PseudonymSubstitution.WithheldCell : Kept(Joined(" ext. ", number, extension));
         return
@@ -66,10 +65,10 @@ internal static class ReportParts
     public static string? Weight(int? pounds) => pounds is { } w ? string.Create(CultureInfo.InvariantCulture, $"{w} lb") : null;
 
     /// <summary>The street line and city of a place a record names; null when there is none, or none the caller may read.</summary>
-    public static async Task<string?> PlaceAsync(ISender sender, ReportPrinter p, Guid? locationId, CancellationToken cancellationToken) =>
+    public static async Task<PrintedPlace?> PlaceAsync(ISender sender, ReportPrinter p, Guid? locationId, CancellationToken cancellationToken) =>
         locationId is { } id && p.Can(Permissions.LocationRead)
         && await sender.Send(new GetLocationByIdQuery(id), cancellationToken) is { } place
-            ? LocationAddressFormatter.ShortAddress(place)
+            ? PrintedPlace.Of(place)
             : null;
 
     /// <summary>The labels of the picklist items a record carries, retired ones included: it was written with them.</summary>

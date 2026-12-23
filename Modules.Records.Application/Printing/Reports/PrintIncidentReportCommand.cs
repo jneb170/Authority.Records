@@ -133,10 +133,10 @@ internal sealed class IncidentReportBuilder(
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
         // Front page
-        string? location = null;
+        PrintedPlace? location = null;
         if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
             && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
-            location = LocationAddressFormatter.ShortAddress(loc);
+            location = PrintedPlace.Of(loc);
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.
         var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
@@ -175,8 +175,8 @@ internal sealed class IncidentReportBuilder(
                 new("Occurred", p.OccurredSpan(incident)),
                 new("Reported on", p.ReportedOn(incident)),
                 // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
-                new("Location", pseudonyms.IsVictimAddress(incident.LocationId, location) ? PseudonymSubstitution.WithheldCell
-                    : location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                new("Location", pseudonyms.PlaceCell(incident.LocationId, location)
+                    ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Reporting officer", reportingOfficer is null
                     ? "Not named" : OfficerOfRecord.Describe(reportingOfficer.Name, reportingOfficer.BadgeNumber, reportingOfficer.OtherAgency)),
                 .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
@@ -214,7 +214,7 @@ internal sealed class IncidentReportBuilder(
                         + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race,
                     // A household member's address or phone that is the victim's is withheld too.
-                    pseudonyms.IsVictimAddress(null, s?.Address) ? PseudonymSubstitution.WithheldCell : s?.Address,
+                    pseudonyms.AddressCell(null, s?.Address),
                     s?.Phone is null ? null
                         : pseudonyms.IsVictimPhone(s.Phone) ? PseudonymSubstitution.WithheldCell
                         : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];

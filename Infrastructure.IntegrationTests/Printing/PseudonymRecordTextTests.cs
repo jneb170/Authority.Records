@@ -27,6 +27,7 @@ using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportVehicles;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -47,6 +48,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -440,6 +442,47 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var holders = (await Send(new GetReleaseCopyQuery(copyId)))!;
         Assert.Equal(Described, holders.Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.description").Value);
         Assert.Contains(Rows(nameof(GetReleaseCopyQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    /// <summary>Roadmap 1.12: a place with no street is words somebody typed, which can name the victim, on the workbench and in another person's address.</summary>
+    [Fact]
+    public async Task A_place_described_by_the_victims_name_is_masked_for_a_preparer_without_the_permission()
+    {
+        var report = await ReportAsync();
+        var place = new LocationFactory().Create(JurisdictionId, new LocationContent
+        {
+            Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Alma Pseudovictim's shop", City = "Austin",
+        });
+        var kin = await CreateNameAsync("Kinsdottir", "Bea", Adult);
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(place);
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId)).Property(nameof(Incident.LocationId)).CurrentValue = place.Id;
+            db.Entry(await db.Names.SingleAsync(n => n.Id == kin)).Property(nameof(Name.PrimaryLocationId)).CurrentValue = place.Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, kin,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [report.IncidentId]));
+        var copyId = await Send(new CreateReleaseCopyCommand(request.Id, report.IncidentId, ReleaseCopies.Report));
+        const string written = "Trailer behind Alma Pseudovictim's shop, Austin";
+        async Task<string?> OnWorkbenchAsync() => (await Send(new GetReleaseCopyQuery(copyId)))!
+            .Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.location").Value;
+        async Task<string?> OnReportAsync() => (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))
+            .People.Single(x => x.InvolvementId == involvement).Snapshot!.Address;
+
+        ActWith(NonHolder);
+        var masked = await OnWorkbenchAsync();
+        Assert.Equal(written.Length, masked!.Length);
+        Assert.DoesNotContain("Pseudovictim", masked);
+        Assert.StartsWith("Trailer behind ", masked);
+        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", await OnReportAsync());
+
+        ActWith(Holder);
+        Assert.Equal(written, await OnWorkbenchAsync());
+        Assert.Equal(written, await OnReportAsync());
     }
 
     [Fact]

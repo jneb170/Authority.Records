@@ -85,13 +85,23 @@ internal static class DailyActivityPseudonyms
                 .Select(x => new { x.ArrestId, x.DateOfBirth })
                 .ToListAsync(cancellationToken))
             .GroupBy(x => x.ArrestId).ToDictionary(g => g.Key, g => g.First().DateOfBirth);
+        // A row holds its place as text alone, which is not enough to tell a victim's home that has a name or a description.
+        var incidentIds = incidents.Select(i => i.IncidentId).ToList();
+        var placeOf = await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+            .Where(i => incidentIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.LocationId })
+            .ToDictionaryAsync(i => i.Id, i => i.LocationId, cancellationToken);
+        var typed = await PrintedPlace.TypedAsync(db, placeOf.Values, cancellationToken);
         PseudonymSubstitution For(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, Guid recordId) =>
             pseudonyms.For(incidentsOf.GetValueOrDefault(recordId, []).Select(x => (Guid?)x));
 
         return report with
         {
-            Incidents = report.Incidents?.Select(i =>
-                pseudonyms.For(i.IncidentId).IsVictimAddress(null, i.Address) ? i with { Address = PseudonymSubstitution.WithheldCell } : i).ToList(),
+            Incidents = report.Incidents?.Select(i => i.Address is null ? i : i with
+            {
+                Address = pseudonyms.For(i.IncidentId).PlaceCell(placeOf.GetValueOrDefault(i.IncidentId),
+                    new PrintedPlace(i.Address, placeOf.GetValueOrDefault(i.IncidentId) is { } place && typed.Contains(place))),
+            }).ToList(),
             Arrests = report.Arrests?.Select(a =>
                 For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee, bornOf.GetValueOrDefault(a.ArrestId)) is { } name
                     ? a with { Arrestee = name }
