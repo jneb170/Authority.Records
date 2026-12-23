@@ -87,6 +87,13 @@ public interface IApplicationDbContext
     DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
     /// <summary>An agency's narrative templates (2.4).</summary>
     DbSet<NarrativeTemplate> NarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>
+    /// The narrative templates of a region, a role or a person (roadmap 3.11, D32). Read through <c>TemplateLayers</c>, which
+    /// asks for one holder's: the filter on this table is the jurisdiction's alone.
+    /// </summary>
+    DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
+    DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
