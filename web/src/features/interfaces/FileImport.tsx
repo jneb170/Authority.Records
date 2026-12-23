@@ -21,7 +21,7 @@ import {
   uploadFile,
   type FileBatch,
   type FileKind,
-} from './fileImport';
+} from './fileImportQueries';
 import { sampleContentType } from './matching';
 import styles from './interfaces.module.css';
 

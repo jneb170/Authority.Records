@@ -11,7 +11,7 @@ import { ModalOverlay } from './actionSlot';
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
 import { typedSearchState } from '../components/typedSearch';
-import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll } from './commandPalette';
+import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll } from './paletteItems';
 import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
