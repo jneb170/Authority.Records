@@ -93,6 +93,13 @@ internal abstract class EvidencePaper(
             d.Approved ? "Approved" : "Denied", Time(d.DecidedAtUtc), EvidencePrintRules.OneLine(d.DecidedByName), Line(d.Note), YesNo(d.Stands),
         ]))).OrderBy(x => x.At).Select(x => x.Row);
 
+    /// <summary>
+    /// Why a sign-off or a decision may have stopped counting, said beside every list of them: one that was set aside because an order of the court order
+    /// register was named (<see cref="EvidencePrintRules.WithoutOrderChangesAsync"/>), or its hold began, reads as any other.
+    /// </summary>
+    protected static readonly ReportNote SetAsideNote = new("A sign-off or a decision counts no more once the request is changed, or once something happens to the item: "
+        + "a hold on it begins, its class or the reason it is held for changes, or it is found after it was missing. This paper does not say which it was.");
+
     /// <summary>What a request asked for before it was changed: a sign-off or a decision on it no longer counts.</summary>
     protected string? Terms(EvidenceDispositionTermsDto terms, bool withheld) => string.Join("\n", new[]
     {

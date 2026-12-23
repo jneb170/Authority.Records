@@ -58,7 +58,7 @@ internal sealed class EvidenceDispositionDocument(
             new ReportNote("This paper prints the request, and the entries of the chain of custody that carried it out, as they are recorded. It was not checked against the audit trail: "
                 + "each item's own chain of custody is, whenever it is printed."),
         ]),
-        new("sign-offs", "Sign-offs and decisions", [SignOffs()]),
+        new("sign-offs", "Sign-offs and decisions", [SignOffs(), SetAsideNote]),
     ];
 
     // ---- The request ----

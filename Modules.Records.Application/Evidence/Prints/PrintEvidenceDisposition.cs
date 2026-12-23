@@ -29,7 +29,7 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// </para>
 /// <para>
 /// Of the court order register it tells nobody, whoever prints it, as the chain of custody does not: an order of the register that is the request's
-/// basis is not printed, and the paper says for every request that it may have a basis it does not name. An order the request names by court and
+/// basis is not printed, nor is a change of the request that was only about one, and the paper says for every request that there may be either. An order the request names by court and
 /// number is printed.
 /// </para>
 /// </remarks>
@@ -62,13 +62,16 @@ public sealed class PrintEvidenceDispositionHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "a disposition record", Permissions.EvidenceRead);
-        var (request, items, acts, answers) = await ReadAsync(agencyId, command.RequestId, cancellationToken);
+        var (shown, items, acts, answers) = await ReadAsync(agencyId, command.RequestId, cancellationToken);
+        var stored = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions).Include(r => r.Items)
+            .SingleAsync(r => r.AgencyId == agencyId && r.Id == shown.Id, cancellationToken);
+        var request = (await EvidencePrintRules.WithoutOrderChangesAsync(db, stored.JurisdictionId, [shown], [stored], cancellationToken))[0];
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, request.Items.Select(i => i.ItemId).ToList(), new HashSet<Guid>(), cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db, items.Values.Select(i => (i.OwnerType, i.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, toJuvenile, recipients, pseudonyms, namesByPseudonym) = await RecipientsAsync(agencyId, request, acts, printer, cancellationToken);
+        var (release, toJuvenile, recipients, pseudonyms, namesByPseudonym) = await RecipientsAsync(agencyId, request, stored, acts, printer, cancellationToken);
         var content = new EvidenceDispositionContent(request, items, acts, answers, release, toJuvenile, recipients, reports,
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
             currentUser.HasPermission(Permissions.VehicleRead) ? new HashSet<Guid>() : items.Values.Where(i => i.IntakeCopy.TakenFromVehicle).Select(i => i.Id).ToHashSet());
@@ -132,10 +135,9 @@ public sealed class PrintEvidenceDispositionHandler(
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, bool ToJuvenile, IReadOnlyDictionary<int, EvidenceDispositionRecipient> Recipients, PseudonymSubstitution Pseudonyms,
         bool NamesByPseudonym)> RecipientsAsync(
-        Guid agencyId, EvidenceDispositionDto request, IReadOnlyList<EvidenceCustodyEvent> acts, ReportPrinter printer, CancellationToken cancellationToken)
+        Guid agencyId, EvidenceDispositionDto request, EvidenceDispositionRequest stored, IReadOnlyList<EvidenceCustodyEvent> acts, ReportPrinter printer,
+        CancellationToken cancellationToken)
     {
-        var stored = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions).Include(r => r.Items)
-            .SingleAsync(r => r.AgencyId == agencyId && r.Id == request.Id, cancellationToken);
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, stored.JurisdictionId, [stored], cancellationToken);
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
             await ReportsOfWordsAsync(agencyId, stored.Items.Select(i => i.EvidenceItemId).Distinct().ToList(), cancellationToken), everNamed, cancellationToken);
@@ -189,7 +191,7 @@ public sealed class PrintEvidenceDispositionHandler(
         var left = new List<string>
         {
             "Items of the request that are not in the printing person's sight",
-            "Any order or other basis of the request that this paper does not name",
+            "Any order or other basis of the request that this paper does not name, and any change of the request that was only about one",
             "Holds on the items, and any other disposition request they were on",
         };
         if (content.Request.WordsWithheld)

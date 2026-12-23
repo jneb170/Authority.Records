@@ -425,7 +425,7 @@ internal sealed class EvidenceChainDocument(
                         request.EarlierTerms.Reverse().Select(t => (IReadOnlyList<string?>)[Time(t.RecordedAtUtc), EvidencePrintRules.OneLine(t.RecordedByName), Terms(t, request.WordsWithheld)]).ToList(),
                         Widths: [2.2f, 1.8f, 6.4f]));
             }
-        return blocks.Count > 0 ? blocks : [new ReportNote("The item is on no disposition request.")];
+        return blocks.Count > 0 ? [.. blocks, SetAsideNote] : [new ReportNote("The item is on no disposition request.")];
     }
 
     // ---- Counts ----

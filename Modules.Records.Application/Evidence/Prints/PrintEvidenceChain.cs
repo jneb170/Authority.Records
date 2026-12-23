@@ -85,12 +85,15 @@ public sealed class PrintEvidenceChainHandler(
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
-        var requests = await RequestsAsync(item.Id, cancellationToken);
+        var shown = await RequestsAsync(item.Id, cancellationToken);
+        var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
+            .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
+        var requests = await EvidencePrintRules.WithoutOrderChangesAsync(db, item.JurisdictionId, shown, onRequests, cancellationToken);
         var holds = await HoldsAsync(item.Id, cancellationToken);
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, holds, printer, cancellationToken);
+        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, holds, printer, cancellationToken);
 
         var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
             await OtherTagsAsync(agencyId, item, cancellationToken),
@@ -200,11 +203,9 @@ public sealed class PrintEvidenceChainHandler(
     /// juvenile on that day, who is marked as every print marks one (1.7).
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, PseudonymSubstitution Pseudonyms, bool ToJuvenile)> ReleaseAsync(
-        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer,
-        CancellationToken cancellationToken)
+        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceDispositionRequest> onRequests,
+        IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer, CancellationToken cancellationToken)
     {
-        var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
-            .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, item.JurisdictionId, onRequests, cancellationToken);
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
             await ReportsOfWordsAsync(agencyId, item, chain, onRequests.Select(r => r.Id).ToList(), holds, cancellationToken), everNamed, cancellationToken);
@@ -258,6 +259,7 @@ public sealed class PrintEvidenceChainHandler(
             : "Particulars of holds, and holds since lifted (no permission)");
         if (content.Requests.Any(r => r.WordsWithheld))
             left.Add("Part of what was written on a disposition request (no permission)");
+        left.Add("Any order or other basis of a disposition request that this paper does not name, and any change of a request that was only about one");
         left.Add("Whom a disposition request named for a return that was not carried out, and the grounds and notices it gives under the law of the state");
         if (!currentUser.HasPermission(Permissions.EvidenceAudit))
         {

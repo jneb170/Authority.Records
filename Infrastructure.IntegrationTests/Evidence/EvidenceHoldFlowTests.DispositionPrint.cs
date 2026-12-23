@@ -245,7 +245,7 @@ public sealed partial class EvidenceHoldFlowTests
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
         var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order, OrderDirectsDisposition = true }, [held.Item]));
 
-        const string mayHaveMore = "Any order or other basis of the request that this paper does not name";
+        const string mayHaveMore = "Any order or other basis of the request that this paper does not name, and any change of the request that was only about one";
         foreach (var without in new string[][] { [], [Permissions.CourtOrderRead] })
         {
             AsCommander(without);
@@ -268,6 +268,46 @@ public sealed partial class EvidenceHoldFlowTests
         var typed = await PrintRequestAsync(named.Id);
         Assert.Equal(("296th District Court, 296-114", "Kept available for the trial."), (FieldOf(typed, "Court order"), FieldOf(typed, "Condition of the order")));
         Assert.Contains(mayHaveMore, typed.NotIncluded);
+    }
+
+    /// <summary>An order arrives about an item already on a request, which is changed to rest on it: neither paper shows a change that changed nothing.</summary>
+    [Fact]
+    public async Task A_change_of_a_request_that_was_only_about_an_order_of_the_register_is_on_neither_paper()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        await ProsecutorSignsAsync(asked.Id, 1, held);
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        Assert.Equal(2, (await Send(new ChangeDispositionRequestCommand(asked.Id, 1, Incinerate with { CourtOrderId = order, OrderDirectsDisposition = true }))).TermsVersion);
+
+        async Task BothAsync(Action<RecordReport, string> check)
+        {
+            AsCommander(Permissions.CourtOrderRead);
+            check(await PrintRequestAsync(asked.Id), "basis");
+            check(await PrintAsync(held), "disposition");
+        }
+        await BothAsync((paper, section) =>
+        {
+            Assert.Null(FieldOf(paper, "Terms changed"));
+            Assert.DoesNotContain(paper.Sections.Single(s => s.Code == section).Blocks.OfType<ReportTable>(), t => t.Headers[0] == "Asked for before");
+            // The sign-off it set aside reads as one that a hold set aside.
+            Assert.Contains("No, set aside since", Words(paper), StringComparison.Ordinal);
+            Assert.Contains("This paper does not say which it was.", Words(paper), StringComparison.Ordinal);
+            Assert.Contains(paper.NotIncluded, n => n.EndsWith("that was only about one", StringComparison.Ordinal));
+        });
+
+        // A change of what is printed is shown, and what it replaced as asked for since the request was opened.
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 2, Incinerate with { CourtOrderId = order, OrderDirectsDisposition = true, Reason = "Said better now." }));
+        await BothAsync((paper, section) =>
+        {
+            Assert.Equal("Said better now.", FieldOf(paper, "Reason"));
+            Assert.NotNull(FieldOf(paper, "Terms changed"));
+            var before = Assert.Single(paper.Sections.Single(s => s.Code == section).Blocks.OfType<ReportTable>().Single(t => t.Headers[0] == "Asked for before").Rows);
+            Assert.StartsWith(before[0]!, FieldOf(paper, "Asked for"), StringComparison.Ordinal);
+            Assert.Contains(Incinerate.Reason!, before[^1], StringComparison.Ordinal);
+        });
     }
 
     [Fact]

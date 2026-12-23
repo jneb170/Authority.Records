@@ -211,8 +211,9 @@ internal static class EvidencePrintRules
     }
 
     /// <summary>
-    /// The pseudonyms a print about <paramref name="items"/> names victims by, to everyone, whatever the agency's screens show (1.27): those in force
-    /// on the items' reports, and those that protect anyone the items were, or were to be, given back to (<paramref name="recipients"/>).
+    /// The pseudonyms a print about <paramref name="items"/> names victims by, to everyone (1.27): those in force on the items' reports, whatever the
+    /// agency's screens show, and those that protect anyone the items were, or were to be, given back to (<paramref name="recipients"/>). One of
+    /// these on another incident is found as the name print finds it: only where the agency's screens show pseudonyms.
     /// </summary>
     public static Task<PseudonymSubstitution> PseudonymsAsync(IApplicationDbContext db, ICurrentUserContext user,
         IEnumerable<EvidenceItem> items, IEnumerable<Guid> recipients, CancellationToken cancellationToken) =>
@@ -236,6 +237,38 @@ internal static class EvidencePrintRules
         (await EvidenceRecipients.SurvivorsAsync(db, jurisdictionId,
             requests.SelectMany(r => r.TermsVersions.Select(t => t.RecipientNameId).Append(r.RecipientNameId)).OfType<Guid>().Distinct().ToList(), cancellationToken))
         .Values.Distinct().ToList();
+
+    /// <summary>
+    /// <paramref name="requests"/> without the changes that were only about an order of the court order register, which a paper that leaves the agency
+    /// tells nobody of: a change that shows nothing changed would tell its reader that there may be one. The terms such a change left as they were
+    /// are said to have been set when they were first, by whoever did.
+    /// </summary>
+    /// <param name="stored">The same requests with every version of their terms, read after them.</param>
+    public static async Task<IReadOnlyList<EvidenceDispositionDto>> WithoutOrderChangesAsync(IApplicationDbContext db, Guid jurisdictionId,
+        IReadOnlyList<EvidenceDispositionDto> requests, IReadOnlyCollection<EvidenceDispositionRequest> stored, CancellationToken cancellationToken)
+    {
+        // A recipient's record that was merged since is the same person: the version set after the merge names the record they have now.
+        var survivors = await EvidenceRecipients.SurvivorsAsync(db, jurisdictionId,
+            stored.SelectMany(r => r.TermsVersions).Select(t => t.RecipientNameId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+        return requests.Select(request =>
+        {
+            var versions = stored.Single(r => r.Id == request.Id).TermsVersions.ToDictionary(t => t.Version, t => t.Terms);
+            var told = new List<EvidenceDispositionTermsDto>();
+            foreach (var terms in request.EarlierTerms.Append(request.Terms).OrderBy(t => t.Version))
+                if (told.LastOrDefault() is { } last && IsOnlyAboutAnOrder(versions[last.Version], versions[terms.Version]))
+                    told[^1] = terms with { RecordedAtUtc = last.RecordedAtUtc, RecordedByUserId = last.RecordedByUserId, RecordedByName = last.RecordedByName, RelinkReason = last.RelinkReason };
+                else
+                    told.Add(terms);
+            return request with { EarlierTerms = told[..^1], Terms = told[^1] };
+        }).ToList();
+
+        bool IsOnlyAboutAnOrder(EvidenceDispositionTerms before, EvidenceDispositionTerms after) =>
+            (before.CourtOrderId, before.OrderDirectsDisposition) != (after.CourtOrderId, after.OrderDirectsDisposition) && Rest(before) == Rest(after);
+        EvidenceDispositionTerms Rest(EvidenceDispositionTerms terms) => terms with
+        {
+            CourtOrderId = null, OrderDirectsDisposition = false, RecipientNameId = terms.RecipientNameId is { } id ? survivors[id] : null,
+        };
+    }
 
     /// <summary>An agency user as the paper names them: their name and their badge or staff number.</summary>
     public static string Person(EvidencePerson person) => Named(person.Name, person.Number);
