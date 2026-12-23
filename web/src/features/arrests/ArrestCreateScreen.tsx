@@ -588,7 +588,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                   ...custodyAnswers.map((a) => ({ id: a.code, label: a.label })),
                 ]}
                 selectedKey={wentTo.value}
-                onSelectionChange={wentTo.onChange}
+                onSelectionChange={(answer) => {
+                  // A hospital and an agency share the field: the name of the one is not the other's.
+                  if (answer !== wentTo.value) setValue('custodyPlace', '');
+                  wentTo.onChange(answer);
+                }}
               />
               {asksWhere === 'facility' && (
                 <PicklistField

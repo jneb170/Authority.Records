@@ -105,6 +105,8 @@ export interface TypedCustody {
   answer: string;
   facilityId: string;
   placeName: string;
+  /** The answer `placeName` was given under: a hospital's name is not an agency's. */
+  placeOf: string;
   magistrateName: string;
   releaseMethodId: string;
   affidavitWritten: boolean;
@@ -135,6 +137,7 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
     answer: record.answer ?? '',
     facilityId: record.facilityId ?? '',
     placeName: record.placeName ?? '',
+    placeOf: record.answer ?? '',
     magistrateName: record.magistrateName ?? '',
     releaseMethodId: record.releaseMethodId ?? '',
     affidavitWritten: record.affidavitWritten,
@@ -143,6 +146,16 @@ export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
     times: Object.fromEntries(timeKeys.map((key) => [key, toWallInput(record[key]?.at)])) as Record<TimeKey, string>,
     choices,
   };
+}
+
+/**
+ * Another answer: a hospital and an agency share one field, so the name of the one is not kept as the name of the other.
+ * The one recorded comes back with its answer.
+ */
+export function withAnswer(record: ArrestCustodyRecord, typed: TypedCustody, answer: string): TypedCustody {
+  const asksPlace = record.answers.find((a) => a.code === answer)?.fields.includes(codes.placeName) ?? false;
+  if (!asksPlace || typed.placeOf === answer) return { ...typed, answer };
+  return { ...typed, answer, placeOf: answer, placeName: (record.answer === answer && record.placeName) || '' };
 }
 
 /** A time typed: the answer for a time that happened twice belongs to the time it was given for, never to another. */
@@ -177,7 +190,11 @@ export function clearedBy(record: ArrestCustodyRecord, typed: TypedCustody): str
   const asked = askedOf(record, typed);
   // Named as the record named them: a hospital's "Hospital" when the person is now said to be in jail.
   const labels = custodyLabels(record.answer ?? typed.answer);
-  return allKeys.filter((key) => !asked.has(key) && holds(typed, key)).map((key) => labels[key].replace(/\?$/, ''));
+  // The place recorded goes with its answer, also where the new one asks for a place of its own.
+  const placeGoes = Boolean(record.placeName) && record.answer !== typed.answer;
+  return allKeys
+    .filter((key) => (!asked.has(key) && holds(typed, key)) || (key === 'placeName' && placeGoes))
+    .map((key) => labels[key].replace(/\?$/, ''));
 }
 
 /** Anything a save would change. */

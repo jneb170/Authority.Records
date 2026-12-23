@@ -221,6 +221,18 @@ describe('the clocks on an open page', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('count from the read when a save starts them on a page opened hours before', async () => {
+    vi.useFakeTimers({ now: instant('2026-11-20T09:00'), toFake: ['Date', 'setInterval', 'clearInterval'] });
+    stored = custodyRecord({ version: 'v1', answer: 'CitedAndReleased' });
+    mount();
+    await edit();
+    await answer('Taken to jail');
+    vi.setSystemTime(instant('2026-11-20T20:00'));
+    stored = custodyRecord({ version: 'v2', answer: 'Jail', clocks: [magistrateClock()] });
+    await save();
+    expect(await screen.findByRole('listitem')).toHaveTextContent('(36 hours left)');
+  });
+
   it('show another state only the hours, with no statute', async () => {
     vi.useFakeTimers({ now: instant('2026-11-21T15:00'), toFake: ['Date', 'setInterval', 'clearInterval'] });
     stored = custodyRecord({
@@ -270,6 +282,7 @@ describe('a custody save that is refused', () => {
     expect(screen.getByRole('button', { name: 'Save the custody record' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest record' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Magistrate' })).toHaveValue('Theirs'));
+    await waitFor(() => expect(where()).toHaveFocus());
     refusal = undefined;
     await userEvent.type(screen.getByRole('textbox', { name: 'Magistrate' }), '!');
     await save();

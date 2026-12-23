@@ -11,6 +11,7 @@ import {
   timeKeys,
   toRequest,
   typedFrom,
+  withAnswer,
   withTime,
   type TypedCustody,
 } from './custodyForm';
@@ -102,6 +103,18 @@ describe('a change of the answer', () => {
     });
     expect(clearedBy(booked, typed({ foreignNational: 'no' }, booked))).toEqual(['Country']);
     expect(clearedBy(booked, typedFrom(booked))).toEqual([]);
+  });
+
+  it('does not make a hospital the agency the person was turned over to, and says that it goes', () => {
+    const hospital = custodyRecord({ version: 'v1', answer: 'Hospital', placeName: 'Medical City' });
+    const jail = withAnswer(hospital, typedFrom(hospital), 'Jail');
+    for (const from of [typedFrom(hospital), jail]) {
+      const agency = withAnswer(hospital, from, 'OtherAgency');
+      expect(agency.placeName).toBe('');
+      expect(clearedBy(hospital, agency)).toEqual(['Hospital']);
+      expect(withAnswer(hospital, agency, 'Hospital').placeName).toBe('Medical City');
+    }
+    expect(clearedBy(hospital, jail)).toEqual(['Hospital']);
   });
 
   it('is nothing to save when it is changed back', () => {

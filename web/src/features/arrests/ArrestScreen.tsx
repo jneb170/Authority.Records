@@ -201,6 +201,15 @@ export function ArrestByNumberScreen({ recordNumber, modify = false }: { recordN
   return <p aria-busy="true">Loading the arrest…</p>;
 }
 
+/** Goes there without a navigation, which the custody form's own unsaved typing would hold up. */
+function focusCustody(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+  target.scrollIntoView?.({ block: 'start' });
+}
+
 function ArrestEditor({
   arrest,
   settings,
@@ -221,6 +230,7 @@ function ArrestEditor({
     if (handover) dropHandover(queryClient, arrest.id);
   }, [handover, queryClient, arrest.id]);
   const [createdNotice, setCreatedNotice] = useState(handover !== undefined);
+  const [custodyUnsaved, setCustodyUnsaved] = useState(handover?.unsavedCustody !== undefined);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
@@ -925,9 +935,13 @@ function ArrestEditor({
           onDismiss={() => setUnsavedShown(false)}
         />
       )}
-      {createdNotice && handover?.unsavedCustody && (
-        <StatusMessage kind="warning">
-          Where the person went is not saved yet. <a href="#arrest-sec-custody">Save it under Custody</a>.
+      {custodyUnsaved && (
+        <StatusMessage kind="warning" dismissible onDismiss={() => setCustodyUnsaved(false)}>
+          Where the person went is not saved yet.{' '}
+          <a href="#arrest-sec-custody" onClick={focusCustody}>
+            Save it under Custody
+          </a>
+          .
         </StatusMessage>
       )}
       {saved && linkConflicts.length === 0 && (
@@ -1262,6 +1276,7 @@ function ArrestEditor({
               mayChange={mayWrite && arrest.status !== 'Archived'}
               settings={settings}
               unsaved={handover?.unsavedCustody}
+              onSaved={() => setCustodyUnsaved(false)}
             />
           )}
           {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}

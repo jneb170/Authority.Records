@@ -16,7 +16,7 @@ import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
 import {
@@ -45,6 +45,7 @@ import {
   timeKeys,
   toRequest,
   typedFrom,
+  withAnswer,
   withTime,
   type FieldKey,
   type TimeKey,
@@ -65,11 +66,13 @@ export interface ArrestCustodyProps {
   mayChange: boolean;
   settings: AgencySettings;
   unsaved?: UnsavedCustody | undefined;
+  /** Told of each save that went through, so the page stops saying that `unsaved` is not saved. */
+  onSaved?: (() => void) | undefined;
 }
 
-export function ArrestCustody({ arrestId, mayChange, settings, unsaved }: ArrestCustodyProps) {
+export function ArrestCustody({ arrestId, mayChange, settings, unsaved, onSaved }: ArrestCustodyProps) {
   const queryClient = useQueryClient();
-  const { data, error } = useQuery({
+  const { data, error, dataUpdatedAt } = useQuery({
     ...arrestCustodyQuery(arrestId),
     enabled: unlessDeleted(queryClient, arrestId),
   });
@@ -96,7 +99,7 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved }: Arrest
           The custody record is saved.
         </StatusMessage>
       )}
-      {data && <Clocks clocks={data.clocks} timeDisplayFormat={settings.timeDisplayFormat} />}
+      {data && <Clocks clocks={data.clocks} readAt={dataUpdatedAt} timeDisplayFormat={settings.timeDisplayFormat} />}
       {data && !open && (
         <>
           {data.warning && <StatusMessage kind="warning">{data.warning}</StatusMessage>}
@@ -132,6 +135,7 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved }: Arrest
           onSaved={() => {
             close();
             setSaved(true);
+            onSaved?.();
           }}
         />
       )}
@@ -165,8 +169,19 @@ function ConsularNotice({
 }
 
 /** The clocks, counted on by the minute with the browser's own clock (custodyClocks.ts says why the server is not asked). */
-function Clocks({ clocks, timeDisplayFormat }: { clocks: ArrestClock[]; timeDisplayFormat: string }) {
-  const [now, setNow] = useState(() => Date.now());
+function Clocks({
+  clocks,
+  readAt,
+  timeDisplayFormat,
+}: {
+  clocks: ArrestClock[];
+  /** When the clocks were read, by the browser's clock. */
+  readAt: number;
+  timeDisplayFormat: string;
+}) {
+  const [ticked, setNow] = useState(() => Date.now());
+  // No tick comes while nothing runs, so a clock that a save starts counts from its read, not from when the page opened.
+  const now = Math.max(ticked, readAt);
   const runs = anyRuns(clocks);
   useEffect(() => {
     if (!runs) return;
@@ -289,7 +304,12 @@ function CustodyForm({
   const [base, setBase] = useState(newest);
   const [typed, setTyped] = useState<TypedCustody>(() => ({
     ...typedFrom(newest),
-    ...(startWith && { answer: startWith.answer, facilityId: startWith.facilityId, placeName: startWith.placeName }),
+    ...(startWith && {
+      answer: startWith.answer,
+      facilityId: startWith.facilityId,
+      placeName: startWith.placeName,
+      placeOf: startWith.answer,
+    }),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [other, setOther] = useState<string[]>([]);
@@ -320,11 +340,15 @@ function CustodyForm({
   const drop = (...fields: string[]) =>
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([name]) => !fields.includes(name))));
   const set =
-    <K extends keyof Omit<TypedCustody, 'times' | 'choices'>>(field: K) =>
+    <K extends keyof Omit<TypedCustody, 'answer' | 'placeOf' | 'times' | 'choices'>>(field: K) =>
     (value: TypedCustody[K]) => {
       setTyped((t) => ({ ...t, [field]: value }));
       drop(field);
     };
+  const setAnswer = (answer: string) => {
+    setTyped((t) => withAnswer(base, t, answer));
+    drop('answer', 'placeName');
+  };
   const setTime = (key: TimeKey, value: string) => {
     setTyped((t) => withTime(base, t, key, value));
     drop(key, choiceKey(key));
@@ -396,7 +420,11 @@ function CustodyForm({
     setOther([]);
     setAskTwice([]);
     setFailure(undefined);
-    document.getElementById(fieldId(formId, 'answer'))?.focus();
+    // Disabled until the conflict is off the screen, and a disabled field takes no focus.
+    focusWhenPresent(() => {
+      const first = document.getElementById(fieldId(formId, 'answer'));
+      return first?.matches(':disabled') ? null : first;
+    });
   };
 
   const timeField = (key: TimeKey) =>
@@ -470,7 +498,7 @@ function CustodyForm({
           isRequired
           options={[{ id: '', label: 'Not recorded' }, ...base.answers.map((a) => ({ id: a.code, label: a.label }))]}
           selectedKey={typed.answer}
-          onSelectionChange={set('answer')}
+          onSelectionChange={setAnswer}
           error={errors.answer}
           isDisabled={conflict}
         />
