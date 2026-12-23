@@ -773,6 +773,11 @@ Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainComm
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.DiscardInterfaceRuleDraftCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceRulesQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.PutInterfaceRuleLiveCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.SaveInterfaceRuleDraftCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.TurnOffInterfaceRuleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Suggestions.AcceptSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces

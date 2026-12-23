@@ -136,7 +136,10 @@ public static class AuditSources
     public const string Api = "Api";
     public const string System = "System";
 
-    /// <summary>An outside system calling with its key on <c>/api/v1/systems</c> (roadmap 1G.0 PR 3): no user, no session.</summary>
+    /// <summary>
+    /// An outside system calling with its key on <c>/api/v1/systems</c> (roadmap 1G.0 PR 3), or a connection of the agency's sending a record
+    /// to one by its rule (PR 12b): no user, no session.
+    /// </summary>
     public const string Interface = "Interface";
 }
 

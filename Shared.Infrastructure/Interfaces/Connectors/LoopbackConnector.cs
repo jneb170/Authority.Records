@@ -61,8 +61,8 @@ public sealed record LoopbackReceipt(Guid MessageId, string MessageType, int Mes
 /// the agency's test bench and the fake every engine test sends to. Its other side follows a script per connection (answer,
 /// refuse, time out, answer slowly; <see cref="Script"/>), answers every message not scripted, records what it took with the
 /// clock it was given, and keeps a message once however often it is handed over: a second hand-over is answered as already
-/// held. An answer that arrives apart from its send, and so can arrive twice, comes with PR 12b's delivery worker, which adds
-/// that step to the script. It also receives (PR 2): its own test message in (<see cref="InterfaceMessageTypes.LoopbackTestIn"/>),
+/// held. Its answer always comes with the send: an answer that arrives apart from it, and so can arrive twice, comes with the first
+/// connector that has one (PR 13). It also receives (PR 2): its own test message in (<see cref="InterfaceMessageTypes.LoopbackTestIn"/>),
 /// read as UTF-8 text, or not, or failing, as <see cref="ScriptReading"/> says, so the inbound worker's tests have a reader.
 /// It declares <c>arrest-for-booking</c> (PR 12a), so an agency sees what would be sent, and held back, before it has a jail to
 /// send to. It does not say that it keeps children's records apart, and so is told of none.

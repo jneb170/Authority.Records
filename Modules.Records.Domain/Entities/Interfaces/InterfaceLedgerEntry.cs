@@ -33,11 +33,17 @@ public enum InterfaceWithheldReason
 /// <summary>What a ledger entry says happened. Stored by name; a new one goes at the end.</summary>
 public enum InterfaceLedgerOutcome
 {
-    /// <summary>It left the agency.</summary>
+    /// <summary>It left the agency, and the other system said that it has it.</summary>
     Sent = 0,
 
     /// <summary>It was due and held back.</summary>
     Withheld,
+
+    /// <summary>It was handed over, and the other system has not said that it has it: it may have left (PR 12b).</summary>
+    NotConfirmed,
+
+    /// <summary>It was handed over, and the other system refused it: it was seen there, and not taken (PR 12b).</summary>
+    Refused,
 }
 
 /// <summary>To whom, as it stood then: a later change to the connection or its agreement does not rewrite what the ledger says.</summary>
@@ -52,8 +58,10 @@ public sealed record InterfaceLedgerDestination(string Party, string? Ori, Inter
 /// </summary>
 /// <remarks>
 /// It holds the record's id and not its number: a number is shown, where it is, only by a reader who may see the record, and the
-/// row of a sealed record therefore carries none. A withheld entry names no person. Rows are added and never changed; an order
-/// that removes the record deletes them, after the list of copies that left was made from them (3.3, D30).
+/// row of a sealed record therefore carries none. A withheld entry names no person. A line about a message is added before the message is
+/// handed over, so nothing leaves that the ledger does not tell of, and the other system's answer is written on it
+/// (<see cref="Answered"/>); nothing else of a line ever changes. An order that removes the record deletes them, after the list of copies
+/// that left was made from them (3.3, D30).
 /// </remarks>
 public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
 {
@@ -102,6 +110,22 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
 
     public DateTime AtUtc { get; private set; }
 
+    /// <summary>
+    /// For a record held back: something about it went to this connection before (D23). Whoever keeps the other system in step has to tell
+    /// them; for a court order that is a person's act, and never a message of ours.
+    /// </summary>
+    public bool SentBefore { get; private set; }
+
+    /// <summary>
+    /// The last line that a reader who carries no court order out is shown says the same as this one: only a line held for an order, or of a
+    /// sealed record that something left of before, came between, and two equal lines in a row would tell them so. This one is not shown to them
+    /// either (PR 12b).
+    /// </summary>
+    public bool RepeatsWithoutHeld { get; private set; }
+
+    /// <summary>As <see cref="RepeatsWithoutHeld"/>, for a reader who may not read the register: they are shown no line about an order at all.</summary>
+    public bool RepeatsWithoutOrders { get; private set; }
+
     private readonly List<InterfaceLedgerPerson> _people = [];
 
     /// <summary>The people of the name index in it, where it went.</summary>
@@ -116,18 +140,23 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
     /// <summary>A record that was due and was held back.</summary>
     public static InterfaceLedgerEntry Withheld(
         InterfaceConnection connection, InterfaceLedgerDestination destination, string messageTypeKey, int messageTypeVersion,
-        string recordType, Guid recordId, long recordVersion, string? releaseTable, IReadOnlyCollection<InterfaceWithheldReason> reasons, DateTime nowUtc)
+        string recordType, Guid recordId, long recordVersion, string? releaseTable, IReadOnlyCollection<InterfaceWithheldReason> reasons,
+        DateTime nowUtc, bool sentBefore = false)
     {
         if (reasons.Count == 0)
             throw new ArgumentException("A withheld record has a reason.", nameof(reasons));
         var entry = Of(connection, destination, messageTypeKey, messageTypeVersion, recordType, recordId, recordVersion, releaseTable, nowUtc);
         entry.Outcome = InterfaceLedgerOutcome.Withheld;
         entry.ReasonNames = Join(reasons.Distinct().Order().Select(r => r.ToString()), ReasonsMaxLength);
+        entry.SentBefore = sentBefore;
         return entry;
     }
 
-    /// <summary>A record that left (roadmap 1G.0 PR 12b writes it, in the save that records the other system's answer).</summary>
-    public static InterfaceLedgerEntry Sent(
+    /// <summary>
+    /// A record that is about to be handed over (PR 12b): written in a save of its own before it is, and <see cref="InterfaceLedgerOutcome.NotConfirmed"/>
+    /// until the other system answers.
+    /// </summary>
+    public static InterfaceLedgerEntry HandedOver(
         InterfaceConnection connection, InterfaceLedgerDestination destination, string messageTypeKey, int messageTypeVersion, Guid messageId,
         string recordType, Guid recordId, long recordVersion, string? releaseTable, IReadOnlyCollection<InterfaceReleaseSubject> changes,
         IReadOnlyCollection<string> fields, IReadOnlyCollection<Guid> peopleNameIds, DateTime nowUtc)
@@ -137,7 +166,7 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
         if (fields.Count == 0)
             throw new ArgumentException("What left says which fields went.", nameof(fields));
         var entry = Of(connection, destination, messageTypeKey, messageTypeVersion, recordType, recordId, recordVersion, releaseTable, nowUtc);
-        entry.Outcome = InterfaceLedgerOutcome.Sent;
+        entry.Outcome = InterfaceLedgerOutcome.NotConfirmed;
         entry.MessageId = messageId;
         entry.ChangeNames = changes.Count == 0 ? null : Join(changes.Distinct().Order().Select(c => c.ToString()), ReasonsMaxLength);
         entry.FieldKeys = Join(fields, FieldsMaxLength);
@@ -145,12 +174,33 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
         return entry;
     }
 
+    /// <summary>
+    /// What the other system said of it. That it has it is the last word: a refusal that comes later, of the same message handed over again, does
+    /// not undo it.
+    /// </summary>
+    public void Answered(InterfaceLedgerOutcome answer)
+    {
+        if (answer is not (InterfaceLedgerOutcome.Sent or InterfaceLedgerOutcome.Refused))
+            throw new ArgumentException("The other system has it or refused it.", nameof(answer));
+        if (Outcome == InterfaceLedgerOutcome.Withheld)
+            throw new InvalidOperationException($"Ledger line {Id} is of a record held back: nothing was handed over to answer.");
+        if (Outcome != InterfaceLedgerOutcome.Sent)
+            Outcome = answer;
+    }
+
+    /// <summary>Marks a line that repeats, for some readers, the last one they were shown.</summary>
+    public void Repeats(bool withoutHeld, bool withoutOrders)
+    {
+        RepeatsWithoutHeld = withoutHeld;
+        RepeatsWithoutOrders = withoutOrders;
+    }
+
     /// <summary>Whether <paramref name="later"/> only says again what this entry says: the same decision, for the same reasons, by the same table.</summary>
     public bool SaysTheSameAs(InterfaceLedgerEntry later) =>
         Outcome == InterfaceLedgerOutcome.Withheld && later.Outcome == InterfaceLedgerOutcome.Withheld
         && ConnectionId == later.ConnectionId && MessageTypeKey == later.MessageTypeKey && MessageTypeVersion == later.MessageTypeVersion
         && RecordType == later.RecordType && RecordId == later.RecordId
-        && ReleaseTable == later.ReleaseTable && ReasonNames == later.ReasonNames
+        && ReleaseTable == later.ReleaseTable && ReasonNames == later.ReasonNames && SentBefore == later.SentBefore
         && Party == later.Party && PartyOri == later.PartyOri && DestinationKind == later.DestinationKind;
 
     private static InterfaceLedgerEntry Of(

@@ -543,6 +543,10 @@ public static class CourtOrderStoreCatalog
         Row("InterfaceMessageAttempts", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages"),
         Row("InterfaceMessageContents", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages"),
         Row("InterfaceMessageRecords", CourtOrderStoreClass.Log).GoesWith("MessageId", "InterfaceMessages").Stops("RecordId", Subjects),
+        // The rules that say what a connection is sent (1G.0 PR 12b): a trigger, a jail and names of our fields.
+        new("InterfaceRules", CourtOrderStoreClass.NoPersonData),
+        // Where a record stands with a connection (1G.0 PR 12b, D21): ids, dates and a keyed digest of what was sent. It goes with the record.
+        Row("InterfaceSendStates", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
         // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with
         // constants an administrator typed; a crosswalk entry is a code of theirs and its answer, held only up to 100
         // characters (a longer value is not listed). An officer crosswalk (a later message type's) names users, as other

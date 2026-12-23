@@ -264,7 +264,7 @@ internal static class InterfaceConnectionRules
 
     /// <summary>True when the agency may use <paramref name="connector"/>: any state's, or a state connector of its own state (D6).</summary>
     public static bool OfferedIn(IInterfaceConnector connector, StateProfile state) =>
-        connector.Descriptor.State is null || connector.Descriptor.State == state.Code;
+        connector.Descriptor.OfferedIn(state);
 
     /// <summary>
     /// The connector of <paramref name="connection"/> when it is in this release and offered to the agency's state (D6);
