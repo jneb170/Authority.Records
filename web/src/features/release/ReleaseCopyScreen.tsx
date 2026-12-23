@@ -232,11 +232,15 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
         {copy.refusal && (
           <section className={styles.refusal} aria-labelledby="release-refusal">
             <h2 id="release-refusal">This report cannot be released</h2>
-            <p>
-              It concerns a juvenile in an offender role, arrested or cited. A law enforcement record concerning a child
-              is not disclosed to the public, so no copy of it can be prepared or issued, whatever anyone decides here.
-              Discard this copy and answer the request without it.
-            </p>
+            {copy.refusal === 'release.juvenile' ? (
+              <p>
+                It concerns a juvenile in an offender role, arrested or cited. A law enforcement record concerning a
+                child is not disclosed to the public, so no copy of it can be prepared or issued, whatever anyone
+                decides here. Discard this copy and answer the request without it.
+              </p>
+            ) : (
+              <p>{copy.refusalText} No copy of it can be prepared or issued, whatever anyone decides here.</p>
+            )}
           </section>
         )}
         {copy.warnings.map((w) => (
@@ -302,7 +306,6 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
                 <CopyElementRow
                   key={e.key}
                   isSuspect={suspects.has(involvementOf(e.key) ?? '')}
-                  protectedReasonCode={copy.protectedReasonCode}
                   hasRulingStep={copy.hasRulingStep}
                   canRecordPseudonym={canPseudonym && draft && !copy.refusal}
                   element={e}
@@ -414,7 +417,7 @@ function IssuePanel({
   const agesOutstanding = copy.requiredConfirmations.filter((c) => !c.confirmed).length;
   const protectionsOutstanding = copy.sections
     .flatMap((s) => s.elements)
-    .filter((e) => isDecided(e) && protectionNotRecorded(e, copy.protectedReasonCode)).length;
+    .filter((e) => isDecided(e) && protectionNotRecorded(e)).length;
   const waiting = copy.undecided + protectionsOutstanding;
   // A part the issuer cannot read is refused at issue even when someone who can read it decided it (release.unreadable).
   const unreadable = copy.sections.flatMap((s) => s.elements).filter((e) => e.protection === 'Unreadable').length;
@@ -483,8 +486,10 @@ function IssuePanel({
       </h2>
       {copy.refusal ? (
         <p>
-          This copy cannot be issued: the report concerns a juvenile in an offender role, arrested or cited, and is not
-          released. Discard it.
+          This copy cannot be issued
+          {copy.refusal === 'release.juvenile'
+            ? ': the report concerns a juvenile in an offender role, arrested or cited, and is not released. Discard it.'
+            : ': the report is not released.'}
         </p>
       ) : (
         <p>

@@ -46,6 +46,7 @@ extend it in the same change that adds a feature.
 | `case.read`, `case.work`, `case.assign`, `case.approve-closure`, `case.file` | See `investigations-case-management` |
 | `evidence.read`, `evidence.intake`, `evidence.custody`, `evidence.approve-disposition`, `evidence.hold`, `evidence.audit`, `evidence.manage` | As built by roadmap 1.11 (D23): the custodian (`custody`) requests and carries out a disposition, a second person approves it (`approve-disposition`), and the aggregate refuses an approver who handled the item; custody, approval and holds are restricted access |
 | `restricted.juvenile`, `restricted.sensitive`, `restricted.internal` | Access to records carrying that restriction; see below |
+| `restricted.nondisclosure` | As built by roadmap 1.20 PR 6a: access to a record under an order of nondisclosure, only in an agency whose `NondisclosureAccess` is `PermissionOnly` |
 | `record.restrict`, `record.unrestrict` | Apply or lift a restriction |
 | `record.seal`, `record.expunge` | Carry out a court order |
 | `release.prepare`, `release.approve` | Redact and release to the public |

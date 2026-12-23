@@ -261,6 +261,17 @@ it('explains a juvenile report’s refusal, offers no decision and shows no prev
   expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
 });
 
+it('says in the server’s words why a report no copy may be made of is refused, and nothing of a juvenile', async () => {
+  permissions = [...permissions, 'release.issue'];
+  copy = testCopy({ refusal: 'release.restricted', refusalText: 'This report is not open to the public.' });
+  mount();
+  expect(await screen.findByRole('heading', { name: 'This report cannot be released' })).toBeInTheDocument();
+  expect(screen.getByText(/This report is not open to the public\. No copy of it can be prepared/)).toBeInTheDocument();
+  expect(screen.queryByText(/juvenile/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+});
+
 it('holds the issue for an issuer who cannot read part of the report', async () => {
   permissions = ['release.read', 'release.issue', 'incident.read'];
   copy = testCopy({
@@ -411,6 +422,7 @@ it('records a protected item the clerk had withheld under a reason of their own,
             protection: 'Withheld',
             decision: 'Withheld',
             reasonCode: 'TX-552.108(a)(1)',
+            protectionPending: true,
           },
         ],
       },

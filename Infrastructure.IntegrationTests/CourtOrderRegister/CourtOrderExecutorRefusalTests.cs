@@ -6,6 +6,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing.Reports;
@@ -16,6 +17,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -405,6 +407,48 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
         await DisposedAsync(item);
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>The filing says of no arrest that it is for it, and goes with the only record of its person on the report: an arrest taken off since, or a citation.</summary>
+    [Theory]
+    [InlineData(CourtOrders.ArrestRecord)]
+    [InlineData(CourtOrders.CitationRecord)]
+    public async Task A_filing_that_says_no_arrest_and_goes_with_a_record_still_holds_its_reports_evidence(string recordType)
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        var recordId = recordType == CourtOrders.ArrestRecord ? r.ArrestId : await CitationAsync(r.NameId, "CT-26-FILED", r.IncidentNumber);
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, r.IncidentId));
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        var item = await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        if (recordType == CourtOrders.CitationRecord)
+            // The prosecution of the citation is over, so it holds nothing itself.
+            await Send(new ReleaseDerivedHoldCommand(
+                EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Citation, recordId, null, "Municipal Court", "C-26-1", Today.AddDays(-1)));
+        var orderId = await ConfirmedAsync((recordType, recordId));
+
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>A filing that names another arrest of the person stays with that arrest, and what it holds is no reason to refuse the citation.</summary>
+    [Fact]
+    public async Task A_filing_for_another_arrest_holds_no_evidence_for_the_citation_an_order_removes()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        var citation = await CitationAsync(r.NameId, "CT-26-OTHER", r.IncidentNumber);
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new ReleaseDerivedHoldCommand(
+            EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Citation, citation, null, "Municipal Court", "C-26-2", Today.AddDays(-1)));
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citation));
+
         Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 

@@ -19,9 +19,16 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
             var agencyId = AgencyId();
             var userId = UserId();
             return RecordAccess.For(agencyId, userId, user.HasPermission, () => CoveringUnits(agencyId, userId),
-                user.ScopeOf, () => UnitsForScopes(agencyId, userId));
+                user.ScopeOf, () => UnitsForScopes(agencyId, userId), () => NondisclosureByPermissionOnly(agencyId));
         }
     }
+
+    // Whether a record under an order of nondisclosure is for holders of its permission alone (roadmap 1.20; 3.3 D15): the
+    // agency's setting, cached with its structure, asked only for a user without the permission. Unknown without an agency or the
+    // service, which closes such a record to them.
+    private bool NondisclosureByPermissionOnly(Guid agencyId)
+        => agencyId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization
+           || organization.NondisclosureByPermissionOnly(agencyId);
 
     // What unit and division scope cover for the user (roadmap 1.3, PR 5): asked only when they read something, or hold a
     // restricted-access permission, at one of them. Unknown (no unit covered) without a user, an agency or the service,

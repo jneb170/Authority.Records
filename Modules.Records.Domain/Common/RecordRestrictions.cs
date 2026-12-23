@@ -28,6 +28,14 @@ public enum RecordRestrictions
     /// list included. The one mark a case or a name record can carry as well.
     /// </summary>
     HeldForCourtOrder = 16,
+
+    /// <summary>
+    /// Restricted from the public by an order of nondisclosure (roadmap 1.20; 3.3 D15). The record stays in use inside the agency,
+    /// and whoever could read it still can, unless the agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c>; every output
+    /// for the public is closed to it (<c>PublicOutputRestrictions</c>). Set and lifted by a carried out court order alone, never
+    /// by a person's mark. A case carries its incident's.
+    /// </summary>
+    Nondisclosed = 32,
 }
 
 /// <summary>Why a user qualifies to see a restricted record through their part in it (roadmap 1.3, D20, D21).</summary>

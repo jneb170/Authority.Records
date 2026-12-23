@@ -271,6 +271,7 @@ public sealed class ExportReportResultHandler(
 
         var rows = await StandardReportRuns.Guarded(() => BuilderRows.RowsAsync(list, kept, run, cancellationToken));
         var records = rows.Select(r => r.GetAuditSubject()).Distinct().ToList();
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, records.Select(r => r.RecordId).OfType<Guid>().ToList(), cancellationToken);
         var filters = await StandardReportRuns.Guarded(() => BuilderOutputLayout.FiltersAsync(plan, run, list.Rows, cancellationToken));
         var (log, reservation, marking) = await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
         var about = BuilderOutputLayout.RowsAbout(plan, from, to, filters, rows.Count, printer.Time(run.AsOfUtc));
@@ -289,7 +290,7 @@ public sealed class ExportReportResultHandler(
         {
             var (headers, lines) = BuilderOutputLayout.RowsCsv(plan, rows);
             var content = Csv.Write(headers, lines,
-                [.. Trailer(title, about, captions, notes, notIncluded, howCounted), $"Output {reservation.DisplayNumber}. {marking}"]);
+                [.. Trailer(title, about, captions, notes, notIncluded, howCounted), $"Output {reservation.DisplayNumber}. {NondisclosureMarking.After(marking, restricted)}"]);
             log.AddExport(reservation, RecordOutputs.ReportRecords, RecordOutputs.Csv, description, rows.Count, withheld);
             await db.SaveChangesAsync(cancellationToken);
             return new ReportExport(ReportFileFormat.Csv, FileName(prefix, reservation.DisplayNumber, "csv"), reservation.DisplayNumber, content,
@@ -299,7 +300,7 @@ public sealed class ExportReportResultHandler(
         log.AddExport(reservation, RecordOutputs.ReportRecords, RecordOutputs.Pdf, description, rows.Count, withheld);
         await db.SaveChangesAsync(cancellationToken);
         // Its juvenile rows are withheld, not marked, so the PDF holds none to mark.
-        var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken);
+        var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken, restricted: restricted);
         var tables = BuilderOutputLayout.RowsTables(plan, rows);
         var document = new ReportDocument(header, title, about, captions, notes, notIncluded, tables, howCounted,
             ReportOutputLayout.Wide(tables), FileName(prefix, header.OutputNumber, "pdf"));
@@ -405,7 +406,9 @@ public sealed class ExportReportResultHandler(
         IReadOnlySet<int>? numericColumns = null)
     {
         var (log, reservation, marking) = await ReserveAsync(outputType, RecordOutputs.Csv, description, rows.Count + withheld, cancellationToken);
-        var content = Csv.Write(headers, rows, [.. trailer, $"Output {reservation.DisplayNumber}. {marking}"], numericColumns);
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, records.Select(r => r.Id).ToList(), cancellationToken);
+        var content = Csv.Write(headers, rows,
+            [.. trailer, $"Output {reservation.DisplayNumber}. {NondisclosureMarking.After(marking, restricted)}"], numericColumns);
         log.AddExport(reservation, outputType, RecordOutputs.Csv, description, rows.Count, withheld);
         await db.SaveChangesAsync(cancellationToken);
         return new ReportExport(ReportFileFormat.Csv, FileName(prefix, reservation.DisplayNumber, "csv"), reservation.DisplayNumber, content,
@@ -420,7 +423,8 @@ public sealed class ExportReportResultHandler(
         var (log, reservation, _) = await ReserveAsync(outputType, RecordOutputs.Pdf, description, rowCount + withheld, cancellationToken);
         log.AddExport(reservation, outputType, RecordOutputs.Pdf, description, rowCount, withheld);
         await db.SaveChangesAsync(cancellationToken);
-        var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile, cancellationToken);
+        var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile, cancellationToken,
+            restricted: await NondisclosureMarking.ForRecordsAsync(db, records.Select(r => r.Id).ToList(), cancellationToken));
         var document = build(header);
         return new ReportExport(ReportFileFormat.Pdf, document.FileName, reservation.DisplayNumber, null, document, rowCount, withheld,
             records.Select(r => r.Subject).ToList());

@@ -25,7 +25,8 @@ internal static class RestrictionCopy
     /// <para>A copied list lets its people past what the source carries and nothing more (<see cref="RecordAccessListEntry.CopyTo"/>):
     /// a contact with a juvenile on it, made from a citation that is only Sensitive, stays closed to them unless they qualify.</para>
     /// <para>Juvenile is not copied: the stamper works it out from the contact's own people. A seal is a court's and cannot be
-    /// copied, so nothing is made from a sealed record.</para>
+    /// copied, so nothing is made from a sealed record, nor from one held for a court order or under an order of
+    /// nondisclosure.</para>
     /// </remarks>
     public static async Task AddToAsync(
         IApplicationDbContext db, string sourceType, Guid sourceId, FieldContact contact, Guid userId, CancellationToken cancellationToken)
@@ -39,6 +40,10 @@ internal static class RestrictionCopy
             throw new DomainException("record.sealed", "This record is sealed, so no field contact can be made from it.");
         if (carried.HasFlag(RecordRestrictions.HeldForCourtOrder))
             throw new DomainException("record.held", "This record is held for a court order, so no field contact can be made from it.");
+        // The mark is the order's, on the records it lists: a contact made afterwards would carry the person without it, and
+        // nothing would lift a copied one (roadmap 1.20; 3.3 D15).
+        if (carried.HasFlag(RecordRestrictions.Nondisclosed))
+            throw new DomainException("record.nondisclosed", "This record is under a court order restricting its disclosure, so no field contact can be made from it.");
 
         var applied = await db.RecordRestrictionLedger.AsNoTracking()
             .Where(r => r.RecordId == source.Id && r.AgencyId == source.AgencyId && r.LiftedAtUtc == null)

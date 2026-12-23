@@ -20,6 +20,7 @@ using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -55,7 +56,13 @@ public sealed record ReleaseElement(
     /// </summary>
     public string? WithheldLabel { get; init; }
 
-    public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey);
+    /// <summary>
+    /// For <see cref="ReleaseProtection.Withheld"/>: the system reason's code when it is not a protected person's (an order of
+    /// nondisclosure, 3.3 D26). It says that such an order exists, so it is shown only to who may see the records under one.
+    /// </summary>
+    internal string? WithheldUnder { get; init; }
+
+    public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey, WithheldUnder);
 }
 
 /// <summary>A person whose age the clerk must confirm before the copy is issued (D12(c)).</summary>
@@ -63,12 +70,21 @@ public sealed record ReleaseElement(
 /// The module of the record the person is on (arrests or citations) when the agency switched it off: nobody can read
 /// that record, so nobody can confirm the age until it is switched on again, and the copy cannot be issued (fails closed).
 /// </param>
-public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo? SwitchedOffModule = null);
+/// <param name="IsHidden">
+/// The record the person is on is under an order of nondisclosure and the caller may not see such records (roadmap 1.20; 3.3 D25):
+/// they are told that somebody they cannot read about needs it, not of a record that has it.
+/// </param>
+public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo? SwitchedOffModule = null, bool IsHidden = false);
 
 /// <summary>Everything a release copy of one incident is built from (D10 to D15, D22).</summary>
-/// <param name="Refusal">Why no copy of this incident can be prepared or issued (<c>release.juvenile</c>), or null.</param>
+/// <param name="Refusal">Why no copy of this incident can be prepared or issued (one of <see cref="ReleaseRefusals"/>), or null.</param>
 /// <param name="RequiredAgeConfirmations">Persons in an offender role, arrested or cited whose age is unknown.</param>
 /// <param name="HasDeceasedPerson">A person in the <c>Deceased</c> role: the 552.108(c-1) warning (D16).</param>
+/// <param name="NamesOrders">Whether the caller may be told that an order of nondisclosure withholds something (<see cref="ReleaseProtections.NamesOrders"/>).</param>
+/// <param name="WithholdsUnseen">
+/// An order of nondisclosure withholds an arrest that the caller cannot open, so none of the elements is of it. The copy says all the
+/// same that something was withheld, and the agency's duty to ask for a decision stands, whoever issues it (3.3 D15).
+/// </param>
 public sealed record ReleaseBuild(
     Guid IncidentId,
     long RecordNumber,
@@ -76,13 +92,44 @@ public sealed record ReleaseBuild(
     IReadOnlyList<ReleaseElement> Elements,
     string? Refusal,
     IReadOnlyList<ReleaseAgeConfirmation> RequiredAgeConfirmations,
-    bool HasDeceasedPerson)
+    bool HasDeceasedPerson,
+    bool NamesOrders,
+    bool WithholdsUnseen)
 {
     /// <summary>The elements a copy of <paramref name="kind"/> holds: the basic ones for basic information (D11).</summary>
     public IReadOnlyList<ReleaseElement> For(string kind) =>
         kind == ReleaseCopies.BasicInformation ? Elements.Where(e => e.IsBasic).ToList() : Elements;
 
     public IReadOnlyDictionary<string, ReleaseElementFacts> FactsFor(string kind) => For(kind).ToDictionary(e => e.Key, e => e.Facts);
+}
+
+/// <summary>Why no release copy of a report can be prepared or issued: the code, and what it says to the preparer.</summary>
+public static class ReleaseRefusals
+{
+    /// <summary>A juvenile in an offender role, arrested or cited (1.19, D12(a)).</summary>
+    public const string Juvenile = "release.juvenile";
+
+    /// <summary>
+    /// The report, or a record linked to it, carries a mark no copy may be made with (<see cref="ReleaseRestrictionRule.Refuse"/>).
+    /// The preparer may not be able to open the linked record, so the words do not say which it is or why.
+    /// </summary>
+    public const string Restricted = "release.restricted";
+
+    /// <summary>
+    /// The report is under an order of nondisclosure, and whom to withhold is not known (3.3 D15): no carried-out order says, or it
+    /// names somebody the report no longer has. A copy could name them, so none is made (fails closed). Only somebody who can open
+    /// such a report is told.
+    /// </summary>
+    public const string Nondisclosed = "release.nondisclosed";
+
+    public static string Message(string code) => code switch
+    {
+        Juvenile => "This report concerns a juvenile in an offender role, arrested or cited (a deleted arrest or citation counts), " +
+                    "and cannot be released to the public.",
+        Nondisclosed => "This report is under a court order that keeps somebody on it from the public, and nobody on the report now is " +
+                        "that person. It cannot be released until the records unit settles who it is.",
+        _ => "This report cannot be released to the public. Ask a records supervisor.",
+    };
 }
 
 /// <summary>
@@ -162,10 +209,14 @@ public sealed class IncidentReleaseBuilder(
 
         // ---- Arrests (D22: not in the catalog while the module is switched off) ----
         var agencyId = tenant.GetAgencyId();
+        var withholdsUnseen = false;
         if (modules.IsEnabled(agencyId, ModuleCatalog.Arrests))
         {
             if (p.Can(Permissions.ArrestRead))
+            {
                 elements.AddRange(await ArrestsAsync(incident.Id, protections, p, cancellationToken));
+                withholdsUnseen = protections.ArrestsUnderOrder.Any(id => !elements.Any(e => e.Key.StartsWith($"arrest.{id}.", StringComparison.Ordinal)));
+            }
             else if (protections.ArrestIds.Count > 0)
                 elements.Add(Unreadable(ReleaseCopies.ArrestsSection, Arrests, "Arrests", basic: true));
         }
@@ -212,13 +263,17 @@ public sealed class IncidentReleaseBuilder(
             modules.IsEnabled(agencyId, moduleKey) ? c : c with { SwitchedOffModule = ModuleCatalog.Find(moduleKey) };
 
         return new ReleaseBuild(incident.Id, incident.RecordNumber, number, finished, protections.Refusal,
-            confirmations, protections.HasDeceased);
+            confirmations, protections.HasDeceased, protections.NamesOrders, withholdsUnseen);
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
-        ReleaseProtection protection = ReleaseProtection.None, string? confirmationKey = null, string? note = null) =>
+        ReleaseProtection protection = ReleaseProtection.None, string? confirmationKey = null, string? note = null, string? withheldUnder = null) =>
         new(key, section, label, protection == ReleaseProtection.Withheld ? null : value, IsFreeText: false, basic,
-            StartsUndecidedInBasic: false, protection, confirmationKey, note, []);
+            StartsUndecidedInBasic: false, protection, confirmationKey, note, []) { WithheldUnder = withheldUnder };
+
+    /// <summary>An element of a person, or an arrest, everything about which is withheld (<see cref="ReleaseProtections.PersonGuard.WholeUnder"/>).</summary>
+    private static ReleaseElement Whole(string key, string section, string label, bool basic, ReleaseProtections.PersonGuard guard) =>
+        Plain(key, section, label, null, basic, ReleaseProtection.Withheld, note: guard.Identifying.Note, withheldUnder: guard.WholeUnder);
 
     private static ReleaseElement Unreadable(string key, string section, string label, bool basic) =>
         new(key, section, label, null, IsFreeText: false, basic, StartsUndecidedInBasic: false, ReleaseProtection.Unreadable, null,
@@ -241,9 +296,9 @@ public sealed class IncidentReleaseBuilder(
 
         var street = LocationAddressFormatter.StreetLine(location);
         // D14: withheld at a protected person's recorded address; otherwise confirmed by the clerk when anyone is protected.
-        if (protections.IsProtectedAddress(locationId, street))
+        if (protections.IsProtectedAddress(locationId, street, out var under))
             return Plain("incident.location", OffenseReport, "Location", null, basic: true, ReleaseProtection.Withheld,
-                note: "The incident location is a protected person's recorded address.");
+                note: "The incident location is a protected person's recorded address.", withheldUnder: under);
         return protections.HasProtectedPerson
             ? Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
@@ -272,14 +327,26 @@ public sealed class IncidentReleaseBuilder(
                           ?? persons.People.FirstOrDefault(x => x.RoleValue == "Victim");
         var elements = new List<ReleaseElement>();
         var n = 0;
-        foreach (var person in persons.People)
+        // Whoever is withheld whole is numbered last: a gap in the numbers of a copy would say that somebody was left out.
+        foreach (var (person, guard) in persons.People.Select(x => (x, protections.For(x.InvolvementId))).OrderBy(x => x.Item2.WholeUnder is not null))
         {
             var label = $"Person {++n}";
             var key = $"person.{person.InvolvementId}";
             var isComplainant = person.InvolvementId == complainant?.InvolvementId;
             var isVictim = person.RoleValue == "Victim";
-            var guard = protections.For(person.InvolvementId);
             var s = person.Snapshot;
+
+            if (guard.WholeUnder is not null)
+            {
+                elements.AddRange([
+                    Whole($"{key}.role", Persons, label, isComplainant || isVictim, guard),
+                    Whole($"{key}.name", Persons, $"{label}, name", isComplainant, guard),
+                    Whole($"{key}.details", Persons, $"{label}, sex, race and age", isComplainant, guard),
+                    Whole($"{key}.dob", Persons, $"{label}, date of birth", false, guard),
+                    Whole($"{key}.contact", Persons, $"{label}, address and phone", false, guard),
+                ]);
+                continue;
+            }
 
             elements.Add(Plain($"{key}.role", Persons, label, RoleText(person.RoleValue, isComplainant), basic: isComplainant || isVictim));
 
@@ -310,11 +377,20 @@ public sealed class IncidentReleaseBuilder(
         var labels = await PicklistLabelsAsync(arrests.SelectMany(a => new[] { a.AtTimeOfName?.SexId, a.AtTimeOfName?.RaceId }), cancellationToken);
         var elements = new List<ReleaseElement>();
         var n = 0;
-        foreach (var arrest in arrests)
+        foreach (var (arrest, guard) in arrests.Select(a => (a, protections.ForArrest(a.Id, a.NameId))).OrderBy(x => x.Item2.WholeUnder is not null))
         {
             var label = $"Arrest {++n}";
             var key = $"arrest.{arrest.Id}";
-            var guard = protections.ForArrest(arrest.Id, arrest.NameId);
+            if (guard.WholeUnder is not null)
+            {
+                elements.AddRange([
+                    Whole($"{key}.person", Arrests, $"{label}, person", true, guard),
+                    Whole($"{key}.details", Arrests, $"{label}, age, sex and race", true, guard),
+                    Whole($"{key}.when", Arrests, $"{label}, arrested", true, guard),
+                    Whole($"{key}.charges", Arrests, $"{label}, charges", true, guard),
+                ]);
+                continue;
+            }
             var name = ReportPrinter.PersonName(arrest.AtTimeOfName, arrest.SuspectName);
             var (protection, confirmation, note) = guard.Identifying;
 
@@ -405,14 +481,22 @@ public sealed class IncidentReleaseBuilder(
 /// </summary>
 internal sealed class ReleaseProtections
 {
-    private enum Guard { None, AgeUnknown, Child, HeldForCourtOrder, Pseudonym }
+    // In order of strength. An order of nondisclosure is above a pseudonym: the copy says nothing of the person at all then, and
+    // their pseudonym would.
+    private enum Guard { None, AgeUnknown, Child, HeldForCourtOrder, Pseudonym, Nondisclosed }
 
     private const string HeldNote = "This person's record is held: identifying details are withheld.";
+    private const string NondisclosedNote = "Under a court order restricting disclosure: everything about this person is withheld.";
+
+    /// <summary>What <see cref="NondisclosedNote"/> says to somebody who may not see the records under such an order (3.3 D25).</summary>
+    private const string WholeNote = "This person is protected by law: everything about them is withheld.";
 
     private readonly Dictionary<Guid, PersonGuard> _byInvolvement = [];
     private readonly Dictionary<Guid, PersonGuard> _byArrest = [];
-    private readonly HashSet<Guid> _protectedAddressIds = [];
-    private readonly HashSet<string> _protectedStreetLines = new(StringComparer.Ordinal);
+
+    // Each protected address, with the reason's code when it is only that of somebody under an order of nondisclosure.
+    private readonly Dictionary<Guid, string?> _protectedAddressIds = [];
+    private readonly Dictionary<string, string?> _protectedStreetLines = new(StringComparer.Ordinal);
     private readonly SortedSet<Guid> _protectedPeople = [];
 
     /// <summary>How many people are on the report, whatever the preparer can read.</summary>
@@ -420,12 +504,24 @@ internal sealed class ReleaseProtections
 
     /// <summary>The linked arrests that are not deleted, whatever the preparer can read.</summary>
     public List<Guid> ArrestIds { get; } = [];
+
+    /// <summary>
+    /// Those withheld whole under an order of nondisclosure, whatever the preparer can read: only the ones linked to the report, since a copy
+    /// has no part for one that was made on it and taken off since.
+    /// </summary>
+    public List<Guid> ArrestsUnderOrder { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
     public bool HasDeceased { get; private set; }
     public bool HasProtectedPerson => _protectedPeople.Count > 0;
+
+    /// <summary>
+    /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
+    /// here, the report among them. To say it of one they cannot open would tell them that it exists, whatever keeps it from them.
+    /// </summary>
+    public bool NamesOrders { get; private set; }
 
     /// <summary>
     /// For the media blotter (roadmap 1.21, D39(b)): someone on the report or on its linked records is a child at the time
@@ -461,7 +557,12 @@ internal sealed class ReleaseProtections
     }
 
     /// <summary>How a person's identifying elements are protected, and their pseudonym if one is in force.</summary>
-    public sealed record PersonGuard((ReleaseProtection Protection, string? ConfirmationKey, string? Note) Identifying, string? Pseudonym);
+    /// <param name="WholeUnder">
+    /// The reason's code when everything about the person, or the arrest, is withheld and not only what identifies them: the part
+    /// they had, and when and for what they were arrested (an order of nondisclosure, 3.3 D15).
+    /// </param>
+    public sealed record PersonGuard(
+        (ReleaseProtection Protection, string? ConfirmationKey, string? Note) Identifying, string? Pseudonym, string? WholeUnder = null);
 
     private static readonly PersonGuard Open = new((ReleaseProtection.None, null, null), null);
 
@@ -488,8 +589,18 @@ internal sealed class ReleaseProtections
     private static string RecordKey(string type, Guid recordId, Guid? nameId) =>
         $"{type}.{recordId}.name.{(nameId is { } id ? id.ToString("N") : "none")}";
 
-    public bool IsProtectedAddress(Guid locationId, string streetLine) =>
-        _protectedAddressIds.Contains(locationId) || _protectedStreetLines.Contains(NormaliseStreet(streetLine));
+    /// <param name="under">The reason's code (<see cref="ReleaseElement.WithheldUnder"/>), or null for a protected person's.</param>
+    public bool IsProtectedAddress(Guid locationId, string streetLine, out string? under)
+    {
+        var byId = _protectedAddressIds.TryGetValue(locationId, out var idUnder);
+        var byStreet = _protectedStreetLines.TryGetValue(NormaliseStreet(streetLine), out var streetUnder);
+        under = byId && byStreet ? (idUnder == streetUnder ? idUnder : null) : byId ? idUnder : streetUnder;
+        return byId || byStreet;
+    }
+
+    /// <summary>An address of two people, one of them protected otherwise than by an order of nondisclosure, is withheld as that one's.</summary>
+    private static void Protect<TKey>(Dictionary<TKey, string?> addresses, TKey address, string? under) where TKey : notnull =>
+        addresses[address] = addresses.TryGetValue(address, out var before) && before != under ? null : under;
 
     public static async Task<ReleaseProtections> LoadAsync(IApplicationDbContext db, Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
     {
@@ -530,7 +641,7 @@ internal sealed class ReleaseProtections
         var arrestIds = await db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken);
         var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
             .Where(a => arrestIds.Contains(a.Id) || a.PrimaryIncidentId == incidentId)
-            .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.IsDeleted })
+            .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.IsDeleted, a.PrimaryIncidentId })
             .ToListAsync(cancellationToken);
         var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
         var arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, arrests.Select(a => a.Id).ToList(), cancellationToken);
@@ -548,6 +659,17 @@ internal sealed class ReleaseProtections
         // One held for a court order (roadmap 1.20, D29) is no part of the report any more: nothing is asked or decided about it,
         // which would say that it is there. Who it was about is still taken out of the text.
         var held = recordIds.Except(await db.NotHeldForCourtOrderAsync(recordIds, cancellationToken)).ToHashSet();
+        // What a restriction on the report or on a linked record does to a copy (PublicOutputRestrictions, the one table). One held
+        // for a court order is out of the report already.
+        var marks = await ReleaseDecideReads.MarksAsync(db, recordIds.Except(held).Append(incidentId).ToList(), cancellationToken);
+        var releaseRules = marks.ToDictionary(m => m.Key, m => PublicOutputRestrictions.ForRelease(m.Value));
+        var nondisclosedRecords = releaseRules.Where(r => r.Value == ReleaseRestrictionRule.WithholdPerson).Select(r => r.Key).ToHashSet();
+        var incidentNondisclosed = nondisclosedRecords.Contains(incidentId);
+        // The other reports under such an order that a linked arrest or citation is on as well, with whom each order names.
+        var elsewhere = await ReleaseDecideReads.OtherReportsUnderOrderAsync(db, access, incidentId,
+            arrests.Where(a => a.PrimaryIncidentId is { } first && first != incidentId).Select(a => (a.Id, a.PrimaryIncidentId!.Value)).ToList(),
+            recordIds.Except(held).ToList(), cancellationToken);
+        var onOrders = incidentNondisclosed ? await ReleaseDecideReads.NondisclosedNamesAsync(db, access, incidentId, cancellationToken) : [];
         var onRecords = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
             .Where(x => (x.OwnerType == InvolvementOwnerTypes.Arrest || x.OwnerType == InvolvementOwnerTypes.Citation)
                         && recordIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
@@ -563,7 +685,8 @@ internal sealed class ReleaseProtections
         // Every name, resolved to the one it was merged into (D13: a pseudonym, or a child, is protected after a merge).
         var nameIds = involvements.Select(x => (Guid?)x.NameId).Concat(pseudonyms.Select(x => (Guid?)x.NameId))
             .Concat(arrests.Select(a => a.NameId)).Concat(citations.Select(c => c.DefendantNameId))
-            .Concat(onRecords.Select(x => (Guid?)x.NameId))
+            .Concat(onRecords.Select(x => (Guid?)x.NameId)).Concat(onOrders.Select(x => (Guid?)x.NameId))
+            .Concat(elsewhere.SelectMany(x => x.NameIds).Select(id => (Guid?)id))
             .OfType<Guid>().Distinct().ToList();
         var (names, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, nameIds, cancellationToken);
         Guid Person(Guid nameId) => survivorOf.GetValueOrDefault(nameId, nameId);
@@ -616,6 +739,46 @@ internal sealed class ReleaseProtections
         List<DateTime?> BirthsOf(Guid? nameId, DateTime? copied) =>
             Births(copied, NameOf(nameId)).Concat(nameId is { } id ? copiedBirths.GetValueOrDefault(Person(id)) ?? [] : []).ToList();
 
+        // Everybody by the names the report and its records have for them, and their name records.
+        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName))
+            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName)))
+            .Concat(arrests.Select(a => (a.NameId, Snapshot: arrestSnapshots.GetValueOrDefault(a.Id)))
+                .Concat(citations.Select(c => (NameId: c.DefendantNameId, Snapshot: citationSnapshots.GetValueOrDefault(c.Id))))
+                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName)))
+            .Where(x => x.NameId is not null)
+            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName));
+        NamedPerson Named(Guid person) => new(
+            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Prepend((n.LastOrBusinessName, n.FirstName)) : []],
+            BirthsOf(person, null));
+        static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName)], [s.DateOfBirth]);
+
+        // An arrest or a citation of the person another report's order names is under that order on every report it is on: that report's
+        // own copy withholds it, and to print it here would tell what the order keeps from the public. One of somebody else is not.
+        // Where nobody can say whose the order or the record is, it counts as theirs (fails closed).
+        bool IsUnder(IReadOnlyList<Guid> ordered, Guid? nameId, ReleaseDecideReads.SnapshotFacts? copy)
+        {
+            var theirs = ordered.Select(Person).ToHashSet();
+            var person = nameId is { } id ? Named(Person(id)) : copy is null ? null : Copy(copy);
+            return theirs.Count == 0 || person is null || (nameId is { } own && theirs.Contains(Person(own))) || theirs.Any(o => Named(o).CanBe(person));
+        }
+        var reportsUnderOrder = new HashSet<Guid>();
+        foreach (var other in elsewhere)
+        {
+            var (nameId, copy) = arrests.FirstOrDefault(a => a.Id == other.RecordId) is { } arrest
+                ? (arrest.NameId, arrestSnapshots.GetValueOrDefault(arrest.Id))
+                : (citations.First(c => c.Id == other.RecordId).DefendantNameId, citationSnapshots.GetValueOrDefault(other.RecordId));
+            if (!IsUnder(other.NameIds, nameId, copy))
+                continue;
+            nondisclosedRecords.Add(other.RecordId);
+            reportsUnderOrder.Add(other.IncidentId);
+        }
+
+        // Which of them the caller can open: another mark, their scope or their permissions can close one that the order's own mark does not.
+        reportsUnderOrder.UnionWith(nondisclosedRecords);
+        var openable = await OpenableAsync(db, access, reportsUnderOrder, cancellationToken);
+        bool IsHidden(Guid recordId) => nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId);
+        result.NamesOrders = access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed) && reportsUnderOrder.All(openable.Contains);
+
         // ---- Each person's protection, decided from every involvement that is not an offender's ----
         var guardOf = new Dictionary<Guid, Guard>();
         var pseudonymOf = new Dictionary<Guid, string>();
@@ -658,7 +821,7 @@ internal sealed class ReleaseProtections
                 switch (AgeStatus(births, dates, x.EstimatedAgeLow, x.EstimatedAgeHigh, adultAge))
                 {
                     case Age.Under:
-                        result.Refusal = "release.juvenile";
+                        result.Refusal = ReleaseRefusals.Juvenile;
                         break;
                     case Age.Unknown:
                         result.RequiredConfirmations.Add(new(key, "A person in an offender role"));
@@ -697,11 +860,12 @@ internal sealed class ReleaseProtections
                 switch (AgeStatus(births, dates, x.EstimatedAgeLow, x.EstimatedAgeHigh, adultAge))
                 {
                     case Age.Under:
-                        result.Refusal = "release.juvenile";
+                        result.Refusal = ReleaseRefusals.Juvenile;
                         break;
                     case Age.Unknown when !recordDeleted:
                         result.RequiredConfirmations.Add(new($"{(onArrest ? "arrest" : "citation")}.{x.OwnerId}.involvement.{x.Id}",
-                            onArrest ? "A person in an offender role on a linked arrest" : "A person in an offender role on a linked citation"));
+                            onArrest ? "A person in an offender role on a linked arrest" : "A person in an offender role on a linked citation",
+                            IsHidden: IsHidden(x.OwnerId)));
                         break;
                 }
                 continue;
@@ -717,20 +881,64 @@ internal sealed class ReleaseProtections
             }
         }
 
+        // Before the next guard, which would hide from the blotter that the person is a child or has a pseudonym.
         result.NoteGuards(guardOf);
 
+        // ---- An order of nondisclosure (3.3 D15): whom the order names on the report, and whose arrest or citation is under one ----
+        // The order's words are for who can open every record under one here; anybody else is told only that the law protects the person (D25).
+        var nondisclosure = ReleaseReasons.NondisclosureFor(p.State).Code;
+        var wholeNote = result.NamesOrders ? NondisclosedNote : WholeNote;
+        var whole = new PersonGuard((ReleaseProtection.Withheld, null, wholeNote), null, nondisclosure);
+        var nondisclosed = onOrders.Select(x => x.NameId)
+            .Concat(arrests.Where(a => nondisclosedRecords.Contains(a.Id)).Select(a => a.NameId).OfType<Guid>())
+            .Concat(citations.Where(c => nondisclosedRecords.Contains(c.Id)).Select(c => c.DefendantNameId).OfType<Guid>())
+            .Select(Person).ToHashSet();
+        // The same person can be on the report under a second name record that nobody has merged, or on an arrest that points at
+        // none: one with their name is them, unless a date of birth says otherwise.
+        var unnamed = arrests.Where(a => a.NameId is null).Select(a => (a.Id, Snapshot: arrestSnapshots.GetValueOrDefault(a.Id)))
+            .Where(a => a.Snapshot is not null)
+            .Select(a => (a.Id, Person: Copy(a.Snapshot!)))
+            .ToList();
+        var ordered = nondisclosed.Select(Named)
+            .Concat(unnamed.Where(a => nondisclosedRecords.Contains(a.Id)).Select(a => a.Person))
+            .Concat(citations.Where(c => c.DefendantNameId is null && nondisclosedRecords.Contains(c.Id)).Select(c => citationSnapshots.GetValueOrDefault(c.Id))
+                .OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
+            .ToList();
+        nondisclosed.UnionWith(onTheReport.Select(x => x.Key)
+            .Where(person => !nondisclosed.Contains(person) && !IsBusiness(null, names.GetValueOrDefault(person)) && ordered.Any(Named(person).CanBe)).ToList());
+        var unnamedNondisclosed = unnamed.Where(a => nondisclosedRecords.Contains(a.Id) || ordered.Any(a.Person.CanBe)).Select(a => a.Id).ToHashSet();
+        foreach (var person in nondisclosed)
+            Raise(person, Guard.Nondisclosed);
+        // The pseudonym a person's details are replaced by in a text, or the code they are withheld under.
+        (string? Pseudonym, string? Under) Terms(Guid person) => guardOf.GetValueOrDefault(person) == Guard.Nondisclosed
+            ? (null, nondisclosure)
+            : (pseudonymOf.GetValueOrDefault(person), null);
+
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
-        var addressIds = new List<Guid>();
+        var addresses = new Dictionary<Guid, string?>();
+        void ProtectAddress(string address, string? under)
+        {
+            result.AddTerms([StreetPart(address)], null, under);
+            Protect(result._protectedStreetLines, NormaliseStreet(StreetPart(address)), under);
+        }
+        void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
+        {
+            foreach (var address in snapshot.Addresses)
+                ProtectAddress(address, under);
+            foreach (var location in snapshot.LocationIds)
+                Protect(addresses, location, under);
+        }
         foreach (var x in involvements)
         {
             var person = Person(x.NameId);
             var guard = guardOf.GetValueOrDefault(person);
             if (guard == Guard.None)
                 continue;
-            var pseudonym = pseudonymOf.GetValueOrDefault(person);
+            var (pseudonym, under) = Terms(person);
             var key = $"person.{x.Id}";
             result._byInvolvement[x.Id] = guard switch
             {
+                Guard.Nondisclosed => whole,
                 Guard.Pseudonym => new((ReleaseProtection.Withheld, null, "A victim pseudonym is on file: identifying details are withheld."), pseudonym),
                 Guard.HeldForCourtOrder => new((ReleaseProtection.Withheld, null, HeldNote), null),
                 Guard.Child => new((ReleaseProtection.Withheld, null, "A child at the time: identifying details are withheld."), null),
@@ -739,24 +947,18 @@ internal sealed class ReleaseProtections
                 _ => new((ReleaseProtection.NeedsAgeConfirmation, key + ".child",
                     "This person's age at the time is unknown: confirm they were not a child."), null),
             };
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym);
-            result.AddPhone(x.Snapshot?.Phone);
+            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
-            {
-                result.AddTerms([StreetPart(address)], null);
-                result._protectedStreetLines.Add(NormaliseStreet(StreetPart(address)));
-            }
+                ProtectAddress(address, under);
         }
         foreach (var x in onRecords.Where(x => guardOf.GetValueOrDefault(Person(x.NameId)) != Guard.None))
         {
-            var pseudonym = pseudonymOf.GetValueOrDefault(Person(x.NameId));
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym);
-            result.AddPhone(x.Snapshot?.Phone);
+            var (pseudonym, under) = Terms(Person(x.NameId));
+            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
-            {
-                result.AddTerms([StreetPart(address)], null);
-                result._protectedStreetLines.Add(NormaliseStreet(StreetPart(address)));
-            }
+                ProtectAddress(address, under);
         }
         foreach (var (recordId, nameId) in arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, c.DefendantNameId))).Where(r => held.Contains(r.Id)))
         {
@@ -770,32 +972,47 @@ internal sealed class ReleaseProtections
         {
             if (snapshot is null || guardOf.GetValueOrDefault(Person(nameId)) == Guard.None)
                 continue;
-            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonymOf.GetValueOrDefault(Person(nameId)));
+            var (pseudonym, under) = Terms(Person(nameId));
+            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
             foreach (var phone in snapshot.Phones)
-                result.AddPhone(phone);
+                result.AddPhone(phone, under);
+            ProtectAddresses(snapshot, under);
+        }
+        // One under an order of nondisclosure that points at no name record still says who it was about.
+        foreach (var snapshot in arrests.Where(a => unnamedNondisclosed.Contains(a.Id)).Select(a => arrestSnapshots.GetValueOrDefault(a.Id))
+                     .Concat(citations.Where(c => c.DefendantNameId is null && nondisclosedRecords.Contains(c.Id)).Select(c => citationSnapshots.GetValueOrDefault(c.Id)))
+                     .OfType<ReleaseDecideReads.SnapshotFacts>())
+        {
+            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null, nondisclosure);
+            result.AddBirth(snapshot.DateOfBirth, nondisclosure);
+            foreach (var phone in snapshot.Phones)
+                result.AddPhone(phone, nondisclosure);
+            ProtectAddresses(snapshot, nondisclosure);
         }
         foreach (var (person, guard) in guardOf.Where(g => g.Value != Guard.None))
         {
             result._protectedPeople.Add(person);
+            var (pseudonym, under) = Terms(person);
             // Every date of birth recorded for the person, the name record's and each copy a record made, in the forms free
             // text writes one (roadmap 1.27 PR 3, the owner's ruling of 7 December 2026 on #569, question 3; D15).
             foreach (var birth in BirthsOf(person, null))
-                result.AddBirth(birth);
+                result.AddBirth(birth, under);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
-            var pseudonym = pseudonymOf.GetValueOrDefault(person);
-            result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym);
+            result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
             foreach (var alias in name.Aliases)
-                result.AddPersonTerms(alias.Last, alias.First, alias.Middle, pseudonym);
+                result.AddPersonTerms(alias.Last, alias.First, alias.Middle, pseudonym, under);
             foreach (var phone in name.Phones)
-                result.AddPhone(phone);
-            addressIds.AddRange(name.AddressLocationIds);
+                result.AddPhone(phone, under);
+            foreach (var location in name.AddressLocationIds)
+                Protect(addresses, location, under);
         }
-        foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addressIds.Distinct().ToList(), cancellationToken))
+        foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
-            result._protectedAddressIds.Add(address.Id);
-            result._protectedStreetLines.Add(NormaliseStreet(address.StreetLine));
-            result.AddTerms([address.StreetLine], null);
+            var under = addresses[address.Id];
+            Protect(result._protectedAddressIds, address.Id, under);
+            Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
+            result.AddTerms([address.StreetLine], null, under);
         }
 
         // ---- Linked arrests and citations: a juvenile refuses the copy (D12(a)); a protected person stays protected ----
@@ -807,16 +1024,25 @@ internal sealed class ReleaseProtections
             result._readArrests.Add(arrest.Id);
             if (!arrest.IsDeleted)
                 result.ArrestIds.Add(arrest.Id);
+            var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
+            // Whatever the arrest is of, a business's too.
+            if (guard == Guard.Nondisclosed || nondisclosedRecords.Contains(arrest.Id) || unnamedNondisclosed.Contains(arrest.Id))
+            {
+                result._byArrest[arrest.Id] = whole;
+                if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+                    result.ArrestsUnderOrder.Add(arrest.Id);
+            }
             if (IsBusiness(snapshot?.NameType, name))
                 continue;
             var key = RecordKey("arrest", arrest.Id, arrest.NameId);
             var status = AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
             if (status == Age.Under)
-                result.Refusal = "release.juvenile";
+                result.Refusal = ReleaseRefusals.Juvenile;
             else if (status == Age.Unknown && !arrest.IsDeleted)
-                result.RequiredConfirmations.Add(new(key, "An arrested person"));
+                result.RequiredConfirmations.Add(new(key, "An arrested person", IsHidden: IsHidden(arrest.Id)));
 
-            var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
+            if (result._byArrest.ContainsKey(arrest.Id))
+                continue;
             result._byArrest[arrest.Id] = guard switch
             {
                 Guard.Pseudonym => new((ReleaseProtection.Withheld, null, "A victim pseudonym is on file: identifying details are withheld."),
@@ -840,15 +1066,41 @@ internal sealed class ReleaseProtections
             switch (AgeStatus(BirthsOf(citation.DefendantNameId, snapshot?.DateOfBirth), [citation.IssueDate.Date, occurred], null, null, adultAge))
             {
                 case Age.Under:
-                    result.Refusal = "release.juvenile";
+                    result.Refusal = ReleaseRefusals.Juvenile;
                     break;
                 case Age.Unknown when !citation.IsDeleted:
-                    result.RequiredConfirmations.Add(new(RecordKey("citation", citation.Id, citation.DefendantNameId), "A cited person"));
+                    result.RequiredConfirmations.Add(new(RecordKey("citation", citation.Id, citation.DefendantNameId), "A cited person",
+                        IsHidden: IsHidden(citation.Id)));
                     break;
             }
         }
+
+        // A juvenile's refusal stands before these: the blotter asks for it by its code.
+        if (releaseRules.ContainsValue(ReleaseRestrictionRule.Refuse))
+            result.Refusal ??= ReleaseRefusals.Restricted;
+        else if (incidentNondisclosed)
+        {
+            // Whom the order keeps from the public has to be somebody the report has. One it no longer has can be on it under a
+            // name record of another, whom the copy would show. The person of an arrest under an order of its own does not answer for
+            // the report's.
+            var onReport = involvements.Select(x => x.NameId).Concat(onRecords.Select(x => x.NameId))
+                .Concat(arrests.Select(a => a.NameId).OfType<Guid>()).Concat(citations.Select(c => c.DefendantNameId).OfType<Guid>())
+                .Select(Person).ToHashSet();
+            if (!onOrders.Any(x => onReport.Contains(Person(x.NameId))) || onOrders.Any(x => x.OfReport && !onReport.Contains(Person(x.NameId))))
+                result.Refusal ??= ReleaseRefusals.Nondisclosed;
+        }
         return result;
     }
+
+    /// <summary>Which of the report, its arrests and its citations the caller can open, as their own screens decide it.</summary>
+    private static async Task<IReadOnlySet<Guid>> OpenableAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0
+            ? new HashSet<Guid>()
+            : (await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken))
+                .Concat(await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken))
+                .Concat(await db.Citations.AsNoTracking().WhereVisibleTo(access).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken))
+                .ToHashSet();
 
     /// <summary>
     /// What the law protects on an arrest linked to no incident, for the media blotter (roadmap 1.21, D39): the arrestee and
@@ -913,7 +1165,7 @@ internal sealed class ReleaseProtections
                 switch (AgeStatus(births, dates, x.EstimatedAgeLow, x.EstimatedAgeHigh, adultAge))
                 {
                     case Age.Under:
-                        result.Refusal = "release.juvenile";
+                        result.Refusal = ReleaseRefusals.Juvenile;
                         break;
                     case Age.Unknown when !arrest.IsDeleted:
                         result.RequiredConfirmations.Add(new($"arrest.{arrest.Id}.involvement.{x.Id}", "A person in an offender role on the arrest"));
@@ -937,7 +1189,7 @@ internal sealed class ReleaseProtections
             switch (AgeStatus(BirthsOf(arrest.NameId, snapshot?.DateOfBirth), [arrest.ArrestedAt.Date, offense], null, null, adultAge))
             {
                 case Age.Under:
-                    result.Refusal = "release.juvenile";
+                    result.Refusal = ReleaseRefusals.Juvenile;
                     break;
                 case Age.Unknown when !arrest.IsDeleted:
                     result.RequiredConfirmations.Add(new(RecordKey("arrest", arrest.Id, arrest.NameId), "An arrested person"));
@@ -981,27 +1233,27 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym) =>
-        AddTerms([last, first, middle, Full(first, middle, last), Full(first, null, last)], pseudonym);
+    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null) =>
+        AddTerms([last, first, middle, Full(first, middle, last), Full(first, null, last)], pseudonym, under);
 
-    private void AddTerms(IEnumerable<string?> values, string? pseudonym)
+    private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
     {
         foreach (var value in values.Where(v => !string.IsNullOrWhiteSpace(v)))
-            Terms.Add(new ProtectedTerm(value!.Trim(), IsPhone: false, pseudonym));
+            Terms.Add(new ProtectedTerm(value!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
     }
 
     /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>
-    private void AddBirth(DateTime? birth)
+    private void AddBirth(DateTime? birth, string? under)
     {
         if (birth is { } date)
             Terms.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                IsPhone: false, null, IsDate: true));
+                IsPhone: false, null, IsDate: true, WithheldUnder: under));
     }
 
-    private void AddPhone(string? phone)
+    private void AddPhone(string? phone, string? under)
     {
         if (!string.IsNullOrWhiteSpace(phone))
-            Terms.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null));
+            Terms.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
     }
 
     private void AddIdentifier(string? value, ReleaseSpanKind kind)
@@ -1018,6 +1270,26 @@ internal sealed class ReleaseProtections
     /// <summary>The street part of an address as the report copied it ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").</summary>
     private static string StreetPart(string address) => address.Split(',')[0].Trim();
 
+    /// <summary>Somebody by every name and date of birth the records give them.</summary>
+    private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First)> Names, IReadOnlyList<DateTime?> Births)
+    {
+        /// <summary>
+        /// True when the two share a name and no date of birth tells them apart. A first name or a date of birth that one of them
+        /// lacks tells nothing (fails closed).
+        /// </summary>
+        public bool CanBe(NamedPerson other)
+        {
+            var (births, others) = (Dates(this), Dates(other));
+            if (births.Count > 0 && others.Count > 0 && !births.Overlaps(others))
+                return false;
+            return Names.Any(a => other.Names.Any(b => Key(a.Last) is { Length: > 0 } last && last == Key(b.Last)
+                && (Key(a.First), Key(b.First)) is var (first, otherFirst) && (first == otherFirst || first.Length == 0 || otherFirst.Length == 0)));
+
+            static HashSet<DateTime> Dates(NamedPerson person) => person.Births.OfType<DateTime>().Select(d => d.Date).ToHashSet();
+            static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
+        }
+    }
+
     private static string NormaliseStreet(string street) =>
         string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
 }
@@ -1033,7 +1305,58 @@ internal static class ReleaseDecideReads
 
     public sealed record SnapshotFacts(
         string NameType, string LastOrBusinessName, string? FirstName, string? MiddleName, DateTime? DateOfBirth,
-        string? DriversLicenseNumber, string? SocialSecurityNumber, IReadOnlyList<string> Phones);
+        string? DriversLicenseNumber, string? SocialSecurityNumber, IReadOnlyList<string> Phones,
+        IReadOnlyList<string> Addresses, IReadOnlyList<Guid> LocationIds);
+
+    /// <summary>The restriction flags of the records that carry any (the marks have no query filter), whatever the caller can open.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, int>> MarksAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken) =>
+        await db.RestrictedRecords.AsNoTracking().Where(r => recordIds.Contains(r.RecordId) && r.Restrictions != 0)
+            .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
+
+    /// <summary>
+    /// Whom the carried-out orders of nondisclosure name on a report or on its case (3.3 D15), read whatever the caller may know of
+    /// the register: who a report under such an order keeps from the public. The one place that decides it. <c>OfReport</c>: a line
+    /// on the report itself names them, not only one on its case, which can be about somebody the report never had.
+    /// </summary>
+    public static async Task<IReadOnlyList<(Guid NameId, bool OfReport)>> NondisclosedNamesAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var caseIds = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => c.IncidentId == incidentId).Select(c => c.Id).ToListAsync(cancellationToken);
+        var lines = await db.CourtOrders.AsNoTracking().ReadToDecide(access)
+            .SelectMany(o => o.ScopeLines)
+            .Where(l => l.Disposition == CourtOrders.Restrict && l.DoneAtUtc != null && l.PersonNameId != null
+                        && ((l.RecordType == CourtOrders.IncidentRecord && l.RecordId == incidentId)
+                            || (l.RecordType == CourtOrders.CaseRecord && caseIds.Contains(l.RecordId))))
+            .Select(l => new { NameId = l.PersonNameId!.Value, l.RecordType })
+            .ToListAsync(cancellationToken);
+        return lines.GroupBy(l => l.NameId).Select(g => (g.Key, g.Any(l => l.RecordType == CourtOrders.IncidentRecord))).ToList();
+    }
+
+    /// <summary>
+    /// For the arrests and citations of a report: each other report under a carried-out order of nondisclosure that one is on or was made
+    /// on, with whom that report's orders name (<see cref="NondisclosedNamesAsync"/>), whatever the caller can open.
+    /// </summary>
+    /// <param name="madeOn">The arrests that were made on another report, whether or not they are linked to it still.</param>
+    public static async Task<IReadOnlyList<(Guid RecordId, Guid IncidentId, IReadOnlyList<Guid> NameIds)>> OtherReportsUnderOrderAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlyCollection<(Guid RecordId, Guid IncidentId)> madeOn,
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
+    {
+        if (recordIds.Count == 0)
+            return [];
+        var others = (await db.IncidentArrestLinks.AsNoTracking().Where(l => recordIds.Contains(l.ArrestId) && l.IncidentId != incidentId)
+                .Select(l => new { RecordId = l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
+            .Concat(await db.IncidentCitationLinks.AsNoTracking().Where(l => recordIds.Contains(l.CitationId) && l.IncidentId != incidentId)
+                .Select(l => new { RecordId = l.CitationId, l.IncidentId }).ToListAsync(cancellationToken))
+            .Select(l => (l.RecordId, l.IncidentId)).Union(madeOn.Where(m => recordIds.Contains(m.RecordId))).ToList();
+        if (others.Count == 0)
+            return [];
+        var marks = await MarksAsync(db, others.Select(o => o.IncidentId).Distinct().ToList(), cancellationToken);
+        var names = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        foreach (var report in marks.Where(m => ((RecordRestrictions)m.Value).HasFlag(RecordRestrictions.Nondisclosed)).Select(m => m.Key))
+            names[report] = (await NondisclosedNamesAsync(db, access, report, cancellationToken)).Select(n => n.NameId).ToList();
+        return others.Where(o => names.ContainsKey(o.IncidentId)).Select(o => (o.RecordId, o.IncidentId, names[o.IncidentId])).ToList();
+    }
 
     /// <summary>How many merges a name is followed through; a chain longer than this is a data fault and stops there.</summary>
     private const int MaxMerges = 10;
@@ -1120,12 +1443,15 @@ internal static class ReleaseDecideReads
                 {
                     s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
                     s.SocialSecurityNumber, s.PrimaryPhone, s.WorkPhone, s.OtherPhone,
+                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId,
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(s => s.ArrestId)
             .ToDictionary(g => g.Key, g => g.First() is var s
                 ? new SnapshotFacts(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
-                    s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList())
+                    s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList(),
+                    new[] { s.PrimaryLocationAddress, s.SecondaryLocationAddress }.OfType<string>().Where(a => a.Length > 0).ToList(),
+                    new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
                 : null!);
 
     public static async Task<IReadOnlyDictionary<Guid, SnapshotFacts>> CitationSnapshotsAsync(
@@ -1138,12 +1464,15 @@ internal static class ReleaseDecideReads
                 {
                     s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
                     s.SocialSecurityNumber, s.PrimaryPhone, s.WorkPhone, s.OtherPhone,
+                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId,
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(s => s.CitationId)
             .ToDictionary(g => g.Key, g => g.First() is var s
                 ? new SnapshotFacts(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
-                    s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList())
+                    s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList(),
+                    new[] { s.PrimaryLocationAddress, s.SecondaryLocationAddress }.OfType<string>().Where(a => a.Length > 0).ToList(),
+                    new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
                 : null!);
 
     /// <summary>The linked citations' plates, read to decide (a citation's vehicle is not an aggregate: its agency is checked here).</summary>

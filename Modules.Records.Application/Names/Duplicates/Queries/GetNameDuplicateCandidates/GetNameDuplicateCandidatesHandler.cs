@@ -98,7 +98,7 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             // the index: zeros, after a scan, to a reviewer from whom a name may be hidden, may be withheld counts (as the
             // classic page decided). Whether a hidden name exists now never decides it. One held for a court order can be hidden
             // from whoever does not carry them out, juveniles' names or not.
-            LastScanCountsWithheld: state is not null && (!access.SeesEveryName || access.HiddenWhateverTheirPart != 0) && scanned + found + closed == 0);
+            LastScanCountsWithheld: state is not null && (!access.SeesEveryName || access.HeldRecordsHidden) && scanned + found + closed == 0);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>
