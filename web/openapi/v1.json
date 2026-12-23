@@ -24574,64 +24574,6 @@
         ],
         "type": "object"
       },
-      "MyHotkeyOverridesDto": {
-        "properties": {
-          "modify": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "new": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "release": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "save": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "new",
-          "modify",
-          "save",
-          "release"
-        ],
-        "type": "object"
-      },
-      "MyHotkeysDto": {
-        "properties": {
-          "agency": {
-            "$ref": "#/components/schemas/ClientHotkeysDto"
-          },
-          "canSave": {
-            "type": "boolean"
-          },
-          "effective": {
-            "$ref": "#/components/schemas/ClientHotkeysDto"
-          },
-          "overrides": {
-            "$ref": "#/components/schemas/MyHotkeyOverridesDto"
-          }
-        },
-        "required": [
-          "agency",
-          "overrides",
-          "effective",
-          "canSave"
-        ],
-        "type": "object"
-      },
       "MyLockDto": {
         "properties": {
           "description": {
@@ -44049,41 +43991,6 @@
           "limited",
           "unitIds",
           "expectedVersion"
-        ],
-        "type": "object"
-      },
-      "SetMyHotkeysRequest": {
-        "properties": {
-          "modify": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "new": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "release": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "save": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "new",
-          "modify",
-          "save",
-          "release"
         ],
         "type": "object"
       },
@@ -71275,56 +71182,6 @@
         "summary": "Restore a deleted location",
         "tags": [
           "Locations"
-        ]
-      }
-    },
-    "/api/v1/me/hotkeys": {
-      "get": {
-        "description": "Kept for one more release; /me/settings lists the same shortcuts with who set and who locked each. Needs config.read. agency: the shortcuts you have without your own, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed; one your region or agency has locked, or whose keys another action has in this agency, is listed though it is not in use. effective: what applies to you, and what /agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyHotkeysDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Your keyboard shortcuts (older route: use GET /me/settings)",
-        "tags": [
-          "My work"
-        ]
-      },
-      "put": {
-        "description": "Kept for one more release. Needs config.read. Sets all four at once, in every agency you work in: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, one two of your shortcuts would share, or a new one for an action your region or agency has locked. 422 own-settings.shared-demo-account for the shared demo account, which keeps none. Returns what GET returns.",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetMyHotkeysRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyHotkeysDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Set your keyboard shortcuts (older route: use PUT /me/settings)",
-        "tags": [
-          "My work"
         ]
       }
     },

@@ -87,7 +87,7 @@ Background service that deletes processed outbox messages older than a configura
 - `MustCloseAllArrests` — an arrest closes only when it is final, and an incident only when its arrests are closed
 - `MustCloseAllCitations` — as it stands, refuses to close any citation; nothing can switch it on (`Documents/specs/3.11-customization-layers.md`, "The citation close rule waits for closing citations")
 
-`JurisdictionConfigurationRepository` — EF Core repository for `JurisdictionConfiguration`, for the Google Maps key alone: seven of the table's other columns moved to `JurisdictionSettings` rows (roadmap 3.11 PR 4a) and are not in the model any more (PR 4b-1); PR 4b-2 drops them.
+`JurisdictionConfigurationRepository` — EF Core repository for `JurisdictionConfiguration`, for the Google Maps key alone: seven of the table's other columns moved to `JurisdictionSettings` rows (roadmap 3.11 PR 4a), and all eight are dropped (PR 4b-2).
 
 ### Dependency Injection (`DependencyInjection.cs`)
 

@@ -124,7 +124,8 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
     /// <summary>
     /// What a region that never published the list starts from: the defaults its agencies started with. A region can hold
     /// agencies of two states, and then has both states' items, each of which reaches only the agencies it is for (D9,
-    /// <see cref="PicklistDefaults.IsForState"/>): published as it stands, the list changes no agency's.
+    /// <see cref="PicklistDefaults.IsForState"/>), in an order that is each state's own: published as it stands, the list
+    /// leaves an agency that never changed its own with the same items, wording and order.
     /// </summary>
     private async Task<IEnumerable<(string Value, string Label)>> DefaultsAsync(
         Guid jurisdictionId, string type, IReadOnlyList<AgencyListing> agencies, CancellationToken cancellationToken)
@@ -135,9 +136,27 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
             return PicklistDefaults.For(type, StateProfile.Unknown);
         var settings = await AgencySettings.ReadAgenciesAsync(
             db, agencies.Select(a => a.Id), [ConfigurationKeys.AgencyState], anyJurisdiction: false, cancellationToken);
-        return agencies.Select(a => settings.For(jurisdictionId, a.Id).State).DistinctBy(s => s.Code)
-            .SelectMany(s => PicklistDefaults.For(type, s))
-            .DistinctBy(d => d.Value);
+        return InEachOnesOrder(
+            agencies.Select(a => settings.For(jurisdictionId, a.Id).State).DistinctBy(s => s.Code).Select(s => PicklistDefaults.For(type, s)));
+    }
+
+    /// <summary>The lists as one, each item once. One that a later list adds stands before the item that follows it there, so "Other" stays last.</summary>
+    private static List<(string Value, string Label)> InEachOnesOrder(IEnumerable<IReadOnlyList<(string Value, string Label)>> lists)
+    {
+        var all = new List<(string Value, string Label)>();
+        foreach (var list in lists)
+        {
+            var next = all.Count;
+            foreach (var item in list.Reverse())
+            {
+                var place = all.FindIndex(d => d.Value == item.Value);
+                if (place < 0)
+                    all.Insert(next, item);
+                else
+                    next = place;
+            }
+        }
+        return all;
     }
 
     public async Task<IReadOnlyList<RegionPicklistAgencyDto>> Handle(PreviewRegionPicklistQuery request, CancellationToken cancellationToken)

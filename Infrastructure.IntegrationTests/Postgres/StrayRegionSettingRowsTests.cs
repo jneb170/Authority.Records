@@ -36,6 +36,33 @@ public sealed class StrayRegionSettingRowsTests
         await ResetsTheUnusedRowsOnceAsync(h);
     }
 
+    /// <summary>
+    /// A close rule that switched itself on or off is worse than an upgrade that does not start: the failure reaches the start, which
+    /// rolls a deploy back, nothing of the step is kept, and the next start does it.
+    /// </summary>
+    [Fact]
+    public async Task A_failure_stops_the_start_and_keeps_nothing_and_the_next_start_resets()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await h.StartAllAsync();
+        await SaveAsync(h, [new AgencyConfiguration(Region, Town, ConfigurationKeys.MustCloseAllArrests, "On")]);
+        // The reset's change row can't be written.
+        await RunSqlAsync("ALTER TABLE \"AuditTrailEntries\" RENAME TO \"AuditTrailEntriesAway\"");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(h));
+
+        await RunSqlAsync("ALTER TABLE \"AuditTrailEntriesAway\" RENAME TO \"AuditTrailEntries\"");
+        Assert.Single(await LiveRowsAsync(h));
+        await RunAsync(h);
+        Assert.Empty(await LiveRowsAsync(h));
+
+        async Task RunSqlAsync(string sql)
+        {
+            await using var db = h.RawRecords();
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
+    }
+
     private static async Task ResetsTheUnusedRowsOnceAsync(AuditIntegrityHarness h)
     {
         await h.StartAllAsync();
