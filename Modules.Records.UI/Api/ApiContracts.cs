@@ -2006,8 +2006,10 @@ public sealed record FieldContactPersonRequest(
 /// <summary>A vehicle on a field contact: a vehicle record, or the plate seen or a description.</summary>
 /// <param name="LineId">In a save, the contact's line this vehicle already has.</param>
 /// <param name="PlateStateCode">The plate's state, by its postal code.</param>
+/// <param name="VehicleWithheld">The line was shown with <c>vehicleWithheld</c>, so a missing record and plate mean "as recorded", not "none".</param>
 public sealed record FieldContactVehicleRequest(
-    Guid? VehicleId = null, Guid? LineId = null, string? PlateNumber = null, string? PlateStateCode = null, string? Description = null)
+    Guid? VehicleId = null, Guid? LineId = null, string? PlateNumber = null, string? PlateStateCode = null, string? Description = null,
+    bool VehicleWithheld = false)
 {
     public override string ToString() => nameof(FieldContactVehicleRequest);
 
@@ -2018,6 +2020,7 @@ public sealed record FieldContactVehicleRequest(
         PlateNumber = PlateNumber,
         PlateStateCode = PlateStateCode,
         Description = Description,
+        VehicleWithheld = VehicleWithheld,
     };
 }
 

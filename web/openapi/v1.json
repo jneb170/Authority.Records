@@ -17172,6 +17172,10 @@
               "null",
               "string"
             ]
+          },
+          "vehicleWithheld": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "type": "object"

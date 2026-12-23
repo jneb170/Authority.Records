@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -127,8 +128,16 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
             _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken, sameVehicleOnReport: sameVehicle);
         // Naming another plate seen replaces the report's copy of the plate, which a closed incident keeps (D14).
         if (sameVehicle is not null && facts.PlateId != sameVehicle.PlateId)
+        {
             await VehicleReportRules.EnsureReportMayChangeAsync(
                 _dbContext, request.OwnerType, request.OwnerId, replacingCopy: true, cancellationToken);
+            // Nor is it replaced by whoever is shown the vehicle's other roles with no plate (UpdateVehicleInvolvementCommand).
+            var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+            if (await ScreenPseudonyms.HidesVehicleAsync(_dbContext, _currentUser, incidents, vehicle.Id,
+                    sameVehicle.Snapshot?.PlateNumber, sameVehicle.Snapshot?.Vin, cancellationToken))
+                throw new ValidationException([new FluentValidation.Results.ValidationFailure(
+                    $"{nameof(request.Facts)}.{nameof(ReportVehicleFactsInput.PlateId)}", PseudonymScreens.VehicleWithheldMessage)]);
+        }
 
         var sequenceNumber = await InvolvementRules.NextSequenceNumberAsync(
             _dbContext, MasterIndexTypes.Vehicle, request.OwnerType, request.OwnerId, request.RoleId, cancellationToken);

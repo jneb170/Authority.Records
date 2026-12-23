@@ -1,6 +1,7 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Release.Pseudonyms;
 
@@ -28,9 +29,10 @@ internal sealed partial class ScreenPseudonyms
     /// pseudonym it carries. Nothing is recorded for a caller who may see the victim's name: the page names no victim, and a pseudonym
     /// in the trail of a vehicle would itself tie the two. Opening the report records it.
     /// </summary>
+    /// <param name="vin">The VIN of a copy that names no vehicle record, or another than the record has now.</param>
     public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingVehicleAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid vehicleId, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid? vehicleId, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
+        CancellationToken cancellationToken, string? vin = null)
     {
         var hiding = new HashSet<(string, Guid)>();
         var asked = reports.Distinct().ToList();
@@ -46,15 +48,34 @@ internal sealed partial class ScreenPseudonyms
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
         if (screens.IsEmpty)
             return hiding;
-        var (plates, vins) = await VictimVehicles.NumbersOfAsync(db, vehicleId, cancellationToken);
+        var (plates, vins) = vehicleId is { } id ? await VictimVehicles.NumbersOfAsync(db, id, cancellationToken) : (new HashSet<string>(), new HashSet<string>());
         foreach (var (report, incidents) in incidentsOf)
         {
             var screen = screens.For(incidents);
             if (screen.SeesTrueName)
                 continue;
-            if (screen.MatchesVehicle(vehicleId) || plates.Any(p => screen.MatchesVehicle(null, plate: p)) || vins.Any(v => screen.MatchesVehicle(null, vin: v)))
+            if (screen.MatchesVehicle(vehicleId, vin: vin) || plates.Any(p => screen.MatchesVehicle(null, plate: p)) || vins.Any(v => screen.MatchesVehicle(null, vin: v)))
                 hiding.Add(report);
         }
         return hiding;
+    }
+
+    /// <summary>
+    /// Those of <paramref name="reports"/> that the page of a piece of evidence may not name to this caller, because the item is a vehicle
+    /// that its own report hides from them and the other shows, or the other way round: whoever could read both would know whose it is.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ReportsTellingOfVehicleAsync(
+        IApplicationDbContext db, ICurrentUserContext user, EvidenceItem item, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
+        CancellationToken cancellationToken)
+    {
+        // A case has no vehicles of its own: it is named through a report that lists the item, which is asked here.
+        var others = reports.Where(r => r.OwnerType is InvolvementOwnerTypes.Incident or InvolvementOwnerTypes.Arrest or InvolvementOwnerTypes.Citation
+            && r.OwnerId != item.OwnerId).Distinct().ToList();
+        if (others.Count == 0)
+            return new HashSet<Guid>();
+        var vehicle = (await VictimVehicles.OfPropertyAsync(db, [item.PropertyItemId], cancellationToken)).GetValueOrDefault(item.PropertyItemId);
+        var own = (item.OwnerType, item.OwnerId);
+        var hiding = await ReportsHidingVehicleAsync(db, user, vehicle, others.Append(own), cancellationToken, vin: item.IntakeCopy.SerialNumberAsMarked);
+        return others.Where(r => hiding.Contains(r) != hiding.Contains(own)).Select(r => r.OwnerId).ToHashSet();
     }
 }

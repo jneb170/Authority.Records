@@ -32,6 +32,17 @@ internal sealed record VictimVehicles(
         || (VehicleNumbers.NormalizePlate(plate) is { } number && Plates.Contains(number))
         || (VehicleNumbers.NormalizeVin(vin) is { } normal && Vins.Contains(normal));
 
+    /// <summary>What is typed for a plate when there was none to read: the same on anybody's vehicle, so it leads back to nobody.</summary>
+    private static readonly HashSet<string> NoPlate = new(StringComparer.Ordinal)
+    {
+        "NONE", "NOPLATE", "NOPLATES", "NOTAG", "NOTAGS", "UNK", "UNKN", "UNKNOWN", "UNREADABLE", "MISSING", "TEMP", "TEMPTAG", "TEMPORARY",
+        "PAPER", "PAPERTAG", "PAPERPLATE", "DEALER",
+    };
+
+    /// <summary>A plate typed on a contact or a citation, which no record vouches for, in normal form; null when it says there was none.</summary>
+    private static string? SeenPlate(string? plate) =>
+        VehicleNumbers.NormalizePlate(plate) is { Length: >= VehicleNumbers.MinimumPlateMatchLength } number && !NoPlate.Contains(number) ? number : null;
+
     /// <summary>The numbers to withhold from free text.</summary>
     public IEnumerable<ProtectedTerm> Terms => Plates.Concat(Vins).Concat(OwnerAppliedNumbers)
         .Select(number => new ProtectedTerm(number, IsPhone: false, Replacement: null, IsVehicleNumber: true));
@@ -81,7 +92,7 @@ internal sealed record VictimVehicles(
         }
         void Plate(Guid? nameId, string? plate)
         {
-            if (nameId is { } name && VehicleNumbers.NormalizePlate(plate) is { } number && personOf.TryGetValue(name, out var person))
+            if (nameId is { } name && SeenPlate(plate) is { } number && personOf.TryGetValue(name, out var person))
                 plates.Add((person, number));
         }
 
@@ -206,7 +217,7 @@ internal sealed record VictimVehicles(
                      .SelectMany(c => c.Vehicles, (c, v) => new { v.VehicleId, v.PlateNumber })
                      .Where(v => v.VehicleId != null && vehicleIds.Contains(v.VehicleId.Value) && v.PlateNumber != null)
                      .ToListAsync(cancellationToken))
-            Add(line.VehicleId!.Value, NumberKind.Plate, VehicleNumbers.NormalizePlate(line.PlateNumber));
+            Add(line.VehicleId!.Value, NumberKind.Plate, SeenPlate(line.PlateNumber));
         return numbers;
     }
 }

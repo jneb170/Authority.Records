@@ -323,6 +323,26 @@ public sealed class VictimVehicleTests : FieldContactHarness
         Assert.True(Recorded(nameof(GetReportVehiclesQuery), held.Pseudonym));
     }
 
+    [Theory]
+    [InlineData("None")]
+    [InlineData("NO PLATE")]
+    [InlineData("X1")]
+    public async Task What_is_typed_where_there_was_no_plate_ties_no_other_vehicle_to_the_victim(string plate)
+    {
+        var held = await CaseAsync();
+        await CreateAsync(await EntryAsync(persons: Named(held.Victim) with { VehicleNumber = 1 }) with { Vehicles = [new() { PlateNumber = plate }] });
+        var seen = await CreateAsync(await EntryAsync(persons: Named(held.Other) with { VehicleNumber = 1 }) with
+        {
+            Narrative = $"Plate: {plate}", Vehicles = [new() { PlateNumber = plate, Description = "Blue van" }],
+        });
+        await LinkAsync(seen.Id, InvolvementOwnerTypes.Incident, held.Incident);
+
+        AsReader();
+        var view = await ViewAsync(seen.Id);
+        Assert.Equal((false, $"Plate: {plate}"), (view.Vehicles[0].VehicleWithheld, view.Narrative));
+        Assert.NotNull(view.Vehicles[0].PlateNumber);
+    }
+
     [Fact]
     public async Task A_vehicle_no_record_ties_to_the_victim_is_shown_on_their_report()
     {
@@ -363,6 +383,12 @@ public sealed class VictimVehicleTests : FieldContactHarness
                 Send(new UpdateVehicleInvolvementCommand(entry, new ReportVehicleFactsInput { PlateId = sent })))).Errors);
             Assert.Equal(("Facts.PlateId", PseudonymScreens.VehicleWithheldMessage), (error.PropertyName, error.ErrorMessage));
         }
+
+        // Nor by putting the vehicle on the report again in another role, which would change the plate of every role.
+        var again = new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, held.Incident, held.Vehicle,
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "VictimVehicle"), null, new ReportVehicleFactsInput { NoPlateSeen = true });
+        var refused = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => Send(again))).Errors);
+        Assert.Equal(("Facts.PlateId", PseudonymScreens.VehicleWithheldMessage), (refused.PropertyName, refused.ErrorMessage));
 
         AsHolder();
         var now = Assert.Single((await VehiclesAsync(held.Incident)).Vehicles);

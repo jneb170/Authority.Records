@@ -778,4 +778,52 @@ public sealed partial class EvidenceHoldFlowTests
             }
         }
     }
+
+    [Fact]
+    public async Task Neither_a_hold_nor_another_tag_ties_a_victims_vehicle_to_the_report_that_hides_it()
+    {
+        // Listed on two reports, only one of which hides it: whoever read both would know whose it is.
+        const string vin = "1ZVFT80N475211367";
+        var room = await RoomAsync();
+        var (held, earlier) = (await ShelvedItemAsync(room), await ShelvedItemAsync(room));
+        await PseudonymousVictimAsync(held, "Pseudovictim", onTheReport: true);
+        await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
+        var elsewhere = await SecondReportAsync(held);
+        async Task<EvidenceHoldDto> OpenAsync(Guid report)
+        {
+            await SetStatusAsync<Incident>(report, RecordStatus.Open);
+            var hold = Assert.Single((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds);
+            await SetStatusAsync<Incident>(report, RecordStatus.Closed);
+            return hold;
+        }
+        AsCommander([Permissions.RecordsPseudonym]);
+        // Property like any other is told of whole.
+        Assert.Equal((elsewhere, false), ((await OpenAsync(elsewhere)).OwnerId!.Value, (await OpenAsync(elsewhere)).OnUnseenReport));
+
+        await using (var db = CreateDb())
+        {
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" });
+            db.Vehicles.Add(vehicle);
+            await db.SaveChangesAsync();
+            await db.PropertyItems.Where(p => p.Id == held.Property).ExecuteUpdateAsync(s => s.SetProperty(p => p.VehicleId, vehicle.Id));
+        }
+        await AlterItemAsync(earlier.Item, s => s.SetProperty(i => i.PropertyItemId, held.Property).SetProperty(i => i.Status, EvidenceStatus.Disposed));
+
+        // Taken in from the report that hides it, then from the other one.
+        foreach (var (own, other) in new[] { (held.Incident, elsewhere), (elsewhere, held.Incident) })
+        {
+            await AlterItemAsync(held.Item, s => s.SetProperty(i => i.OwnerId, own));
+            AsCommander([Permissions.RecordsPseudonym]);
+            var untold = await OpenAsync(other);
+            Assert.Equal((EvidenceHoldReason.ReportOpen, null, null, true), (untold.Reason, untold.OwnerType, untold.OwnerId, untold.OnUnseenReport));
+            Assert.Equal((Guid?)own, (await OpenAsync(own)).OwnerId);
+            AsCommander();
+            Assert.Equal((Guid?)other, (await OpenAsync(other)).OwnerId);
+            var paper = await PrintAsync(held);
+            Assert.Null(FieldOf(paper, "Same property under another tag"));
+            Assert.DoesNotContain(earlier.Tag, Words(paper), StringComparison.Ordinal);
+            Assert.DoesNotContain(earlier.Item, paper.AlsoNames.Select(s => s.RecordId!.Value));
+            Assert.Contains("Any custody of the same property under another tag", paper.NotIncluded);
+        }
+    }
 }
