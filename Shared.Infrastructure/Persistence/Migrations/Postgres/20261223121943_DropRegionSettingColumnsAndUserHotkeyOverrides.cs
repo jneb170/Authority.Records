@@ -40,7 +40,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// </para>
         /// <para>
         /// A person's shortcut counts where the copy has not run, or where it was set after it, on such a version put back. Some of the
-        /// earlier ones were left out on purpose: of two choices for one action, the older.
+        /// earlier ones were left out on purpose: of two choices for one action, the older. One set after the copy can't be copied any
+        /// more: run again, the copy would pass over whoever has one for that action since, and bring back every shortcut somebody has
+        /// given up since. So whoever set one chooses it again, and the administrator, not this migration, deletes it.
         /// </para>
         /// The settings' names, titles and defaults are written out as they are today: this has to do the same for ever.
         /// </summary>
@@ -54,6 +56,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 regions text;
                 shortcuts bigint;
                 people bigint;
+                never_copied boolean;
                 problems text := '';
             BEGIN
                 SELECT string_agg(format('region %s: %s', lost.region, lost.settings), '; ' ORDER BY lost.region) INTO regions
@@ -91,13 +94,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     RETURN;
                 END IF;
 
+                never_copied := (regions IS NOT NULL AND NOT region_copied) OR (shortcuts > 0 AND people_copied IS NULL);
                 problems := problems || E'\nWhat to do: ';
                 IF shortcuts > 0 AND people_copied IS NOT NULL THEN
-                    problems := problems || 'In the records database, run DELETE FROM "CompletedDataSteps" WHERE "Key" = ''3.11/own-shortcuts-copy''; '
-                        'so that they are copied again. ';
+                    problems := problems || 'The shortcuts set after the copy can''t be copied any more. Tell people that one they chose on the older version has '
+                        'to be chosen again, under My settings. Then, in the records database, run DELETE FROM "UserHotkeyOverrides" WHERE '
+                        '"UpdatedAtUtc" > (SELECT "CompletedAtUtc" FROM "CompletedDataSteps" WHERE "Key" = ''3.11/own-shortcuts-copy''); ';
                 END IF;
-                problems := problems || 'Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and '
-                    'start it once: it copies what was not copied. ';
+                IF regions IS NOT NULL OR never_copied THEN
+                    problems := problems || 'Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and '
+                        'start it once' || CASE WHEN never_copied THEN ': it copies what was never copied. ' ELSE '. ' END;
+                END IF;
                 IF regions IS NOT NULL AND region_copied THEN
                     problems := problems || 'There, as the region''s administrator, open Region settings and give each setting named above a value other '
                         'than the standard one; if the region does not want it, reset it afterwards. ';

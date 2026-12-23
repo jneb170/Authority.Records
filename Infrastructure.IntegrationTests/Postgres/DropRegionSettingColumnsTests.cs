@@ -57,7 +57,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         }
         Choose(Region, "GoogleMapsApiKey", "'maps-key-of-the-region'");
         Shortcut(Officer, "save", Copied.AddDays(-1));
-        Run($"""INSERT INTO "UserSettings" ("Id", "JurisdictionId", "UserId", "Key", "Value", "UpdatedAtUtc") VALUES (gen_random_uuid(), '{Region}', '{Officer}', 'HotkeySave', 'Alt+P', now())""");
+        Own(Officer, "HotkeySave", "Alt+P");
         var kept = Kept();
 
         await MigrateAsync();
@@ -178,26 +178,30 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
     }
 
     /// <summary>
-    /// A version from before the copy, put back for a while, writes its own table, which nothing has read since. The way out makes the
-    /// version before copy again, which moves its mark past them.
+    /// A version from before the copy, put back for a while, writes its own table, which nothing has read since. Copying again would
+    /// pass over whoever has a row for that action, and bring back what somebody has given up, so the message asks for neither: the
+    /// statement in it, run as it stands, deletes those shortcuts and no other, and leaves what people press today.
     /// </summary>
     [PostgresFact]
-    public async Task A_shortcut_set_after_the_copy_stops_it_until_it_is_copied_again()
+    public async Task A_shortcut_set_after_the_copy_stops_it_until_the_administrator_deletes_it()
     {
         MarkCopied(RegionCopy, ShortcutsCopy);
         Shortcut(Officer, "save", Copied);
+        Shortcut(Officer, "new", Copied.AddDays(3));
         Shortcut(Sergeant, "new", Copied.AddDays(3));
+        Own(Officer, "HotkeyNew", "Alt+K");
+        var kept = Kept();
 
         var message = await RefusedAsync();
 
-        Assert.Contains("set on an older version after the copy (shortcuts: 1; people: 1)", message, StringComparison.Ordinal);
-        const string again = "DELETE FROM \"CompletedDataSteps\" WHERE \"Key\" = '3.11/own-shortcuts-copy';";
-        Assert.Contains(again, message, StringComparison.Ordinal);
+        Assert.Contains("set on an older version after the copy (shortcuts: 2; people: 2)", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Install the version that comes just before", message, StringComparison.Ordinal);
 
-        Run(again);
-        Assert.Contains("never copied (shortcuts: 2; people: 2)", await RefusedAsync(), StringComparison.Ordinal);
-        MarkCopied(at: Copied.AddDays(4), ShortcutsCopy);
+        var statement = message[message.IndexOf("DELETE FROM", StringComparison.Ordinal)..];
+        Run(statement[..(statement.IndexOf(';', StringComparison.Ordinal) + 1)]);
+        Assert.Equal(["save"], Records.Query("SELECT \"Action\" FROM \"UserHotkeyOverrides\""));
         await MigrateAsync();
+        Assert.Equal(kept, Kept());
     }
 
     [PostgresFact]
@@ -212,7 +216,7 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
             This version deletes the old places of the region's settings and of people's own keyboard shortcuts, and some of what they hold is nowhere else. It has not started, and nothing was deleted (roadmap 3.11 PR 4b-2).
             - Region settings left out of the copy, as too long or as changed on an older version after it (region {Region}: Shortcut: Save).
             - Keyboard shortcuts people chose for themselves, never copied (shortcuts: 1; people: 1).
-            What to do: Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and start it once: it copies what was not copied. There, as the region's administrator, open Region settings and give each setting named above a value other than the standard one; if the region does not want it, reset it afterwards. Then install this version again.
+            What to do: Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and start it once: it copies what was never copied. There, as the region's administrator, open Region settings and give each setting named above a value other than the standard one; if the region does not want it, reset it afterwards. Then install this version again.
             """.ReplaceLineEndings("\n"),
             await RefusedAsync());
     }
@@ -287,12 +291,10 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
 
     private void Run(string sql) => Records.Query(sql);
 
-    private void MarkCopied(params string[] steps) => MarkCopied(Copied, steps);
-
-    private void MarkCopied(DateTime at, params string[] steps)
+    private void MarkCopied(params string[] steps)
     {
         foreach (var step in steps)
-            Run($"""INSERT INTO "CompletedDataSteps" ("Key", "CompletedAtUtc") VALUES ('{step}', '{at:O}')""");
+            Run($"""INSERT INTO "CompletedDataSteps" ("Key", "CompletedAtUtc") VALUES ('{step}', '{Copied:O}')""");
     }
 
     /// <summary>What a region has in a column of the old table, as a version that used it stored it.</summary>
@@ -308,6 +310,10 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
 
     private void Shortcut(Guid person, string action, DateTime at) =>
         Run($"""INSERT INTO "UserHotkeyOverrides" ("Id", "JurisdictionId", "AgencyId", "UserId", "Action", "Binding", "UpdatedAtUtc") VALUES (gen_random_uuid(), '{Region}', gen_random_uuid(), '{person}', '{action}', 'Alt+P', '{at:O}')""");
+
+    /// <summary>A person's own shortcut where it is kept now.</summary>
+    private void Own(Guid person, string key, string value) =>
+        Run($"""INSERT INTO "UserSettings" ("Id", "JurisdictionId", "UserId", "Key", "Value", "UpdatedAtUtc") VALUES (gen_random_uuid(), '{Region}', '{person}', '{key}', '{value}', now())""");
 
     private List<string?> Kept() =>
         Records.Query("SELECT s::text FROM \"JurisdictionSettings\" s UNION ALL SELECT s::text FROM \"UserSettings\" s UNION ALL SELECT s::text FROM \"CompletedDataSteps\" s ORDER BY 1");
