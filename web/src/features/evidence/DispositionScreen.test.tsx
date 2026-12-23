@@ -467,9 +467,19 @@ describe('DispositionScreen', () => {
     const { unmount } = show(aRequest({ status: 'Approved', items: [aRequestItem(waiting)] }));
     // Nothing on it is changed or cancelled while the destruction waits.
     expect(await steps()).toEqual([]);
-    expect(screen.getByText(/You are named as the witness of a destruction here/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/You are named as the witness of a destruction here. Confirm what you saw/),
+    ).toBeInTheDocument();
     expect(screen.queryByText('A destruction can no longer be confirmed')).not.toBeInTheDocument();
     unmount();
+    // Nor is it confirmed before a sign-off that the rules came to ask for.
+    const lacking = show(
+      aRequest({ status: 'Approved', items: [aRequestItem({ ...waiting, signOffsNeeded: ['Prosecutor'] })] }),
+    );
+    expect(await steps()).toEqual([]);
+    expect(screen.getByText(/It needs a sign-off first/)).toBeInTheDocument();
+    expect(screen.queryByText(/Confirm what you saw/)).not.toBeInTheDocument();
+    lacking.unmount();
     show(
       aRequest({
         status: 'Approved',

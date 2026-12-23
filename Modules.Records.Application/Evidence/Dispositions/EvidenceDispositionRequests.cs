@@ -552,6 +552,14 @@ public sealed class RecordProsecutorSignOffHandler(
                 "The law of the agency's state asks nothing more of the prosecutor's document.")]);
         foreach (var item in items.Where(i => access.Request.IsOldDocument(i.Id, request.Prosecutor, DateOf)))
             refusals.Refuse(item, [new EvidenceDispositionProblem(EvidenceDispositionCodes.OldDocument, EvidenceDispositionRequest.OldDocumentMessage)]);
+        // Whoever recorded or watched a destruction that waits for its witness: with a sign-off of theirs it could never be confirmed.
+        var waiting = items.Where(i => access.AwaitingWitness.Contains(i.Id)).Select(i => i.PendingWitnessEventId!.Value).ToList();
+        var theirs = waiting.Count == 0 ? [] : await db.EvidenceCustodyEvents.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId && waiting.Contains(e.Id) && (e.RecordedByUserId == actor.UserId || e.WitnessUserId == actor.UserId))
+            .Select(e => e.EvidenceItemId).ToListAsync(cancellationToken);
+        foreach (var item in items.Where(i => theirs.Contains(i.Id)))
+            refusals.Refuse(item, [new EvidenceDispositionProblem(EvidenceDispositionCodes.SeparationOfDuties,
+                "You recorded or watched its destruction, so someone else records the prosecutor's sign-off.")]);
         refusals.ThrowIfRefused(items);
         access.Request.RecordProsecutorSignOff(request.TermsVersion, items.Select(i => i.Id).ToList(), request.Prosecutor, actor, DateTime.UtcNow, DateOf);
         await db.SaveChangesAsync(cancellationToken);
