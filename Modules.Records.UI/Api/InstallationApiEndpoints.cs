@@ -5,12 +5,14 @@ using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.InstallationNotices;
 using Modules.Records.Application.InstallationNotices.Commands;
 using Modules.Records.Application.InstallationNotices.Queries;
+using Modules.Records.Application.Narratives.Templates;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The maintenance notice for every agency of the installation (roadmap 1.6, D32): what every user is shown, and, for Super, setting it
-/// and taking it away. It belongs to no agency, so nothing here depends on the one the session works in.
+/// and taking it away; and, for Super, the narrative templates that former jurisdiction administrators left (roadmap 3.11, D32). None of
+/// it belongs to an agency, so nothing here depends on the one the session works in.
 /// </summary>
 public static class InstallationApiEndpoints
 {
@@ -50,6 +52,23 @@ public static class InstallationApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Super: take the notice for every agency away")
             .WithDescription("Needs super.jurisdictions. expectedVersion is the version read; another notice there now, or none, is a 409 (concurrency). Audited.");
+
+        installation.MapGet("/former-administrators/narrative-templates", (ISender sender, CancellationToken ct) =>
+                sender.Send(new GetFormerAdministratorTemplatesQuery(), ct))
+            .WithSummary("Super: who was a jurisdiction administrator and left narrative templates of their own, and how many")
+            .WithDescription("Needs super.jurisdictions. The accounts with no home agency, in every jurisdiction, that still have templates and no longer write reports: the "
+                + "account is not active, or no role of theirs grants records.write. No template's name or text is ever part of it. jurisdiction is null when it is gone. The "
+                + "people of an agency are its administrator's to manage (GET /users/{id}/narrative-templates) and are not listed.");
+
+        installation.MapDelete("/former-administrators/{userId:guid}/narrative-templates", async (Guid userId, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new DeleteFormerAdministratorTemplatesCommand(userId), ct);
+                return Results.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Super: delete, unread and for good, the narrative templates a former jurisdiction administrator left")
+            .WithDescription("Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for "
+                + "an account that is not there or has a home agency. 204 too when none are left. Narratives already written from them are not changed. Audited.");
 
         return installation;
     }

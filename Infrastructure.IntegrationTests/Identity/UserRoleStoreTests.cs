@@ -119,6 +119,34 @@ public sealed class UserRoleStoreTests : IDisposable
         Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records));
     }
 
+    [Fact]
+    public async Task The_accounts_without_a_home_agency_are_read_in_every_jurisdiction_with_their_memberships_and_nobody_with_one()
+    {
+        // Roadmap 3.11 PR 13c: only a Super user manages these (D37).
+        var region = Shared.Infrastructure.Identity.Jurisdiction.Create("Travis County", "TX", "TRV");
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.Jurisdictions.Add(region);
+            await db.SaveChangesAsync();
+        }
+        var administrator = await CreateUserAsync("ja@example.com", Guid.Empty, [RoleNames.Admin], memberOf: [North], jurisdiction: region.Id);
+        var former = await CreateUserAsync("former@example.com", Guid.Empty, [], active: false, jurisdiction: OtherJurisdiction);
+        await CreateUserAsync("officer@example.com", North, [RoleNames.Officer], memberOf: [South]);
+
+        var accounts = (await Store().GetAccountsWithoutHomeAgencyAsync()).ToDictionary(a => a.Account.UserId);
+
+        Assert.Equal(new[] { administrator, former }.Order(), accounts.Keys.Order());
+        var (theirs, name, email, jurisdiction) = accounts[administrator];
+        Assert.Equal(("First Last", "ja@example.com", "Travis County"), (name, email, jurisdiction));
+        Assert.Equal((region.Id, Guid.Empty, true), (theirs.JurisdictionId!.Value, theirs.HomeAgencyId, theirs.IsActive));
+        Assert.Equal([RoleNames.Admin], theirs.Roles);
+        Assert.Equal([North], theirs.Agencies);
+        Assert.Null(accounts[former].Jurisdiction); // its jurisdiction is not there
+        Assert.False(accounts[former].Account.IsActive);
+        Assert.Empty(accounts[former].Account.Roles);
+    }
+
     private async Task<string?> StampOfAsync(Guid id)
     {
         using var scope = _provider.CreateScope();

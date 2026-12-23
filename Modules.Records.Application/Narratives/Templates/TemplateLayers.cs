@@ -30,6 +30,10 @@ internal static class TemplateLayers
         db.LayerNarrativeTemplates.Where(t =>
             t.Layer == owner.Layer && t.AgencyId == owner.AgencyId && t.UserId == owner.UserId && t.RoleName == owner.RoleName);
 
+    /// <summary>What each of these people keeps for themselves.</summary>
+    public static IQueryable<LayerNarrativeTemplate> OfPeople(IApplicationDbContext db, IReadOnlyCollection<Guid> userIds) =>
+        db.LayerNarrativeTemplates.Where(t => t.Layer == NarrativeTemplateLayer.User && userIds.Contains(t.UserId));
+
     /// <summary>The templates of every role of one agency, retired roles' included.</summary>
     public static IQueryable<LayerNarrativeTemplate> OfRoles(IApplicationDbContext db, Guid agencyId) =>
         db.LayerNarrativeTemplates.Where(t => t.Layer == NarrativeTemplateLayer.Role && t.AgencyId == agencyId);

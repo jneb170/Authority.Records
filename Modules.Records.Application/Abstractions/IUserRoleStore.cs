@@ -35,6 +35,13 @@ public interface IUserRoleStore
             .ToList();
 
     /// <summary>
+    /// The accounts with no home agency, in every jurisdiction, active or not, with the agencies they are members of: a jurisdiction
+    /// admin's (a member of each agency they set up), that of one who no longer is, and a Super user's. Only Super users manage them
+    /// (D37), so only a request of Super's may ask: each comes with its name and e-mail address.
+    /// </summary>
+    Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Takes <paramref name="remove"/> away from the user and then gives <paramref name="add"/>, removals first, so a
     /// failure part-way never leaves a role the checks did not cover; then rotates the user's security stamp, last and even
     /// after a failure, so every session signed in before the change ends on its next check and carries no old roles (D37).
@@ -49,6 +56,10 @@ public interface IUserRoleStore
 /// for an account with no name set, never its email, which only <c>admin.users</c> reads.
 /// </summary>
 public sealed record RoleHolder(Guid UserId, string? Name);
+
+/// <summary>An account only Super users manage (<see cref="IUserRoleStore.GetAccountsWithoutHomeAgencyAsync"/>), as Super is shown it.</summary>
+/// <param name="Jurisdiction">The name of its jurisdiction; null when it has none, or one that is gone.</param>
+public sealed record AccountWithoutHomeAgency(UserRoleAccount Account, string Name, string Email, string? Jurisdiction);
 
 /// <summary>A user's account as the role rules read it.</summary>
 /// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>

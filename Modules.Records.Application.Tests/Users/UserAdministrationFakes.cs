@@ -68,6 +68,10 @@ internal sealed class UserAdministrationFakes
     {
         public Task<int> CountAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult(3);
 
+        /// <summary>Three each, but for whoever <see cref="Port.WithoutTemplates"/> names.</summary>
+        public Task<IReadOnlyDictionary<Guid, int>> CountsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, int>>(userIds.Where(id => !users.WithoutTemplates.Contains(id)).ToDictionary(id => id, _ => 3));
+
         public Task DeleteAllAsync(Guid userId, CancellationToken cancellationToken)
         {
             users.Calls.Add("DeleteTemplates");
@@ -80,6 +84,7 @@ internal sealed class UserAdministrationFakes
     {
         public ManagedUserDto? Manageable { get; set; }
         public bool Demo { get; set; }
+        public HashSet<Guid> WithoutTemplates { get; } = [];
         public IReadOnlyList<ManagedUserDto> All { get; set; } = [];
         public List<string> Calls { get; } = [];
         public UserAccountChanges? Saved { get; private set; }
@@ -130,6 +135,10 @@ internal sealed class UserAdministrationFakes
 
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>(Accounts.Values.Where(a => a.Agencies.Contains(agencyId)).ToList());
+
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>(Accounts.Values.Where(a => a.HomeAgencyId == Guid.Empty)
+                .Select(a => new AccountWithoutHomeAgency(a, $"Person {a.UserId:N}", $"{a.UserId:N}@region.example", "Test County")).ToList());
 
         public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
             Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)

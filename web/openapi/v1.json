@@ -18244,6 +18244,38 @@
         },
         "type": "object"
       },
+      "FormerAdministratorTemplatesDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "jurisdiction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "jurisdiction",
+          "count"
+        ],
+        "type": "object"
+      },
       "HoldCourtOrderBody": {
         "properties": {
           "expectedVersion": {
@@ -70043,6 +70075,55 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/installation/former-administrators/narrative-templates": {
+      "get": {
+        "description": "Needs super.jurisdictions. The accounts with no home agency, in every jurisdiction, that still have templates and no longer write reports: the account is not active, or no role of theirs grants records.write. No template's name or text is ever part of it. jurisdiction is null when it is gone. The people of an agency are its administrator's to manage (GET /users/{id}/narrative-templates) and are not listed.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FormerAdministratorTemplatesDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: who was a jurisdiction administrator and left narrative templates of their own, and how many",
+        "tags": [
+          "Installation"
+        ]
+      }
+    },
+    "/api/v1/installation/former-administrators/{userId}/narrative-templates": {
+      "delete": {
+        "description": "Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for an account that is not there or has a home agency. 204 too when none are left. Narratives already written from them are not changed. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Super: delete, unread and for good, the narrative templates a former jurisdiction administrator left",
+        "tags": [
+          "Installation"
         ]
       }
     },

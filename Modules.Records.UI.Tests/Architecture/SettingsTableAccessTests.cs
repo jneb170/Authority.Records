@@ -128,7 +128,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Narratives/Templates/RegionNarrativeTemplateRequests.cs"] = "Writes: the region's.",
         ["Modules.Records.Application/Narratives/Templates/NarrativeTemplateRequests.cs"] = "Writes: a role's, beside the agency's own.",
         ["Modules.Records.Application/Narratives/Templates/OwnNarrativeTemplateRequests.cs"] = "Writes: a person's own.",
-        ["Modules.Records.Application/Narratives/Templates/DepartedNarrativeTemplateRequests.cs"] = "Counts and deletes, unread, those of somebody who has left.",
+        ["Modules.Records.Application/Narratives/Templates/DepartedNarrativeTemplateRequests.cs"] = "Counts and deletes, unread, those of somebody who has left, an agency's or a former jurisdiction administrator.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the tables.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the tables.",
