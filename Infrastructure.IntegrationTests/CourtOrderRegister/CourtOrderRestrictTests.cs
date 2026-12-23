@@ -36,11 +36,10 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
     private static readonly string[] OfTheOrder =
     [
         "CourtOrders", "CourtOrderScopeLines", "CourtOrderStoreCounts", "CourtOrderCopiesLeft", "CourtOrderLifts", "CourtOrderSetAsides", "RestrictedRecords",
-        "AuditLogReadModels", "AuditTrailEntries", "AuditEntrySubjects", "OutboxMessages",
+        "OutboxMessages",
     ];
 
-    private async Task<string> RecordsAsync() =>
-        string.Join('\n', (await ContentAsync()).Split('\n').Where(line => !OfTheOrder.Any(t => line.StartsWith(t + ".", StringComparison.Ordinal))));
+    private Task<string> RecordsAsync() => ContentAsync(OfTheOrder);
 
     private async Task<CourtOrder> OrderInDbAsync(Guid orderId)
     {

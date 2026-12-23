@@ -393,13 +393,16 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         return [.. found];
     }
 
-    /// <summary>Every value of every table but the audit trail (which records a refusal), to compare before and after.</summary>
-    protected async Task<string> ContentAsync()
+    /// <summary>
+    /// Every value of every table but the audit trail (which records a refusal) and the tables given, to compare before and after. Leave a table out
+    /// here, never by the lines of the text: a row's version is 16 random bytes, and one of them can be a line break.
+    /// </summary>
+    protected async Task<string> ContentAsync(params string[] except)
     {
         var rows = new List<string>();
         await ReadEveryRowAsync((table, column, text) =>
         {
-            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects"))
+            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects") && !except.Contains(table))
                 rows.Add($"{table}.{column}={text}");
         });
         rows.Sort(StringComparer.Ordinal);
