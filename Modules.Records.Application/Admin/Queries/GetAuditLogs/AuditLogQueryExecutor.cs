@@ -873,7 +873,7 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
     /// (parts of it included), by its case, and by number for a row written before rows were stamped. A row that names it in its content
-    /// alone, which only one from before the stamp does, is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
+    /// alone (one from before the stamp, or one stamped with another record) is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
     /// since every row's content is read. Without, the page still shows it as about a sealed record.
     /// </summary>
     private static async Task<IQueryable<AuditLogReadModel>> WithoutSealedAsync(
@@ -888,7 +888,7 @@ internal static class AuditLogQueryExecutor
         if (withPayload)
         {
             var written = ids.Select(id => id.ToString("D")).ToList();
-            query = query.Where(x => x.RestrictedRecordId != null || !written.Any(id => x.Payload.Contains(id)));
+            query = query.Where(x => !written.Any(id => x.Payload.Contains(id)));
         }
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);

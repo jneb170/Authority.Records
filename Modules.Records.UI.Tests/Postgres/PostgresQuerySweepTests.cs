@@ -46,10 +46,12 @@ using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
+using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
@@ -680,9 +682,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var openReport = await ApiRecords.CreateIncidentAsync(client);
         await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, openReport, person, role.Id));
         var arrest = await ApiRecords.CreateArrestAsync(client, person);
-        var alias = UniqueSurname("Sealalias");
+        // Somebody only an alias from the arrest makes like them.
+        var like = await CreateNameAsync(client, "Sealalias");
+        var alias = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == like).Select(n => n.LastOrBusinessName).SingleAsync());
         await SendAsync(OfficerEmail, new SaveNameAliasCommand(person, null, null, alias, "Quinn", null, InvolvementOwnerTypes.Arrest, arrest));
         var number = await ReadAsync(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest).Select(a => a.RecordNumber).SingleAsync());
+        var personNumber = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync());
         var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
 
         async Task<bool> FoundAsync() =>
@@ -691,6 +696,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             | (await SendAsync(OfficerEmail, new FindNameMatchesQuery(NameTypes.Person, alias, "Quinn"))).Any(m => m.NameId == person);
         Assert.True(await FoundAsync());
         Assert.Contains((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+        // The two are on the reviewer's queue until the arrest is sealed.
+        await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+        async Task<bool> QueuedAsync() => (await SendAsync(AdminEmail, new GetNameDuplicateCandidatesQuery(Take: GetNameDuplicateCandidatesQuery.MaxPageSize))).Items
+            .Any(p => p.First.NameId == like || p.Second.NameId == like);
+        Assert.True(await QueuedAsync());
+        var place = await ReadAsync(db => db.LocationReadModels.IgnoreQueryFilters().Where(l => l.JurisdictionId == jurisdictionId).Select(l => l.Id).FirstAsync());
         var rows = await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters()
             .Where(x => x.AggregateId == arrest || x.RestrictedRecordId == arrest).Select(x => new { x.Id, x.CorrelationId }).ToListAsync());
         Assert.NotEmpty(rows);
@@ -704,6 +715,10 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             Assert.False(await FoundAsync());
             Assert.DoesNotContain((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+            Assert.False(await QueuedAsync());
+            await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+            Assert.False(await QueuedAsync());
+            await SendAsync(OfficerEmail, new GetLocationOrganizationsQuery(place));
 
             var about = rows.Select(x => x.Id).ToHashSet();
             async Task<List<AuditLogEntryDto>> AuditAsync(AuditLogSearchRequest request) =>
@@ -716,7 +731,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                      {
                          new(RecordType: RestrictableRecordTypes.Arrest), new(RecordNumber: number), new(RecordNumber: number, SubjectRecordType: RestrictableRecordTypes.Arrest),
                          new(ActionType: "Create"), new(CorrelationId: rows.Select(x => x.CorrelationId).FirstOrDefault(c => c is not null) ?? Guid.NewGuid()),
-                         new(SearchText: "arrest", FromUtc: from, ToUtc: to),
+                         new(SearchText: "arrest", FromUtc: from, ToUtc: to), new(RecordNumber: personNumber), new(SortField: AuditLogSortFields.RecordType),
                      })
                 Assert.Empty(await AuditAsync(request));
         }

@@ -865,7 +865,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         ActWith(new HashSet<string>(Permissions.Agency));
         var page = await Send(new GetInterfaceLedgerPageQuery(SentBefore: true));
         Assert.Equal([InterfaceWithheldReason.SealedByOrder], Assert.Single(page.Items).Reasons.Select(r => r.Reason));
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
         Assert.Equal(0, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
     }
 }
