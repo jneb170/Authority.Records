@@ -102,6 +102,7 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
     ownerType: i.ownerType,
     pendingReceiverUserId: null,
     pendingWitnessUserId: null,
+    pendingMissingEventId: i.pendingMissingEventId,
     propertyDescriptionCode: '13',
     reportItemNumber: i.reportItemNumber,
     submittedAtUtc: i.submittedAtUtc,

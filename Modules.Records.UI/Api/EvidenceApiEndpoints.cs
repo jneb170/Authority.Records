@@ -12,6 +12,7 @@ using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Application.Evidence.Prints;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -37,7 +38,9 @@ namespace Modules.Records.UI.Api;
 /// those beneath it, record scans, complete or cancel it, and read it with its discrepancies. A count the caller may not read is not
 /// found (404); one they may read and not run is a 403; a second open count of the same locations is a 409.</para>
 /// <para>The prints (PR 7a, D20): barcode labels for items and for storage locations, and the receipt of a hand-off, each a PDF
-/// attachment and an output of the log. They need <c>records.print</c> besides the evidence permission.</para>
+/// attachment and an output of the log. They need <c>records.print</c> besides the evidence permission. The papers (PR 7b): an item's
+/// chain of custody for court, a disposition request's record, a completed count's discrepancy report, and the item list as CSV, which
+/// needs <c>records.export</c>. Each is a <c>POST</c>, as every print and export is (<see cref="OutputApiEndpoints"/>).</para>
 /// <para>Digital evidence (PR 8, D22): the recordings other systems hold that an incident names, on the incident's own routes. It is
 /// part of the report, not of the property room: <c>records.read</c> and <c>records.write</c>, whatever the evidence module's switch.</para>
 /// </remarks>
@@ -332,6 +335,15 @@ public static class EvidenceApiEndpoints
                 sender.Send(new CancelEvidenceDispositionCommand(id, body.Reason ?? ""), ct))
             .WithSummary("Cancel a request, with the reason")
             .WithDescription("Needs evidence.custody or evidence.approve-disposition, and the request itself, not sight of all of it. Its items are free to be asked for again. One in part carried out is then Completed: what was carried out stays so. " + awaits);
+        dispositions.MapPost("/{id:guid}/print", (Guid id, PrintEvidencePaperRequest? body, ISender sender, CancellationToken ct) =>
+                ReportAsync(sender, new PrintEvidenceDispositionCommand(id, body?.Recipient), ct))
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print a disposition request's record (records.print, and what reading the request needs)")
+            .WithDescription("What was asked for and on what terms, its items with what became of each, what was carried out, by whom and before which witness, "
+                + "and every sign-off and decision with whether it still counts. It prints however the request stands, and says how it stood. Everything is as "
+                + "GET /evidence-dispositions/{id} shows it to you: an item you may not see is left out, or shown by its tag alone where you may only sign for it, and "
+                + "the paper says that something may be left out. An order of the court order register is never named on it, whoever prints it. A victim with a "
+                + "pseudonym is named by it, and a juvenile recipient is marked as one. " + CopyFor);
 
         static EvidenceDispositionTerms Terms(EvidenceDispositionTermsRequest? body) => (body ?? new EvidenceDispositionTermsRequest(null)).ToTerms();
     }
@@ -387,14 +399,32 @@ public static class EvidenceApiEndpoints
             .WithSummary("Cancel an open count, with the reason")
             .WithDescription("Anyone who may run a count of its kind and, for an inventory, anyone with evidence.audit, since an inventory left open keeps an "
                 + "audit of the location out. Its lines stay, and it does not count as a completed audit.");
+        counts.MapPost("/{id:guid}/print", (Guid id, PrintEvidencePaperRequest? body, ISender sender, CancellationToken ct) =>
+                ReportAsync(sender, new PrintEvidenceInventoryCommand(id, body?.Recipient), ct))
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print a completed count's discrepancy report (records.print, and evidence.audit for an audit)")
+            .WithDescription("The count's totals, then what was missing, found elsewhere, unexpected or unknown, what moved while it was open, and the tags found as "
+                + "expected. For a completed count only: an open or cancelled one is a 422 evidence-inventory.not-completed. Each item says where the system had it "
+                + $"when it was scanned or missed; one you may not see is printed by its tag alone. {CopyFor}");
     }
 
     private const string Pdf = "application/pdf";
+    private const string Csv = "text/csv; charset=utf-8";
+
+    /// <summary>The end of each paper's description.</summary>
+    private static readonly string CopyFor = $"The optional recipient, who the copy is for, is at most {RecordOutputs.RecipientMaxLength} characters. "
+        + "Answers the PDF, logged under the output number it carries.";
+
+    private static async Task<FileContentHttpResult> ReportAsync(ISender sender, IRequest<RecordReport> print, CancellationToken ct)
+    {
+        var report = await sender.Send(print, ct);
+        return TypedResults.File(new RecordReportPdfDocument(report).GeneratePdf(), Pdf, report.FileName);
+    }
 
     private static FileContentHttpResult Labels(EvidenceLabelPrint print) =>
         TypedResults.File(new EvidenceLabelPdfDocument(print).GeneratePdf(), Pdf, print.FileName);
 
-    /// <summary>The prints (PR 7a, D20): labels and the hand-off receipt, each one output of the log however many items it covers.</summary>
+    /// <summary>The items' prints and their export (PRs 7a and 7b, D20), each one output of the log however many items it covers.</summary>
     private static void MapPrints(RouteGroupBuilder items)
     {
         items.MapPost("/labels", async (PrintEvidenceLabelsRequest body, ISender sender, CancellationToken ct) =>
@@ -405,11 +435,8 @@ public static class EvidenceApiEndpoints
                 + "and its barcode, the category and the intake date, and the report and item number only when you may see that report. It never "
                 + "names a person, an owner, a value or an offense. On the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). "
                 + "Answers the PDF; an item you may not see is a 404 and nothing is printed.");
-        items.MapPost("/receipts", async (PrintEvidenceReceiptRequest body, ISender sender, CancellationToken ct) =>
-            {
-                var receipt = await sender.Send(new PrintEvidenceReceiptCommand(body.HandOffs ?? []), ct);
-                return TypedResults.File(new RecordReportPdfDocument(receipt).GeneratePdf(), Pdf, receipt.FileName);
-            })
+        items.MapPost("/receipts", (PrintEvidenceReceiptRequest body, ISender sender, CancellationToken ct) =>
+                ReportAsync(sender, new PrintEvidenceReceiptCommand(body.HandOffs ?? []), ct))
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
             .WithSummary("Print the receipt of a recorded hand-off, for both to sign (records.print)")
             .WithDescription("handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to "
@@ -419,19 +446,26 @@ public static class EvidenceApiEndpoints
                 + "The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by "
                 + "the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before "
                 + "(422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.");
-        items.MapPost("/{id:guid}/print", async (Guid id, PrintEvidenceChainRequest? body, ISender sender, CancellationToken ct) =>
-            {
-                var chain = await sender.Send(new PrintEvidenceChainCommand(id, body?.Recipient), ct);
-                return TypedResults.File(new RecordReportPdfDocument(chain).GeneratePdf(), Pdf, chain.FileName);
-            })
+        items.MapPost("/{id:guid}/print", (Guid id, PrintEvidenceChainRequest? body, ISender sender, CancellationToken ct) =>
+                ReportAsync(sender, new PrintEvidenceChainCommand(id, body?.Recipient), ct))
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
             .WithSummary("Print an evidence item's chain of custody for court (records.print and evidence.read)")
             .WithDescription("Its intake description, the values fixed at acceptance and what changed them, every entry of the chain with corrections and "
                 + "late entries marked, its holds, disposition requests with their sign-offs and decisions, and the completed audits and inventories that "
                 + "covered it. It first says whether the chain agrees with the tamper-evident audit trail, checked as it is printed: verified, not "
                 + "verified with each entry that failed, or could not be checked. It is printed whatever the answer. Everything is as its own page "
-                + "shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. The optional recipient, who "
-                + $"the copy is for, is at most {RecordOutputs.RecipientMaxLength} characters. Answers the PDF, logged under the output number it carries.");
+                + $"shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. {CopyFor}");
+        items.MapPost("/export", async (EvidenceListParameters? body, ISender sender, CancellationToken ct) =>
+            {
+                var export = await sender.Send(new ExportEvidenceListCommand((body ?? new EvidenceListParameters()).ToQuery()), ct);
+                return TypedResults.File(export.Content, Csv, export.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Csv)
+            .WithSummary("Export the evidence list as CSV (records.export and evidence.read)")
+            .WithDescription("Optional body: the filters and sort of GET /evidence; page and pageSize are ignored, since every matching item you may see is exported. Its "
+                + "columns are the list's: tag, status, category, why it is held, where it is, when it was taken in and when it is due back. It names no report and no person "
+                + "outside the agency. A filter matching more items than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the "
+                + "agency's marking and the output number it is logged under.");
     }
 
     private static void MapItems(RouteGroupBuilder items)

@@ -219,6 +219,7 @@ public sealed record EvidenceChainDto(Guid ItemId, string TagNumber, IReadOnlyLi
 /// <param name="DisposedKind">
 /// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
 /// </param>
+/// <param name="PendingMissingEventId">The report that it is missing which waits for a second person: its status and location are still those before it.</param>
 public sealed record EvidenceItemListItemDto(
     Guid Id,
     string TagNumber,
@@ -235,6 +236,7 @@ public sealed record EvidenceItemListItemDto(
     string? HolderPartyCode,
     Guid? PendingReceiverUserId,
     Guid? PendingWitnessUserId,
+    Guid? PendingMissingEventId,
     DateOnly? DueOn,
     string? OwnerType,
     Guid? OwnerId,

@@ -14,4 +14,12 @@ describe('whereText', () => {
       'Disposed of',
     );
   });
+
+  it('says that an item was reported missing while a second person has not confirmed it', () => {
+    const item = anItem({ pendingMissingEventId: 'ev-miss' });
+    expect(whereText(item, party)).toBe(`${item.locationPath}; reported missing, not confirmed yet`);
+    expect(whereText({ ...item, status: 'CheckedOut', holderPartyCode: 'CrimeLaboratory' }, party)).toBe(
+      'Out to CrimeLaboratory; reported missing, not confirmed yet',
+    );
+  });
 });

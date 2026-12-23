@@ -117,6 +117,7 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal(Verified, CheckOf(chain).Heading);
         // What no such paper says is named on each, whether or not there is any.
         Assert.Equal(["Any custody of the same property under a tag that is not in the printing person's sight",
+            "Any order or other basis of a disposition request that this paper does not name, and any change of a request that was only about one",
             "Whom a disposition request named for a return that was not carried out, and the grounds and notices it gives under the law of the state"], chain.NotIncluded.Where(n => !n.Contains("no permission")));
         Assert.StartsWith($"When this was printed, each of the {events.Count} entries below agreed", CheckOf(chain).Body);
         var rows = RowsOf(chain, "chain");

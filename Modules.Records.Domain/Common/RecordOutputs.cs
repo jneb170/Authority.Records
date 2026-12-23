@@ -70,6 +70,10 @@ public static class RecordOutputs
     public const string EvidenceReceipt = "EvidenceReceipt";
     /// <summary>One evidence item's chain of custody for court, checked against the audit trail as it is printed (roadmap 1.11, D21).</summary>
     public const string EvidenceChain = "EvidenceChain";
+    /// <summary>The record of one evidence disposition request: what was asked for, decided and carried out (roadmap 1.11, D14).</summary>
+    public const string EvidenceDisposition = "EvidenceDisposition";
+    /// <summary>What a completed audit or inventory of evidence found that the system does not say (roadmap 1.11, D19).</summary>
+    public const string EvidenceDiscrepancies = "EvidenceDiscrepancies";
     /// <summary>
     /// The records a court order removes, printed for the court before they are deleted (roadmap 1.20 PR 4, D14). Its subject
     /// is the order, never a record: the output log outlives both (D21).
@@ -79,7 +83,7 @@ public static class RecordOutputs
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
-        EvidenceChain, CourtOrderReturnPackage,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -93,6 +97,8 @@ public static class RecordOutputs
     public const string NameList = "NameList";
     public const string LocationList = "LocationList";
     public const string CaseList = "CaseList";
+    /// <summary>The evidence list (roadmap 1.11): one row an item, in the columns of the list's page.</summary>
+    public const string EvidenceList = "EvidenceList";
 
     /// <summary>
     /// A report's result (roadmap 1.21, D32): a standard or custom report's figures as a PDF or CSV. An aggregate file,
@@ -110,7 +116,7 @@ public static class RecordOutputs
     public const string DailyActivity = "DailyActivity";
 
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, ReportResult, ReportRecords, DailyActivity];
+        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, ReportResult, ReportRecords, DailyActivity];
 
     // ---- Output types: files handed out ----
 
@@ -163,6 +169,8 @@ public static class RecordOutputs
         EvidenceLocationLabels => "Storage location labels",
         EvidenceReceipt => "Evidence hand-off receipt",
         EvidenceChain => "Evidence chain of custody",
+        EvidenceDisposition => "Evidence disposition record",
+        EvidenceDiscrepancies => "Evidence discrepancy report",
         CourtOrderReturnPackage => "Court order return package",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
@@ -170,6 +178,7 @@ public static class RecordOutputs
         NameList => "Name list",
         LocationList => "Location list",
         CaseList => "Case list",
+        EvidenceList => "Evidence list",
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",

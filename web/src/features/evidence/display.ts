@@ -34,10 +34,19 @@ type Placed = Pick<
   | 'holderUserName'
   | 'holderPartyCode'
   | 'pendingReceiverUserId'
+  | 'pendingMissingEventId'
 >;
 
-/** Where the item is now, in a few words: a location's path, who has it, or what it waits for. */
+/**
+ * Where the item is now, in a few words: a location's path, who has it, or what it waits for; and that it was reported missing,
+ * while that waits for a second person. The list's CSV says the same (ExportEvidenceList.cs).
+ */
 export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): string {
+  const where = placeText(item, partyLabel, meId);
+  return item.pendingMissingEventId ? `${where}; reported missing, not confirmed yet` : where;
+}
+
+function placeText(item: Placed, partyLabel: PartyLabel, meId?: string): string {
   const isMe = Boolean(meId) && item.holderUserId === meId;
   const holder = isMe ? 'you' : personText(item.holderUserName);
   switch (item.status) {

@@ -171,7 +171,8 @@ public static class OutputApiEndpoints
         .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
         .WithDescription("Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front " +
             "page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section " +
-            "you may not read is left out and named on the front page. The print is logged under the output number it carries.");
+            "you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of " +
+            "each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.");
 
     private static RouteHandlerBuilder Export(RouteHandlerBuilder route, string tag) => route
         .WithTags(tag)

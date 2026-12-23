@@ -896,13 +896,10 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await GetOkAsync(tech, "/api/v1/evidence/mine");
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
-            Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            // Taken in, accepted, kept until a day (SweepDispositionsAsync) and checked out.
+            Assert.Equal(4, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
             // The chain for court (PR 7b-1), whose check reads the accounts database as well.
-            using (var printed = await tech.PostAsync($"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" }))
-            {
-                Assert.True(printed.StatusCode == HttpStatusCode.OK, $"POST /api/v1/evidence/{{id}}/print answered {(int)printed.StatusCode}.");
-                Assert.Equal("application/pdf", printed.Content.Headers.ContentType?.MediaType);
-            }
+            await PrintedAsync(tech, $"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" });
             // The recordings the report names (PR 8): one withdrawn and one in force, both read.
             foreach (var recording in new[] { "SWEEP-1", "SWEEP-2" })
                 await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence",
@@ -928,8 +925,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 }
                 Assert.Equal(3, (await GetOkAsync(commander, $"/api/v1/evidence/{id}/holds?includeLifted=true")).GetProperty("holds").GetArrayLength());
                 Assert.False((await GetOkAsync(commander, $"/api/v1/evidence-holds?ownerType=Incident&ownerId={incident}&includeLifted=true")).GetProperty("prosecutionPending").GetBoolean());
+                // The list as a file, and the tag on the incident's own report (PR 7b-2).
+                await PrintedAsync(commander, "/api/v1/evidence/export", new { ownerType = "Incident", ownerId = incident, sort = "due" }, "text/csv");
+                await PrintedAsync(commander, $"/api/v1/incidents/{incident}/report");
             }
-            output.WriteLine($"Evidence: {runs + 19} requests.");
+            output.WriteLine($"Evidence: {runs + 21} requests.");
             await SweepCountsAsync(tech, locations["MAIN"], locations["MAIN-GEN"], tag);
         }
         finally
@@ -938,6 +938,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             if (now.IsSwitchedOn != module.IsSwitchedOn)
                 await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
         }
+    }
+
+    /// <summary>A print or an export that answers a file.</summary>
+    private static async Task PrintedAsync(ApiClient client, string path, object? body = null, string type = "application/pdf")
+    {
+        using var printed = await client.PostAsync(path, body);
+        Assert.True(printed.StatusCode == HttpStatusCode.OK, $"POST {path} answered {(int)printed.StatusCode}: {await printed.Content.ReadAsStringAsync()}");
+        Assert.Equal(type, printed.Content.Headers.ContentType?.MediaType);
     }
 
     /// <summary>
@@ -976,7 +984,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var denied = await ReadOkAsync(await commander.PostAsync($"{dispositions}/{request}/decisions",
             new { termsVersion = 1, approve = false, itemIds = new[] { itemId }, note = "Swept." }), "decisions");
         Assert.Equal("Denied", denied.GetProperty("status").GetString());
-        output.WriteLine($"Evidence dispositions: {runs + 4} requests.");
+        await PrintedAsync(tech, $"{dispositions}/{request}/print");
+        // And one that is carried out, whose print reads the item's custody acts as well (PR 7b-2): kept until its day, so the item stays where it is.
+        var kept = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "Retain", terms = new { reason = "Swept.", reviewOn = "2027-12-01" }, itemIds = new[] { itemId } }),
+            "a request to keep it", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await commander.PostAsync($"{dispositions}/{kept}/decisions", new { termsVersion = 1, approve = true, itemIds = new[] { itemId } }), "an approval");
+        var completed = await ReadOkAsync(await tech.PostAsync($"{dispositions}/{kept}/carry-out", new { termsVersion = 1, itemIds = new[] { itemId } }), "carry-out");
+        Assert.Equal("Completed", completed.GetProperty("status").GetString());
+        await PrintedAsync(tech, $"{dispositions}/{kept}/print");
+        output.WriteLine($"Evidence dispositions: {runs + 9} requests.");
 
         static JsonElement ItemOf(JsonElement request) => Assert.Single(request.GetProperty("items").EnumerateArray());
     }
@@ -1007,7 +1023,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(DemoEmail, new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, request, second, third, "Swept."));
         Assert.Equal(third, await RecipientAsync());
         Assert.Equal("Cancelled", (await ReadOkAsync(await tech.PostAsync($"{dispositions}/{request}/cancel", new { reason = "Swept." }), "cancel")).GetProperty("status").GetString());
-        output.WriteLine("Evidence returns: 13 requests.");
+        await PrintedAsync(tech, $"{dispositions}/{request}/print");
+        output.WriteLine("Evidence returns: 14 requests.");
     }
 
     /// <summary>
@@ -1047,7 +1064,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 .Any(c => c.GetProperty("id").GetGuid() == count));
             runs++;
         }
-        output.WriteLine($"Evidence counts: {runs + 4} requests.");
+        await PrintedAsync(tech, $"/api/v1/evidence-inventories/{count}/print");
+        output.WriteLine($"Evidence counts: {runs + 5} requests.");
     }
 
     /// <summary>
