@@ -6,7 +6,7 @@
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
 import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
-import { textWithheldHint } from '../../components/PseudonymNote';
+import { textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -271,9 +271,13 @@ function EntryCard({
       </div>
       <Facts entry={entry} zone={zone} clock={clock} />
       <p className={styles.muted}>
-        <Link to="/property/$propertyId" params={{ propertyId: entry.propertyItemId }}>
-          Open property item No. {entry.itemRecordNumber}
-        </Link>
+        {entry.propertyItemId ? (
+          <Link to="/property/$propertyId" params={{ propertyId: entry.propertyItemId }}>
+            Open property item No. {entry.itemRecordNumber}
+          </Link>
+        ) : (
+          vehicleWithheldHint
+        )}
       </p>
       {held && <EvidenceTagLine item={held} />}
       {problem !== undefined && (
@@ -412,7 +416,9 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
   return (
     <dl className={styles.facts}>
       <Fact label="Serial number" mono>
-        {serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked })}
+        {entry.itemWithheld
+          ? 'Withheld'
+          : serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked })}
       </Fact>
       {entry.ownerAppliedNumberAsMarked && (
         <Fact label="Owner-applied number" mono>

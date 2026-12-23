@@ -14044,6 +14044,9 @@
           },
           "vehicleDetailsWithheld": {
             "type": "boolean"
+          },
+          "victimVehicleWithheld": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -14733,7 +14736,10 @@
           },
           "propertyItemId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "quantity": {
             "format": "int32",
@@ -17123,6 +17129,9 @@
               "null",
               "string"
             ]
+          },
+          "vehicleWithheld": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -42170,6 +42179,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "itemWithheld": {
+            "type": "boolean"
+          },
           "locationId": {
             "format": "uuid",
             "type": [
@@ -42225,7 +42237,10 @@
           },
           "propertyItemId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "quantity": {
             "format": "int32",
@@ -42407,7 +42422,10 @@
           },
           "propertyItemId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "roleId": {
             "format": "uuid",
@@ -42428,7 +42446,14 @@
           },
           "vehicleId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleWithheld": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -42940,7 +42965,10 @@
           },
           "vehicleId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "vehicleNumber": {
             "format": "int32",
@@ -42961,6 +42989,9 @@
               "null",
               "string"
             ]
+          },
+          "vehicleWithheld": {
+            "type": "boolean"
           },
           "vin": {
             "type": [
@@ -43059,6 +43090,9 @@
               "null",
               "string"
             ]
+          },
+          "plateWithheld": {
+            "type": "boolean"
           },
           "remarks": {
             "type": [

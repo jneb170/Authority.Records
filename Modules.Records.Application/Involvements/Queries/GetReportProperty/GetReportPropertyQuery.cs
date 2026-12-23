@@ -1,3 +1,4 @@
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
@@ -28,10 +29,10 @@ public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IR
     internal bool AsRecorded { get; init; }
 }
 
-/// <summary>One property item in one role on a report.</summary>
+/// <summary>One property item in one role on a report. The item is null only when it is withheld (<see cref="ItemWithheld"/>).</summary>
 public sealed record ReportPropertyDto(
     Guid InvolvementId,
-    Guid PropertyItemId,
+    Guid? PropertyItemId,
     long ItemRecordNumber,
     int ItemNumber,
     Guid RoleId,
@@ -75,6 +76,13 @@ public sealed record ReportPropertyDto(
     /// none keeps the owner.
     /// </summary>
     public bool OwnerWithheld { get; init; }
+
+    /// <summary>
+    /// The item is a vehicle that leads back to a victim with a pseudonym on the report, whom the caller may not see (the owner's ruling of
+    /// 23 December 2026): its own page names the vehicle, so <see cref="PropertyItemId"/> is null and <see cref="ItemRecordNumber"/> 0,
+    /// and its serial (the VIN) and owner-applied number are left out. What it looks like stays.
+    /// </summary>
+    public bool ItemWithheld { get; init; }
 
     /// <summary>
     /// <see cref="Remarks"/> holds a pseudonym victim's name, phone, address or date of birth, replaced for a caller who may
@@ -174,6 +182,10 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
         // Victim pseudonyms (roadmap 1.27): an owner who is a victim with one in force, and their details in the text.
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        if (screen.IsNothing)
+            return rows;
+        var vehicleOf = await VictimVehicles.OfPropertyAsync(_dbContext, itemIds, cancellationToken);
+        var serialOf = involvements.ToDictionary(x => x.Id, x => x.Snapshot?.SerialNumberAsMarked);
         return rows.Select(r =>
         {
             var remarks = screen.Text(r.Remarks);
@@ -183,6 +195,12 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                 Remarks = remarks,
                 RemarksWithheld = !string.Equals(remarks, r.Remarks, StringComparison.Ordinal),
             };
+            if (screen.HidesVehicle(vehicleOf.GetValueOrDefault(r.PropertyItemId!.Value), vin: serialOf[r.InvolvementId]))
+                screened = screened with
+                {
+                    ItemWithheld = true, PropertyItemId = null, ItemRecordNumber = 0,
+                    SerialNumberState = PropertySerialStates.Unknown, SerialNumberAsMarked = null, OwnerAppliedNumberAsMarked = null,
+                };
             if (screen.Person(r.OwnerNameId) is not { } owner)
                 return screened;
             return owner.Hide

@@ -27,10 +27,12 @@ internal sealed record EvidenceChainCount(
 /// <param name="OtherTags">The other times the same property was taken in that the printing person may see, the first tag first.</param>
 /// <param name="Reports">How the reports they may see are named, by id: the item's own, and those that hold it.</param>
 /// <param name="WithholdsVehicle">The description was copied from a vehicle record, whose identifiers they may not see.</param>
+/// <param name="WithholdsVictimVehicle">The item is a vehicle that leads back to a victim with a pseudonym, whose numbers no paper gives.</param>
 internal sealed record EvidenceChainContent(
     EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, EvidenceChainFindings Check, EvidenceChainRelease? Release, bool ToJuvenile,
     IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
-    IReadOnlyDictionary<Guid, string> Reports, IReadOnlyList<EvidenceChainOtherTag> OtherTags, bool WithholdsVehicle);
+    IReadOnlyDictionary<Guid, string> Reports, IReadOnlyList<EvidenceChainOtherTag> OtherTags, bool WithholdsVehicle,
+    bool WithholdsVictimVehicle);
 
 /// <summary>Another time the same property was taken into evidence: its chain of custody is a paper of its own.</summary>
 internal sealed record EvidenceChainOtherTag(Guid ItemId, string TagNumber, bool InCustody);
@@ -238,14 +240,15 @@ internal sealed class EvidenceChainDocument(
     {
         var copy = _item.IntakeCopy;
         string? Vehicle(string? value) => content.WithholdsVehicle ? NotShown : Line(value);
+        string? Number(string? value) => content.WithholdsVictimVehicle ? PseudonymSubstitution.WithheldCell : Vehicle(value);
         return new ReportFields(
         [
             new("Kind of property", PropertyItemRules.DescriptionLabel(copy.PropertyDescriptionCode)),
             new("Article", Word(PicklistTypes.ArticleType, copy.ArticleTypeCode)),
             new("Make", Vehicle(copy.Make)),
             new("Model", Vehicle(copy.Model)),
-            new("Serial number", Vehicle(Serial(copy))),
-            new("Owner-applied number", copy.OwnerAppliedNumber is null ? null : Vehicle(copy.OwnerAppliedNumberAsMarked ?? copy.OwnerAppliedNumber)),
+            new("Serial number", Number(Serial(copy))),
+            new("Owner-applied number", copy.OwnerAppliedNumber is null ? null : Number(copy.OwnerAppliedNumberAsMarked ?? copy.OwnerAppliedNumber)),
             new("Color", Vehicle(copy.Color)),
             new("Size", Line(copy.Size)),
             new("Gun type", Word(PicklistTypes.GunType, copy.GunTypeCode)),

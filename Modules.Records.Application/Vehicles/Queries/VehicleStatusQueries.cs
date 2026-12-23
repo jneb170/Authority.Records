@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -22,12 +23,15 @@ public sealed class GetVehicleStatusHistoryHandler : IRequestHandler<GetVehicleS
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly ICaseAssigneeDirectory _directory;
 
-    public GetVehicleStatusHistoryHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
+    public GetVehicleStatusHistoryHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
         _directory = directory;
     }
 
@@ -63,6 +67,11 @@ public sealed class GetVehicleStatusHistoryHandler : IRequestHandler<GetVehicleS
             if (await AgencyRecordAccess.CanAccessOwnerAsync(_db, entry.SourceOwnerType!, entry.SourceOwnerId!.Value, cancellationToken))
                 visibleSources.Add(entry.Id);
         }
+        // Nor one that shows the vehicle to this caller only as one that leads back to a victim with a pseudonym (the owner's ruling
+        // of 23 December 2026).
+        var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(_db, _currentUser, vehicle.Id,
+            entries.Where(e => visibleSources.Contains(e.Id)).Select(e => (e.SourceOwnerType!, e.SourceOwnerId!.Value)), cancellationToken);
+        visibleSources.ExceptWith(entries.Where(e => e.Source is not null && hiding.Contains((e.SourceOwnerType!, e.SourceOwnerId!.Value))).Select(e => e.Id));
 
         var notices = await VehicleStatusNotices.ForVehiclesAsync(_db, _directory, [vehicle.Id], agencyId, cancellationToken);
 

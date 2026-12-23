@@ -44,10 +44,11 @@ public sealed record ReportVehiclesDto(
 /// <summary>
 /// One vehicle in one role on a report. The description and plate are the report's copy (codes, with the reader's labels);
 /// <see cref="VehicleRecordNumber"/> is the index record's, 0 when the vehicle is no longer visible to the reader.
+/// <see cref="VehicleId"/> is null only when the vehicle is withheld (<see cref="VehicleWithheld"/>).
 /// </summary>
 public sealed record ReportVehicleDto(
     Guid InvolvementId,
-    Guid VehicleId,
+    Guid? VehicleId,
     long VehicleRecordNumber,
     int VehicleNumber,
     Guid RoleId,
@@ -106,6 +107,13 @@ public sealed record ReportVehicleDto(
     public bool OwnerWithheld { get; init; }
 
     /// <summary>
+    /// The vehicle is one that leads back to a victim with a pseudonym in force on the report's incident, whom the caller may not see (the
+    /// owner's ruling of 23 December 2026): its record, plate, VIN and owner-applied number are left out, since its own page names
+    /// its owner. What it looks like stays. A save that sends no plate keeps the one recorded; one that names a plate is refused.
+    /// </summary>
+    public bool VehicleWithheld { get; init; }
+
+    /// <summary>
     /// The damage or remarks name a victim with a pseudonym and were shown with their details replaced (roadmap 1.27). Only
     /// a user who may see them can change them; sent back as shown, they are kept as recorded.
     /// </summary>
@@ -119,11 +127,14 @@ public sealed record ReportVehicleDto(
     public Guid? IncidentVersion { get; init; }
 }
 
-/// <summary>A property entry on the report whose item names a vehicle (D24): read-only here, changed through the property requests.</summary>
+/// <summary>
+/// A property entry on the report whose item names a vehicle (D24): read-only here, changed through the property requests. The item
+/// and the vehicle are null when the vehicle is withheld as <see cref="ReportVehicleDto.VehicleWithheld"/> says: the item's page names it.
+/// </summary>
 public sealed record ReportPropertyVehicleDto(
     Guid InvolvementId,
-    Guid PropertyItemId,
-    Guid VehicleId,
+    Guid? PropertyItemId,
+    Guid? VehicleId,
     int ItemNumber,
     Guid RoleId,
     string RoleValue,
@@ -131,7 +142,8 @@ public sealed record ReportPropertyVehicleDto(
     string? NibrsLossType,
     DateTime? InvolvedOn,
     long? Value,
-    bool IsValueUnknown);
+    bool IsValueUnknown,
+    bool VehicleWithheld = false);
 
 public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehiclesQuery, ReportVehiclesDto?>
 {
@@ -211,47 +223,57 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
             })
             .ToList();
 
-        return new ReportVehiclesDto(request.AsRecorded ? vehicles : await ScreenedAsync(request, vehicles, cancellationToken), await PropertyVehiclesAsync(request, cancellationToken));
+        var property = await PropertyVehiclesAsync(request, cancellationToken);
+        var asRecorded = new ReportVehiclesDto(vehicles, property?.Select(p => p.Row).ToList());
+        if (request.AsRecorded || (vehicles.Count == 0 && property is null or { Count: 0 }))
+            return asRecorded;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        return screen.IsNothing
+            ? asRecorded
+            : new ReportVehiclesDto(vehicles.Select(v => Screened(screen, v)).ToList(), property?.Select(p => Screened(screen, p.Row, p.Serial)).ToList());
     }
 
     /// <summary>
     /// Victim pseudonyms (roadmap 1.27): a driver or owner who is a victim with one in force on the report's incident is
     /// shown by the pseudonym, with no id that leads to their name record, to a caller who may not see the name; their
-    /// details in the damage and remarks are replaced.
+    /// details in the damage and remarks are replaced; and a vehicle that leads back to them is not identified.
     /// </summary>
-    private async Task<IReadOnlyList<ReportVehicleDto>> ScreenedAsync(
-        GetReportVehiclesQuery request, IReadOnlyList<ReportVehicleDto> vehicles, CancellationToken cancellationToken)
+    private static ReportVehicleDto Screened(ScreenSubstitution screen, ReportVehicleDto v)
     {
-        if (vehicles.Count == 0 || vehicles.All(v => v.DriverNameId is null && v.OwnerNameId is null && v.Damage is null && v.Remarks is null))
-            return vehicles;
-        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
-        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
-        if (screen.IsNothing)
-            return vehicles;
-        return vehicles.Select(v =>
+        var damage = screen.Text(v.Damage);
+        var remarks = screen.Text(v.Remarks);
+        var screened = v with
         {
-            var damage = screen.Text(v.Damage);
-            var remarks = screen.Text(v.Remarks);
-            var screened = v with
+            Damage = damage,
+            Remarks = remarks,
+            TextWithheld = !string.Equals(damage, v.Damage, StringComparison.Ordinal) || !string.Equals(remarks, v.Remarks, StringComparison.Ordinal),
+        };
+        if (screen.Person(v.DriverNameId) is { } driver)
+            screened = driver.Hide
+                ? screened with { DriverNameId = null, DriverPseudonym = driver.PseudonymShown, DriverWithheld = true }
+                : screened with { DriverPseudonym = driver.PseudonymShown };
+        if (screen.Person(v.OwnerNameId) is { } owner)
+            screened = owner.Hide
+                ? screened with { OwnerNameId = null, OwnerPseudonym = owner.PseudonymShown, OwnerWithheld = true }
+                : screened with { OwnerPseudonym = owner.PseudonymShown };
+        if (screen.HidesVehicle(v.VehicleId, v.PlateNumber, v.Vin))
+            screened = screened with
             {
-                Damage = damage,
-                Remarks = remarks,
-                TextWithheld = !string.Equals(damage, v.Damage, StringComparison.Ordinal) || !string.Equals(remarks, v.Remarks, StringComparison.Ordinal),
+                VehicleWithheld = true, VehicleId = null, VehicleRecordNumber = 0,
+                VinState = VehicleVinStates.Unknown, Vin = null, VinWarnings = [], OwnerAppliedNumberAsMarked = null,
+                Features = screen.Text(v.Features),
+                PlateId = null, PlateNumber = null, PlateStateCode = null, PlateExpiryYear = null, PlateIsNonExpiring = false, PlateTypeCode = null,
             };
-            if (screen.Person(v.DriverNameId) is { } driver)
-                screened = driver.Hide
-                    ? screened with { DriverNameId = null, DriverPseudonym = driver.PseudonymShown, DriverWithheld = true }
-                    : screened with { DriverPseudonym = driver.PseudonymShown };
-            if (screen.Person(v.OwnerNameId) is { } owner)
-                screened = owner.Hide
-                    ? screened with { OwnerNameId = null, OwnerPseudonym = owner.PseudonymShown, OwnerWithheld = true }
-                    : screened with { OwnerPseudonym = owner.PseudonymShown };
-            return screened;
-        }).ToList();
+        return screened;
     }
 
+    private static ReportPropertyVehicleDto Screened(ScreenSubstitution screen, ReportPropertyVehicleDto p, string? serial) =>
+        screen.HidesVehicle(p.VehicleId, vin: serial) ? p with { PropertyItemId = null, VehicleId = null, VehicleWithheld = true } : p;
+
     /// <summary>D24: the report's property entries whose item names a vehicle the reader can see, or null without the property read.</summary>
-    private async Task<IReadOnlyList<ReportPropertyVehicleDto>?> PropertyVehiclesAsync(GetReportVehiclesQuery request, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<(ReportPropertyVehicleDto Row, string? Serial)>?> PropertyVehiclesAsync(
+        GetReportVehiclesQuery request, CancellationToken cancellationToken)
     {
         if (!_currentUser.HasPermission(Permissions.PropertyRead))
             return null;
@@ -278,9 +300,9 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
             {
                 var x = r.Involvement;
                 var role = roles.GetValueOrDefault(x.RoleId);
-                return new ReportPropertyVehicleDto(
+                return (new ReportPropertyVehicleDto(
                     x.Id, x.PropertyItemId, r.VehicleId, x.ItemNumber, x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty,
-                    PropertyInvolvementRoles.LossTypeOf(role?.Value), x.InvolvedOn, x.Value, x.IsValueUnknown);
+                    PropertyInvolvementRoles.LossTypeOf(role?.Value), x.InvolvedOn, x.Value, x.IsValueUnknown), x.Snapshot?.SerialNumberAsMarked);
             })
             .ToList();
     }

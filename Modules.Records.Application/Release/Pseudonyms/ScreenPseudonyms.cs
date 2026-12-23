@@ -48,6 +48,13 @@ public static class PseudonymScreens
     public const string LinkWithheldMessage =
         "This person is a victim who has a pseudonym. Only a user who may see the victim's name can change who is linked here.";
 
+    /// <summary>
+    /// Why a change to a vehicle that leads back to a victim, shown to the caller without its record and plate, is refused (the
+    /// owner's ruling of 23 December 2026): the same answer whichever plate or vehicle is sent.
+    /// </summary>
+    public const string VehicleWithheldMessage =
+        "This vehicle leads back to a victim who has a pseudonym. Only a user who may see the victim's name can change its record or plate here.";
+
     /// <summary>Whether the agency's internal screens show victim pseudonyms in place of the names.</summary>
     public static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.PseudonymOnScreens) == On;
@@ -620,6 +627,17 @@ internal sealed class ScreenSubstitution
     /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
     public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));
 
+    /// <summary>
+    /// The vehicle is a victim's here (<see cref="VictimVehicles"/>), and the caller may not see its record or numbers, which would say
+    /// who the victim is; recorded when they may.
+    /// </summary>
+    public bool HidesVehicle(Guid? vehicleId, string? plate = null, string? vin = null) =>
+        Withholds(_substitution.VictimsWithVehicle(vehicleId, plate, vin));
+
+    /// <summary>As <see cref="HidesVehicle"/>, whoever asks: nothing is recorded.</summary>
+    public bool MatchesVehicle(Guid? vehicleId, string? plate = null, string? vin = null) =>
+        _substitution.VictimsWithVehicle(vehicleId, plate, vin).Count > 0;
+
     private bool Withholds(IReadOnlyList<PrintPseudonyms.Victim> victims)
     {
         if (victims.Count == 0)
@@ -630,7 +648,6 @@ internal sealed class ScreenSubstitution
             Record(victim);
         return false;
     }
-
 
     /// <summary>A person's name as matched against a victim's full names: first, middle and last, or null.</summary>
     public static string? PrintedName(string? first, string? middle, string? last) =>

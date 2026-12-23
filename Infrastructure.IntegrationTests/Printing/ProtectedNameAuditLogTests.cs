@@ -16,8 +16,11 @@ using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtec
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
@@ -40,6 +43,7 @@ using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -687,5 +691,48 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         shown = await SuperRowsAsync();
         Assert.All(about, r => Assert.Equal((r.Message, r.Payload, r.CorrelationId, false),
             (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].CorrelationId, shown[r.Id].NameDetailsWithheld)));
+    }
+
+    [Fact]
+    public async Task A_vehicles_number_finds_its_own_rows_and_neither_the_report_that_has_it_nor_the_contacts_it_was_on()
+    {
+        // The victim's vehicle leads back to them (the owner's ruling of 23 December 2026), so the log treats every vehicle alike.
+        var (victim, protectedReport, _) = await VictimAsync();
+        var bystander = await CreateNameAsync("Bystanderson", "Lee", Adult);
+        var plainReport = await CreateIncidentAsync(number: NextIncidentNumber("26-PNA"));
+        var role = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        async Task<(Guid Id, long Number)> VehicleAsync(string vin, Guid owner, Guid report)
+        {
+            var id = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+            {
+                VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", VehicleTypeCode = VehicleTypes.Automobile,
+            }, null))).Id;
+            await Send(new LinkVehiclePersonCommand(id, owner, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+            // Put on the report, and once more in a role there is none of: the refused change's row is the report's, and lists the vehicle.
+            var link = new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, report, id, role, null, new ReportVehicleFactsInput { NoPlateSeen = true });
+            await Send(link);
+            await Assert.ThrowsAnyAsync<Exception>(() => Send(link with { RoleId = Guid.NewGuid() }));
+            await Send(new GetFieldContactsForVehicleQuery(id));
+            await using var db = CreateDb();
+            return (id, await db.Vehicles.Where(v => v.Id == id).Select(v => v.RecordNumber).SingleAsync());
+        }
+        var theirs = await VehicleAsync("1HGCM82633A004352", victim, protectedReport);
+        var other = await VehicleAsync("1FADP3F23FL201234", bystander, plainReport);
+        async Task<List<AuditLogEntryDto>> FoundAsync(long number) => [.. (await RowsAsync(Search(number: number, type: AuditSubjects.Vehicle))).Values];
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        Assert.Contains(await FoundAsync(theirs.Number), r => r.RecordType == "Incident" && r.AggregateId == protectedReport);
+
+        AsCommand();
+        var (found, foundOther) = (await FoundAsync(theirs.Number), await FoundAsync(other.Number));
+        Assert.All(found.Concat(foundOther), r => Assert.Equal("Vehicle", r.RecordType));
+        Assert.Equal(found.Select(r => r.EventType).Order(), foundOther.Select(r => r.EventType).Order());
+        foreach (var rows in new[] { found, foundOther })
+        {
+            var list = Assert.Single(rows, r => r.EventType == nameof(GetFieldContactsForVehicleQuery));
+            Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, true), (list.Message, list.Payload, list.NameDetailsWithheld));
+            Assert.Contains(rows, r => r.ActionType == "Created" && !r.NameDetailsWithheld);
+        }
     }
 }

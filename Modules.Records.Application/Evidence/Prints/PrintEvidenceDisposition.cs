@@ -75,7 +75,8 @@ public sealed class PrintEvidenceDispositionHandler(
         var (release, toJuvenile, recipients, pseudonyms, namesByPseudonym) = await RecipientsAsync(agencyId, request, stored, acts, printer, cancellationToken);
         var content = new EvidenceDispositionContent(request, items, acts, answers, release, toJuvenile, recipients, reports,
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
-            currentUser.HasPermission(Permissions.VehicleRead) ? new HashSet<Guid>() : items.Values.Where(i => i.IntakeCopy.TakenFromVehicle).Select(i => i.Id).ToHashSet());
+            currentUser.HasPermission(Permissions.VehicleRead) ? new HashSet<Guid>() : items.Values.Where(i => i.IntakeCopy.TakenFromVehicle).Select(i => i.Id).ToHashSet(),
+            await EvidencePrintRules.VictimVehiclesAsync(db, items.Values.ToList(), pseudonyms, cancellationToken));
 
         var document = new EvidenceDispositionDocument(content, printer, await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken), pseudonyms, namesByPseudonym);
         var sections = document.Sections();
@@ -218,6 +219,8 @@ public sealed class PrintEvidenceDispositionHandler(
             left.Add("Part of what was written on the request, and what it gives under the law of the state (no permission)");
         if (content.WithheldVehicles.Count > 0)
             left.Add("The make, model and numbers of a vehicle (no permission)");
+        if (content.VictimVehicles.Any(id => !content.WithheldVehicles.Contains(id)))
+            left.Add(EvidencePrintRules.VictimVehicleNotIncluded);
         return left;
     }
 }

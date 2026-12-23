@@ -49,13 +49,21 @@ public sealed record EvidenceIntakeCopyDto(
     decimal? BarrelLength,
     long SourceRecordNumber,
     DateTime CopiedAtUtc,
-    bool VehicleDetailsWithheld);
+    bool VehicleDetailsWithheld)
+{
+    /// <summary>
+    /// The item is a vehicle that leads back to a victim with a pseudonym on its report (the owner's ruling of 23 December 2026): its serial
+    /// (the VIN), its owner-applied number, <see cref="SourceRecordNumber"/> (0) and <see cref="EvidenceItemDto.PropertyItemId"/> are left out.
+    /// </summary>
+    public bool VictimVehicleWithheld { get; init; }
+}
 
 /// <summary>
 /// One evidence item (roadmap 1.11): what it is and why it is held (D1, D2, D12), its tag (D3), its copy and values (D4), who
 /// submitted it (D5) and where it is now (D25), with what waits on it. The report it came from is named only to a reader who may
 /// see that report (its kind, scope and restrictions); the item is named as the view's subject, and the report too when shown.
 /// </summary>
+/// <param name="PropertyItemId">Null only when the item is withheld (<see cref="EvidenceIntakeCopyDto.VictimVehicleWithheld"/>).</param>
 /// <param name="DisposedKind">
 /// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness
 /// (<paramref name="PendingWitnessEventId"/>).
@@ -65,7 +73,7 @@ public sealed record EvidenceIntakeCopyDto(
 public sealed record EvidenceItemDto(
     Guid Id,
     string TagNumber,
-    Guid PropertyItemId,
+    Guid? PropertyItemId,
     string? OwnerType,
     Guid? OwnerId,
     int? ReportItemNumber,

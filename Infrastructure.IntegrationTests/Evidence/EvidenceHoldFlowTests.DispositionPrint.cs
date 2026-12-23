@@ -8,6 +8,7 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -740,6 +741,41 @@ public sealed partial class EvidenceHoldFlowTests
             foreach (var word in new[] { "Zorbo", "Quicksilver", "1ZVFT80N475211367" })
                 Assert.Equal(reads, Words(paper).Contains(word, StringComparison.Ordinal));
             Assert.Equal(!reads, paper.NotIncluded.Contains("The make, model and numbers of a vehicle (no permission)"));
+        }
+    }
+
+    [Fact]
+    public async Task A_victims_vehicle_is_identified_on_no_paper_and_on_the_screen_only_to_who_may_see_the_name()
+    {
+        // The owner's ruling of 23 December 2026 (1.17): the vehicle's own page says whose it is.
+        const string vin = "1ZVFT80N475211367";
+        var held = await ShelvedItemAsync(await RoomAsync());
+        await PseudonymousVictimAsync(held, "Pseudovictim", onTheReport: true);
+        await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
+        await using (var db = CreateDb())
+        {
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" });
+            db.Vehicles.Add(vehicle);
+            await db.SaveChangesAsync();
+            await db.PropertyItems.Where(p => p.Id == held.Property).ExecuteUpdateAsync(s => s.SetProperty(p => p.VehicleId, vehicle.Id));
+        }
+        await AlterItemAsync(held.Item, s => s.SetProperty(i => i.IntakeCopy.TakenFromVehicle, true).SetProperty(i => i.IntakeCopy.Make, "Zorbo")
+            .SetProperty(i => i.IntakeCopy.SerialNumberState, PropertySerialStates.Known).SetProperty(i => i.IntakeCopy.SerialNumberAsMarked, vin));
+        AsCommander();
+        var asked = await AskAsync(held);
+        foreach (var holds in new[] { false, true })
+        {
+            AsCommander(holds ? [] : [Permissions.RecordsPseudonym]);
+            var item = (await Send(new GetEvidenceItemQuery(held.Item)))!;
+            Assert.Equal((!holds, holds ? held.Property : null, holds ? vin : null, "Zorbo"),
+                (item.IntakeCopy.VictimVehicleWithheld, item.PropertyItemId, item.IntakeCopy.SerialNumberAsMarked, item.IntakeCopy.Make));
+            Assert.Equal(!holds, item.IntakeCopy.SourceRecordNumber == 0);
+            foreach (var paper in new[] { await PrintAsync(held), await PrintRequestAsync(asked.Id) })
+            {
+                Assert.DoesNotContain(vin, Words(paper), StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("Zorbo", Words(paper));
+                Assert.Contains(EvidencePrintRules.VictimVehicleNotIncluded, paper.NotIncluded);
+            }
         }
     }
 }

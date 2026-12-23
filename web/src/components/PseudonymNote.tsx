@@ -29,6 +29,10 @@ export function PseudonymNote({
 export const textWithheldHint =
   'This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim’s name can change it.';
 
+/** What a screen says of a vehicle shown without its record, plate and VIN, which only a user who may see the victim's name can see or change. */
+export const vehicleWithheldHint =
+  'This vehicle leads back to a victim who has a pseudonym, so its record, plate and VIN are withheld from you.';
+
 /**
  * Text that names a victim who has a pseudonym, shown to a user who may see the true name (roadmap 1.27): the server sends
  * the text with the victim's name, phone, address and date of birth replaced by the pseudonym (`corrected`), which this

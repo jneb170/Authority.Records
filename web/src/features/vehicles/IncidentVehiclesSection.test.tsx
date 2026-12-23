@@ -210,6 +210,58 @@ describe('IncidentVehiclesSection', () => {
     expect(screen.getByRole('button', { name: 'Take off the report' })).toBeInTheDocument();
   });
 
+  it('identifies no vehicle that leads back to a protected victim, and a save keeps the plate it did not show', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          vehicleWithheld: true,
+          vehicleId: null,
+          vehicleRecordNumber: 0,
+          vinState: 'Unknown',
+          vin: null,
+          plateId: null,
+          plateNumber: null,
+          plateStateCode: null,
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [
+        {
+          involvementId: 'inv-p',
+          propertyItemId: null,
+          vehicleId: null,
+          vehicleWithheld: true,
+          itemNumber: 3,
+          roleId: 'r',
+          roleValue: 'Stolen',
+          roleLabel: 'Stolen',
+          isValueUnknown: false,
+        },
+      ],
+    };
+    const { container } = show();
+    const card = (await screen.findByRole('heading', { name: 'Vehicle 2: 2003 Honda Accord' })).closest('li');
+    if (!card) throw new Error('No entry card');
+    expect(within(card).getAllByText('Withheld')).toHaveLength(2);
+    expect(within(card).queryByText('None seen')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('Its record is withheld from you.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Refresh/ })).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(screen.getByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: 'Plate seen' })).toHaveValue('Withheld');
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
   it('takes a vehicle off the report only once the user confirms', async () => {
     const u = userEvent.setup();
     unlinkVehicle.mockResolvedValue(undefined);

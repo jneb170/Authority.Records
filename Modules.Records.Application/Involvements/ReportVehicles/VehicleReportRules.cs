@@ -203,6 +203,12 @@ public sealed record ReportVehicleFactsInput
     /// </summary>
     public bool NoPlateSeen { get; init; }
 
+    /// <summary>
+    /// The entry came withheld (<c>ReportVehicleDto.VehicleWithheld</c>): a save that sends no plate keeps the one recorded, even if nothing
+    /// hides it any more by then. A new link ignores it.
+    /// </summary>
+    public bool PlateWithheld { get; init; }
+
     public Guid? DriverNameId { get; init; }
     public Guid? OwnerNameId { get; init; }
     public bool IsCommercial { get; init; }
