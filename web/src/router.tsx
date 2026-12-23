@@ -8,6 +8,7 @@ import { hasPermission } from './auth/session';
 import { HomeScreen } from './features/home/HomeScreen';
 import { homeBeforeLoad } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
+import { startBeforeLoad } from './layout/startingScreen';
 import { adminRoutes } from './features/admin/routes';
 import { agencyRoutes } from './features/agencies/routes';
 import { installationRoutes } from './features/installation/routes';
@@ -53,11 +54,20 @@ const homeRoute = createRoute({
   },
 });
 
+// Where signing in and changing agency land when no page was asked for (roadmap 3.11 PR 11): never a page of its own, only the
+// way to the user's starting screen.
+const startRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/start',
+  beforeLoad: ({ context }) => startBeforeLoad(context.queryClient, context.user),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   aboutRoute,
   signedInRoute.addChildren([
     homeRoute,
+    startRoute,
     ...incidentRoutes,
     ...locationRoutes,
     ...nameRoutes,

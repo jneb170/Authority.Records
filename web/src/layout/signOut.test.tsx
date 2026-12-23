@@ -111,7 +111,7 @@ function mount(history: RouterHistory = createMemoryHistory({ initialEntries: ['
   // As main.tsx wires it: the lock's blocker first, then the session's news.
   router.history.block(lockedNavigationBlocker);
   sessionEvents.connect({
-    onSignedOut: () => showSignIn(client, router),
+    onSignedOut: (reason) => showSignIn(client, router, reason),
     onUserChanged: () => startAfreshForAnotherUser(client),
     onAgencyChanged: () => {},
   });
@@ -248,12 +248,14 @@ describe('signing out with nothing to ask, or once the session has ended', () =>
     await user.click(headerSignOut());
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/sign-in');
+    // Whoever signs in next asked for no page: they start on their own starting screen.
+    expect(router.state.location.search).toEqual({});
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(signOutCalls()).toHaveLength(1);
   });
 
-  it("shows sign-in without the screen's prompt when the session ended elsewhere", async () => {
-    const { client } = mount();
+  it("shows sign-in without the screen's prompt when the session ended by itself, and comes back to the page", async () => {
+    const { client, router } = mount();
     await typeIntoForm();
 
     // A request answered "unauthenticated": the session ended (another tab, the classic view, its absolute limit).
@@ -262,6 +264,7 @@ describe('signing out with nothing to ask, or once the session has ended', () =>
     );
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(router.state.location.search).toEqual({ returnTo: window.location.pathname });
     expect(screen.queryByText('Something went wrong!')).toBeNull();
     expect(client.getQueryData(sessionQuery.queryKey)).toBeNull();
     // This page did not sign out itself: the session was already gone.
@@ -348,7 +351,7 @@ describe("another user signed in, with a form's input unsaved", () => {
 
       // One load, of /app/, with the page already hidden, its title the app's, and nothing left to ask before it goes:
       // with nobody there to answer a "Leave site?", it would keep the first user's page on show for the second.
-      expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+      expect(loads).toEqual([{ href: '/app/start', hidden: true, title: 'Authority Records', asks: false }]);
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
       expect(signOutCalls()).toHaveLength(0);
@@ -362,7 +365,7 @@ describe("another user signed in, with a form's input unsaved", () => {
       sessionEvents.setUser('user-b', 'agency-a');
     });
 
-    expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+    expect(loads).toEqual([{ href: '/app/start', hidden: true, title: 'Authority Records', asks: false }]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
   });

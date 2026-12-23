@@ -127,7 +127,8 @@ test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in
   await signOut.click();
   await prompt.getByRole('button', { name: 'Leave' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  // With no way back to the page: whoever signs in next starts on their own starting screen (roadmap 3.11 PR 11).
+  await expect(page).toHaveURL(/\/app\/sign-in$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   noErrors();

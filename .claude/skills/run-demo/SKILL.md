@@ -221,7 +221,7 @@ arrests and citations), and so are the location list and create form, the case l
 (`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
 `/cases`, `/names`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
 So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
-`/super/jurisdictions`).
+`/super/jurisdictions`), or on the starting screen of the user's role: the demo gives the records clerks Search (roadmap 3.11 PR 11).
 
 **Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
 their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the

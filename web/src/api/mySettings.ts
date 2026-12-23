@@ -1,7 +1,7 @@
 // The signed-in user's own settings (roadmap 3.11 PRs 8 and 9a; GET and PUT /api/v1/me/settings): the theme and density used
-// on a device where they have chosen nothing, and their keyboard shortcuts. A save names only what it changes, so it never
-// takes back a change made on another device. Save through `useSaveMySettings`. The shortcuts a screen listens for come from
-// /agency/settings (`hotkeys`, layout/shortcuts.ts).
+// on a device where they have chosen nothing, their keyboard shortcuts, and the screen they start on. A save names only what it
+// changes, so it never takes back a change made on another device. Save through `useSaveMySettings`. The shortcuts a screen
+// listens for come from /agency/settings (`hotkeys`, layout/shortcuts.ts).
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from './client';
 import type { components } from './schema.gen';
@@ -13,6 +13,7 @@ export type MySettingChange = components['schemas']['MySettingChange'];
 /** The settings' keys, as the server's catalog names them. */
 export const myThemeKey = 'Theme';
 export const myDensityKey = 'Density';
+export const myStartingScreenKey = 'StartingScreen';
 
 /** The four shortcuts, in the order the screens list them. */
 export const myShortcuts = [

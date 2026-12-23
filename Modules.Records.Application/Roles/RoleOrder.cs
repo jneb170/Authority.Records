@@ -54,6 +54,26 @@ public static class RoleOrder
         return [.. named.Where(active.Contains).Distinct(StringComparer.Ordinal), .. active.Where(r => !named.Contains(r))];
     }
 
+    /// <summary>
+    /// The order cut to <paramref name="maxLength"/> characters by leaving out roles at its end that rank there unnamed, as
+    /// <see cref="Rank"/> places them; null where one that has to be named would go.
+    /// </summary>
+    /// <param name="standard">The agency's roles as they rank with no order.</param>
+    public static string? Shortened(string order, IReadOnlyList<string> standard, int maxLength)
+    {
+        var keys = Keys(order);
+        var ranked = Rank(order, standard);
+        for (var named = keys.Count; named > 0; named--)
+        {
+            var shorter = Write(keys.Take(named));
+            if (!Rank(shorter, standard).SequenceEqual(ranked))
+                return null;
+            if (shorter.Length <= maxLength)
+                return shorter;
+        }
+        return null;
+    }
+
     private static string Write(IEnumerable<string> keys) => string.Join(",", keys);
 
     private static List<string> Keys(string value) =>

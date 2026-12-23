@@ -167,7 +167,7 @@ describe('the agency selector (D16)', () => {
     expect(options.map((o) => o.textContent)).toEqual(['First PD', 'Second PD']);
   });
 
-  it('asks first, then sends the request, clears the cache, tells the other tabs and loads /app/, in that order', async () => {
+  it('asks first, then sends the request, clears the cache, tells the other tabs and loads the user’s start, in that order', async () => {
     const user = userEvent.setup();
     const { container } = mountAt('/app/names', userIn([first, second]));
     await screen.findByRole('heading', { level: 1, name: 'Names' });
@@ -181,7 +181,7 @@ describe('the agency selector (D16)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Switch agency' }));
     await waitFor(() => expect(order).toEqual(['request', 'clear', 'broadcast', 'load']));
     expect(switches).toEqual([{ agencyId: second.id }]);
-    expect(page.load).toHaveBeenCalledWith('/app/');
+    expect(page.load).toHaveBeenCalledWith('/app/start');
     expect(sessionEvents.announceAgencyChanged).toHaveBeenCalledWith(second.id);
   });
 

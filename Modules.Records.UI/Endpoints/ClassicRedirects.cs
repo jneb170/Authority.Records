@@ -37,7 +37,8 @@ namespace Modules.Records.UI.Endpoints;
 /// record (finding 7): the nested create forms take an incident's number, the React create forms its id, so they land
 /// on the incident, where the Add buttons are; a caller the page admitted without <c>incident.read</c> gets the plain
 /// create form, as the classic page treated them. The site's root, where every sign-in without a return address lands,
-/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React home (finding 9).
+/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React app's start (finding 9),
+/// which is their starting screen (roadmap 3.11 PR 11).
 /// </para>
 /// </remarks>
 public static class ClassicRedirects
@@ -89,7 +90,7 @@ public static class ClassicRedirects
         // The classic home asked only for a signed-in user. A Super user, who holds no agency's permissions, went from it
         // (and from any classic page outside /super) to the jurisdictions page; super.jurisdictions is held exactly by the
         // Super role (RolePermissions.IsGrantedInJurisdiction), and is what that page asks for.
-        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.BasePath + "/"),
+        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.StartPath),
         new("/incidents", "/app/incidents", [Permissions.IncidentRead]),
         new("/incidents/create", "/app/incidents/new", [Permissions.IncidentWrite]),
         new("/arrests", "/app/arrests", [Permissions.ArrestRead]),
