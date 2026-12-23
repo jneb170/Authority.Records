@@ -710,7 +710,8 @@ internal static partial class DemoDataset
             "oak22", Days(15) + Hours(2), [],
             "Dispatch received a call from the resident's daughter, who had been unable to reach her mother by phone for two days. " +
             "I (Sgt. L. Thompson #108) responded to Pioneer Place Senior Housing, 1928 K Ave, apartment 105, and made contact with Eleanor Whitaker at her door.\n\n" +
-            "Mrs. Whitaker was alert and in good health and explained that her phone had stopped working. I let her use my phone to call her daughter and provided the number for the senior services line. No further action required.",
+            "Mrs. Whitaker was alert and in good health and explained that her phone had stopped working. I let her use my phone to call her daughter and provided the number for the senior services line. " +
+            "She also gave me a ring of keys she had found in the hallway, and an expired canister of pepper spray she wanted destroyed. Both went to the property room. No further action required.",
             RecordStatus.Closed),
 
         new("robbery", "26-004588", "CFS-26-019127",
