@@ -72,6 +72,8 @@ export function NarrativeTemplatesScreen() {
       setNotice(done);
     } catch (e) {
       setProblem(e);
+      // Refused, what is shown may be out of date: the region switched it off, or a role was retired.
+      await refresh();
     } finally {
       setBusy(undefined);
     }

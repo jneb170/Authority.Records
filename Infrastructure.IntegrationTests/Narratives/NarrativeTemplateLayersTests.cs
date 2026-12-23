@@ -459,7 +459,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await MineAsync(Officer, "Theirs");
         var before = (await RowsAsync()).Count;
 
-        // One kept under another region too: a Super user manages people of every one.
+        // One kept under another region too: it goes with the rest.
         await using (var seed = CreateDb())
         {
             seed.LayerNarrativeTemplates.Add(new LayerNarrativeTemplate(
@@ -475,7 +475,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.Equal(["Role", "Theirs"], await db.LayerNarrativeTemplates.IgnoreQueryFilters().Select(t => t.Name).OrderBy(n => n).ToListAsync());
         var row = Assert.Single((await RowsAsync()).Skip(before));
-        Assert.Equal(("3 own narrative templates of a person deleted by user administration, unread.", UserA, UserB), (row.Message, row.AggregateId, row.UserId!.Value));
+        Assert.Equal(("3 own narrative templates deleted unread by user administration.", UserA, UserB), (row.Message, row.AggregateId, row.UserId!.Value));
         Assert.DoesNotContain("Doe", row.Payload);
     }
 

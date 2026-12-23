@@ -170,6 +170,17 @@ describe('the narrative templates screen', () => {
     );
   });
 
+  it('reads the list again when a change is refused, so that it shows what is there now', async () => {
+    mock.active.mockRejectedValue(new ApiProblem(404, { title: 'Not found', status: 404, code: 'not-found' }));
+    const u = userEvent.setup();
+    show();
+    const press = await screen.findByRole('button', { name: 'Switch off Burglary' });
+    mock.list.mockResolvedValue([template({ id: 't2', name: 'General' })]);
+    await u.click(press);
+    expect(await screen.findByText('Not found')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Burglary' })).not.toBeInTheDocument());
+  });
+
   it('gives a new template to one role', async () => {
     const u = userEvent.setup();
     show();
@@ -222,6 +233,7 @@ describe('the narrative templates screen', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Enter a name.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter the text of the template.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Name/ })).toHaveFocus());
     expect(mock.create).not.toHaveBeenCalled();
   });
 
@@ -243,6 +255,7 @@ describe('the narrative templates screen', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Typed text');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Not NIBRS offense codes: ZZZ.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Offense codes/ })).toHaveFocus());
     expect(within(dialog).getByRole('textbox', { name: /^Text/ })).toHaveValue('Typed text');
   });
 

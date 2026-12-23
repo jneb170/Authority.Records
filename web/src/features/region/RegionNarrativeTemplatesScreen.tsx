@@ -55,6 +55,8 @@ export function RegionNarrativeTemplatesScreen() {
       setNotice(t.isActive ? `"${t.name}" is switched off in every agency.` : `"${t.name}" is switched on.`);
     } catch (e) {
       setProblem(e);
+      // Refused, what is shown may be out of date.
+      await refresh();
     } finally {
       setBusy(undefined);
     }

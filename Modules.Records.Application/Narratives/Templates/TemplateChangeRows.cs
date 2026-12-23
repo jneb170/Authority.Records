@@ -49,7 +49,7 @@ internal sealed class TemplateChangeRows(ITenantProvider tenant, IAgencyRolePerm
     /// </summary>
     public AuditLogReadModel DeletedUnread(Guid userId, int count) =>
         Row(NarrativeTemplateOwner.User(userId), userId, "Deleted",
-            $"{count} own narrative template{(count == 1 ? "" : "s")} of a person deleted by user administration, unread.", new { Count = count });
+            $"{count} own narrative template{(count == 1 ? "" : "s")} deleted unread by user administration.", new { Count = count });
 
     /// <param name="from">The layer the hidden template is from.</param>
     public AuditLogReadModel HiddenChanged(Guid templateId, string name, NarrativeTemplateLayer from, NarrativeTemplateOwner by, bool hidden)

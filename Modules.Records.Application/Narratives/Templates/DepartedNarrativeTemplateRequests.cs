@@ -37,8 +37,8 @@ internal sealed class PeoplesOwnTemplates(IApplicationDbContext db, ITenantProvi
     }
 
     /// <summary>
-    /// Past the jurisdiction's filter: a Super user manages people of every jurisdiction, and the rows name their one owner. Whoever
-    /// asks has checked that the caller manages that person.
+    /// Past the jurisdiction's filter, so that none is left behind whatever jurisdiction it was saved in: the rows name their one
+    /// owner. Whoever asks has checked that the caller manages that person.
     /// </summary>
     private IQueryable<LayerNarrativeTemplate> Of(Guid userId) =>
         TemplateLayers.Of(db, NarrativeTemplateOwner.User(userId)).IgnoreQueryFilters([QueryFilterNames.Jurisdiction]);
@@ -49,8 +49,8 @@ public sealed record UserNarrativeTemplatesDto(int? Count);
 
 /// <summary>
 /// Whether somebody who has left still has narrative templates of their own (roadmap 3.11, D32), for the administrator who manages
-/// their account. Only they could read or delete them, so once they no longer write reports nobody can. It says how many, never what
-/// one is called or says.
+/// their account. Only they could change or delete them, and that takes <c>records.write</c>, so once they no longer write reports
+/// nobody can. It says how many, never what one is called or says.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -89,7 +89,8 @@ internal static class Departed
 
     /// <summary>
     /// Their account is open, and a role of theirs lets them write records in one of their agencies: then they reach their own
-    /// templates. An account of no agency (a jurisdiction administrator's) holds its roles' defaults, as at sign-in.
+    /// templates. An account of no agency (a jurisdiction administrator's) holds its roles' defaults, as at sign-in; only a Super user
+    /// manages one (D37) and none holds <c>admin.users</c>, so today it is not found before this is asked.
     /// </summary>
     public static bool StillWrites(UserRoleAccount account, IAgencyRolePermissions roles) =>
         account.IsActive && account.Agencies.DefaultIfEmpty(Guid.Empty).Any(agency => roles.GrantedBy(agency, account.IsInRole).Contains(Permissions.RecordsWrite));

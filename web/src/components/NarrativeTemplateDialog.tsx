@@ -3,7 +3,7 @@
 // before saving, and which route saves (roadmap 3.11, D32). A change sends the edition it was made from, so that nobody writes
 // over what they never saw: refused, what was typed stays here, and the list is read again so that opening the template once more
 // shows the newer one.
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -12,6 +12,7 @@ import { FormDialog } from './FormDialog';
 import { checkTemplate, parseCodes, templateLimits } from './narrativeTemplateForm';
 import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
+import { useFocusFirstInvalid } from './useFocusFirstInvalid';
 import styles from './NarrativeTemplates.module.css';
 
 export interface NarrativeTemplateBody {
@@ -69,6 +70,8 @@ export function NarrativeTemplateDialog({
   onSaved,
 }: NarrativeTemplateDialogProps) {
   const noteId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(form);
   const [original] = useState({
     name: template?.name ?? '',
     codes: (template?.offenseCodes ?? []).join(', '),
@@ -102,6 +105,7 @@ export function NarrativeTemplateDialog({
       await onSaved(body.name);
     } catch (err) {
       setProblem(err);
+      if (serverErrors(err)) focusFirstInvalid();
       if (err instanceof ApiProblem && (err.code === ProblemCodes.concurrency || err.code === ProblemCodes.notFound))
         await onChangedMeanwhile();
     } finally {
@@ -114,7 +118,10 @@ export function NarrativeTemplateDialog({
     if (busy) return;
     const found = checkTemplate({ name, codes, text });
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      focusFirstInvalid();
+      return;
+    }
     if (confirm) setAsking('save');
     else void send();
   };
@@ -123,7 +130,7 @@ export function NarrativeTemplateDialog({
   return (
     <>
       <FormDialog isOpen title={title} onCancel={cancel} describedBy={noteId}>
-        <form onSubmit={submit} noValidate className={styles.dialogForm}>
+        <form ref={form} onSubmit={submit} noValidate className={styles.dialogForm}>
           <div id={noteId} className={styles.dialogNotes}>
             {children}
           </div>
