@@ -100,15 +100,45 @@ internal static class JuvenileCustody
 
     /// <summary>
     /// Which of these arrests are of a person taken into custody as a juvenile: those restricted as a juvenile's, but one who had grown up by
-    /// the arrest. The dates are read only to decide, whatever the reader may see of the name index and the incidents.
+    /// the arrest.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> OfAsync(
         IApplicationDbContext db, AgencySettings settings, IReadOnlyCollection<Taken> arrests, CancellationToken cancellationToken)
     {
+        // The law's own age where it is on file: an agency that keeps the records of older persons as a juvenile's does not make them children.
+        var childUnder = settings.State.LegalAdultCriminalAge ?? settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+        return (await RestrictedAsync(db, settings, arrests, cancellationToken))
+            .Where(r => JuvenileRule.IsInCustodyAsOne(r.Births, r.Conduct, r.Arrest.ArrestedAt, childUnder)).Select(r => r.Arrest.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Which of these arrests are restricted as a juvenile's only because the agency keeps older persons' records so (an
+    /// <see cref="ConfigurationKeys.AdultCriminalAge"/> above the law's): by the law on file the person was an adult for the conduct. The jail
+    /// holds them and a magistrate sees them as any adult, so an adult's limits are theirs, and no setting takes those away. A grown person
+    /// arrested for what they did as a child is not among them: their detention is the juvenile court's.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> AdultsByLawAsync(
+        IApplicationDbContext db, AgencySettings settings, IQueryable<Arrest> arrests, CancellationToken cancellationToken)
+    {
+        if (settings.State.LegalAdultCriminalAge is not { } adultFrom || settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge) <= adultFrom)
+            return new HashSet<Guid>();
+        var juveniles = ArrestsHeld.JuvenileArrests(db);
+        var asked = await arrests.Where(a => juveniles.Contains(a.Id)).Select(a => new Taken(a.Id, a.NameId, a.ArrestedAt)).ToListAsync(cancellationToken);
+        return (await RestrictedAsync(db, settings, asked, cancellationToken))
+            .Where(r => !JuvenileRule.IsJuvenile(r.Births, null, [r.Arrest.ArrestedAt, .. r.Conduct], adultFrom)).Select(r => r.Arrest.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Those of these arrests that are restricted as a juvenile's, with every date that decides it. The dates are read only to decide, whatever
+    /// the reader may see of the name index and the incidents.
+    /// </summary>
+    private static async Task<IReadOnlyList<(Taken Arrest, IReadOnlyList<DateTime?> Births, IReadOnlyList<DateTime?> Conduct)>> RestrictedAsync(
+        IApplicationDbContext db, AgencySettings settings, IReadOnlyCollection<Taken> arrests, CancellationToken cancellationToken)
+    {
         var asked = arrests.Select(a => a.Id).ToList();
-        var restricted = (await ArrestsHeld.JuvenileArrests(db).Where(id => asked.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+        var restricted = asked.Count == 0 ? [] : (await ArrestsHeld.JuvenileArrests(db).Where(id => asked.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
         if (restricted.Count == 0)
-            return restricted;
+            return [];
 
         // Every linked incident, as the restriction itself counts them, and not only the primary one.
         var incidentsOf = await PrintPseudonyms.IncidentsOfArrestsAsync(db, restricted, cancellationToken);
@@ -118,14 +148,10 @@ internal static class JuvenileCustody
         var copies = (await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(db.Access)
                 .Where(s => restricted.Contains(s.ArrestId)).Select(s => new { s.ArrestId, s.DateOfBirth }).ToListAsync(cancellationToken))
             .ToLookup(s => s.ArrestId, s => s.DateOfBirth);
-        // The law's own age where it is on file: an agency that keeps the records of older persons as a juvenile's does not make them children.
-        var childUnder = settings.State.LegalAdultCriminalAge ?? settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
         var zone = ArrestsHeld.AgencyZone(settings);
-        return arrests.Where(a => restricted.Contains(a.Id) && JuvenileRule.IsInCustodyAsOne(
-                [facts.BirthOf(a.NameId), .. copies[a.Id]],
-                [facts.ConductOfArrest(a.Id, zone), .. (incidentsOf.GetValueOrDefault(a.Id) ?? []).Select(id => facts.OccurredOn(id, zone))],
-                a.ArrestedAt, childUnder))
-            .Select(a => a.Id).ToHashSet();
+        return [.. arrests.Where(a => restricted.Contains(a.Id)).Select(a => (a,
+            (IReadOnlyList<DateTime?>)[facts.BirthOf(a.NameId), .. copies[a.Id]],
+            (IReadOnlyList<DateTime?>)[facts.ConductOfArrest(a.Id, zone), .. (incidentsOf.GetValueOrDefault(a.Id) ?? []).Select(id => facts.OccurredOn(id, zone))]))];
     }
 
     /// <summary>The clocks of a juvenile's arrest as they stand now.</summary>
@@ -187,6 +213,9 @@ internal static class JuvenileCustody
     /// arrests can open it, and those names are still a child's.
     /// </summary>
     public static bool WithholdsNames(bool applies, RecordAccess access) => !applies && !access.QualifiesForJuvenile;
+
+    /// <summary>The columns that <see cref="WithholdsNames"/> is about.</summary>
+    public static readonly IReadOnlyList<string> NameColumns = [nameof(ArrestCustody.ParentName), nameof(ArrestCustody.ParentNote), nameof(ArrestCustody.ReleasedToName)];
 
     /// <summary>
     /// The juvenile's parts of a save by one from whom the names are withheld: they were not shown, so the save keeps them. One that names

@@ -175,8 +175,31 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         await using (var db = CreateDb())
             Assert.True(await db.RestrictedRecords.AnyAsync(r => r.RecordId == arrestId));
         Assert.Null((await ReadAsync(arrestId)).Juvenile);
-        Assert.Equal(ArrestCustodyAnswers.Jail, (await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail))).Answer);
+        // Fifteen when it happened and eighteen at the arrest: restricted by the law's age too, and the juvenile court decides their detention.
+        var grown = await ArrestAsync(OffenseLevel.StateJailFelony, born: new DateTime(2008, 6, 1), offenseOn: new DateOnly(2023, 9, 1));
+
+        // By the law the first is an adult, so the magistrate's and the release limits are theirs, unanswered and in jail: no setting takes them away.
+        foreach (var answered in (bool[])[false, true])
+        {
+            if (answered)
+                foreach (var id in (Guid[])[arrestId, grown])
+                    Assert.Equal(ArrestCustodyAnswers.Jail, (await SaveAsync(id, new(id, null, ArrestCustodyAnswers.Jail))).Answer);
+            foreach (var (hours, magistrate, due, past) in ((double, string, bool, bool)[])
+                     // The magistrate's limit is 48 hours, pointed out 24 before it; a misdemeanor's release limit is 24.
+                     [(1, "running", false, false), (25, "due", true, true), (60, "past", true, true)])
+            {
+                Now = ArrestedAt.AddHours(hours);
+                var clocks = (await ReadAsync(arrestId)).Clocks;
+                Assert.Equal((2, magistrate), (clocks.Count, clocks.Single(c => c.Kind == "magistrate").State));
+                Assert.Equal((due, past, past), ((await DueAsync()).Contains(arrestId), (await PastAsync()).Contains(arrestId), clocks.Any(c => c.State == "past")));
+                Assert.Empty((await ReadAsync(grown)).Clocks);
+                Assert.DoesNotContain(grown, (await DueAsync()).Concat(await PastAsync()));
+            }
+        }
         Assert.Empty(await JuvenileDueAsync());
+        // Released, no limit is left.
+        await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, ReleasedAt: After(40)));
+        Assert.Empty((await DueAsync()).Concat(await PastAsync()));
     }
 
     [Fact]
@@ -246,7 +269,7 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         await BornAsync(arrestId, new DateTime(1980, 1, 1));
 
         var read = await ReadAsync(arrestId);
-        Assert.Equal($"This is not a juvenile's arrest, and \"{ArrestCustodyAnswers.Label(answer)}\" is for a juvenile's. Correct where they went.", read.Warning);
+        Assert.Equal($"The person was not taken into custody as a juvenile, and \"{ArrestCustodyAnswers.Label(answer)}\" is for one who was. Correct where they went.", read.Warning);
         Assert.Contains(answer, read.Answers.Select(a => a.Code));
 
         // Put right, the adult's limits count from the arrest.

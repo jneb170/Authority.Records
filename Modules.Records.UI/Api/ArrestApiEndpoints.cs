@@ -191,7 +191,8 @@ public static class ArrestApiEndpoints
                 + "dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or "
                 + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person "
                 + "taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for "
-                + "it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest.");
+                + "it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but "
+                + "where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared.");
         arrests.MapPut("/{id:guid}/custody", SaveCustodyAsync).Produces<ArrestCustodyDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record what became of the arrested person (needs no lock, and changes no approval)")
             .WithDescription("Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. "

@@ -42,7 +42,8 @@ public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCusto
 /// answer, a finding of probable cause before an arrest whose type is not made on a warrant, or a juvenile at an adult's place. Nothing is
 /// changed or refused for it.</param>
 /// <param name="AtFiling">What the answer says of the defendant's custody on a prosecutor filing, a code of that form's list; null when it does not say.</param>
-/// <param name="Juvenile">What is asked only of a juvenile taken into custody; null for any other arrest.</param>
+/// <param name="Juvenile">What is asked only of a juvenile taken into custody; null for any other arrest, unless something of a juvenile's
+/// is still recorded on it.</param>
 public sealed record ArrestCustodyDto(
     string? Answer,
     Guid? FacilityId,
@@ -309,12 +310,12 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
     }
 
     /// <summary>
-    /// A juvenile's answer on what proved to be an adult's arrest (D4). An adult's limits are counted only under an answer that says they are
+    /// A juvenile's answer on the arrest of a person who proved to be grown (D4). An adult's limits are counted only under an answer that says they are
     /// held, so one at a juvenile facility would wait for a magistrate with nothing saying so.
     /// </summary>
     private static string? NotJuvenile(ArrestCustodyEntry record) =>
         record.Answer is { } answer && ArrestCustodyAnswers.All.All(a => a.Code != answer)
-            ? $"This is not a juvenile's arrest, and \"{ArrestCustodyAnswers.Label(answer)}\" is for a juvenile's. Correct where they went."
+            ? $"The person was not taken into custody as a juvenile, and \"{ArrestCustodyAnswers.Label(answer)}\" is for one who was. Correct where they went."
             : null;
 
     private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings)

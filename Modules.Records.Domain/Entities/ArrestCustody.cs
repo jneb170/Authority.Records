@@ -143,7 +143,7 @@ public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgency
         if (newAnswer && ArrestCustodyAnswers.For(juvenile).All(a => a.Code != entry.Answer))
             throw Refused(ArrestCustodyFields.Answer, juvenile
                 ? $"This is a juvenile's arrest, and \"{label}\" is for an adult's. Choose where the juvenile went."
-                : $"\"{label}\" is for a juvenile's arrest, and this is not one. If the person is a juvenile, correct their date of birth or the offense date first.");
+                : $"\"{label}\" is for a person taken into custody as a juvenile, and by the dates on file this one was not. If a date is wrong, correct it first.");
 
         IReadOnlyList<string> asked = [.. ArrestCustodyAnswers.FieldsOf(entry.Answer, juvenile), .. ArrestCustodyFields.AlwaysFor(juvenile)];
         foreach (var field in Recorded(entry))
