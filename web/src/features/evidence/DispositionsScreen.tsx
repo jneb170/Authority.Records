@@ -160,7 +160,7 @@ const columns = (when: (utc: string) => string): DataColumn<DispositionListItem>
   {
     id: 'number',
     header: 'Number',
-    width: 7,
+    width: 9.5,
     sortKey: DispositionSort.number,
     isRowHeader: true,
     phone: 'title',
@@ -174,7 +174,7 @@ const columns = (when: (utc: string) => string): DataColumn<DispositionListItem>
     cell: (d) => <DispositionStatusBadge status={d.status} />,
   },
   { id: 'kind', header: 'What is asked for', width: 12, cell: (d) => dispositionKindLabels[d.kind] },
-  { id: 'items', header: 'Items', width: 5, align: 'end', cell: (d) => d.itemCount.toLocaleString() },
+  { id: 'items', header: 'Items left', width: 6, align: 'end', cell: (d) => d.itemCount.toLocaleString() },
   {
     id: 'requested',
     header: 'Asked',

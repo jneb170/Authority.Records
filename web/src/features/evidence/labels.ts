@@ -276,6 +276,7 @@ export function retentionRuleText(rule: string): string {
   const [from, days] = rule.split(':');
   const count = Number(days);
   const kept = `${count.toLocaleString('en-US')} ${count === 1 ? 'day' : 'days'}`;
+  if (from === 'Intake' && count === 0) return 'No time: it may go from the day it is taken in';
   if (from === 'Intake' && days) return `${kept} from its intake`;
   if (from === 'ReportClosed' && days)
     return `${kept} from the close of its report, its case or the prosecution, whichever ends last`;

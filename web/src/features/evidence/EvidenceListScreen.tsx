@@ -59,7 +59,7 @@ const tabDescriptions: Record<EvidenceTab, string> = {
   missing:
     'Items confirmed missing. One reported missing keeps its status until a second person confirms it, and says so under Where.',
   eligible:
-    'Items whose time to be kept has run and that nothing holds, the earliest day first. Each still needs a request, its sign-offs and an approval before it goes.',
+    'Items whose time to be kept has run and that nothing holds, the earliest day first. None of them goes without a request, its sign-offs and an approval.',
 };
 
 export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
@@ -337,7 +337,7 @@ function eligibleColumns(ctx: ColumnContext): DataColumn<EligibleItem>[] {
     {
       id: 'rules',
       header: 'Kept for',
-      width: 16,
+      width: 15,
       wraps: true,
       cell: (e) => (
         <span className={styles.lines}>

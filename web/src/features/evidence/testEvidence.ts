@@ -1,6 +1,7 @@
 // Fixtures for the evidence screens' tests: an item as the API sends it, its list row, the agency's settings and locations,
 // and the people an act may name. Each test overrides only what it is about.
 import type { AgencySettings } from '../../api/agency';
+import type { Disposition, DispositionItem, DispositionListItem, DispositionTerms } from './dispositionApi';
 import type { CustodyEvent, EvidenceItem, EvidenceListItem, EvidenceLocation, EvidencePerson } from './api';
 
 export const settings = {
@@ -11,6 +12,7 @@ export const settings = {
   evidenceTagsPrePrinted: false,
   evidenceSeizureBases: ['WeaponOffense', 'EmergencyDetention', 'Other'],
   evidenceRecordsPawnshop: true,
+  evidenceTakesStateTerms: false,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
 } as unknown as AgencySettings;
 
@@ -194,3 +196,88 @@ export const people: EvidencePerson[] = [
   { userId: 'tech', name: 'Terry Technician', isCustodian: true },
   { userId: 'inv', name: 'Ivy Investigator', isCustodian: false },
 ];
+
+export const aRequestRow = (over: Partial<DispositionListItem> = {}): DispositionListItem => ({
+  id: 'd1',
+  recordNumber: 90001,
+  kind: 'Destroy',
+  status: 'Requested',
+  itemCount: 1,
+  requestedAtUtc: '2026-12-20T15:00:00Z',
+  requestedByUserId: 'tech',
+  requestedByName: 'Terry Technician',
+  ...over,
+});
+
+export const someTerms = (over: Partial<DispositionTerms> = {}): DispositionTerms => ({
+  version: 1,
+  reason: 'No longer needed',
+  partyCode: null,
+  partyReference: null,
+  destructionMethodCode: 'Incineration',
+  reviewOn: null,
+  courtOrderId: null,
+  orderDirectsDisposition: false,
+  orderCourt: null,
+  orderNumber: null,
+  state: null,
+  recipientNameId: null,
+  recipientName: null,
+  recipientNotShown: false,
+  recipientMergedSince: false,
+  orderCondition: null,
+  relinkReason: null,
+  recordedByUserId: 'tech',
+  recordedByName: 'Terry Technician',
+  recordedAtUtc: '2026-12-20T15:00:00Z',
+  ...over,
+});
+
+/** An item on a request that still needs both sign-offs, seen by someone who may take no step on it. */
+export const aRequestItem = (over: Partial<DispositionItem> = {}): DispositionItem => ({
+  itemId: 'item-1',
+  tagNumber: 'E26-00042',
+  categoryCode: 'GeneralEvidence',
+  retentionClass: 'General',
+  status: 'InStorage',
+  locationPath: 'Main property room / General shelving',
+  state: 'Open',
+  endedAtUtc: null,
+  endedByName: null,
+  signOffsNeeded: ['CaseOfficer', 'Prosecutor'],
+  blockers: [],
+  mayGoOn: null,
+  prosecutorMustAttest: null,
+  attestationsNeeded: [],
+  isCaseOfficer: false,
+  callerMaySignAsCaseOfficer: false,
+  callerMayDecide: false,
+  callerMayCarryOut: false,
+  signOffs: [],
+  decisions: [],
+  outcome: null,
+  earlierDenials: [],
+  ...over,
+});
+
+export const aRequest = (over: Partial<Disposition> = {}): Disposition => ({
+  id: 'd1d1d1d1-1111-4111-8111-111111111111',
+  recordNumber: 90001,
+  kind: 'Destroy',
+  status: 'Requested',
+  termsVersion: 1,
+  terms: someTerms(),
+  earlierTerms: [],
+  requestedByUserId: 'tech',
+  requestedByName: 'Terry Technician',
+  requestedAtUtc: '2026-12-20T15:00:00Z',
+  cancelledAtUtc: null,
+  cancelledByUserId: null,
+  cancelledByName: null,
+  cancelReason: null,
+  wordsWithheld: false,
+  partNotShown: false,
+  needsDestructionWitness: true,
+  items: [aRequestItem()],
+  ...over,
+});

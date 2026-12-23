@@ -591,7 +591,9 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
       formId={formId}
       title={title}
       intro={
-        kind === 'Retain' ? 'The items stay where they are.' : 'Record it once it is done. Their custody ends with it.'
+        kind === 'Retain'
+          ? 'The items stay where they are.'
+          : 'Record it once it is done. The custody of the items ends with it.'
       }
       form={form}
       labels={{
@@ -637,7 +639,7 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
           ]}
           selectedKey={values.v('witness') || (request.needsDestructionWitness ? null : '')}
           onSelectionChange={values.set('witness')}
-          placeholder="Choose the witness"
+          placeholder={people.isLoading ? 'Loading the people…' : 'Choose the witness'}
           error={form.errors.witness}
         />
       )}

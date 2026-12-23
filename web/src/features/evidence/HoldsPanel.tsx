@@ -221,7 +221,7 @@ function HoldsCard({
           Loading the holds…
         </p>
       ) : (
-        <>
+        <div className={styles.stack}>
           {inForce.length === 0 && derived.length === 0 ? (
             <p>{none}</p>
           ) : (
@@ -328,7 +328,7 @@ function HoldsCard({
               <CheckboxField label="Show the ended ones" isSelected={includeLifted} onChange={onIncludeLifted} />
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );
