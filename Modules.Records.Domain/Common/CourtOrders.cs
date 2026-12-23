@@ -249,6 +249,14 @@ public static class CourtOrders
     /// <summary>A report with a victim whose name is kept from the caller (1.27) is not theirs to decide on.</summary>
     public const string PseudonymCode = "court-order.pseudonym";
 
+    /// <summary>
+    /// The refusal of a line that restricts a case whose report is not on the order: a case has no mark of its own, and carries its report's.
+    /// </summary>
+    public const string CaseAloneCode = "court-order.case-alone";
+
+    /// <summary>The refusal of what was typed as the authority for a lift (D20).</summary>
+    public const string LiftAuthorityCode = "court-order.lift.authority";
+
     // ---- Lengths ----
 
     public const int KindCodeMaxLength = 40;
@@ -263,6 +271,8 @@ public static class CourtOrders
     public const int NoteMaxLength = 500;
     /// <summary>The adviser's instruction on a scope line (D12, D14).</summary>
     public const int InstructionMaxLength = 500;
+    /// <summary>The later order that lifts this one (D20).</summary>
+    public const int LiftAuthorityMaxLength = 300;
     public const int DueBasisMaxLength = 200;
     public const int MaxMatters = 50;
     public const int MaxScopeLines = 500;
@@ -365,7 +375,7 @@ public static class CourtOrders
         disposition is Obliterate or ReIdentify
         || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
 
-    /// <summary>Whether the disposition deletes something for good, so that a line with it has an entry in the carried-out journal (D29).</summary>
+    /// <summary>Whether the disposition deletes something for good.</summary>
     public static bool TakesAway(string disposition) => disposition is Remove || TakesPersonOut(disposition);
 
     /// <summary>Whether the record stays and one person is taken out of it (D14, D17), so that the line names the person.</summary>

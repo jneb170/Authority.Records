@@ -132,6 +132,9 @@ public sealed class CourtOrderExecutorServices : IDisposable
     {
         public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken) =>
             new WatchedRemoval(await inner.BeginAsync(db, order, onlyLook, cancellationToken), (AppDbContext)db, test);
+
+        public Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
+            inner.BeginMarkingAsync(db, order, cancellationToken);
     }
 
     private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval
@@ -231,6 +234,48 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         await using var db = CreateDb();
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, string.Empty));
+    }
+
+    /// <summary>
+    /// A final order of nondisclosure, confirmed, that restricts <paramref name="records"/> for <paramref name="personNameId"/>, and is carried out
+    /// next (roadmap 1.20 PR 6b, D15).
+    /// </summary>
+    protected Task<Guid> NondisclosureAsync(Guid personNameId, params (string Type, Guid Id)[] records) =>
+        RestrictingAsync(CourtOrderKinds.TexasNondisclosure, null, personNameId, records);
+
+    /// <summary>The same, by an order of the given kind; one of no state's own cites its law itself.</summary>
+    protected async Task<Guid> RestrictingAsync(string kind, string? authority, Guid personNameId, params (string Type, Guid Id)[] records)
+    {
+        var orderId = await LogAsync(Today.AddDays(-5), kind, authority);
+        foreach (var (type, id) in records)
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Restrict,
+                CourtOrders.NeedsPerson(CourtOrders.Restrict, type) ? personNameId : null));
+        await ConfirmAsync(orderId);
+        return orderId;
+    }
+
+    protected const string Vacated = "Order of 14 November 2026 vacating the order of nondisclosure";
+
+    protected async Task ConfirmLiftAsync(Guid orderId)
+    {
+        var asker = Acting;
+        ActAs(Supervisor, AgencyA);
+        await Send(new ConfirmCourtOrderLiftCommand(orderId, Guid.Parse((await GetAsync(orderId)).Version)));
+        ActAs(asker.UserId, asker.AgencyId);
+    }
+
+    /// <summary>A later order lifts it (D20): asked for by one person and confirmed by another.</summary>
+    protected async Task LiftAsync(Guid orderId)
+    {
+        await Send(new LiftCourtOrderCommand(orderId, null, Vacated));
+        await ConfirmLiftAsync(orderId);
+    }
+
+    protected async Task<RecordRestrictions> MarksOfAsync(Guid recordId)
+    {
+        await using var db = CreateDb();
+        return (await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r => r.RecordId == recordId))?.Flags
+            ?? RecordRestrictions.None;
     }
 
     protected Task<CourtOrderTextReviewDto> TextsAsync(Guid orderId) => Send(new GetCourtOrderTextReviewQuery(orderId));
@@ -348,13 +393,16 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         return [.. found];
     }
 
-    /// <summary>Every value of every table but the audit trail (which records a refusal), to compare before and after.</summary>
-    protected async Task<string> ContentAsync()
+    /// <summary>
+    /// Every value of every table but the audit trail (which records a refusal) and the tables given, to compare before and after. Leave a table out
+    /// here, never by the lines of the text: a row's version is 16 random bytes, and one of them can be a line break.
+    /// </summary>
+    protected async Task<string> ContentAsync(params string[] except)
     {
         var rows = new List<string>();
         await ReadEveryRowAsync((table, column, text) =>
         {
-            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects"))
+            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects") && !except.Contains(table))
                 rows.Add($"{table}.{column}={text}");
         });
         rows.Sort(StringComparer.Ordinal);

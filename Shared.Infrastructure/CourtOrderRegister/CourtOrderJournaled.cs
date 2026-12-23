@@ -62,12 +62,16 @@ internal sealed class CourtOrderJournaled
         };
     }
 
+    /// <summary>It is about a mark, by any copy of it: a line that put one on, or a lift that took them off. Nothing went with it, so its record is always there.</summary>
+    public bool IsOfMark => Copies.Any(c => CourtOrderJournalForm.IsOfMark(c.Disposition));
+
     /// <summary>What the entry says went, or null when this version does not know its form.</summary>
     public CourtOrderJournalContent? Content => _content ??= Entry switch
     {
-        { Format: CourtOrderJournalEntry.FormatOfRows } entry => Read(entry.Content) is { Texts: null, Identity: null } content ? content : null,
-        { Format: CourtOrderJournalEntry.FormatWithTexts } entry => Read(entry.Content) is { Texts: not null, Identity: null } content ? content : null,
-        { Format: CourtOrderJournalEntry.FormatWithIdentity } entry => Read(entry.Content) is { Identity: not null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatOfRows } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatWithTexts } entry => Read(entry.Content) is { Texts: not null, Identity: null, Mark: null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatWithIdentity } entry => Read(entry.Content) is { Identity: not null, Mark: null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatOfMark } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: not null } content ? content : null,
         _ => null,
     };
 

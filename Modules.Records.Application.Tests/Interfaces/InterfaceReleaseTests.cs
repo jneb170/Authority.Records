@@ -238,7 +238,9 @@ public sealed class InterfaceReleaseTests
                     var leavesItInUse = disposition is CourtOrders.Restrict or CourtOrders.Exempt || (disposition == CourtOrders.Retain && retainClosed == false);
                     Assert.Equal(!ordersNothing.Contains(status) && status != CourtOrders.Verified && !leavesItInUse,
                         ArrestForBookingReader.TakesAway(status, disposition, retainClosed));
-                    Assert.Equal(!ordersNothing.Contains(status) && disposition == CourtOrders.Restrict, ArrestForBookingReader.Restricts(status, disposition));
+                    Assert.Equal(!ordersNothing.Contains(status) && disposition == CourtOrders.Restrict,
+                        ArrestForBookingReader.Restricts(status, disposition, isLifted: false));
+                    Assert.False(ArrestForBookingReader.Restricts(status, disposition, isLifted: true));
                 }
     }
 

@@ -3,7 +3,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
-/// Carries out the lines of a court order that take a record away (roadmap 1.20 PR 4b, D31): the only code that deletes a
+/// Carries out the lines of a court order that take a record away (roadmap 1.20 PR 4b, D31), or mark one (PR 6b): the only code that deletes a
 /// record for good. It walks <c>CourtOrderStoreCatalog</c>, table by table, in one transaction on the handler's own context,
 /// writes the tables directly, so that nothing it touches raises an event, and refuses whatever it cannot finish.
 /// </summary>
@@ -17,7 +17,38 @@ public interface ICourtOrderExecutor
     /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
     /// <param name="onlyLook">Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody.</param>
     Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same for an order that marks its records and deletes nothing (PR 6b, D15): the transaction in which the marks go on, or come off when the
+    /// order is lifted (D20). Disposed without <see cref="ICourtOrderMarking.CommitAsync"/>, everything is undone.
+    /// </summary>
+    Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken);
 }
+
+/// <summary>One order whose records are being marked, or whose marks are being taken off. It raises no event of a record (D31).</summary>
+public interface ICourtOrderMarking : IAsyncDisposable
+{
+    /// <summary>Holds the records the lines name against other writers, and answers what stands in the way of a line.</summary>
+    Task<IReadOnlyList<CourtOrderObstacle>> HoldRecordsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Marks the records. The caller saves, with the order.</summary>
+    Task<CourtOrderMarkingResult> PutOnAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes the order's marks off, but for a record that another order keeps under one. A record that is gone since is passed over. The caller saves,
+    /// with the order.
+    /// </summary>
+    /// <returns>The entry of the carried-out journal that will say so.</returns>
+    Task<Guid> TakeOffAsync(CancellationToken cancellationToken);
+
+    /// <summary>Writes the journal's intents outside the records database, commits, and marks them complete. Call it last, once the order itself is saved.</summary>
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <param name="Counts">For each line whose record carries the mark now, that it does (D27).</param>
+/// <param name="Lines">For each line, the journal entry that will say so.</param>
+public sealed record CourtOrderMarkingResult(
+    IReadOnlyList<CourtOrderStoreCount> Counts, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
 
 /// <summary>One order being carried out: planned, deleted, and committed, in that order.</summary>
 public interface ICourtOrderRemoval : IAsyncDisposable

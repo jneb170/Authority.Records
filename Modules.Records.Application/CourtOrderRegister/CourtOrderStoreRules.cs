@@ -32,6 +32,9 @@ public enum CourtOrderStoreEffect
     /// </summary>
     Emptied,
 
+    /// <summary>The mark on the record itself is put here (PR 6b, D15). Every other table is left alone.</summary>
+    Marked,
+
     /// <summary>It can hold the record and is not reached: counted, and named on the certificate as not cleared (D27).</summary>
     NotCleared,
 }
@@ -42,6 +45,9 @@ public enum CourtOrderStoreEffect
 /// </summary>
 public static class CourtOrderStoreRules
 {
+    /// <summary>The table of the marks records carry (<see cref="Domain.Entities.RestrictedRecord"/>).</summary>
+    public const string RestrictionMarks = "RestrictedRecords";
+
     /// <summary>What the disposition does to the table, or null when no rule is written for it: the order is refused.</summary>
     /// <param name="retainClosed">For <see cref="CourtOrders.Retain"/>: the record is kept closed rather than in ordinary use.</param>
     public static CourtOrderStoreEffect? For(CourtOrderStore store, string disposition, bool? retainClosed = false) =>
@@ -51,13 +57,15 @@ public static class CourtOrderStoreRules
             // The person is taken out of a record that stays (D14, D17): what goes, goes as with a removed record, and no whole record does. What a
             // mistaken identity moves to somebody else goes as well, and is there again under them as a row of its own.
             CourtOrders.Obliterate or CourtOrders.ReIdentify => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
+            // Nothing goes and nothing is changed but the mark, which every copy of the record is read through (D14 of 1.3).
+            CourtOrders.Restrict => store.Table == RestrictionMarks ? CourtOrderStoreEffect.Marked : CourtOrderStoreEffect.LeftAlone,
             CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
             _ => null,
         };
 
     /// <summary>True when a line with this disposition can be carried out at all.</summary>
     public static bool IsBuilt(string disposition, bool? retainClosed) =>
-        CourtOrders.TakesAway(disposition) || (disposition == CourtOrders.Retain && retainClosed == false);
+        CourtOrders.TakesAway(disposition) || disposition == CourtOrders.Restrict || (disposition == CourtOrders.Retain && retainClosed == false);
 
     private static CourtOrderStoreEffect? OfRemove(CourtOrderStore store)
     {
