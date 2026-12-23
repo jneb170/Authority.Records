@@ -40,7 +40,7 @@ public sealed record EvidenceValuesInput(
 /// (<c>EvidenceIntakeWitness</c>), a witness present who confirms in their own session. The tag is the next generated number, or
 /// under <c>PrePrinted</c> the number on the bag (<paramref name="PrePrintedTag"/>). The class is the one
 /// <c>EvidenceCategoryClasses</c> gives the category, raised by the item's facts (D12). In a state that records them (Texas), a
-/// firearm or weapon records its seizure basis and an item the agency recorded as stolen whether it came from a pawnshop; elsewhere
+/// firearm or weapon records its seizure basis and an item the agency recorded as stolen or recovered whether it came from a pawnshop; elsewhere
 /// neither is taken. <paramref name="OccurredAtUtc"/> is when it happened (null for now); more than 15 minutes before now it is a
 /// late entry, and <paramref name="Reason"/> says why (D8). Counted by the demo's create quota.
 /// </summary>

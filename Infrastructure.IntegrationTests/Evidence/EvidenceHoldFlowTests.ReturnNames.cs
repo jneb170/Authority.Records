@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
@@ -90,10 +91,29 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(4, rows.Count);
         Assert.All(rows, r =>
         {
-            Assert.Equal("Warning", r.Severity);
+            // The rows of the agency that has the evidence, though another one merged the names.
+            Assert.Equal(("Warning", (Guid?)AgencyA), (r.Severity, r.AgencyId));
             foreach (var word in new[] { "Brooks", "Hanna", survivor.ToString(), retired.ToString() })
                 Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    /// <summary>What was approved says who it goes back to: the chain and the receipt keep that name, though the record has another now.</summary>
+    [Fact]
+    public async Task An_item_handed_over_after_a_merge_goes_back_to_the_name_that_was_approved()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (survivor, retired) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Brooks", "Hanna"));
+        var coat = await ShelvedItemAsync(drop);
+        var approved = await ApprovedAsync(Return, GiveBack with { RecipientNameId = retired }, coat);
+        AsCommander();
+        await Send(new MergeNamesCommand(survivor, retired, [], SamePerson));
+        await GiveBackAsync(approved, StolenCheck, items: [coat]);
+        var release = await ReleaseOfAsync(coat);
+        Assert.Equal("Brooks, Hanna", release.RecipientName);
+        Assert.Equal("Brooks, Hanna", FieldOf(await Send(new PrintEvidenceReceiptCommand([new(coat.Item, release.Id)])), "Returned to"));
+        Assert.Equal((survivor, EvidenceDispositionStatus.Completed, 1), await RecipientAsync(approved));
     }
 
     /// <summary>The record moves with a merge of names, or with new terms, and by nothing else (<c>EvidenceAppendOnlyGuard</c>).</summary>
@@ -114,6 +134,22 @@ public sealed partial class EvidenceHoldFlowTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
             Assert.Equal(named, (await RecipientAsync(request)).Recipient);
         }
+
+        // Nor does a merge change anything else of a request that is over.
+        AsCommander();
+        var merge = (await Send(new MergeNamesCommand(other, await CreateNameAsync("Okafor", "Chidy"), [], SamePerson))).MergeId;
+        foreach (var more in new[] { true, false })
+        {
+            await using var db = CreateDb();
+            db.Entry(await db.NameMerges.IgnoreQueryFilters().SingleAsync(m => m.Id == merge)).State = EntityState.Modified;
+            var request = await db.EvidenceDispositionRequests.IgnoreQueryFilters().Include(r => r.TermsVersions).SingleAsync(r => r.Id == closed);
+            request.MoveRecipient(named, other);
+            if (more)
+                db.Entry(request).Property(r => r.Status).CurrentValue = EvidenceDispositionStatus.Approved;
+            var refused = await Record.ExceptionAsync(() => db.SaveChangesAsync());
+            Assert.Equal(more, refused is InvalidOperationException);
+        }
+        Assert.Equal((other, EvidenceDispositionStatus.Completed, 1), await RecipientAsync(closed));
     }
 
     [Fact]

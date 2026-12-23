@@ -58,7 +58,7 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// generated and the form leaves the tag out. The intake refuses the wrong one either way.</param>
 /// <param name="EvidenceSeizureBases">The seizure bases the agency's state records for a firearm or weapon taken into evidence
 /// (the state profile, roadmap 1.11, D2; none outside Texas), so a client never tests for a state's code.</param>
-/// <param name="EvidenceRecordsPawnshop">Whether the agency's state records if an item recorded as stolen came from a pawnshop
+/// <param name="EvidenceRecordsPawnshop">Whether the agency's state records if an item recorded as stolen or recovered came from a pawnshop
 /// (the state profile, roadmap 1.11, D2).</param>
 /// <param name="EvidenceTakesStateTerms">Whether the law of the agency's state asks for more when evidence is disposed of (the state profile,
 /// roadmap 1.11, D18; for 30 days that of a state the agency left): only then does a request take <c>terms.state</c>.</param>

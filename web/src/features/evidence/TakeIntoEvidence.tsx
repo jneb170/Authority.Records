@@ -360,9 +360,9 @@ export function TakeIntoEvidenceForm({
           <SelectField
             id={id('pawnshop')}
             label="From a pawnshop"
-            help="For an item your agency has recorded as stolen: whether it was recovered from a pawnshop."
+            help="For an item your agency has recorded as stolen or recovered: whether it came from a pawnshop."
             options={[
-              { id: '', label: 'Not recorded as stolen' },
+              { id: '', label: 'Not recorded as stolen or recovered' },
               { id: 'yes', label: 'Yes, from a pawnshop' },
               { id: 'no', label: 'No' },
             ]}

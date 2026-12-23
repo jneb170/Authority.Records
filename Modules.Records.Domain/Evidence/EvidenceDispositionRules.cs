@@ -56,7 +56,7 @@ public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerive
 /// <param name="AgencySignOffs">What the agency asks for every item that is or was evidence (<see cref="EvidenceDispositionSignOffs"/>).</param>
 /// <param name="CustodyReason">What it is held for now.</param>
 /// <param name="SeizureBasis">Why a firearm or weapon was seized, where the agency's state asks it.</param>
-/// <param name="RecordedStolen">A report of the agency records the property as stolen.</param>
+/// <param name="RecordedStolen">A report of the agency records the property as stolen, or as recovered.</param>
 /// <param name="IsFromPawnshop">Whether it came from a pawnshop, where the agency's state asks it of a stolen item; null where nobody said.</param>
 /// <param name="Laws">The laws on disposal that apply to the agency: none in a state whose law is not on file.</param>
 public sealed record EvidenceDispositionFacts(

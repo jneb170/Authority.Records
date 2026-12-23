@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -39,14 +40,14 @@ public sealed partial class EvidenceHoldFlowTests
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.OwnerNameId, owner)));
     }
 
-    /// <summary>The item's report lists it as stolen, not as seized.</summary>
-    private async Task RecordedStolenAsync(Held held)
+    /// <summary>The item's report lists it as <paramref name="role"/>, not as seized.</summary>
+    private async Task RecordedAsync(Held held, string role)
     {
         AsCommander();
-        var stolen = await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen);
+        var roleId = await RoleAsync(PicklistTypes.PropertyInvolvementRole, role);
         await using var db = CreateDb();
         await db.PropertyInvolvements.Where(p => p.OwnerId == held.Incident && p.PropertyItemId == held.Property)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.RoleId, stolen));
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.RoleId, roleId));
     }
 
     private Task<EvidenceDispositionActed> GiveBackAsync(Guid request, IReadOnlyList<EvidenceAttestation>? attestations, EvidencePartyReceipt? receipt = null,
@@ -274,8 +275,12 @@ public sealed partial class EvidenceHoldFlowTests
         await AskAsync(Return, typed with { OrderCondition = "Kept for the trial." }, gun.Item);
 
         // Stolen property: whether anyone contests whose it is (art. 47.01), and whether it came from a pawnshop.
-        await RecordedStolenAsync(stolen);
-        Assert.Equal((EvidenceDispositionCodes.State, true), await StateAsync(() => AskAsync(Return, back, stolen.Item), "Reclassify the item"));
+        // What the agency only recovered was stolen too, from a victim whose report another agency has.
+        foreach (var role in new[] { NibrsCodes.LossRecovered, NibrsCodes.LossStolen })
+        {
+            await RecordedAsync(stolen, role);
+            Assert.Equal((EvidenceDispositionCodes.State, true), await StateAsync(() => AskAsync(Return, back, stolen.Item), "Reclassify the item"));
+        }
         await AlterItemAsync(stolen.Item, s => s.SetProperty(i => i.IsFromPawnshop, false));
         Assert.Equal((EvidenceDispositionCodes.State, true), await StateAsync(() => AskAsync(Return, back, stolen.Item), "Say whether anyone contests"));
         Assert.Equal((EvidenceDispositionCodes.State, true),
@@ -470,6 +475,48 @@ public sealed partial class EvidenceHoldFlowTests
         }
     }
 
+    /// <summary>A record merged into another says nothing of its own: whoever is hidden now is the person the words may name.</summary>
+    [Fact]
+    public async Task What_was_typed_stays_withheld_where_the_record_of_a_recipient_before_was_merged_into_another()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var coat = await ShelvedItemAsync(drop);
+        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
+        AsCommander();
+        var (survivor, mother) = (await CreateNameAsync("Pseudovictim", "Alma"), await CreateNameAsync("Vance", "Ruth"));
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]))).Id;
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = mother, Reason = "Alma Pseudovictim asked her to." }));
+        AsCommander();
+        await Send(new MergeNamesCommand(survivor, victim, [], SamePerson));
+
+        AsCustodian(Custodian2);
+        var read = await ReadAsync(asked);
+        Assert.Equal(("Vance, Ruth", true, true), (read.Terms.RecipientName, read.WordsWithheld, read.PartNotShown));
+        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = mother }))));
+    }
+
+    /// <summary>The page is marked by the age the recipient had the day they were given the item (1.7), and an unknown age marks nothing.</summary>
+    [Fact]
+    public async Task A_receipt_marks_a_juvenile_the_items_went_back_to()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var today = Today().ToDateTime(TimeOnly.MinValue);
+        foreach (var (born, juvenile) in new (DateTime?, bool)[] { (today.AddYears(-12), true), (today.AddYears(-40), false), (null, false) })
+        {
+            AsCommander();
+            var owner = await CreateNameAsync("Brooks", "Hannah", born);
+            var coat = await ShelvedItemAsync(drop);
+            await GiveBackAsync(await ApprovedAsync(Return, GiveBack with { RecipientNameId = owner }, coat), StolenCheck, items: [coat]);
+            var receipt = await Send(new PrintEvidenceReceiptCommand([new(coat.Item, (await ReleaseOfAsync(coat)).Id)]));
+            Assert.Equal((juvenile, juvenile ? "Brooks, Hannah (JUVENILE)" : "Brooks, Hannah"),
+                (receipt.Header.Marking.EndsWith("Contains juvenile information.", StringComparison.Ordinal), FieldOf(receipt, "Returned to")));
+        }
+    }
+
     /// <summary>Whoever may not see whom an item went back to prints no receipt of it, where they have no pseudonym to print it by.</summary>
     [Fact]
     public async Task A_receipt_is_printed_only_by_who_may_see_whom_it_names()
@@ -482,6 +529,13 @@ public sealed partial class EvidenceHoldFlowTests
         var print = new PrintEvidenceReceiptCommand([new(coat.Item, (await ReleaseOfAsync(coat)).Id)]);
         ActWith(RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.NameRead]).ToHashSet());
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(print)));
+        // Whoever gave it back signs its receipt, though they work with evidence no more; nobody else does without that.
+        var reader = RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.EvidenceCustody]).ToHashSet();
+        ActWith(reader);
+        Assert.Equal("Brooks, Hannah", FieldOf(await Send(print), "Returned to"));
+        ActAs(Custodian2, AgencyA);
+        ActWith(reader);
+        Assert.NotNull(await Record.ExceptionAsync(() => Send(print)));
         AsCustodian();
         Assert.DoesNotContain((await Send(print)).Sections.SelectMany(b => b.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
     }

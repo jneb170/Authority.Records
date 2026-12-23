@@ -113,8 +113,11 @@ public sealed class EvidenceReturnRulesTests
             Goes(Plain, Item with { CustodyReason = reason });
         Goes(Contested(false), Item);
         // Whose it is, is a court's to say; no article of the law is about property that is not stolen.
-        var problem = Assert.Single(Check(Contested(true), Item).Problems);
-        Assert.Equal("Property whose ownership is contested goes back only on a court's order: name the court and the order's number.", problem.Message);
+        foreach (var item in new[] { Item, Of(EvidenceRetentionClasses.Drugs) })
+        {
+            var problem = Assert.Single(Check(Contested(true), item).Problems);
+            Assert.Equal("Property whose ownership is contested goes back only on a court's order: name the court and the order's number.", problem.Message);
+        }
         Goes(Contested(true) with { OrderCourt = Ordered.OrderCourt, OrderNumber = Ordered.OrderNumber }, Item);
     }
 
@@ -130,18 +133,22 @@ public sealed class EvidenceReturnRulesTests
     [InlineData(true, false, "A stolen item that came from a pawnshop goes back only on a court's order")]
     public void A_stolen_item_needs_a_courts_order_where_someone_contests_it_or_a_pawnshop_had_it(bool? pawnshop, bool? contested, string? refused)
     {
-        var stolen = Item with { RecordedStolen = true, IsFromPawnshop = pawnshop };
-        if (refused is null)
-            Goes(Contested(contested), stolen);
-        else
-            Refused(refused, Contested(contested), stolen);
+        // Medication too: that the person may have it, which the prosecutor says, is not that it is theirs.
+        foreach (var retentionClass in new[] { EvidenceRetentionClasses.General, EvidenceRetentionClasses.Drugs })
+        {
+            var stolen = Of(retentionClass) with { RecordedStolen = true, IsFromPawnshop = pawnshop };
+            if (refused is null)
+                Goes(Contested(contested), stolen);
+            else
+                Refused(refused, Contested(contested), stolen);
 
-        // A court's order settles all of it: one named, or one of the register that directs the return.
-        var state = Contested(contested).State;
-        Goes(Ordered with { State = state }, stolen);
-        Goes(Directed with { State = state }, UnderOrder(stolen));
-        if (refused is not null)
-            Refused(refused, Registered with { State = state }, UnderOrder(stolen));
+            // A court's order settles all of it: one named, or one of the register that directs the return.
+            var state = Contested(contested).State;
+            Goes(Ordered with { State = state }, stolen);
+            Goes(Directed with { State = state }, UnderOrder(stolen));
+            if (refused is not null)
+                Refused(refused, Registered with { State = state }, UnderOrder(stolen));
+        }
     }
 
     [Fact]

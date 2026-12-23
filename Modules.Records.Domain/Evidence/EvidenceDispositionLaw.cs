@@ -173,8 +173,9 @@ internal sealed class EvidenceLawCheck
     /// </summary>
     private void Return(bool orderDirects, bool ordered)
     {
-        // Contraband is refused in every state, and drugs go back on the prosecutor's document.
-        if (_item.RetentionClass is EvidenceRetentionClasses.Contraband or EvidenceRetentionClasses.Drugs)
+        // Contraband is refused in every state. Drugs go back on the prosecutor's document, which says that the person may lawfully possess them,
+        // not whose they are: stolen medication is stolen property below.
+        if (_item.RetentionClass == EvidenceRetentionClasses.Contraband)
             return;
         if (_item.RetentionClass is EvidenceRetentionClasses.Biological or EvidenceRetentionClasses.SexualAssaultKit)
         {

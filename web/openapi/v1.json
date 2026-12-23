@@ -59238,7 +59238,7 @@
         ]
       },
       "post": {
-        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
+        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen or recovered) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -60518,7 +60518,7 @@
     },
     "/api/v1/evidence/receipts": {
       "post": {
-        "description": "handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The receipt of a return names whom the items went back to, who took them and what identification they showed, and is for holders of evidence.custody who may see the recipient (422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.",
+        "description": "handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before (422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.",
         "requestBody": {
           "content": {
             "application/json": {
