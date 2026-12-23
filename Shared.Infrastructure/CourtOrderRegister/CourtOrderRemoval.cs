@@ -115,7 +115,7 @@ internal sealed partial class CourtOrderRemoval(
                 _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
-            _restricted = await RestrictedAsync(_lines, cancellationToken);
+            _restricted = await RestrictedAsync(db, _tables, _lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }
         _planned = true;
@@ -445,7 +445,8 @@ internal sealed partial class CourtOrderRemoval(
     }
 
     /// <summary>Those of <paramref name="lines"/> whose record not everyone who reads its kind could open: restricted, deleted, or a name that is only a juvenile's.</summary>
-    internal async Task<HashSet<Guid>> RestrictedAsync(IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
+    internal static async Task<HashSet<Guid>> RestrictedAsync(
+        AppDbContext db, CourtOrderTables tables, IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
     {
         var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
         var incidentOf = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
@@ -456,8 +457,8 @@ internal sealed partial class CourtOrderRemoval(
             .Concat(await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => records.Contains(r.NameId)).Select(r => r.NameId).ToListAsync(cancellationToken))
             .ToHashSet();
-        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)).Where(g => _tables[g.Key].Columns("IsDeleted").Count > 0))
-            foreach (var row in await _tables.SelectAsync(_tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), ["IsDeleted"], cancellationToken))
+        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)).Where(g => tables[g.Key].Columns("IsDeleted").Count > 0))
+            foreach (var row in await tables.SelectAsync(tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), ["IsDeleted"], cancellationToken))
                 if (Convert.ToBoolean(row[^1], System.Globalization.CultureInfo.InvariantCulture))
                     restricted.Add(CourtOrderTables.ToGuid(row[0]));
         return lines.Where(l => restricted.Contains(l.RecordId)
@@ -592,7 +593,10 @@ internal sealed partial class CourtOrderRemoval(
         await StampRestrictionsAsync(cancellationToken);
         await CheckNothingLeftAsync(cancellationToken);
         await CheckTextsStandAsync(cancellationToken);
-        await WriteIntentsAsync(cancellationToken);
+        await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.OrderId,
+            (epoch, now) => _lines.Select(l => new CourtOrderJournalEntry(
+                _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now)),
+            "nothing was deleted", cancellationToken);
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);
         AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
@@ -612,33 +616,6 @@ internal sealed partial class CourtOrderRemoval(
         touched.NameIds.UnionWith(_survivors.Names);
         if (touched.Any)
             await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken, countOnly: true);
-    }
-
-    /// <summary>
-    /// The journal, before the commit (A4): written only afterwards, a crash between the two and a restore to before the order
-    /// would bring the records back with nothing knowing. If either home cannot be written, nothing is deleted.
-    /// </summary>
-    private async Task WriteIntentsAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            var epoch = await accounts.AuditEpochs.MaxAsync(e => (long?)e.Number, cancellationToken) ?? 0;
-            var now = DateTime.UtcNow;
-            var entries = _lines.Select(l => new CourtOrderJournalEntry(
-                _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now)).ToList();
-            foreach (var entry in entries)
-                await journal.WriteIntentAsync(entry, cancellationToken);
-            accounts.CourtOrderJournalEntries.AddRange(entries);
-            await accounts.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogError(ex, "The carried-out journal could not be written, so court order {OrderId} was not carried out.", order.OrderId);
-            throw new DomainException("court-order.journal",
-                "The journal of carried-out orders could not be written, so nothing was deleted. Tell whoever runs the system.");
-        }
     }
 
     public async ValueTask DisposeAsync() => await transaction.DisposeAsync();
