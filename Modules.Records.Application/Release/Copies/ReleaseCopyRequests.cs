@@ -139,6 +139,10 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// how many it holds.
 /// </param>
 /// <param name="RefusalText">What <paramref name="Refusal"/> means, for the preparer.</param>
+/// <param name="WithholdsUnseen">
+/// The law withholds something that the preparer cannot open, so no element is of it: the copy prints
+/// <paramref name="ProtectedLine"/> all the same, and <paramref name="Warnings"/> says so.
+/// </param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -165,7 +169,8 @@ public sealed record ReleaseCopyDto(
     IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null,
     bool HasRulingStep = false,
     int? AttachmentCount = null,
-    string? RefusalText = null) : IAuditSubjects
+    string? RefusalText = null,
+    bool WithholdsUnseen = false) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -453,6 +458,10 @@ public sealed class GetReleaseCopyHandler(
     private static readonly string[] SectionOrder =
         [IncidentReleaseBuilder.OffenseReport, IncidentReleaseBuilder.Persons, IncidentReleaseBuilder.Arrests, IncidentReleaseBuilder.Narratives];
 
+    /// <summary>For a preparer who cannot open an arrest that an order withholds: what the copy will say, and nothing of what it is (3.3 D25).</summary>
+    public const string UnseenNotice =
+        "The law protects something on this report that you cannot open. It is withheld, and the copy says that information confidential by law was withheld.";
+
     public async Task<ReleaseCopyDto?> Handle(GetReleaseCopyQuery request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
@@ -513,6 +522,9 @@ public sealed class GetReleaseCopyHandler(
             warnings.Add("A person on this report is deceased: the exception in Gov't Code 552.108(a)(2) does not apply to information " +
                          "that describes or depicts a deceased or incapacitated person other than a peace officer (552.108(c-1)).");
 
+        if (build.WithholdsUnseen)
+            warnings.Add(UnseenNotice);
+
         // Roadmap 1.8, D28: a copy never carries an attachment (images need face, plate and screen redaction that 1.19 does not
         // have), yet a request may cover the files, so the preparer is told how many there are of those they may see.
         // A report that cannot be released at all (a juvenile offender, say) already tells the preparer to answer without a copy.
@@ -546,7 +558,8 @@ public sealed class GetReleaseCopyHandler(
             VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
             state.HasPublicInformationAct,
             attachmentCount,
-            build.Refusal is { } refusal ? ReleaseRefusals.Message(refusal) : null);
+            build.Refusal is { } refusal ? ReleaseRefusals.Message(refusal) : null,
+            build.WithholdsUnseen);
     }
 
 }

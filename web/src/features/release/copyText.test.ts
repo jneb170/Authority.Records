@@ -207,6 +207,13 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     expect([Boolean(pending.protectedLine), pending.withheld]).toEqual([true, []]);
   });
 
+  it('says that something was withheld when the law withholds what the reader cannot open', () => {
+    const nothing = testCopy({ sections: [] });
+    expect(composePreview(nothing).protectedLine).toBeUndefined();
+    const unseen = composePreview({ ...nothing, withholdsUnseen: true });
+    expect([unseen.protectedLine, unseen.withheld]).toEqual([nothing.protectedLine, []]);
+  });
+
   it('withholds an element by the citation stored with its decision, and leaves out a section with nothing included', () => {
     const copy = testCopy({
       sections: [

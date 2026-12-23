@@ -178,7 +178,8 @@ export function composePreview(copy: ReleaseCopy): Preview {
   const protectedCode = copy.protectedReasonCode;
   const sections: PreviewSection[] = [];
   const withheld: Preview['withheld'] = [];
-  let protectedWithheld = false;
+  // What the law withholds and the reader cannot open has no element: the copy prints the one line for it all the same.
+  let protectedWithheld = copy.withholdsUnseen;
   let undecided = 0;
 
   for (const section of copy.sections) {

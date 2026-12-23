@@ -40,7 +40,7 @@ public sealed class ReleaseCopyPdfRendererTests
             new("person.1.name", IncidentReleaseBuilder.Persons, "Person 1, name", null, false, true, false, ReleaseProtection.Withheld, null,
                 "A child at the time: identifying details are withheld.", []),
         ];
-        var build = new ReleaseBuild(Guid.NewGuid(), 10023, "26-000123", elements, null, [], false, true);
+        var build = new ReleaseBuild(Guid.NewGuid(), 10023, "26-000123", elements, null, [], false, true, false);
         var facts = build.FactsFor(ReleaseCopies.Report);
         var copy = ReleaseCopy.Create(request, 1, ReleaseCopies.Report, build.IncidentId, build.RecordNumber, [], facts, Texas, Clerk, Now);
         copy.Decide(

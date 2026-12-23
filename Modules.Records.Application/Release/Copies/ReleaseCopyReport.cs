@@ -134,6 +134,15 @@ internal static class ReleaseCopyReport
             sections.Add(new ReportSection(group.Key.ToLowerInvariant().Replace(' ', '-'), group.Key, blocks));
         }
 
+        // An arrest under an order that whoever issues the copy cannot open: the copy is as true, and the agency's duty as due, as if they
+        // could. It is the one line whatever the agency cites, since the order is not theirs to know of (3.3 D25).
+        if (build.WithholdsUnseen)
+        {
+            withheld++;
+            protectedWithheld = true;
+            underRuling |= NeedsRuling(ReleaseReasons.NondisclosureFor(state).Code);
+        }
+
         // D17: what was withheld, by label and citation, the protected persons' as one line, then the agency's notice.
         var last = new List<ReportBlock>();
         if (protectedWithheld)

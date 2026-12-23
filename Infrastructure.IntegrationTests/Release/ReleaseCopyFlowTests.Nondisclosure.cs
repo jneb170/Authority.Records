@@ -361,7 +361,10 @@ public sealed partial class ReleaseCopyFlowTests
     private async Task MarkAsync(string recordType, Guid recordId, RecordRestrictions restriction)
     {
         await using var db = CreateDb();
-        db.Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, restriction, DateTime.UtcNow));
+        if (await db.RestrictedRecords.SingleOrDefaultAsync(r => r.RecordId == recordId) is { } mark)
+            mark.Set(mark.Flags | restriction, DateTime.UtcNow);
+        else
+            db.Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, restriction, DateTime.UtcNow));
         await db.SaveChangesAsync();
     }
 
@@ -411,6 +414,85 @@ public sealed partial class ReleaseCopyFlowTests
         // Somebody who may see the arrest is told why.
         ActWith(Clerk);
         Assert.Contains("court order", Element(await WorkbenchAsync(copyId), $"person.{report.People[0]}.name").ProtectionNote);
+    }
+
+    /// <summary>
+    /// Whoever issues the copy may not be able to open the restricted arrest that its preparer decided on. The requester is told all the same
+    /// that something was withheld, and the agency that it must ask for a decision; the issuer is told of nothing else (D25).
+    /// </summary>
+    [Theory]
+    [InlineData(ReleaseCopies.FullReport, NondisclosureAccesses.PermissionOnly, Permissions.RestrictedNondisclosure)]
+    [InlineData(ReleaseCopies.BasicInformation, NondisclosureAccesses.AllReaders, Permissions.RestrictedSensitive)]
+    public async Task A_copy_says_that_something_was_withheld_when_its_issuer_cannot_open_the_arrest(string kind, string setting, string without)
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureReleaseCitation, NondisclosureReleaseCitations.Specific));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, setting));
+        // The arrested person is on no entry of the report, so nothing but the arrest is withheld.
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-ND20");
+        if (without == Permissions.RestrictedSensitive)
+            await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Sensitive);
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrestId);
+        var copyId = await CopyAsync(report, kind);
+        await DecideAllAsync(copyId);
+        var prepared = await WorkbenchAsync(copyId);
+        Assert.False(prepared.WithholdsUnseen);
+        AssertWithheldWhole(Of(prepared, "arrest."), 4);
+
+        ActWith(new HashSet<string>(Clerk.Except([without])));
+        ActAs(UserB, AgencyA);
+        var copy = await WorkbenchAsync(copyId);
+        Assert.Empty(Of(copy, "arrest."));
+        Assert.True(copy.WithholdsUnseen);
+        Assert.Contains(GetReleaseCopyHandler.UnseenNotice, copy.Warnings);
+        var shown = JsonSerializer.Serialize(copy);
+        foreach (var never in new[] { "court order", "disclos", "552.142", arrestId.ToString() })
+            Assert.DoesNotContain(never, shown, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(1, (await IssueAsync(copyId)).Withheld);
+
+        var text = await IssuedTextAsync(copyId);
+        Assert.Contains("Information confidential by law was withheld (Gov't Code 552.101).", text);
+        foreach (var never in new[] { "Nothing was withheld", "552.142", "Arrestedson" })
+            Assert.DoesNotContain(never, text, StringComparison.OrdinalIgnoreCase);
+        await using var db = CreateDb();
+        Assert.True((await db.ReleaseCopies.SingleAsync(c => c.Id == copyId)).WithholdsUnderRuling);
+    }
+
+    /// <summary>
+    /// The arrest is on a second report, which the order does not name. It is still the arrest that the first report's copy withholds, so
+    /// the second report's does too, with its person; somebody else's arrest on both reports is as public as it was.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_on_a_report_under_an_order_is_withheld_on_the_copy_of_every_report_it_is_on()
+    {
+        var (first, theirs) = await RestrictedReportAsync("AR-26-ND21");
+        var another = await ArrestAsync(first, Adult, "AR-26-ND22", "Bystandera", "Kim");
+        var second = await ReportAsync(("Complainantb", "Noor", Adult, "ReportingParty"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, second.IncidentId, "Original", "Dale Petitionerson and Kim Bystandera were there."));
+        await using (var db = CreateDb())
+        {
+            foreach (var arrestId in new[] { theirs, another })
+                db.Add(new IncidentArrestLink(JurisdictionId, second.IncidentId, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+
+        var copyId = await CopyAsync(second);
+        var copy = await WorkbenchAsync(copyId);
+
+        AssertWithheldWhole(Of(copy, $"arrest.{theirs}."), 4);
+        Assert.Equal("Bystandera, Kim", Element(copy, $"arrest.{another}.person").Value);
+        var narrative = Assert.Single(Of(copy, "narrative."));
+        Assert.Equal(["Dale Petitionerson"], narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)));
+        Assert.Contains("court order", Element(copy, $"arrest.{theirs}.person").ProtectionNote);
+
+        // A preparer who can open the arrest and not the report under the order is told nothing of it (D25).
+        await MarkAsync(RestrictableRecordTypes.Incident, first.IncidentId, RecordRestrictions.Sensitive);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSensitive])));
+        ActAs(UserB, AgencyA);
+        copy = await WorkbenchAsync(copyId);
+        AssertWithheldWhole(Of(copy, $"arrest.{theirs}."), 4);
+        Assert.DoesNotContain("court order", JsonSerializer.Serialize(copy), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Withheld for another reason before the order came: the copy is not issued until the order's own is recorded.</summary>
