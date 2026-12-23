@@ -280,6 +280,36 @@ public abstract class MasterIndexHarness : IDisposable
         await db.SaveChangesAsync();
     }
 
+    private int _restrictingOrders;
+
+    /// <summary>
+    /// Puts a record under a carried-out order of nondisclosure (roadmap 1.20; 3.3 D15), as the executor will: the mark is added to
+    /// what the record already carries, and the order's line names <paramref name="personNameId"/> where the record stays for others
+    /// (an incident, a case): somebody on no record of the test's when it does not say who.
+    /// </summary>
+    protected async Task RestrictFromPublicAsync(string recordType, Guid recordId, Guid? personNameId = null, string kind = CourtOrderKinds.TexasNondisclosure)
+    {
+        await using var db = CreateDb();
+        var order = CourtOrder.Log(JurisdictionId, AgencyA, 2026, 900 + ++_restrictingOrders, CourtOrderKinds.FindAny(kind)!,
+            new CourtOrderDetails("County Court", $"ND-{_restrictingOrders}", "Example", null, null, "A Petitioner", null,
+                CourtOrderKinds.FindAny(kind)!.NeedsAuthority ? "Example Code 12" : null, false),
+            new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
+            [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), UserA, DateTime.UtcNow);
+        if (recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord)
+            personNameId ??= Guid.NewGuid();
+        order.AddScopeLine(recordType, recordId, null, CourtOrders.Restrict, personNameId, null, null, UserA, DateTime.UtcNow);
+        db.Add(order);
+        db.Entry(order.ScopeLines.Single()).Property(nameof(CourtOrderScopeLine.DoneAtUtc)).CurrentValue = DateTime.UtcNow;
+        if (recordType != CourtOrders.CaseRecord)
+        {
+            if (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleOrDefaultAsync(r => r.RecordId == recordId) is { } mark)
+                mark.Set(mark.Flags | RecordRestrictions.Nondisclosed, DateTime.UtcNow);
+            else
+                db.Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, RecordRestrictions.Nondisclosed, DateTime.UtcNow));
+        }
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>A context as the acting user. Dispose it.</summary>
     protected AppDbContext CreateDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
@@ -506,7 +536,8 @@ public abstract class MasterIndexHarness : IDisposable
         public Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(roles.TryGetValue(userId, out var role)
                 ? RecordAccess.For(agencyId, userId, RolePermissions.For(role).Contains,
-                    organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors)
+                    organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
+                    nondisclosureByPermissionOnly: organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId))
                 : RecordAccess.For(agencyId, userId, static _ => false));
     }
 

@@ -31,8 +31,12 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// pseudonym, and it is kept where it is part of one of that person's full names (<see cref="PseudonymText.Substitute"/>'s
 /// kept phrases). Roadmap 1.27, the owner's ruling on #508.
 /// </param>
+/// <param name="WithheldUnder">
+/// The code of the reason a release copy withholds it under when that is not a protected person's (an order of nondisclosure,
+/// 3.3 D26); null for theirs.
+/// </param>
 public sealed record ProtectedTerm(
-    string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false);
+    string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false, string? WithheldUnder = null);
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
@@ -67,11 +71,10 @@ public static class ReleaseSpanFinder
         // Curly and modifier apostrophes read as straight ones, character for character, so a span found in the folded
         // text has the same start and length in the text itself.
         var search = FoldApostrophes(text);
-        var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
-        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement)))
+        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement, t.WithheldUnder)))
             foreach (var pattern in TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
-                    found.Add(new ReleaseSpan(m.Index, m.Length, protectedCode, term.Replacement, Mandatory: true));
+                    found.Add(new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true));
 
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
                      .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))

@@ -999,6 +999,19 @@ public static class ConfigurationKeys
 
     public const int DefaultCourtOrderTargetDays = 30;
 
+    /// <summary>
+    /// Who, inside the agency, may see a record a court ordered restricted from the public (roadmap 1.20; 3.3 D15):
+    /// <c>AllReaders</c> (default: whoever could read it still can) or <c>PermissionOnly</c> (only holders of
+    /// <c>restricted.nondisclosure</c>). See <see cref="NondisclosureAccesses"/>.
+    /// </summary>
+    public const string NondisclosureAccess = "NondisclosureAccess";
+
+    /// <summary>
+    /// How a release copy cites what it withholds under an order of nondisclosure (roadmap 1.20; 3.3 D26): <c>Shared</c>
+    /// (default) or <c>Specific</c>. See <see cref="NondisclosureReleaseCitations"/>.
+    /// </summary>
+    public const string NondisclosureReleaseCitation = "NondisclosureReleaseCitation";
+
     // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
 
     /// <summary>The day a report's week starts on (D3): <c>Sunday</c> to <c>Saturday</c>.</summary>

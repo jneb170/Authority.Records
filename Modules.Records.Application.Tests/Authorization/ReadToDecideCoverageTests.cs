@@ -280,6 +280,9 @@ public sealed class ReadToDecideCoverageTests
                 "Whether anything was added to a draft since an accept made it (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying what."),
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),
+            ["Printing/NondisclosureMarking.cs"] = (3,
+                "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
+                + "and which law; nothing for a reader who may not see such records."),
             ["Printing/PrintPseudonyms.cs"] = (8,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
@@ -297,9 +300,9 @@ public sealed class ReadToDecideCoverageTests
             ["Warrants/WarrantRules.cs"] = (2, "The subject's birth date (juvenile) and death date (an advisory)."),
 
             // Release (roadmap 1.19) and victim pseudonyms (1.27).
-            ["Release/Copies/IncidentReleaseBuilder.cs"] = (12,
-                "Ages, roles, pseudonyms and identifiers of everyone on the incident and its linked records: the juvenile refusal, "
-                + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Copies/IncidentReleaseBuilder.cs"] = (14,
+                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records: the "
+                + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (9, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests, a field contact's incidents): where a pseudonym replaces a name; and the field contacts linked to an incident, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),

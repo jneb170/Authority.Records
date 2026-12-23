@@ -110,6 +110,8 @@ public static class PermissionScopes
                                     + "record's read scope, so a scope on it would only compete with that one.",
         [Permissions.RecordsExport] = "an export holds the rows of a list the user already sees, which the read scope of each "
                                       + "record's type narrows.",
+        // Roadmap 1.20 (3.3 D15): where the setting asks for it, its holders alone see the record, whatever unit wrote it.
+        [Permissions.RestrictedNondisclosure] = "an order of nondisclosure binds the whole agency, whichever unit owns the record.",
         // Roadmap 1.15, D23: NIBRS reporting is complete or it is wrong, so a submission cut to part of the agency would
         // under-report.
         [Permissions.NibrsSubmit] = "it acts on the agency's whole monthly submission.",

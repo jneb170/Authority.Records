@@ -109,7 +109,8 @@ public sealed class PrintEvidenceChainHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         return new RecordReport(
-            await printer.HeaderAsync(reservation, request.Recipient, toJuvenile, cancellationToken),
+            await printer.HeaderAsync(reservation, request.Recipient, toJuvenile, cancellationToken,
+                restricted: await NondisclosureMarking.ForRecordsAsync(db, reports.Keys.ToList(), cancellationToken)),
             "Chain of custody", $"Evidence {item.TagNumber}", Watermark: null, sections, NotIncluded(content))
         {
             AlsoNames =

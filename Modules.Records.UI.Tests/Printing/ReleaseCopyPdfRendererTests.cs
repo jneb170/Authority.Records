@@ -62,7 +62,7 @@ public sealed class ReleaseCopyPdfRendererTests
     public void The_withheld_text_is_not_in_the_pdf_its_metadata_or_its_bytes_and_nothing_covers_text()
     {
         var (build, copy) = Decided();
-        var composed = ReleaseCopyReport.Compose(build, copy, Texas, "Some information was withheld under Gov't Code 552.130.", Header());
+        var composed = ReleaseCopyReport.Compose(build, copy, Texas, "Some information was withheld under Gov't Code 552.130.", Header(), NondisclosureReleaseCitations.Shared);
 
         var pdf = new ReleaseCopyPdfRenderer().Render(composed.Report);
 
