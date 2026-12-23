@@ -1,6 +1,7 @@
 using System.Globalization;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Shared.Infrastructure.Audit;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -30,6 +31,19 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>Empties the entries, now that what they name is gone.</summary>
     private async Task<IReadOnlyList<AuditTombstoneCount>> EmptyAuditAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            return await ReplaceInAuditAsync(cancellationToken);
+        }
+        catch (Exception exception) when (AppDbContextAuditWriter.IsBusy(exception))
+        {
+            // The sealer and retention write to the same entries, each in an order of its own: the database lets one of two that wait for each other go on.
+            throw Moved();
+        }
+    }
+
+    private async Task<IReadOnlyList<AuditTombstoneCount>> ReplaceInAuditAsync(CancellationToken cancellationToken)
+    {
         // Removed again after a restore, a report the person was out of already lost what was said of it then. What was done to it since stays.
         var lines = _lines.Where(l => l.IsBack).Select(l => l.Id).ToHashSet();
         var changed = _rowsCleared.Select(r => KeyValuePair.Create(r.Key, r.Value.Line)).Concat(_changedByText.Select(c => KeyValuePair.Create(c.Key.Id, c.Value)))
@@ -46,9 +60,9 @@ internal sealed partial class CourtOrderRemoval
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,
-            People = _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
+            People = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
                 .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
-                .Where(p => lines.Contains(p.Key)).ToList(),
+                .Where(p => lines.Contains(p.Key)), cancellationToken),
         }, cancellationToken);
     }
 }

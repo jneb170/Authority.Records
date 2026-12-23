@@ -595,7 +595,10 @@ public sealed class CourtOrderRestoreCheck(
                     PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
                     WithWhatWasAsked = true,
                 };
-                if (!await CourtOrderTrail.IsThereAsync(db, request, of.WrittenAtUtc, cancellationToken))
+                // What a request that was running then has written since is for the second look, while that is to come: nothing was restored. Where a
+                // restored trail has such an entry, it has older ones.
+                var isRecent = DateTime.UtcNow - of.WrittenAtUtc < CourtOrderAfterCommit.SweepAgainWithin;
+                if (!await CourtOrderTrail.IsThereAsync(db, request, isRecent ? of.WrittenAtUtc - CourtOrderAfterCommit.LongestRequest : of.WrittenAtUtc, cancellationToken))
                     continue;
                 if (!apply)
                 {

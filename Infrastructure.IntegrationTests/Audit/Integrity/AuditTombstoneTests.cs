@@ -157,6 +157,42 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
         await AssertVerifiesAsync();
     }
 
+    /// <summary>An export of a case lists the people on it by number, and a search for somebody can find no more than the report they were on.</summary>
+    [Fact]
+    public async Task Somebody_taken_out_of_a_record_goes_by_number_too_and_from_what_was_typed_to_find_it()
+    {
+        var (incident, person, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var at = DateTime.UtcNow.AddHours(-1);
+        AuditSubject[] ofPacket = [new(AuditSubjects.Incident, incident, 10023), AuditSubject.ByNumber(AuditSubjects.Name, 1001), AuditSubject.ByNumber(AuditSubjects.Name, 1002)];
+        var packet = await _h.AccessAsync("Exported incident 10023 and 2 more (ExportFilingPacket).", "{}", AuditKind.Export, at.AddMinutes(-9), ofPacket);
+        var ofOther = await _h.AccessAsync("Exported incident 10024 and 1 more (ExportFilingPacket).", "{}", AuditKind.Export, at.AddMinutes(-8),
+            new AuditSubject(AuditSubjects.Incident, other, 10024), AuditSubject.ByNumber(AuditSubjects.Name, 1001));
+        var sameNumber = await _h.AccessAsync("Viewed incident 10023 and 1 more (GetVehicles).", "{}", AuditKind.View, at.AddMinutes(-7),
+            new AuditSubject(AuditSubjects.Incident, incident, 10023), AuditSubject.ByNumber(AuditSubjects.Vehicle, 1001));
+        var found = await _h.AccessAsync("Searched (SearchIncidents): 1 result.", """{"SearchTerm":"Marlow"}""", AuditKind.Search, at.AddMinutes(-6), new AuditSubject(AuditSubjects.Incident, incident, 10023));
+        var foundOther = await _h.AccessAsync("Searched (SearchIncidents): 1 result.", """{"SearchTerm":"Marlow"}""", AuditKind.Search, at.AddMinutes(-5), new AuditSubject(AuditSubjects.Incident, other, 10024));
+        var foundSince = await _h.AccessAsync("Searched (SearchIncidents): 1 result.", """{"SearchTerm":"door"}""", AuditKind.Search, at.AddMinutes(5), new AuditSubject(AuditSubjects.Incident, incident, 10023));
+        await _h.SealAllAsync();
+
+        var counts = await _h.TombstoneAsync(new AuditTombstoneRequest(AuditIntegrityHarness.Jurisdiction)
+        {
+            Changed = new Dictionary<Guid, Guid> { [incident] = Line },
+            ChangedBeforeUtc = at,
+            WithWhatWasAsked = true,
+            People = [new AuditPersonOnRecord(person, incident, Line, 1001)],
+        });
+
+        Assert.Equal(new AuditTombstoneCount(Line, 1, 1), Assert.Single(counts));
+        Assert.Equal([(incident, 10023L), (null, null), (null, (long?)1002)], (await _h.SubjectsOfAsync(packet)).Select(s => (s.RecordId, s.RecordNumber)));
+        Assert.Equal([1001L], (await _h.SubjectsOfAsync(ofOther)).Skip(1).Select(s => s.RecordNumber));
+        Assert.Equal([1001L], (await _h.SubjectsOfAsync(sameNumber)).Skip(1).Select(s => s.RecordNumber));
+        Assert.Equal(("Searched (SearchIncidents): 1 result.", AuditTombstone.Payload), await WordsAsync(found));
+        Assert.Equal(incident, (await _h.RowAsync(found)).AggregateId);
+        Assert.Equal(("Searched (SearchIncidents): 1 result.", """{"SearchTerm":"Marlow"}"""), await WordsAsync(foundOther));
+        Assert.Equal(("Searched (SearchIncidents): 1 result.", """{"SearchTerm":"door"}"""), await WordsAsync(foundSince));
+        await AssertVerifiesAsync();
+    }
+
     [Fact]
     public async Task Only_the_jurisdictions_entries_from_the_time_asked_for_are_touched()
     {

@@ -7,6 +7,7 @@ using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Npgsql;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -141,6 +142,20 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         Assert.Empty(await TracesAsync([r.ArrestId], MayNameIt));
     }
 
+    /// <summary>The sealer and retention write to the trail as well, and the database ends one of two that wait for each other.</summary>
+    [Fact]
+    public async Task An_order_that_the_database_ended_to_let_another_go_on_is_one_to_try_again()
+    {
+        var r = await ArrestWithEverythingAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var before = await ContentAsync();
+        _fails = new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+
+        Assert.Equal(before, await ContentAsync());
+    }
+
     /// <summary>A request that began before the commit writes its entry when it ends, by the record's number alone in one case.</summary>
     [Fact]
     public async Task What_a_running_request_writes_of_the_record_is_emptied_on_the_second_look_and_no_other_entry()
@@ -155,6 +170,10 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         var other = await AccessedAsync(began, "Viewed arrest 990017.", """{"Number":990017}""", AuditSubject.ByNumber(AuditSubjects.Arrest, 990017));
         await AfterCommit.RunAsync(null, CancellationToken.None);
         Assert.Equal(r.ArrestId, (await EntryOfTrailAsync(byId)).AggregateId); // too soon: such a request could be running still
+        // Nor does the check after a restore, which a restart runs too, take it for something that came back.
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        Assert.Empty(await AlertsAsync());
+        Assert.Equal(r.ArrestId, (await EntryOfTrailAsync(byId)).AggregateId);
 
         await CompletedAsync(CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1));
         await AfterCommit.RunAsync(null, CancellationToken.None);
@@ -279,18 +298,25 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
     /// An entry that has the person and the report together says that they were on it. The journal does not say who was, and the register does: also for a
     /// request that was running, and for an entry that came back.
     /// </summary>
-    [Fact]
-    public async Task An_entry_that_names_the_person_with_the_report_loses_the_person_whenever_it_is_found()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // as the export of a case lists the people on it
+    public async Task An_entry_that_names_the_person_with_the_report_loses_the_person_whenever_it_is_found(bool byNumber)
     {
         var r = await SharedReportAsync();
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
         Task<Guid> OpenedTogetherAsync(DateTime at) => AccessedAsync(at, "Viewed incident and 1 more (GetPeopleOnReport).", "{}",
-            AuditSubject.ById(AuditSubjects.Incident, r.IncidentId), AuditSubject.ById(AuditSubjects.Name, r.PersonId), AuditSubject.ById(AuditSubjects.Name, r.VictimId));
-        async Task<List<Guid?>> ListedAsync(Guid entry)
+            AuditSubject.ById(AuditSubjects.Incident, r.IncidentId),
+            byNumber ? AuditSubject.ByNumber(AuditSubjects.Name, number) : AuditSubject.ById(AuditSubjects.Name, r.PersonId), AuditSubject.ById(AuditSubjects.Name, r.VictimId));
+        async Task<List<(Guid?, long?)>> ListedAsync(Guid entry)
         {
             await using var db = CreateDb();
-            return await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == entry).OrderBy(s => s.Ordinal).Select(s => s.RecordId).ToListAsync();
+            return (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == entry).OrderBy(s => s.Ordinal).ToListAsync())
+                .Select(s => (s.RecordId, s.RecordNumber)).ToList();
         }
-        Guid?[] left = [r.IncidentId, null, r.VictimId];
+        (Guid?, long?)[] left = [(r.IncidentId, null), (null, null), (r.VictimId, null)];
         var before = await OpenedTogetherAsync(DateTime.UtcNow.AddMinutes(-1));
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await CarryOutAsync(orderId);

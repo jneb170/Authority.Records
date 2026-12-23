@@ -230,6 +230,9 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
     {
         private const string NothingAsked = "{}";
 
+        /// <summary>The kinds of act that find records by what somebody typed (<c>ActionType</c>).</summary>
+        private static readonly string[] Finds = [nameof(AuditKind.Search), nameof(AuditKind.List), nameof(AuditKind.Export)];
+
         private readonly AuditTombstoneRequest _request;
         private readonly ILookup<Guid, AuditPersonOnRecord> _peopleOf;
         private readonly HashSet<Guid> _ids;
@@ -257,30 +260,38 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             // Somebody taken out of a record that stays is gone from what names them with it, and from nothing else.
             var named = inText.Append(row.AggregateId).Append(row.RestrictedRecordId ?? Guid.Empty).Concat(subjects.Select(s => s.RecordId ?? Guid.Empty)).ToHashSet();
             var people = new Dictionary<Guid, Guid>();
+            var peopleByNumber = new Dictionary<long, Guid>();
             if (isBefore && _peopleOf.Count > 0)
                 foreach (var person in named.SelectMany(id => _peopleOf[id]))
+                {
                     people.TryAdd(person.NameId, person.Key);
+                    if (person.Number is { } itsNumber)
+                        peopleByNumber.TryAdd(itsNumber, person.Key);
+                }
 
             Guid? Gone(Guid id) => _request.Removed.TryGetValue(id, out var key) || people.TryGetValue(id, out key) ? key : null;
             Guid? GoneRecord(string type, Guid? id, long? number) =>
-                id is { } of && of != Guid.Empty ? Gone(of) : number is { } by && Numbers.TryGetValue((type, by), out var key) ? key : null;
+                id is { } of && of != Guid.Empty ? Gone(of)
+                : number is { } by && (Numbers.TryGetValue((type, by), out var key) || (type == AuditSubjects.Name && peopleByNumber.TryGetValue(by, out key))) ? key : null;
 
             var lost = subjects.Select(s => (Subject: s, Key: GoneRecord(s.RecordType, s.RecordId, s.RecordNumber)))
                 .Where(s => s.Key is not null).Select(s => (s.Subject, s.Key!.Value)).ToList();
             var own = GoneRecord(row.RecordType, row.AggregateId, row.RecordNumber);
             var stamped = row.RestrictedRecordId is { } record ? Gone(record) : null;
             var text = inText.Select(Gone).FirstOrDefault(key => key is not null);
-            var changed = isBefore && row.Category == AuditCategories.Change
-                ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null)
-                : null;
+            var ofChanged = isBefore ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null) : null;
+            var changed = row.Category == AuditCategories.Change ? ofChanged : null;
+            // Their name can have been typed into a search that found no more of them than the record they were on.
+            var foundIt = Finds.Contains(row.ActionType) && _request.WithWhatWasAsked && row.Payload != NothingAsked ? ofChanged : null;
 
             // An entry about it loses all it says, and so does one of which nothing it listed is left. One that lists others too has the first on the
             // row itself and loses that one; how many were found is not the record's, and what was asked for can be, when it was a name. The words of
             // a file that failed its check are the file's, though the record it is on is listed with it.
             var isLast = lost.Count > 0 && (own is not null || row.AggregateId == Guid.Empty)
                 && subjects.Except(lost.Select(l => l.Subject)).All(s => s.RecordId is null && s.RecordNumber is null);
-            var isAbout = text is not null || (own is not null && (subjects.Count == 0 || row.Category == AuditCategories.Integrity)) || (stamped is not null && own is null) || isLast;
-            var isAsked = lost.Count > 0 && _request.WithWhatWasAsked && row.Payload != NothingAsked;
+            var isAbout = text is not null || (own is not null && (subjects.Count == 0 || row.Category == AuditCategories.Integrity))
+                || (stamped is not null && own is null) || isLast;
+            var isAsked = foundIt is not null || (lost.Count > 0 && _request.WithWhatWasAsked && row.Payload != NothingAsked);
             var numbers = lost.Select(l => l.Subject.RecordNumber).Append(own is null ? null : row.RecordNumber).OfType<long>().ToHashSet();
             var parts = AuditContentParts.None;
             if (row.Message != AuditTombstone.Message
@@ -295,7 +306,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
 
             return parts == AuditContentParts.None && lost.Count == 0
                 ? null
-                : new Loss(own ?? stamped ?? text ?? changed ?? lost.Select(l => (Guid?)l.Value).FirstOrDefault() ?? Guid.Empty, parts, lost);
+                : new Loss(own ?? stamped ?? text ?? changed ?? lost.Select(l => (Guid?)l.Value).FirstOrDefault() ?? foundIt ?? Guid.Empty, parts, lost);
         }
 
         /// <summary>Whether the text has the number standing by itself, as a message or a search does that names a record by it.</summary>

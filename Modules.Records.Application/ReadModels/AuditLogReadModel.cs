@@ -78,7 +78,8 @@ public sealed class AuditLogReadModel
     /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
     /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
     /// withhold the row's text from a reader who may not see that record, whatever its restrictions are when it is read, so
-    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written.
+    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written,
+    /// but emptied when the record itself is gone (roadmap 1.20 PR 9).
     /// </summary>
     public Guid? RestrictedRecordId { get; private set; }
 

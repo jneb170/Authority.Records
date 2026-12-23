@@ -114,9 +114,20 @@ internal static class CourtOrderTrail
             .SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null), (_, l) => new { l.Id, NameId = l.PersonNameId!.Value })
             .ToDictionaryAsync(l => l.Id, l => l.NameId, cancellationToken);
         var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(agencyId), nameOf.Values.Distinct().ToList(), cancellationToken);
-        return (records.Where(r => nameOf.ContainsKey(r.Line))
-                .SelectMany(r => people[nameOf[r.Line]].Select(name => new AuditPersonOnRecord(name, r.Id, r.Line))).ToList(),
+        return (await WithNumbersAsync(db, records.Where(r => nameOf.ContainsKey(r.Line))
+                .SelectMany(r => people[nameOf[r.Line]].Select(name => new AuditPersonOnRecord(name, r.Id, r.Line))), cancellationToken),
             records.All(r => nameOf.ContainsKey(r.Line)));
+    }
+
+    /// <summary>With the number of each person's name record, which stays: an export of a case lists the people on it by number.</summary>
+    public static async Task<IReadOnlyList<AuditPersonOnRecord>> WithNumbersAsync(
+        AppDbContext db, IEnumerable<AuditPersonOnRecord> people, CancellationToken cancellationToken)
+    {
+        var all = people.ToList();
+        var ids = all.Select(p => p.NameId).Distinct().ToList();
+        var numbers = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id))
+            .ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
+        return all.Select(p => p with { Number = numbers.TryGetValue(p.NameId, out var number) ? number : null }).ToList();
     }
 
     /// <summary>
@@ -174,10 +185,11 @@ internal static class CourtOrderTrail
         async Task<bool> NamesAPersonAsync()
         {
             var listed = db.Set<AuditEntrySubjectReadModel>().AsNoTracking();
-            foreach (var record in request.People.GroupBy(p => p.RecordId, p => (Guid?)p.NameId))
+            foreach (var record in request.People.GroupBy(p => p.RecordId))
             {
-                var names = record.ToList();
-                if (await listed.Where(s => s.RecordId == record.Key && listed.Any(p => p.AuditEntryId == s.AuditEntryId && names.Contains(p.RecordId)))
+                var (names, numbers) = (record.Select(p => (Guid?)p.NameId).ToList(), record.Select(p => p.Number).Where(n => n is not null).ToList());
+                if (await listed.Where(s => s.RecordId == record.Key && listed.Any(p => p.AuditEntryId == s.AuditEntryId
+                            && (names.Contains(p.RecordId) || (p.RecordId == null && p.RecordType == AuditSubjects.Name && numbers.Contains(p.RecordNumber)))))
                         .Join(entries, s => s.AuditEntryId, e => e.Id, (s, _) => s.Id).AnyAsync(cancellationToken))
                     return true;
             }

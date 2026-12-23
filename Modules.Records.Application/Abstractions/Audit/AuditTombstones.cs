@@ -28,7 +28,8 @@ public enum AuditContentParts
 
 /// <summary>Whose entries, by a person's name record, are emptied where they also name a record that stays.</summary>
 /// <param name="Key">The caller's own, for the counts.</param>
-public readonly record struct AuditPersonOnRecord(Guid NameId, Guid RecordId, Guid Key);
+/// <param name="Number">The name record's number, for an entry that lists them by number alone.</param>
+public readonly record struct AuditPersonOnRecord(Guid NameId, Guid RecordId, Guid Key, long? Number = null);
 
 /// <summary>
 /// What an <see cref="IAuditTombstones"/> takes out of the audit trail. Every id has a key of the caller's own, by which the counts come
@@ -66,6 +67,7 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// <summary>
     /// Whether an entry that listed any of it among others loses its payload too: what somebody asked for, a name typed into the search that
     /// found it among them. Without it, such an entry loses no more than its place in the list. One of which nothing listed is left loses it either way.
+    /// So does a search, a list or an export from before <see cref="ChangedBeforeUtc"/> that found a record of <see cref="Changed"/>.
     /// </summary>
     public bool WithWhatWasAsked { get; init; }
 
