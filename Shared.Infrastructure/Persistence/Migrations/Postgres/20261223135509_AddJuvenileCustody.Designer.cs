@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261223134221_AddJuvenileCustody")]
+    [Migration("20261223135509_AddJuvenileCustody")]
     partial class AddJuvenileCustody
     {
         /// <inheritdoc />
@@ -8614,6 +8614,112 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("InterfaceKeys", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ChangeNames")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DestinationKind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("FieldKeys")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MessageTypeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("MessageTypeVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Party")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PartyOri")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ReasonNames")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<long>("RecordVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ReleaseTable")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConnectionId");
+
+                    b.HasIndex("AgencyId", "AtUtc");
+
+                    b.HasIndex("RecordId", "ConnectionId", "AtUtc");
+
+                    b.ToTable("InterfaceLedgerEntries", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerPerson", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameId");
+
+                    b.HasIndex("EntryId", "NameId")
+                        .IsUnique();
+
+                    b.ToTable("InterfaceLedgerPeople", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMapping", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16805,6 +16911,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerPerson", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry", null)
+                        .WithMany("People")
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMapping", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
@@ -19248,6 +19372,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", b =>
                 {
                     b.Navigation("Changes");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry", b =>
+                {
+                    b.Navigation("People");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceMessage", b =>

@@ -91,7 +91,7 @@ public sealed class PostgresJuvenileCustodyTests
         Assert.Equal(new HashSet<Guid> { unanswered.Id, office.Id }, await AskAsync(5));
         Assert.Equal([unanswered.Id], await AskAsync(7, pastProcessing: true));
         Assert.Equal(new HashSet<Guid> { unanswered.Id, office.Id }, await AskAsync(7.1, pastProcessing: true));
-        // Eleven days on the one nobody answered for has only its referral left, and the other two of the office's.
+        // Eleven days on, the one nobody answered for has its referral left, and the other is still in the office. Long after, only an answer counts.
         Assert.Equal(new HashSet<Guid> { unanswered.Id, office.Id }, await AskAsync(24 * 11));
         Assert.Equal([office.Id], await AskAsync(24 * 30));
     }

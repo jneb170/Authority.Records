@@ -42,7 +42,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.CustodyReleaseMethod => "How a person left custody, such as on bond, used on an arrest's custody record.",
         PicklistTypes.JuvenileProcessingOffice =>
             "The offices and rooms designated for processing a juvenile taken into custody, used on a juvenile's arrest.",
-        PicklistTypes.JuvenileFacility => "The juvenile detention and intake facilities the agency takes juveniles to, used on a juvenile's arrest.",
+        PicklistTypes.JuvenileFacility => "The juvenile detention and intake facilities the agency takes juveniles to, a jail approved to hold juveniles among them, used on a juvenile's arrest.",
         PicklistTypes.Court => "Court destinations and filing options used on citations.",
         PicklistTypes.Race => "Master Name Index descriptors for race and ethnicity reporting.",
         PicklistTypes.Sex => "Master Name Index descriptors for sex and gender entry.",
