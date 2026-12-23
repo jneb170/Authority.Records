@@ -13,8 +13,8 @@ public sealed record ReleaseReason(string Code, string Label, string PrintedCita
 
 /// <summary>
 /// The reason codes a release copy can cite, per state (D16). Texas statements read on tcss.legis.texas.gov on
-/// 2026-11-27: 552.101, 552.108, 552.1175, 552.130, 552.136, 552.137, 552.138, 552.147. An agency outside Texas sees
-/// only the neutral codes. Each decision stores the code, label and citation as they were, so roadmap 3.4's exemption
+/// 2026-11-27: 552.101, 552.108, 552.1175, 552.130, 552.136, 552.137, 552.138, 552.147; 552.142 with 3.3's, on 2026-11-29. An
+/// agency outside Texas sees only the neutral codes. Each decision stores the code, label and citation as they were, so roadmap 3.4's exemption
 /// library can add codes without a migration.
 /// </summary>
 public static class ReleaseReasons
@@ -26,6 +26,9 @@ public static class ReleaseReasons
 
     /// <summary>A licence, ID, plate, social security, card or e-mail detail (D15): applied by the system.</summary>
     public const string Identifier = "IDENTIFIER";
+
+    /// <summary>What a record under an order of nondisclosure says of its person (roadmap 1.20; 3.3 D15, D26): applied by the system.</summary>
+    public const string Nondisclosure = "NONDISCLOSURE";
 
     public const string Privacy = "Privacy";
     public const string Other = "Other";
@@ -43,12 +46,14 @@ public static class ReleaseReasons
     public const string TexasCard = "TX-552.136";
     public const string TexasEmail = "TX-552.137";
     public const string TexasShelter = "TX-552.138";
+    public const string TexasNondisclosure = "TX-552.142";
     public const string TexasSocialSecurity = "TX-552.147";
 
     private static readonly IReadOnlyList<ReleaseReason> Neutral =
     [
         new(Protected, "Protected person (a child, or a victim under a pseudonym)", "Confidential by law", NeedsRuling: false, NeedsNote: false, IsSystem: true),
         new(Identifier, "Identifying number or address (licence, ID, plate, social security, card, e-mail)", "Confidential identifier", NeedsRuling: false, NeedsNote: false, IsSystem: true),
+        new(Nondisclosure, "Under a court order restricting disclosure to the public", "Restricted by court order", NeedsRuling: false, NeedsNote: false, IsSystem: true),
         new(Privacy, "Personal privacy", "Personal privacy", NeedsRuling: true, NeedsNote: false),
         new(Other, "Other (state the law relied on)", "Withheld under law", NeedsRuling: true, NeedsNote: true),
     ];
@@ -57,6 +62,10 @@ public static class ReleaseReasons
     [
         new(TexasProtected, "Protected person: a child (Family Code 58.008, CCP art. 58.105 and its parallels) or a victim under a pseudonym (CCP ch. 58), through Gov't Code 552.101",
             "Gov't Code 552.101", NeedsRuling: false, NeedsNote: false, IsSystem: true),
+        // 552.142 has no clause that lets an agency withhold without asking, so it counts as needing a decision until the clerk
+        // records a previous determination (3.3 D26). Its own citation is printed only where the agency chose so
+        // (NondisclosureReleaseCitation); otherwise the copy lists it with everything confidential by law.
+        new(TexasNondisclosure, "Under an order of nondisclosure (Gov't Code 411.0765; 552.142)", "Gov't Code 552.142", NeedsRuling: true, NeedsNote: false, IsSystem: true),
         new(TexasMotorVehicle, "Driver licence, title, registration or ID document information (552.130)", "Gov't Code 552.130", NeedsRuling: false, NeedsNote: false),
         new(TexasCard, "Credit, debit, charge card or access device number (552.136)", "Gov't Code 552.136", NeedsRuling: false, NeedsNote: false),
         // 552.137 has no "without the necessity of requesting a decision" clause, unlike 552.130(c), 552.136(c), 552.138(c)
@@ -84,6 +93,13 @@ public static class ReleaseReasons
 
     /// <summary>The system reason a protected person's items are withheld under.</summary>
     public static ReleaseReason ProtectedFor(StateProfile state) => Find(state, state.HasPublicInformationAct ? TexasProtected : Protected)!;
+
+    /// <summary>The system reason the items of a person under an order of nondisclosure are withheld under (3.3 D26).</summary>
+    public static ReleaseReason NondisclosureFor(StateProfile state) => Find(state, state.HasPublicInformationAct ? TexasNondisclosure : Nondisclosure)!;
+
+    /// <summary>The system reason with <paramref name="code"/> for the state; without one, a protected person's.</summary>
+    public static ReleaseReason SystemFor(StateProfile state, string? code) =>
+        Find(state, code) is { IsSystem: true } reason ? reason : ProtectedFor(state);
 
     /// <summary>The reason an automatic identifier span is withheld under (D15): the Texas section for each kind.</summary>
     public static ReleaseReason IdentifierFor(StateProfile state, ReleaseSpanKind kind) =>

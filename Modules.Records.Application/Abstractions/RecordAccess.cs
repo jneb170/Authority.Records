@@ -46,6 +46,13 @@ namespace Modules.Records.Application.Abstractions;
 /// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8), so nothing narrows until an agency both organises by
 /// unit and gives a role a narrower restricted grant.
 /// </para>
+/// <para>
+/// Records under an order of nondisclosure (roadmap 1.20; 3.3 D15): <see cref="RecordRestrictions.Nondisclosed"/> closes no
+/// record to anyone in the agency while its <c>NondisclosureAccess</c> is <c>AllReaders</c>, the default: everyone qualifies for
+/// it. At <c>PermissionOnly</c> only a holder of <see cref="Permissions.RestrictedNondisclosure"/> does, and nobody's part in the
+/// record opens it (<see cref="HiddenWhateverTheirPart"/>). What leaves the agency does not ask this at all: it is closed for
+/// every reader (<c>PublicOutputRestrictions</c>).
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -173,7 +180,10 @@ public sealed class RecordAccess
 
     private const RecordRestrictions AllRestrictions =
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
-        | RecordRestrictions.HeldForCourtOrder;
+        | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
+
+    /// <summary>The marks nobody's part in a record lets them past: held for a court order, and under an order of nondisclosure.</summary>
+    private const RecordRestrictions WhateverTheirPart = RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
 
     /// <summary>
     /// The restriction categories the user sees on every record of the agency without taking part in it:
@@ -279,10 +289,14 @@ public sealed class RecordAccess
         (UnqualifiedRestrictions & ~(int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)) == 0;
 
     /// <summary>
-    /// The mark that hides a record from the user whatever part they took in it (roadmap 1.20, D29): the bit of
-    /// <see cref="RecordRestrictions.HeldForCourtOrder"/>, or 0 for a user who may open a held record.
+    /// The marks that hide a record from the user whatever part they took in it: <see cref="RecordRestrictions.HeldForCourtOrder"/>
+    /// (roadmap 1.20, D29) for a user who may not open a held record, and <see cref="RecordRestrictions.Nondisclosed"/> (3.3 D15)
+    /// for one without its permission in an agency that keeps such records to its holders. 0 for a user neither hides one from.
     /// </summary>
-    public int HiddenWhateverTheirPart => UnqualifiedRestrictions & (int)RecordRestrictions.HeldForCourtOrder;
+    public int HiddenWhateverTheirPart => UnqualifiedRestrictions & (int)WhateverTheirPart;
+
+    /// <summary>True when a record held for a court order (roadmap 1.20, D29), a case or a name among them, is closed to the user.</summary>
+    public bool HeldRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0;
 
     /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
@@ -415,9 +429,14 @@ public sealed class RecordAccess
     /// no unit: a read reaches only unowned records and those the user is assigned to, a restricted grant only unowned records
     /// (fails closed).
     /// </param>
+    /// <param name="nondisclosureByPermissionOnly">
+    /// Whether the agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c> (<see cref="IUserOrganization.NondisclosureByPermissionOnly"/>),
+    /// asked on first use and only for a user without <see cref="Permissions.RestrictedNondisclosure"/>. When null, the setting is
+    /// not known and such a record is closed to them (fails closed).
+    /// </param>
     public static RecordAccess For(
         Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,
-        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null)
+        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null, Func<bool>? nondisclosureByPermissionOnly = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
@@ -453,6 +472,8 @@ public sealed class RecordAccess
                 (Permissions.RestrictedInternal, RecordRestrictions.Internal),
                 // A record held for a court order (roadmap 1.20, D29) is for whoever can carry the order out.
                 (Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder),
+                // A record under an order of nondisclosure (3.3 D15), where the agency's setting keeps it to the permission.
+                (Permissions.RestrictedNondisclosure, RecordRestrictions.Nondisclosed),
             }
             .Where(c => hasPermission(c.Item1))
             .Select(c => (Category: c.Item2, Scope: Held(c.Item1, true)))
@@ -498,11 +519,13 @@ public sealed class RecordAccess
                         break;
                 }
             }
+            // Without the permission, everyone who reads the record qualifies while the agency's setting leaves it open to them.
+            if (!agency.HasFlag(RecordRestrictions.Nondisclosed) && nondisclosureByPermissionOnly?.Invoke() == false)
+                agency |= RecordRestrictions.Nondisclosed;
             return new RestrictedQualification(agency, unitSubtree, divisionSubtree);
         }
-        var qualifies = restrictedHeld.All(c => c.Scope == PermissionScope.Agency)
-            ? new Lazy<RestrictedQualification>(Qualification(scope => scope))
-            : new Lazy<RestrictedQualification>(() => Qualification(Effective));
+        var agencyWideOnly = restrictedHeld.All(c => c.Scope == PermissionScope.Agency);
+        var qualifies = new Lazy<RestrictedQualification>(() => Qualification(agencyWideOnly ? scope => scope : Effective));
 
         return new RecordAccess(
             agencyId,
@@ -541,7 +564,8 @@ public sealed class RecordAccess
             AllQualified);
 
     private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
-        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder,
+        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder
+            | RecordRestrictions.Nondisclosed,
         RecordRestrictions.None, RecordRestrictions.None));
 
     /// <summary>

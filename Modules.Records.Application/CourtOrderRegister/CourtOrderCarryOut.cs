@@ -67,7 +67,10 @@ public sealed class CarryOutCourtOrderHandler(
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         var notBuilt = lines.Where(l => !CourtOrderStoreRules.IsBuilt(l.Disposition, l.RetainClosed))
             .Select(l => new CourtOrderObstacle(l.Id, "What it asks for cannot be carried out yet.")).ToList();
-        var held = await CourtOrderEvidence.HeldAsync(db, lines, cancellationToken);
+        ILookup<Guid, Guid> personNames;
+        using (SystemAccess.Begin())
+            personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken);
+        var held = await CourtOrderEvidence.HeldAsync(db, lines, personNames, cancellationToken);
 
         IReadOnlyList<CourtOrderCopy> copies;
         CourtOrderRemovalPlan plan;
@@ -75,8 +78,7 @@ public sealed class CarryOutCourtOrderHandler(
         {
             // The list of copies that left is read before the first row it is read from is deleted, for every line, whoever may see it (D30).
             copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
-            plan = await removal.PlanAsync(
-                await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken), cancellationToken);
+            plan = await removal.PlanAsync(personNames, cancellationToken);
             // A copy that left between the two reads would be deleted and never listed: the interface engine sends with nobody at a screen (1G.0,
             // D21). One that leaves after the plan is found when the removal is checked.
             if ((await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken)).Count != copies.Count)

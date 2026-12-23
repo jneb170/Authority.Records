@@ -133,7 +133,8 @@ public static partial class RolePermissions
         Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
         .. WarrantDesk, Permissions.WarrantConfidential,
         Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
-        Permissions.RestrictedJuvenile,
+        // The records unit answers for what a court keeps from the public (3.3 D15), and prepares the copies that must leave it out.
+        Permissions.RestrictedJuvenile, Permissions.RestrictedNondisclosure,
         // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
         Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
         .. ReportBuilding,
@@ -294,6 +295,8 @@ public static partial class RolePermissions
         Permissions.RestrictedJuvenile,
         Permissions.RestrictedSensitive,
         Permissions.RestrictedInternal,
+        // Records a court ordered restricted from the public (roadmap 1.20; 3.3 D15), where the agency keeps them to its holders.
+        Permissions.RestrictedNondisclosure,
         // Who sees a record is decided by those who may see it (1.3 PR 4c, D37): marking records and their access lists
         // is kept apart from administration.
         Permissions.RecordRestrict,

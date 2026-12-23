@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -127,10 +128,10 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
     }
 
     /// <summary>
-    /// A Sensitive incident owned by <paramref name="incidentUnit"/>, with its read model, and its case assigned to
+    /// A Sensitive incident (or one marked <paramref name="mark"/>) owned by <paramref name="incidentUnit"/>, with its read model, and its case assigned to
     /// <paramref name="caseUnit"/> (unassigned when null), with the case's read model.
     /// </summary>
-    private async Task<Guid> SensitiveCaseAsync(Guid? incidentUnit, Guid? caseUnit)
+    private async Task<Guid> SensitiveCaseAsync(Guid? incidentUnit, Guid? caseUnit, RecordRestrictions mark = RecordRestrictions.Sensitive)
     {
         await using var app = Database.CreateAppContext();
         var incident = new Modules.Records.Domain.Factories.IncidentFactory().Create(new Modules.Records.Domain.Factories.CreateIncidentRequest
@@ -146,7 +147,7 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
         await app.SaveChangesAsync();
         app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
         app.Set<RestrictedRecord>().Add(new RestrictedRecord(incident.Id, Database.TenantId, Database.AgencyId,
-            RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            RestrictableRecordTypes.Incident, mark, DateTime.UtcNow));
         var theCase = Modules.Records.Domain.Factories.CaseFactory.Open(incident, Officer, DateTime.UtcNow);
         if (caseUnit is { } unit)
             theCase.Assign(Guid.NewGuid(), unit, null, Officer, DateTime.UtcNow);
@@ -191,6 +192,52 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
             var byReadModel = await officer.CaseReadModels.WhereVisibleTo(officer.Access).Where(c => all.Contains(c.Id)).Select(c => c.Id).ToListAsync();
             Assert.Equal(seen.Order(), byFilter.Order());
             Assert.Equal(seen.Order(), byReadModel.Order());
+        }
+    }
+
+    /// <summary>
+    /// 3.3 D15: a report under an order of nondisclosure and its case, through the same filters: open to every reader at the default,
+    /// and at <c>PermissionOnly</c> closed to whoever lacks the permission, the case's own investigator included. The line an internal
+    /// print carries is read here too.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_record_under_an_order_of_nondisclosure_is_open_to_every_reader_or_to_the_permission_alone_on_postgres()
+    {
+        var caseId = await SensitiveCaseAsync(North, North, RecordRestrictions.Nondisclosed);
+        Guid incidentId, investigator;
+        await using (var app = Database.CreateAppContext())
+        {
+            (incidentId, investigator) = await app.Cases.Where(c => c.Id == caseId).Select(c => new ValueTuple<Guid, Guid>(c.IncidentId, c.PrimaryInvestigatorUserId!.Value)).SingleAsync();
+            var kind = CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!;
+            var order = CourtOrder.Log(Database.TenantId, Database.AgencyId, 2026, 901, kind,
+                new CourtOrderDetails("County Court", "ND-1", "Example", null, null, "A Petitioner", null, null, false),
+                new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
+                [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), Officer, DateTime.UtcNow);
+            order.AddScopeLine(CourtOrders.IncidentRecord, incidentId, null, CourtOrders.Restrict, Guid.NewGuid(), null, null, Officer, DateTime.UtcNow);
+            app.Add(order);
+            app.Entry(order.ScopeLines.Single()).Property(nameof(CourtOrderScopeLine.DoneAtUtc)).CurrentValue = DateTime.UtcNow;
+            await app.SaveChangesAsync();
+        }
+
+        foreach (var (permissionOnly, holds, sees) in new[] { (false, false, true), (true, false, false), (true, true, true) })
+        {
+            await using var reader = new AppDbContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+                new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                new TestDomainEventDispatcher(),
+                recordAccess: new FixedAccess(RecordAccess.For(
+                    Database.AgencyId, investigator,
+                    p => p is Permissions.CaseRead or Permissions.IncidentRead || (p == Permissions.RestrictedNondisclosure && holds),
+                    nondisclosureByPermissionOnly: () => permissionOnly)));
+            var access = reader.Access;
+            Assert.Equal(sees, await reader.Incidents.AnyAsync(i => i.Id == incidentId));
+            Assert.Equal(sees, await reader.IncidentReadModels.WhereVisibleTo(access).AnyAsync(i => i.Id == incidentId));
+            Assert.Equal(sees, await reader.Cases.AnyAsync(c => c.Id == caseId));
+            Assert.Equal(sees, await reader.CaseReadModels.WhereVisibleTo(access).AnyAsync(c => c.Id == caseId));
+            var line = await NondisclosureMarking.ForRecordAsync(reader, caseId, default);
+            Assert.Equal(sees, line is not null);
+            if (sees)
+                Assert.Contains(CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!.Authority!, line);
         }
     }
 

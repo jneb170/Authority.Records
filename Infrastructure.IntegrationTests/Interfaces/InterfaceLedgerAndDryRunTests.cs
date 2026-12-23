@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -283,6 +284,41 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         // Who reads the register and carries nothing out: the nondisclosure's line alone.
         ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
         Assert.Equal(undisclosed, Assert.Single((await LedgerPageAsync()).Items).RecordId);
+    }
+
+    /// <summary>
+    /// 3.3, D15: the mark hides the arrest from who does not hold its permission, where the agency has it so. Neither the ledger, with a
+    /// line from before the order, nor the counts of what would be sent tell them of it, though they read the register and carry orders out.
+    /// </summary>
+    [Theory]
+    [InlineData(NondisclosureAccesses.AllReaders, true)]
+    [InlineData(NondisclosureAccesses.PermissionOnly, false)]
+    public async Task An_arrest_marked_as_under_nondisclosure_is_told_of_to_who_may_see_it(string setting, bool told)
+    {
+        AsCustodian();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, setting));
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: JailKey);
+        var marked = await ArrestAsync("AR-26-0170", last: "Marked");
+        await SentAsync(connection, marked, Guid.NewGuid());
+        await MarkAsync(marked, RecordRestrictions.Nondisclosed);
+
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedNondisclosure]).ToHashSet());
+        ActAs(UserB, AgencyA);
+        var answer = await AskAsync(connection);
+        Assert.Equal((0, told ? 1 : 0), (answer.Sent, answer.Withheld));
+        Assert.Equal(told ? 1 : 0, (await LedgerPageAsync()).TotalCount);
+
+        // The arrest says itself that it is so marked, so who may see it is told also when they may not read the register: never that it would go.
+        AsInterfaceAdmin(without: Permissions.RestrictedNondisclosure);
+        ActAs(UserB, AgencyA);
+        var unread = await AskAsync(connection);
+        Assert.Equal((0, told ? 1 : 0), (unread.Sent, unread.Withheld));
+        Assert.Equal(told ? [InterfaceWithheldReason.UnderNondisclosure] : [], unread.Reasons.Select(r => r.Reason));
+
+        AsCustodian();
+        var all = await AskAsync(connection);
+        Assert.Equal([InterfaceWithheldReason.UnderNondisclosure], all.Reasons.Select(r => r.Reason));
+        Assert.Equal("AR-26-0170", Assert.Single((await LedgerPageAsync()).Items).RecordNumber);
     }
 
     /// <summary>

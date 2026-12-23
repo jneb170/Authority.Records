@@ -6,8 +6,9 @@ using Modules.Records.Domain.DomainEvents;
 namespace Modules.Records.Application.Organization;
 
 /// <summary>
-/// Drops the agency's cached structure when its <c>OrganizationScope</c> setting is set, reset or imported (roadmap 1.3,
-/// PR 5): unit and division scope read the setting from that cache (<see cref="IUserOrganization.ScopesByUnit"/>), so a
+/// Drops the agency's cached structure when its <c>OrganizationScope</c> setting (roadmap 1.3, PR 5) or its
+/// <c>NondisclosureAccess</c> setting (roadmap 1.20; 3.3 D15) is set, reset or imported: who sees a record reads both from that
+/// cache (<see cref="IUserOrganization.ScopesByUnit"/>, <see cref="IUserOrganization.NondisclosureByPermissionOnly"/>), so a
 /// change applies at once rather than when the cache expires. Forgetting a cache twice does no harm, so a replay is safe.
 /// </summary>
 public sealed class OrganizationScopeChangedHandler(IUserOrganization organization) :
@@ -22,7 +23,7 @@ public sealed class OrganizationScopeChangedHandler(IUserOrganization organizati
 
     private Task ForgetAsync(Guid agencyId, string key)
     {
-        if (key == ConfigurationKeys.OrganizationScope && agencyId != Guid.Empty)
+        if (key is ConfigurationKeys.OrganizationScope or ConfigurationKeys.NondisclosureAccess && agencyId != Guid.Empty)
             organization.Invalidate(agencyId);
         return Task.CompletedTask;
     }

@@ -681,6 +681,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
     [Theory]
     [InlineData("marked", InterfaceSendOutcome.Withheld)]
     [InlineData("ordered", InterfaceSendOutcome.Withheld)]
+    [InlineData("marked as under nondisclosure", InterfaceSendOutcome.Withheld)]
     [InlineData("rule turned off", InterfaceSendOutcome.NotMatched)]
     [InlineData("rule replaced", InterfaceSendOutcome.Sent)]
     [InlineData("saved", InterfaceSendOutcome.Sent)]
@@ -692,6 +693,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         AfterDeciding = change switch
         {
             "marked" => () => SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder),
+            "marked as under nondisclosure" => () => SetMarksAsync(arrest, RecordRestrictions.Nondisclosed),
             "ordered" => () => LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, arrest),
             "paused" => () => ChangeAsync(connection, c => c.Pause(UserA, Now)),
             "saved" => () => MoveVersionAsync(arrest),
@@ -717,6 +719,8 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         await DeliverAsync(TimeSpan.FromSeconds(5));
         state = (await StateAsync(connection, arrest))!;
         Assert.Equal(then, state.OutcomeUtc is null ? null : state.Outcome);
+        Assert.Equal(change == "marked as under nondisclosure" ? [InterfaceWithheldReason.UnderNondisclosure] : change == "marked" ? [InterfaceWithheldReason.HeldForCourtOrder] : null,
+            change.StartsWith("marked", StringComparison.Ordinal) ? Assert.Single(await LedgerAsync()).Reasons : null);
         Assert.Equal(then == InterfaceSendOutcome.Sent ? 1 : 0, ArrivedAt(connection).Count);
         // By the rule as it is now.
         Assert.All(ArrivedAt(connection), sent => Assert.Equal(change != "rule replaced", sent.Contains(License)));

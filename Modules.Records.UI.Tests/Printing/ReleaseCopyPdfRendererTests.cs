@@ -40,7 +40,7 @@ public sealed class ReleaseCopyPdfRendererTests
             new("person.1.name", IncidentReleaseBuilder.Persons, "Person 1, name", null, false, true, false, ReleaseProtection.Withheld, null,
                 "A child at the time: identifying details are withheld.", []),
         ];
-        var build = new ReleaseBuild(Guid.NewGuid(), 10023, "26-000123", elements, null, [], false);
+        var build = new ReleaseBuild(Guid.NewGuid(), 10023, "26-000123", elements, null, [], false, true, false);
         var facts = build.FactsFor(ReleaseCopies.Report);
         var copy = ReleaseCopy.Create(request, 1, ReleaseCopies.Report, build.IncidentId, build.RecordNumber, [], facts, Texas, Clerk, Now);
         copy.Decide(
@@ -62,7 +62,7 @@ public sealed class ReleaseCopyPdfRendererTests
     public void The_withheld_text_is_not_in_the_pdf_its_metadata_or_its_bytes_and_nothing_covers_text()
     {
         var (build, copy) = Decided();
-        var composed = ReleaseCopyReport.Compose(build, copy, Texas, "Some information was withheld under Gov't Code 552.130.", Header());
+        var composed = ReleaseCopyReport.Compose(build, copy, Texas, "Some information was withheld under Gov't Code 552.130.", Header(), NondisclosureReleaseCitations.Shared);
 
         var pdf = new ReleaseCopyPdfRenderer().Render(composed.Report);
 
