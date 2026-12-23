@@ -368,7 +368,7 @@ describe('DispositionScreen', () => {
       }),
     );
     await steps();
-    expect(screen.getByText(/put an item on it or approved it/)).toBeInTheDocument();
+    expect(screen.getByText(/put an item on it, approved it, or recorded or watched a destruction/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Record the prosecutor’s sign-off' }));
     const form = screen.getByRole('form', { name: 'Record the prosecutor’s sign-off' });
     expect(form).toHaveTextContent('For tag E26-00042.');
