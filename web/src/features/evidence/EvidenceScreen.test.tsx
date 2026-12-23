@@ -34,6 +34,15 @@ vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
 }));
+/** Each file asked for, by the name it would be saved under. */
+const saved: string[] = [];
+vi.mock('../../api/download', () => ({
+  fetchFile: async (send: () => Promise<unknown>, fileName: string) => {
+    await send();
+    return { blob: new Blob(), fileName };
+  },
+  saveFile: (file: { fileName: string }) => saved.push(file.fileName),
+}));
 
 const { EvidenceScreen } = await import('./EvidenceScreen');
 const { ApiProblem } = await import('../../api/problems');
@@ -89,6 +98,7 @@ const choose = async (u: ReturnType<typeof userEvent.setup>, label: RegExp, opti
 beforeEach(() => {
   answers.clear();
   sent.length = 0;
+  saved.length = 0;
   session.userId = 'tech';
   session.permissions = ['evidence.read', 'evidence.intake', 'evidence.custody', 'picklist.read'];
   answers.set('GET /api/v1/evidence/{id}', item);
@@ -412,6 +422,158 @@ describe('EvidenceScreen', () => {
       }),
     );
     expect(await screen.findByText('Tag E26-00042 received: you have it.')).toBeInTheDocument();
+  });
+
+  const posts = (path: string) => sent.filter((s) => s.method === 'POST' && s.path === path).map((s) => s.init.body);
+  const recorded = (kind: string) => ({
+    items: [{ itemId: item.id, tagNumber: item.tagNumber, eventId: 'ev-9', kind, sequence: 3, version: 4 }],
+  });
+
+  it('records a recount with the witness it asks for, and the counts alone', async () => {
+    const u = userEvent.setup();
+    answers.set('POST /api/v1/evidence/custody-events', recorded('Recounted'));
+    show();
+    await screen.findByRole('button', { name: /\bAct\b/ });
+    await choose(u, /\bAct\b/, 'Recount it');
+    expect(screen.queryByRole('textbox', { name: /Seal number/ })).not.toBeInTheDocument();
+    const quantity = screen.getByRole('textbox', { name: /Pieces/ });
+    await u.clear(quantity);
+    await u.type(quantity, '2');
+    await choose(u, /Witness/, 'Ivy Investigator');
+    await u.type(screen.getByRole('textbox', { name: /Reason/ }), 'Two in the bag');
+    await u.click(screen.getByRole('button', { name: 'Recount it' }));
+    await waitFor(() => expect(posts('/api/v1/evidence/custody-events')).toHaveLength(1));
+    expect(posts('/api/v1/evidence/custody-events')[0]).toMatchObject({
+      kind: 'Recounted',
+      witnessUserId: 'inv',
+      reason: 'Two in the bag',
+      // The packaging and the seal go along as they stand: a recount changes neither.
+      values: { quantity: 2, packagingCode: 'PaperBag', sealNumber: 'S-100' },
+    });
+  });
+
+  it('corrects where an acceptance put the item, from the event itself', async () => {
+    const u = userEvent.setup();
+    const path = '/api/v1/evidence/{id}/custody-events/{eventId}/correction';
+    answers.set('GET /api/v1/evidence/{id}/chain', {
+      itemId: item.id,
+      tagNumber: item.tagNumber,
+      events: [
+        submitted,
+        { ...accepted, to: { ...dropLockers, locationId: 'loc-main', locationPath: 'Main property room' } },
+      ],
+    });
+    answers.set(`POST ${path}`, undefined);
+    const { container } = show();
+    await u.click(await screen.findByRole('button', { name: 'Correct event 2, accepted into storage' }));
+    const form = screen.getByRole('form', { name: /^Correct event 2/ });
+    expect(within(form).getByRole('heading', { level: 3 })).toHaveFocus();
+    await u.click(within(form).getByRole('button', { name: 'Record the correction' }));
+    expect(within(form).getAllByText('Choose the location.').length).toBeGreaterThan(0);
+    expect(within(form).getAllByText('Say why it is corrected.').length).toBeGreaterThan(0);
+    expect(posts(path)).toEqual([]);
+    expect((await axe(container)).violations).toEqual([]);
+    await u.click(within(form).getByRole('button', { name: /Storage location/ }));
+    await u.click(await screen.findByRole('option', { name: 'Main property room / General shelving (MAIN-GEN)' }));
+    await u.type(within(form).getByRole('textbox', { name: /Reason/ }), 'Wrong shelf');
+    await u.click(within(form).getByRole('button', { name: 'Record the correction' }));
+    await waitFor(() =>
+      expect(posts(path)).toEqual([{ from: null, to: { locationId: 'loc-gen' }, reason: 'Wrong shelf' }]),
+    );
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Correct event 2/ })).not.toBeInTheDocument());
+  });
+
+  it('asks for a reclassification, the class left to the new category', async () => {
+    const u = userEvent.setup();
+    const path = '/api/v1/evidence/{id}/reclassification';
+    answers.set(`POST ${path}`, undefined);
+    answers.set('GET /api/v1/picklists/{type}', [
+      { id: 'c1', value: 'GeneralEvidence', label: 'General evidence' },
+      { id: 'c2', value: 'Documents', label: 'Documents' },
+    ]);
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Ask to change its category or class' }));
+    const form = screen.getByRole('form', { name: 'Ask to reclassify' });
+    await u.type(within(form).getByRole('textbox', { name: /Reason/ }), 'Papers only');
+    await u.click(within(form).getByRole('button', { name: 'Ask to reclassify it' }));
+    expect(within(form).getAllByText(/Nothing is changed yet/).length).toBeGreaterThan(0);
+    await choose(u, /Category/, 'Documents');
+    expect(within(form).getByRole('button', { name: /Retention class/ })).toHaveTextContent('The category’s own');
+    await u.click(within(form).getByRole('button', { name: 'Ask to reclassify it' }));
+    await waitFor(() =>
+      expect(posts(path)).toEqual([
+        {
+          custodyReason: 'Evidence',
+          categoryCode: 'Documents',
+          retentionClass: null,
+          seizureBasis: null,
+          isFromPawnshop: null,
+          values: null,
+          reason: 'Papers only',
+        },
+      ]),
+    );
+  });
+
+  it('puts a reclassification someone else asked for before an approver, who declines it only with a reason', async () => {
+    const u = userEvent.setup();
+    const path = '/api/v1/evidence/{id}/reclassification/confirm';
+    const classes = {
+      custodyReason: 'Evidence',
+      categoryCode: 'GeneralEvidence',
+      retentionClass: 'General',
+      seizureBasis: null,
+      isFromPawnshop: null,
+    } as const;
+    session.permissions = ['evidence.read', 'evidence.approve-disposition', 'picklist.read'];
+    session.userId = 'chief';
+    answers.set(`POST ${path}`, undefined);
+    answers.set('GET /api/v1/evidence/{id}', anItem({ pendingReclassificationEventId: 'ev-3' }));
+    answers.set('GET /api/v1/evidence/{id}/chain', {
+      itemId: item.id,
+      tagNumber: item.tagNumber,
+      events: [
+        submitted,
+        accepted,
+        anEvent({
+          id: 'ev-3',
+          sequence: 3,
+          kind: 'ReclassifyRequested',
+          recordedByUserId: 'tech',
+          recordedByName: 'Terry Technician',
+          recordedByNumber: null,
+          reason: 'Held for the owner',
+          oldClassification: classes,
+          newClassification: { ...classes, custodyReason: 'Safekeeping' },
+        }),
+      ],
+    });
+    show();
+    const form = await screen.findByRole('form', { name: 'Answer the reclassification' });
+    expect(within(form).getByText('Held as: Evidence, to become Safekeeping')).toBeInTheDocument();
+    expect(within(form).queryByText(/^Category:/)).not.toBeInTheDocument();
+    await u.click(within(form).getByRole('button', { name: 'Decline it' }));
+    expect(within(form).getAllByText('Say why the reclassification is declined.').length).toBeGreaterThan(0);
+    expect(posts(path)).toEqual([]);
+    await u.click(within(form).getByRole('button', { name: 'Confirm the change' }));
+    await waitFor(() => expect(posts(path)).toEqual([{ requestEventId: 'ev-3', confirm: true, reason: null }]));
+  });
+
+  it('prints its label and its chain for court, naming who the copy is for, only with records.print', async () => {
+    const u = userEvent.setup();
+    const { unmount } = show();
+    await screen.findByRole('heading', { level: 1, name: 'Tag E26-00042' });
+    expect(screen.queryByRole('button', { name: /^Print/ })).not.toBeInTheDocument();
+    unmount();
+    session.permissions = [...session.permissions, 'records.print'];
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Print its label' }));
+    await waitFor(() => expect(saved).toEqual(['evidence-labels.pdf']));
+    await u.type(screen.getByRole('textbox', { name: /Copy for/ }), 'County court ');
+    await u.click(screen.getByRole('button', { name: 'Print the chain of custody' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(posts('/api/v1/evidence/labels')).toEqual([{ tags: ['E26-00042'] }]);
+    expect(posts('/api/v1/evidence/{id}/print')).toEqual([{ recipient: 'County court' }]);
   });
 
   it('says an item the user may not see is not found', async () => {
