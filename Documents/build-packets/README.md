@@ -234,7 +234,7 @@ Counts are packets whose "Files" list names the file.
 
 | Shared file | Packets | Which |
 |---|---|---|
-| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 6, 7, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
+| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 30 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 6, 7, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 6 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) |
 | `web/openapi/v1.json` | 47 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 27 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 4, 7a |

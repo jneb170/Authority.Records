@@ -190,16 +190,18 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/complete")));
 
         // A body that is not valid, one that names another detail, a stale version, and the decision.
-        object Decide(object? rowId, string? digest, string? decision, object? version = null) => new { rows = new[] { new { rowId, digest, decision } }, expectedVersion = version };
+        var read = details.GetProperty("version").GetString();
+        object Decide(object? rowId, string? digest, string? decision, object? version = null) => new { rows = new[] { new { rowId, digest, decision } }, expectedVersion = version ?? read };
         var (rowId, digest) = (row.GetProperty("rowId").GetGuid(), row.GetProperty("digest").GetString());
         await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", new { }), HttpStatusCode.BadRequest);
         await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(null, null, null)), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", new { rows = new[] { new { rowId, digest, decision = "Keep" } } }), HttpStatusCode.BadRequest);
         await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Hide")), HttpStatusCode.BadRequest);
         Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(Guid.NewGuid(), digest, "Keep"))));
         Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, new string('a', 64), "Keep"))));
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
             await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Delete", Guid.NewGuid())), HttpStatusCode.Conflict)));
-        var decided = await JsonAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Delete", details.GetProperty("version").GetString())));
+        var decided = await JsonAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Delete")));
         Assert.Equal(0, Assert.Single(decided.GetProperty("scopeLines").EnumerateArray()).GetProperty("undecidedRows").GetInt32());
         Assert.Equal("Scoped", (await JsonAsync(await clerk.PostAsync($"{scope}/complete"))).GetProperty("status").GetString());
 

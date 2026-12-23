@@ -1295,16 +1295,25 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         return matter;
     }
 
-    private void Decide(
-        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
-        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds, CourtOrderIdentity? identity)
+    /// <summary>
+    /// Refuses a disposition that the order's effect does not allow on a record of this type. The application asks it before it looks at who is on
+    /// the record: what is refused anyway must not tell that on the way.
+    /// </summary>
+    public void EnsureDispositionAllowed(string recordType, string disposition)
     {
-        var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
+        var allowed = CourtOrders.AllowedDispositions(Effect, recordType, ReturnOnly);
         if (!allowed.Contains(disposition))
             throw new DomainException("court-order.disposition",
                 allowed.Count == 0
                     ? "This kind of order does not reach that kind of record."
                     : $"For this record, use one of: {string.Join(", ", allowed)}.");
+    }
+
+    private void Decide(
+        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
+        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds, CourtOrderIdentity? identity)
+    {
+        EnsureDispositionAllowed(line.RecordType, disposition);
 
         var needsPerson = CourtOrders.NeedsPerson(disposition, line.RecordType);
         if (needsPerson && (personNameId is null || personNameId == Guid.Empty))

@@ -71,8 +71,8 @@ public sealed record CourtOrderLineRowInput(
 /// a line, they open a scope that was declared or confirmed.
 /// </summary>
 /// <remarks>
-/// What was decided, and of which detail, is left out of the audit trail like the record itself (D21, D25). A detail goes to whoever the line names now, so
-/// the version is needed to move one: somebody else can have been picked since it was read.
+/// What was decided, and of which detail, is left out of the audit trail like the record itself (D21, D25). Whose a detail is was judged for the people and the
+/// mistake the line named when it was read, so the version is required: the line can name others by now.
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -99,8 +99,7 @@ public sealed class DecideCourtOrderLineRowsValidator : AbstractValidator<Decide
         RuleFor(x => x.LineId).NotEmpty();
         RuleFor(x => x.Rows).NotEmpty().Must(r => r is null || r.Count <= CourtOrders.MaxLineRowsPerRequest)
             .WithMessage($"Decide at most {CourtOrders.MaxLineRowsPerRequest} details at once.");
-        RuleFor(x => x.ExpectedVersion).NotNull().When(x => x.Rows?.Any(r => r?.Decision == CourtOrders.MoveRow) == true)
-            .WithMessage("Send the version the details were read with to move one.");
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the version the details were read with.");
         RuleForEach(x => x.Rows).NotNull().ChildRules(r =>
         {
             r.RuleFor(x => x.RowId).NotEmpty();

@@ -653,7 +653,10 @@ internal static class CourtOrderRules
                 "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.");
     }
 
-    /// <summary>Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the arrest as it is.</summary>
+    /// <summary>
+    /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the
+    /// arrest as it is (<see cref="CourtOrder.EnsureDispositionAllowed"/> keeps it to that before anybody asks who is on it).
+    /// </summary>
     public static bool WithholdsArrests(CourtOrder order) => order.Effect == CourtOrders.ReIdentify;
 
     /// <summary>
@@ -1054,6 +1057,7 @@ public sealed class AddCourtOrderScopeLineHandler(
         order.EnsureVersion(request.ExpectedVersion);
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
         await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
+        order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
@@ -1082,7 +1086,10 @@ public sealed class ChangeCourtOrderScopeLineHandler(
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
         var line = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId);
         if (line is not null)
+        {
             await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
+            order.EnsureDispositionAllowed(line.RecordType, request.Disposition);
+        }
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         string? instructionNeeded = null;
         IReadOnlyList<Guid> involvements = [];

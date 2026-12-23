@@ -22,6 +22,7 @@ using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Restrictions;
@@ -29,6 +30,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -324,8 +326,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Equal(holds ? 0 : 1, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
         if (holds)
             return;
-        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            orderId, null, lineId, [new CourtOrderLineRowInput(alias, before.Digest, CourtOrders.KeepRow)])));
+        var stale = await Assert.ThrowsAsync<DomainException>(() => DecideAsReadAsync(orderId, lineId, alias, before.Digest, CourtOrders.KeepRow));
         Assert.Equal((CourtOrders.RowsCode, "A detail has changed since it was shown. Read them again before deciding."), (stale.Code, stale.Message));
         await DecideAsync(orderId, lineId, (alias, CourtOrders.KeepRow));
     }
@@ -388,16 +389,18 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
     }
 
     [Fact]
-    public void Moving_a_detail_needs_the_version_it_was_read_with()
+    public void Deciding_a_detail_needs_the_version_it_was_read_with()
     {
         var row = new CourtOrderLineRowInput(Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow);
         bool IsValid(Guid? version, params CourtOrderLineRowInput[] rows) =>
             new DecideCourtOrderLineRowsValidator().Validate(new DecideCourtOrderLineRowsCommand(Guid.NewGuid(), version, Guid.NewGuid(), rows)).IsValid;
 
-        Assert.True(IsValid(null, row, row with { Decision = CourtOrders.DeleteRow }));
-        Assert.False(IsValid(null, row, row with { Decision = CourtOrders.MoveRow }));
-        Assert.True(IsValid(Guid.NewGuid(), row with { Decision = CourtOrders.MoveRow }));
-        Assert.False(IsValid(null, null!, row with { Decision = CourtOrders.MoveRow }));
+        foreach (var decision in CourtOrders.RowDecisions)
+        {
+            Assert.True(IsValid(Guid.NewGuid(), row with { Decision = decision }));
+            Assert.False(IsValid(null, row with { Decision = decision }));
+        }
+        Assert.False(IsValid(Guid.NewGuid(), row, null!));
     }
 
     [Fact]
@@ -421,14 +424,12 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Equal(CourtOrders.RowDecisions, (await RowsAsync(orderId, lineId)).Rows.Single(d => d.RowId == onThird).AllowedDecisions);
 
         // Nobody else's detail, and nothing on a line that takes nobody off a record.
-        Assert.Equal(CourtOrders.RowsCode, (await Assert.ThrowsAsync<DomainException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            orderId, null, lineId, [new CourtOrderLineRowInput(Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow)])))).Code);
+        Assert.Equal(CourtOrders.RowsCode, (await Assert.ThrowsAsync<DomainException>(() => DecideAsReadAsync(orderId, lineId, Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow))).Code);
         var removes = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         var other = Assert.Single((await GetAsync(removes)).ScopeLines);
         Assert.Null(other.UndecidedRows);
         Assert.Empty((await RowsAsync(removes, other.Id)).Rows);
-        Assert.Equal(CourtOrders.RowsCode, (await Assert.ThrowsAsync<DomainException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            removes, null, other.Id, [new CourtOrderLineRowInput(onReal, new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow)])))).Code);
+        Assert.Equal(CourtOrders.RowsCode, (await Assert.ThrowsAsync<DomainException>(() => DecideAsReadAsync(removes, other.Id, onReal, new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow))).Code);
     }
 
     // ---- Who may read and decide what ----
@@ -453,8 +454,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Equal(2, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
         // Answered as a detail that is not there, with the right digest or a wrong one.
         foreach (var guess in new[] { digest, new string('a', CourtOrders.DigestLength) })
-            Assert.StartsWith("A detail named is not among those you can decide", (await Assert.ThrowsAsync<DomainException>(() => Send(new DecideCourtOrderLineRowsCommand(
-                orderId, null, lineId, [new CourtOrderLineRowInput(address, guess, CourtOrders.KeepRow)])))).Message, StringComparison.Ordinal);
+            Assert.StartsWith("A detail named is not among those you can decide", (await Assert.ThrowsAsync<DomainException>(() => DecideAsReadAsync(orderId, lineId, address, guess, CourtOrders.KeepRow))).Message, StringComparison.Ordinal);
         await DecideAsync(orderId, lineId, (alias, CourtOrders.KeepRow));
 
         ActWith(Clerk);
@@ -488,8 +488,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         ActAs(UserB, AgencyA); // whoever wrote the arrest may open it
         ActWith(Without(Permissions.RestrictedSensitive));
         Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => RowsAsync(orderId, lineId))).Message);
-        Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            orderId, null, lineId, [new CourtOrderLineRowInput(Guid.NewGuid(), digest, CourtOrders.KeepRow)])))).Message);
+        Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsReadAsync(orderId, lineId, Guid.NewGuid(), digest, CourtOrders.KeepRow))).Message);
         var hidden = Assert.Single((await GetAsync(orderId)).ScopeLines);
         Assert.Equal((false, null, null, null, null),
             (hidden.Readable, hidden.IdentityBasis, hidden.SubstituteNameId, hidden.ProtectionOrderNamedWrongPerson, hidden.UndecidedRows));
@@ -526,8 +525,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.False(line.Readable);
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(line), [r.ArrestId.ToString(), r.PersonId.ToString(), r.OtherId.ToString()]);
         Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => RowsAsync(orderId, lineId))).Message);
-        Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            orderId, null, lineId, [new CourtOrderLineRowInput(Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow)])))).Message);
+        Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsReadAsync(orderId, lineId, Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow))).Message);
         // The victim, the one arrested and a stranger are answered alike.
         foreach (var person in new[] { r.VictimId, r.PersonId, r.OtherId })
             Assert.Equal(CourtOrders.PseudonymCode, (await RefusedLineAsync(other, r.ArrestId, person)).Code);
@@ -539,7 +537,17 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
 
         var removes = await LogAsync(Today.AddDays(-5));
         Assert.Contains((await Send(new GetCourtOrderCandidatesQuery(removes)))!.Candidates, c => c.RecordId == r.ArrestId);
-        await Send(new AddCourtOrderScopeLineCommand(removes, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove));
+        var removed = await Send(new AddCourtOrderScopeLineCommand(removes, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove));
+
+        // Nor does such an order tell who is on the arrest by how it refuses what it does not do: the one arrested, the victim and a stranger again.
+        var another = await LogAsync(Today.AddDays(-5));
+        var stranger = await CreateNameAsync("Vexmoor", "Tamsin", new DateTime(1984, 5, 6));
+        foreach (var person in new[] { r.PersonId, r.VictimId, stranger })
+        {
+            Assert.Equal("court-order.disposition", (await RefusedLineAsync(another, r.ArrestId, person)).Code);
+            Assert.Equal("court-order.disposition", (await Assert.ThrowsAsync<DomainException>(() => Send(new ChangeCourtOrderScopeLineCommand(
+                removes, null, removed, CourtOrders.ReIdentify, person, IdentityBasis: CourtOrders.GivenFalsely)))).Code);
+        }
     }
 
     /// <summary>1.3, D30: without name.delete, which the roles that work an order have not, a deleted name record's number and name are not told; its detail is still decided.</summary>
@@ -627,8 +635,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         ActAs(UserB, AgencyB);
         ActWith(Clerk);
         Assert.Null(await Send(new GetCourtOrderLineRowsQuery(orderId, lineId)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DecideCourtOrderLineRowsCommand(
-            orderId, null, lineId, [new CourtOrderLineRowInput(alias, digest, CourtOrders.DeleteRow)])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsReadAsync(orderId, lineId, alias, digest, CourtOrders.DeleteRow));
 
         ActAs(UserA, AgencyA);
         Assert.Null(await Send(new GetCourtOrderLineRowsQuery(orderId, Guid.NewGuid())));
@@ -706,6 +713,73 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Empty((await GetAsync(orderId)).ScopeLines);
     }
 
+    /// <summary>The link alone was moved (a wrong person chosen on the page): what the arrest copied of the person is still there to be taken off.</summary>
+    [Fact]
+    public async Task A_scope_does_not_wait_for_an_arrest_whose_link_alone_was_moved()
+    {
+        var r = await ArrestAsync();
+        var real = await RealAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await SetRestAsideAsync(orderId);
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Arrest, r.ArrestId, r.NameId, real, "Wrong person chosen"));
+
+        await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+        ActAs(Supervisor, AgencyA);
+        Assert.True((await GetAsync(orderId)).CanBeConfirmedByCaller);
+    }
+
+    /// <summary>Whatever of a detail is read is in its digest: a change of any of it has it decided again.</summary>
+    [Fact]
+    public async Task Every_part_of_a_detail_is_in_its_digest()
+    {
+        var r = await ArrestAsync();
+        var (real, third) = (await RealAsync(), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+        await LearnEverythingAsync(r.ArrestId, real, third);
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId);
+        var label = await RoleAsync(PicklistTypes.NameIdentifierType, "FBI");
+        var (day, place) = (new DateTime(2001, 2, 3), await CreateLocationAsync("Harbor St"));
+        var otherVehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Known, Vin = "1M8GDM9AXKP042788", ModelYear = 1989, MakeCode = "FORD", Model = "Ranger", StyleCode = "PK", PrimaryColorCode = "BLU",
+        }))).Id;
+        async Task ChangesAsync<T>(Func<AppDbContext, IQueryable<T>> table, params (string Property, object Value)[] parts) where T : class
+        {
+            foreach (var (property, value) in parts)
+            {
+                var before = (await RowsAsync(orderId, lineId)).Rows;
+                Guid id;
+                await using (var db = CreateDb())
+                {
+                    var row = db.Entry(await table(db).SingleAsync(x => EF.Property<Guid?>(x, "SourceOwnerId") == r.ArrestId));
+                    id = (Guid)row.Property("Id").CurrentValue!;
+                    Assert.NotEqual(value, row.Property(property).CurrentValue);
+                    row.Property(property).CurrentValue = value;
+                    await db.SaveChangesAsync();
+                }
+                var after = (await RowsAsync(orderId, lineId)).Rows;
+                Assert.True(before.Single(d => d.RowId == id).Digest != after.Single(d => d.RowId == id).Digest, $"{typeof(T).Name}.{property} is not in the digest.");
+                Assert.Equal(before.Where(d => d.RowId != id).Select(d => d.Digest), after.Where(d => d.RowId != id).Select(d => d.Digest));
+            }
+        }
+
+        (string, object)[] dates = [("FromDate", day), ("ToDate", day.AddDays(1))];
+        await ChangesAsync(db => db.Names.SelectMany(n => n.Aliases),
+            [("LastOrBusinessName", "Vexmoor"), ("FirstName", "Tamsin"), ("MiddleName", "Q"), ("AliasTypeId", label), .. dates]);
+        await ChangesAsync(db => db.Names.SelectMany(n => n.AdditionalDatesOfBirth), ("DateOfBirth", day));
+        await ChangesAsync(db => db.Names.SelectMany(n => n.Identifiers), ("Value", "TX1111111"), ("IssuingAuthority", "OK"), ("IdentifierTypeId", label));
+        await ChangesAsync(db => db.Names.SelectMany(n => n.ScarsMarksTattoos), ("Description", "Anchor"), ("TypeId", label), ("BodyLocationId", label));
+        await ChangesAsync(db => db.Names.SelectMany(n => n.Addresses), [("LocationId", place), ("AddressTypeId", label), .. dates]);
+        await ChangesAsync(db => db.Names.SelectMany(n => n.Emails), ("Address", "tamsin@example.test"));
+        await ChangesAsync(db => db.Names.SelectMany(n => n.Employers), [("EmployerName", "Example Bakery"), ("EmployerNameId", third), ("Occupation", "Baker"), .. dates]);
+        await ChangesAsync(db => db.Names.SelectMany(n => n.OrganizationContacts), [("ContactNameId", real), ("RoleCode", OrganizationContactRoles.Owner), ("Phone", "5551234567"), .. dates]);
+        await ChangesAsync(db => db.Names.SelectMany(n => n.DescriptorHistory),
+            ("EffectiveDate", day), ("HeightInches", 60), ("WeightLbs", 120), ("HairColorId", label), ("EyeColorId", label), ("SkinToneId", label));
+        await ChangesAsync(db => db.VehiclePersonLinks,
+            [("VehicleId", otherVehicle), ("Role", VehiclePersonRoles.RegisteredOwner), ("Basis", VehiclePersonBases.OwnerStatement), .. dates]);
+    }
+
     private static HashSet<string> Without(string permission) => [.. Clerk.Except([permission])];
 
     /// <summary>Who was really arrested.</summary>
@@ -734,6 +808,14 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         var read = await RowsAsync(orderId, lineId);
         await Send(new DecideCourtOrderLineRowsCommand(orderId, Guid.Parse(read.Version), lineId,
             [.. decisions.Select(d => new CourtOrderLineRowInput(d.Row, read.Rows.Single(r => r.RowId == d.Row).Digest, d.Decision))]));
+    }
+
+    /// <summary>Decides one detail with the order's version as it is, whatever the caller may read of either.</summary>
+    private async Task DecideAsReadAsync(Guid orderId, Guid lineId, Guid row, string digest, string decision)
+    {
+        await using var db = CreateDb();
+        var version = await db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == orderId).Select(o => o.ContentVersion).SingleAsync();
+        await Send(new DecideCourtOrderLineRowsCommand(orderId, version, lineId, [new CourtOrderLineRowInput(row, digest, decision)]));
     }
 
     private async Task SetRestAsideAsync(Guid orderId)

@@ -59515,7 +59515,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named person's place whose name record is closed to you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -60129,7 +60129,7 @@
     },
     "/api/v1/court-orders/{id}/scope/complete": {
       "post": {
-        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 court-order.identity), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the record is decided, those you cannot read included (422 court-order.rows). With no line, every set-aside must be one you can open (422 court-order.scope.unreadable).",
+        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the record is decided, those you cannot read included (422 court-order.rows). With no line, every set-aside must be one you can open (422 court-order.scope.unreadable).",
         "parameters": [
           {
             "in": "path",
@@ -60373,7 +60373,7 @@
         ]
       },
       "post": {
-        "description": "Needs court-order.write and the line's record readable by you. rows are up to 500, each with rowId and digest as they were shown and a decision (Keep, Move, Delete): Keep leaves the detail on the name record it is on, Move takes it to substituteNameId's, Delete deletes it as the wrongly named person's, all when the order is carried out. One that is not among those you were shown, that changed since, or that cannot be moved is a 422 court-order.rows, and nothing is decided. expectedVersion is required to Move, since the line can name somebody else by now. It is a change to the scope: a declared or confirmed scope is opened again.",
+        "description": "Needs court-order.write and the line's record readable by you. rows are up to 500, each with rowId and digest as they were shown and a decision (Keep, Move, Delete): Keep leaves the detail on the name record it is on, Move takes it to substituteNameId's, Delete deletes it as the wrongly named person's, all when the order is carried out. One that is not among those you were shown, that changed since, or that cannot be moved is a 422 court-order.rows, and nothing is decided. expectedVersion is required, since the line can name somebody else by now. It is a change to the scope: a declared or confirmed scope is opened again.",
         "parameters": [
           {
             "in": "path",
