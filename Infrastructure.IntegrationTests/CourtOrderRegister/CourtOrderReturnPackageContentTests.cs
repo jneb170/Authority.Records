@@ -171,7 +171,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             var custody = new ArrestCustody(JurisdictionId, AgencyA, r.ArrestId);
             var held = new DateTime(2026, 1, 11, 18, 0, 0, DateTimeKind.Utc);
             custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Jail, jail.Id, null, held.AddMinutes(1), held.AddMinutes(2), held.AddMinutes(3), "Magistratename",
-                held.AddMinutes(4), held.AddMinutes(5), method.Id, true, true, country.Id, held.AddMinutes(6), held.AddMinutes(7)), held, held.AddDays(1), UserA);
+                held.AddMinutes(4), held.AddMinutes(14), method.Id, true, true, country.Id, held.AddMinutes(6), held.AddMinutes(7)), held, held.AddDays(1), UserA);
             // What is asked of a juvenile under every answer (post-MVP item 6); what only a juvenile's answers ask is in JuvenileCustodyFlowTests.
             var office = Item(PicklistTypes.JuvenileProcessingOffice, "Officelabel");
             custody.Set(custody.Entry with
@@ -198,7 +198,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
         // The whole custody record too: a field added to it is added to the arrest's report and to this list.
         Holds(Text(package.Sections), "Taken to jail", "Jaillabel", "01/11/2026 12:01 CST", "01/11/2026 12:02 CST", "01/11/2026 12:03 CST", "Magistratename",
-            "01/11/2026 12:04 CST", "01/11/2026 12:05 CST", "Releaselabel", "Written", "Countrylabel", "01/11/2026 12:06 CST", "01/11/2026 12:07 CST");
+            "01/11/2026 12:04 CST", "01/11/2026 12:14 CST", "Releaselabel", "Written", "Countrylabel", "01/11/2026 12:06 CST", "01/11/2026 12:07 CST");
         Holds(Text(package.Sections), "Officelabel", "01/11/2026 12:08 CST", "01/11/2026 12:09 CST", "Parentname", "Adult they live with", "01/11/2026 12:10 CST", "Parentnote",
             "01/11/2026 12:11 CST", "01/11/2026 12:12 CST", "Warnername", "First offender program", "01/11/2026 12:13 CST");
         Assert.Equal((16, 16), (Own(typeof(ArrestCustodyEntry)), Own(typeof(JuvenileCustodyEntry))));

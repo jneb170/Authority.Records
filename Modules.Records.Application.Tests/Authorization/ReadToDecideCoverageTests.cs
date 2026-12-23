@@ -181,6 +181,9 @@ public sealed class ReadToDecideCoverageTests
             ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (8,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
                 + "which audit rows the reader sees or has withheld."),
+            ["Arrests/Custody/JuvenileCustody.cs"] = (1,
+                "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
+                + "has and whether the list's filter names it (post-MVP item 6, D2)."),
             ["Attachments/AttachmentOwnerRules.cs"] = (1,
                 "Whether a case's incident is deleted: an attachment of a deleted case's file is refused (roadmap 1.8, A9)."),
             ["Attachments/Commands/UnclearAttachmentOfProtectedNames/UnclearAttachmentOfProtectedNamesHandler.cs"] = (1,

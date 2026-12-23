@@ -380,7 +380,8 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         Assert.Empty(await JuvenileDueAsync());
         Assert.Empty(await PastAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Home with { ArrestId = arrestId }));
-        var seen = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items.Where(r => r.AggregateId == arrestId).ToList();
+        var seen = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == arrestId || r.ActionType == "CustodyUpdated").ToList();
         Assert.Contains(seen, r => r.ActionType == "CustodyUpdated");
         Assert.All(seen, r => Assert.Equal((true, AuditLogQueryExecutor.RestrictedMessage, ""), (r.RecordRestricted, r.Message, r.Payload)));
     }

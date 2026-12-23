@@ -892,7 +892,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         var empty = await JsonAsync(await supervisor.GetAsync(path));
         Assert.Equal((true, 0), (empty.GetProperty("juvenile").GetProperty("applies").GetBoolean(), empty.GetProperty("clocks").GetArrayLength()));
-        Assert.DoesNotContain("Jail", empty.GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("value").GetString()));
+        Assert.DoesNotContain("Jail", empty.GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("code").GetString()));
         Assert.Equal("arrest.custody.answer", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync(path, new { answer = "Jail" }),
             HttpStatusCode.UnprocessableEntity)));
 

@@ -24,6 +24,7 @@ export const magistrateClock = (over: Partial<ArrestClock> = {}): ArrestClock =>
   startedAt: at('2026-11-20T08:00'),
   fromDayStart: false,
   limitHours: 48,
+  limitDays: null,
   dueAt: at('2026-11-22T08:00'),
   warnAt: at('2026-11-22T02:00'),
   endedAt: null,
@@ -66,5 +67,6 @@ export const custodyRecord = (over: Partial<ArrestCustodyRecord> = {}): ArrestCu
   atFiling: null,
   clocks: [],
   warning: null,
+  juvenile: null,
   ...over,
 });
