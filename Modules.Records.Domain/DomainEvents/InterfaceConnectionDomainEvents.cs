@@ -24,11 +24,11 @@ public sealed record InterfaceMessagesSentBackDomainEvent(
     int Messages) : DomainEvent;
 
 /// <summary>
-/// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many. Of a period, a
-/// record a court sealed or holds is not in the number.
+/// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many; null for a period,
+/// where the number beside what then left would tell the audit log's readers of one that a court order holds back.
 /// </summary>
 public sealed record InterfaceRecordsSentAgainDomainEvent(
-    Guid ConnectionId, Guid AgencyId, string ConnectionName, string What, int Records) : DomainEvent;
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, string What, int? Records) : DomainEvent;
 
 /// <summary>
 /// A key was made for a system to call in with (PR 3, D28; CJIS IA-5, AC-2(4)): by its identifier, never the key or its hash.

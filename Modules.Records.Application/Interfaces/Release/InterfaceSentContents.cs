@@ -32,7 +32,7 @@ public sealed record InterfaceSentContentDto(
 /// <param name="RecordId">The record of the line, as the ledger names it: what the audit row is about. A line of another record is not found.</param>
 /// <remarks>Null for a line, or a record, that the reader may not see, as for one that is not there: neither says which.</remarks>
 [RequiresPermission(Permissions.InterfaceContent)]
-[Audited(AuditKind.View)]
+[Audited(AuditKind.View, OpensRecord = true)]
 public sealed record GetInterfaceSentContentQuery(Guid EntryId, [property: AuditKeep] string RecordType, Guid RecordId)
     : IRequest<InterfaceSentContentDto?>, IAuditSubjectSource
 {

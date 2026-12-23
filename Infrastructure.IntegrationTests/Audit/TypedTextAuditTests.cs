@@ -278,8 +278,10 @@ public sealed class TypedTextAuditTests
             Message(new InterfaceMessagesSentBackDomainEvent(
                 id, agency, Typed, TestMode: false, Modules.Records.Domain.Entities.Interfaces.InterfaceMessageOutcome.Held,
                 Modules.Records.Domain.Entities.Interfaces.InterfaceHeldCause.UnmatchedCode, 23)));
-        Assert.Equal($"Interface connection \"{Masked}\": 1 record to be sent again (arrests of 2026-12-20 to 2026-12-20).",
-            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of 2026-12-20 to 2026-12-20", 1)));
+        Assert.Equal($"Interface connection \"{Masked}\": 1 record to be sent again (a single arrest).",
+            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "a single arrest", 1)));
+        Assert.Equal($"Interface connection \"{Masked}\": records to be sent again (arrests of a period).",
+            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of a period", null)));
     }
 
     [Fact]

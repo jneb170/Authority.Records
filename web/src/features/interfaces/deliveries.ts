@@ -68,7 +68,8 @@ export function sentAgain(records: number, left: number): { title: string; text?
   };
 }
 
-/** Whether a person has to look at it. */
-export const needsAttention = (d: Delivery) => d.problem !== null || d.late > 0 || d.failures.length > 0;
+/** Whether a person has to look at it. What a paused connection's other system did last is nobody's trouble until it is turned on. */
+export const needsAttention = (d: Delivery) =>
+  (d.problem !== null && d.status !== 'Paused') || d.late > 0 || d.failures.length > 0;
 
 export { mostAtOnce };

@@ -19,8 +19,8 @@ public static class InterfaceDeliveryApiEndpoints
             .Produces<InterfaceDeliveriesDto>()
             .WithSummary("How sending stands on each connection")
             .WithDescription("Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering "
-                + "or refuses us (its records wait, and one goes out at nextTryUtc), how many records wait, how many are late though nothing holds them up, and how "
-                + "many could not be sent, by cause. Counts only. waiting is null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the "
+                + "or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how "
+                + "many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the "
                 + "register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. "
                 + "sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.");
 

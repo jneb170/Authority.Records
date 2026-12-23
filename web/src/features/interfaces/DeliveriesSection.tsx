@@ -126,6 +126,13 @@ export function DeliveriesSection({
   );
 }
 
+/** Who may not know of court orders is told neither when the next record goes nor whether any waits (the API leaves both null). */
+function whatWaits(d: Delivery, problem: NonNullable<Delivery['problem']>, when: (utc: string) => string): string {
+  if (d.waiting === 0) return 'Nothing waits for it now. The next record to go shows whether it takes them again.';
+  const next = problem.nextTryUtc === null ? 'from time to time' : `after ${when(problem.nextTryUtc)}`;
+  return `Its records wait, and one is sent ${next} to see whether it takes them again.`;
+}
+
 function DeliveryCard({
   delivery: d,
   when,
@@ -151,8 +158,7 @@ function DeliveryCard({
         {d.status === 'Paused' && <p>The connection is paused. What is due goes when it is turned on.</p>}
         {d.problem && d.status !== 'Paused' && (
           <p>
-            {d.problem.label}, since {when(d.problem.sinceUtc)}. Its records wait, and one is sent after{' '}
-            {when(d.problem.nextTryUtc)} to see whether it takes them again.
+            {d.problem.label}, since {when(d.problem.sinceUtc)}. {whatWaits(d, d.problem, when)}
           </p>
         )}
         {waiting > 0 && (

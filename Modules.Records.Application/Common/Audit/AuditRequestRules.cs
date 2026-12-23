@@ -147,7 +147,7 @@ public sealed class AuditRequestRule
             case IAuditSubjects named:
                 {
                     var all = named.GetAuditSubjects().ToList();
-                    return (all.Take(max).ToList(), all.Count);
+                    return (all.Take(max).ToList(), named.SaysHowMany() ? all.Count : null);
                 }
             case string:
             case byte[]:

@@ -222,9 +222,13 @@ public sealed class InterfaceSendAgainTests : InterfaceDeliveryHarness
         Assert.Equal(new InterfaceSendAgainDto(3, 0), await PeriodAsync(connection, Day.AddDays(-3), Day, also: true));
         await DeliverAsync();
         Assert.Equal(5, ArrivedAt(connection).Count);
-        Assert.Equal(["Interface connection \"Test bench\": 2 records to be sent again (arrests of 2026-12-20 to 2026-12-20).",
-                "Interface connection \"Test bench\": 3 records to be sent again (arrests of 2026-12-17 to 2026-12-20, those the other system has too)."],
-            (await AuditRowsAsync(EventType)).OrderBy(r => r.OccurredOnUtc).Select(r => r.Message));
+        // Neither the days nor how many: beside the lines that then left, both would tell the log's readers of one that an order holds back.
+        var rows = (await AuditRowsAsync(EventType)).OrderBy(r => r.OccurredOnUtc).ToList();
+        Assert.Equal(["Interface connection \"Test bench\": records to be sent again (arrests of a period).",
+            "Interface connection \"Test bench\": records to be sent again (arrests of a period, those the other system has too)."], rows.Select(r => r.Message));
+        Assert.All(rows.Concat(await AuditRowsAsync(nameof(SendInterfacePeriodAgainCommand))),
+            r => Assert.DoesNotContain("2026-12-", r.Message, StringComparison.Ordinal));
+        Assert.All(rows, r => Assert.DoesNotContain("2026-12-17", r.Payload, StringComparison.Ordinal));
     }
 
     [Fact]

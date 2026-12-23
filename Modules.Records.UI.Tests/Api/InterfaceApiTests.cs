@@ -270,12 +270,17 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var id = (await CreateAsync(admin, name)).GetProperty("id").GetGuid();
         const string Deliveries = "/api/v1/interfaces/deliveries";
 
+        // One that sends nothing by a rule has no place there, though it is asked for.
+        Assert.Empty((await JsonAsync(await admin.GetAsync($"{Deliveries}?connectionId={id}"))).GetProperty("connections").EnumerateArray());
+        var drafted = Assert.Single((await JsonAsync(await admin.PutAsync($"{Connections}/{id}/rules/draft",
+            new { messageTypeKey = "arrest-for-booking", messageTypeVersion = 1, trigger = "Approved", heldBackFields = Array.Empty<string>() }))).GetProperty("rules").EnumerateArray());
+        await JsonAsync(await admin.PostAsync($"{Connections}/{id}/rules/{drafted.GetProperty("id").GetGuid()}/put-live", new { expectedRevision = drafted.GetProperty("revision").GetInt64() }));
+
         var stands = await JsonAsync(await admin.GetAsync($"{Deliveries}?connectionId={id}"));
         var connection = Assert.Single(stands.GetProperty("connections").EnumerateArray());
         Assert.Equal((name, "Setup", JsonValueKind.Null, "The connection is not live, so no record is sent on it."),
             (connection.GetProperty("connectionName").GetString(), connection.GetProperty("status").GetString(), connection.GetProperty("problem").ValueKind,
                 connection.GetProperty("sendAgainRefusal").GetString()));
-        Assert.Empty((await JsonAsync(await admin.GetAsync(Deliveries))).GetProperty("connections").EnumerateArray());
         Assert.Empty((await JsonAsync(await outsider.GetAsync($"{Deliveries}?connectionId={id}"))).GetProperty("connections").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(Deliveries)).StatusCode);
 

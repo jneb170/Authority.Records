@@ -9,7 +9,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { MessagesSearch, TrafficSearch } from './listSearch';
-import type { Deliveries, Delivery } from './deliveries';
+import { needsAttention, type Deliveries, type Delivery } from './deliveries';
 import type { Message, MessageGroup, MessageItem } from './messages';
 import { aCadConnection } from './testConnection';
 
@@ -696,6 +696,50 @@ it('shows a system that is not answering, what waits for it and what could not b
   expect(section).toHaveTextContent('Not one of our codes.');
   expect(section).not.toHaveTextContent('court order');
   expect((await axe(container)).violations).toEqual([]);
+});
+
+it('tells who may not know of court orders of a system that is not answering, and neither what waits nor when one goes', async () => {
+  const problem = {
+    cause: 'NoAnswer',
+    label: 'The other system is not answering',
+    sinceUtc: '2026-12-21T15:00:00',
+    failuresInRow: null,
+    nextTryUtc: null,
+  } as const;
+  deliveries = { connections: [delivery({ problem, waiting: null })], courtOrdersLeftOut: true, mayListRecords: false };
+  const first = monitor();
+  expect(await sendingSection()).toHaveTextContent(
+    'since Dec 21, 2026, 09:00 CST. Its records wait, and one is sent from time to time to see whether it takes them again.',
+  );
+  first.unmount();
+
+  // To who may know: nothing is left that would go out to see.
+  deliveries = {
+    connections: [
+      delivery({ problem: { ...problem, failuresInRow: 3, nextTryUtc: '2026-12-21T18:30:00' }, waiting: 0 }),
+    ],
+    courtOrdersLeftOut: false,
+    mayListRecords: true,
+  };
+  monitor();
+  const section = await sendingSection();
+  expect(section).toHaveTextContent(
+    'Nothing waits for it now. The next record to go shows whether it takes them again.',
+  );
+  expect(section).not.toHaveTextContent('12:30');
+});
+
+it('does not mark a paused connection as trouble for what its other system did last', async () => {
+  const problem = {
+    cause: 'NoAnswer',
+    label: 'The other system is not answering',
+    sinceUtc: '2026-12-21T15:00:00',
+    failuresInRow: 4,
+    nextTryUtc: '2026-12-21T18:30:00',
+  } as const;
+  expect(needsAttention(delivery({ problem }))).toBe(true);
+  expect(needsAttention(delivery({ problem, status: 'Paused' }))).toBe(false);
+  expect(needsAttention(delivery({ problem, status: 'Paused', failures: [refused] }))).toBe(true);
 });
 
 it('tells who may not know of court orders that it is not everything, and nothing of how many wait', async () => {

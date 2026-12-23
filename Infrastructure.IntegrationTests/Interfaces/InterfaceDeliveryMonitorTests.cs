@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
@@ -88,12 +89,13 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         await DeliverAsync();
         await DeliverAsync(TimeSpan.FromSeconds(5));
 
+        ActWithAll();
         Assert.Empty(ArrivedAt(connection));
         var stands = await StandsAsync(connection);
         Assert.Equal((cause, label, 1), (stands.Problem!.Cause, stands.Problem.Label, stands.Problem.FailuresInRow));
         Assert.Equal(2, stands.Waiting);
 
-        await DeliverAsync(stands.Problem.NextTryUtc - Now);
+        await DeliverAsync(stands.Problem.NextTryUtc!.Value - Now);
         // It answers, and refuses the record: it is there.
         Loopback.Script(connection.Id, LoopbackStep.Refuse("Not one of our codes."), LoopbackStep.Refuse("Not one of our codes."), LoopbackStep.Refuse("Not one of our codes."));
         await DeliverAsync(TimeSpan.FromMinutes(5));
@@ -191,9 +193,9 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal(2, ArrivedAt(connection).Count);
     }
 
-    /// <summary>With nothing left to try nobody would ever see the system answer again: what is told then is the record that failed, and not a system that does not answer.</summary>
+    /// <summary>With nothing left to try nobody would see the system answer again: what the last try found is told for the agency's days, as a failure is, and not for good.</summary>
     [Fact]
-    public async Task A_system_that_did_not_answer_is_no_problem_once_nothing_waits_for_it_and_the_alert_goes_on_to_what_failed()
+    public async Task A_system_that_did_not_answer_is_told_of_for_the_agencys_days_after_the_last_try_while_a_rule_sends_there()
     {
         await SetSettingAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15");
         await SetSettingAsync(ConfigurationKeys.InterfaceSendTries, "3");
@@ -204,26 +206,75 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         await DeliverAsync();
         var since = Now;
         await DeliverAsync(TimeSpan.FromMinutes(20));
-        Assert.Null((await StandsAsync(connection)).Problem);
         await DeliverAsync(TimeSpan.FromMinutes(20));
 
-        Assert.True((await HealthAsync(connection))!.HasProblem);
+        // The one record used up its tries, so nothing goes out to see any more.
+        ActWithAll();
         var stands = await StandsAsync(connection);
-        Assert.Null(stands.Problem);
+        Assert.Equal((InterfaceFailureCause.NoAnswer, since, 3, 0), (stands.Problem!.Cause, stands.Problem.SinceUtc, stands.Problem.FailuresInRow, stands.Waiting));
         Assert.Equal((InterfaceFailureCause.NoAnswer, 1), (Assert.Single(stands.Failures).Cause, stands.Failures[0].Records));
-        // Told at once: the other system has not answered for longer than the agency's minutes.
-        Assert.True(since < Now.AddMinutes(-15));
         var problem = (await AlertedAsync(connection))!;
-        Assert.Equal((null, 1, 0, Now), (problem.SendProblem, problem.NotSent, problem.SendLate, problem.SinceUtc));
+        Assert.Equal((InterfaceFailureCause.NoAnswer, since), (problem.SendProblem, problem.SinceUtc));
+
+        // With no rule nothing will ever go there.
+        await using (var db = CreateDb())
+            await db.InterfaceRules.IgnoreQueryFilters().ExecuteUpdateAsync(set => set.SetProperty(r => r.Status, InterfaceRuleStatus.TurnedOff));
+        Assert.Null((await StandsAsync(connection)).Problem);
+        Assert.Null((await AlertedAsync(connection))?.SendProblem);
+        await using (var db = CreateDb())
+            await db.InterfaceRules.IgnoreQueryFilters().ExecuteUpdateAsync(set => set.SetProperty(r => r.Status, InterfaceRuleStatus.Live));
+        Assert.NotNull((await StandsAsync(connection)).Problem);
+
         Time.Advance(TimeSpan.FromDays(3));
+        Assert.Null((await StandsAsync(connection)).Problem);
         Assert.Null(await AlertedAsync(connection));
 
-        // The next record goes out to see, whatever is behind it.
+        // The next record goes out to see, however long ago that was.
         await ArrestAsync("AR-26-0656", last: "Second");
-        Assert.NotNull((await StandsAsync(connection)).Problem);
         await DeliverAsync();
         Assert.Single(ArrivedAt(connection));
         Assert.False((await HealthAsync(connection))!.HasProblem);
+    }
+
+    /// <summary>
+    /// The ruling of 23 December 2026, during an outage and a pause: one record goes out after each wait, and what is looked at then and held back leaves the queue. Who may not
+    /// know of the order sees the same before and after, whether other records wait or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_that_an_order_holds_back_during_an_outage_or_before_a_pause_changes_nothing_that_who_may_not_know_of_it_is_told(bool anotherWaits)
+    {
+        await SetSettingAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "1");
+        var connection = await SendingAsync();
+        await ArrestAsync("AR-26-0657");
+        Loopback.Script(connection.Id, [new LoopbackStep(LoopbackAnswer.RefuseCredential), .. Times(20, LoopbackAnswer.RefuseCredential)]);
+        await DeliverAsync();
+        if (!anotherWaits)
+            await using (var db = CreateDb())
+                await db.InterfaceSendStates.IgnoreQueryFilters().ExecuteDeleteAsync();
+        var held = await ArrestAsync("AR-26-0658", last: "Second");
+        await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, held);
+        Time.Advance(TimeSpan.FromMinutes(3));
+
+        async Task<string> ToldAsync()
+        {
+            ActWithout(Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead);
+            return System.Text.Json.JsonSerializer.Serialize(new { Stands = await StandsAsync(connection), Alert = await AlertedAsync(connection) });
+        }
+        var before = await ToldAsync();
+        Assert.Contains("CredentialRefused", System.Text.Json.JsonSerializer.Serialize((await StandsAsync(connection)).Problem!.Cause.ToString()));
+        ActWithAll();
+        var waited = (await StandsAsync(connection)).Waiting;
+        await DeliverAsync(TimeSpan.FromHours(2));
+        Assert.Equal(InterfaceSendOutcome.Withheld, (await StateAsync(connection, held))!.Outcome);
+        Assert.Equal(before, await ToldAsync());
+        ActWithAll();
+        Assert.Equal(waited - 1, (await StandsAsync(connection)).Waiting);
+
+        await ChangeAsync(connection, c => c.Pause(UserA, Now));
+        ActWithout(Permissions.CourtOrderRead);
+        Assert.Null((await StandsAsync(connection)).Waiting);
     }
 
     [Fact]
@@ -264,12 +315,12 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal(1, (await AlertedAsync(connection))!.SendLate);
 
         await ChangeAsync(connection, c => c.Pause(UserA, Now));
+        ActWithAll();
         Assert.Equal(0, (await StandsAsync(connection)).Late);
         Time.Advance(TimeSpan.FromHours(2));
         Assert.Equal((0, 1), ((await StandsAsync(connection)).Late, (await StandsAsync(connection)).Waiting));
         await ChangeAsync(connection, c => c.Activate(new InterfaceActivation(false, InterfaceDestinationKind.Jail, false, false, false, UserA, DateOnly.FromDateTime(Now), Now)));
         Time.Advance(TimeSpan.FromMinutes(14));
-        ActWithAll();
         Assert.Equal((0, 1), ((await StandsAsync(connection)).Late, (await StandsAsync(connection)).Waiting));
         Assert.Null(await AlertedAsync(connection));
     }
@@ -279,7 +330,7 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
     /// ledger was held back. They are told that the monitor is incomplete, whether or not there is an order.
     /// </summary>
     [Fact]
-    public async Task Who_may_not_know_of_an_order_is_not_told_how_many_wait_unless_everything_does()
+    public async Task Who_may_not_know_of_an_order_is_not_told_how_many_wait()
     {
         var connection = await SendingAsync();
         await ArrestAsync("AR-26-0680");
@@ -298,7 +349,9 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
 
         await ChangeAsync(connection, c => c.Pause(UserA, Now));
         var paused = await StandsAsync(connection);
-        Assert.Equal((1, "The connection is paused. Turn it on first."), (paused.Waiting, paused.SendAgainRefusal));
+        Assert.Equal((null, "The connection is paused. Turn it on first."), (paused.Waiting, paused.SendAgainRefusal));
+        ActWithAll();
+        Assert.Equal(1, (await StandsAsync(connection)).Waiting);
     }
 
     [Fact]
@@ -325,8 +378,14 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal((waiting, 0, null), (due.RecordId, due.Tries, due.Cause));
         Assert.Empty((await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id, ReasonKey: "0000"))).Items);
 
-        Assert.NotEmpty(page.Items);
-        Assert.Empty(page.GetAuditSubjects());
+        // The rows of the three reads: neither which records nor how many, nor that there were none.
+        var rows = await AuditRowsAsync(nameof(GetInterfaceDeliveryRecordsPageQuery));
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, r =>
+        {
+            Assert.Equal((AuditOutcomes.Succeeded, (int?)null, Guid.Empty), (r.Outcome, r.SubjectCount, r.AggregateId));
+            Assert.DoesNotContain("result", r.Message, StringComparison.Ordinal);
+        });
     }
 
     [Fact]

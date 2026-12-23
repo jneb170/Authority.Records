@@ -625,7 +625,7 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
             case InterfaceRecordsSentAgainDomainEvent again:
                 return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "RecordsSentAgain", Truncate(
-                    $"Interface connection \"{Scrubbed(again.ConnectionName, tokenizer)}\": {again.Records} {(again.Records == 1 ? "record" : "records")} to be sent again ({again.What}).",
+                    $"Interface connection \"{Scrubbed(again.ConnectionName, tokenizer)}\": {(again.Records is { } records ? $"{records} {(records == 1 ? "record" : "records")}" : "records")} to be sent again ({again.What}).",
                     AuditMessageMaxLength));
             case InterfaceKeyMadeDomainEvent made:
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyMade", Truncate(

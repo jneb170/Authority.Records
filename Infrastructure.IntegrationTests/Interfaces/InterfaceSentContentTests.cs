@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -109,6 +110,24 @@ public sealed class InterfaceSentContentTests : InterfaceDeliveryHarness
         await SetMarksAsync(line.RecordId, RecordRestrictions.None);
         ActAs(UserB, AgencyB);
         Assert.Null(await OpenAsync(line));
+    }
+
+    /// <summary>The message shows the arrested person and the charges, so opening it opens the record (roadmap 1.3, D22).</summary>
+    [Fact]
+    public async Task Opening_the_message_of_a_restricted_record_writes_the_row_of_one_that_was_opened()
+    {
+        await SendingAsync();
+        var line = await SentLineAsync("AR-26-0806");
+        ActWith(All);
+        Assert.NotNull(await OpenAsync(line));
+        Assert.Empty(await AuditRowsAsync(IRestrictedRecordAccessLog.Opened));
+
+        await SetMarksAsync(line.RecordId, RecordRestrictions.Sensitive);
+        Assert.NotNull(await OpenAsync(line));
+        var row = Assert.Single(await AuditRowsAsync(IRestrictedRecordAccessLog.Opened));
+        Assert.Equal((line.RecordId, UserA), (row.AggregateId, row.UserId));
+        Assert.All(await AuditRowsAsync(nameof(GetInterfaceSentContentQuery)), r => Assert.Equal(line.RecordId, r.AggregateId));
+        Assert.NotEmpty(await AuditRowsAsync(nameof(GetInterfaceSentContentQuery)));
     }
 
     [Fact]

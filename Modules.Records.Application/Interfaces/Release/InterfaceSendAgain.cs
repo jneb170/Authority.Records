@@ -1,4 +1,3 @@
-using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +50,7 @@ public sealed record SendInterfaceFailuresAgainCommand(Guid ConnectionId, Interf
 /// was live or were held back for something that is gone, are sent; those the other system has already are not, unless <paramref name="AlsoWhatTheyHave"/>.
 /// For who both carries court orders out and reads the register, as <see cref="SendInterfaceRecordAgainCommand"/>.
 /// </summary>
+/// <remarks>Its audit rows say that a period was sent again, and neither which days nor how many records, for the reason that the one of a single record names none.</remarks>
 /// <param name="From">The first day, on the agency's calendar.</param>
 [RequiresPermission(Permissions.InterfaceReplay)]
 [Audited(AuditKind.Admin)]
@@ -192,8 +192,10 @@ internal static class InterfaceSendAgain
             throw new UnauthorizedAccessException("A record or a period is sent again only by who carries court orders out and reads the register of them.");
     }
 
-    /// <summary>Writes the audit row that says how many records, and which in words: the request's own cannot say how many. A pause at the same moment is a conflict.</summary>
-    public static async Task SayAsync(IApplicationDbContext db, InterfaceConnection connection, string what, int records, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the audit row that says how many records (null: it does not say), and which in words: the request's own cannot. A pause at the same moment is a conflict.
+    /// </summary>
+    public static async Task SayAsync(IApplicationDbContext db, InterfaceConnection connection, string what, int? records, CancellationToken cancellationToken)
     {
         connection.RecordsSentAgain(what, records);
         db.TouchConcurrencyToken(connection);
@@ -275,8 +277,9 @@ public sealed class SendInterfacePeriodAgainHandler(IApplicationDbContext db, IT
                 ? await arrests.CountAsync(a => !db.RestrictedRecords.Any(r => r.RecordId == a.Id && (r.Restrictions & (int)RecordRestrictions.Nondisclosed) != 0), cancellationToken)
                 : ids.Count;
         }
-        var days = string.Create(CultureInfo.InvariantCulture, $"arrests of {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd}");
-        await InterfaceSendAgain.SayAsync(db, connection, request.AlsoWhatTheyHave ? $"{days}, those the other system has too" : days, told, cancellationToken);
+        // Neither which days nor how many: with both, a reader of the audit log who may not know of an order would find the one arrest that has no line after it.
+        await InterfaceSendAgain.SayAsync(db, connection, request.AlsoWhatTheyHave ? "arrests of a period, those the other system has too" : "arrests of a period", records: null,
+            cancellationToken);
         await InterfaceSendAgain.RaiseAsync(db, connection, types, ids, request.AlsoWhatTheyHave, behindOthers: true, clock, cancellationToken);
         return new InterfaceSendAgainDto(told, 0);
     }
