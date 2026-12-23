@@ -1,4 +1,6 @@
 // The administrator guide (see guides.ts). Plain words, by task, in the order a new administrator meets them.
+// Labels of the classic pages (Roles, Agency Settings, Logs) are in “quotes”, not bold: the label test reads web/src only,
+// so check those by hand when such a page changes.
 import type { Guide } from './guides';
 
 export const administratorGuide: Guide = {
@@ -28,8 +30,8 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Users** and find the person.',
         'If the account shows **Locked**, choose **Unlock**.',
-        'If they forgot the password, choose **Reset password**, and give them the temporary one in person.',
-        'If they lost the phone with the authenticator app and have no recovery code, choose **Reset two-step sign-in**. At the next sign-in they choose a new password and set up the app again.',
+        'If they forgot the password, choose **Reset** under **Password**, then **Reset password**. Give them the temporary one in person.',
+        'If they lost the phone with the authenticator app and have no recovery code, choose **Reset** under **Two-step**, then **Reset two-step sign-in**. At the next sign-in they choose a new password and set up the app again.',
       ],
     },
     {
@@ -38,7 +40,7 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Users**, open the person, clear **Active** and choose **Save**. Do this on their last day. It signs them out and keeps their name on their records.',
         'Open the person again. If they kept narrative templates of their own, choose **Delete their templates**, then **Delete**. They are deleted without being shown to you.',
-        'Choose **Personnel**, open the person, and end each unit assignment with **End**.',
+        'Choose **Personnel**, tick **Include inactive accounts**, open the person, and end each open unit assignment with **End**.',
       ],
       notes: [
         'If they may come back to writing reports, leave their templates.',
@@ -51,11 +53,12 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Roles**, then the role.',
         'Tick or clear the permissions. Each line says what it allows.',
-        'Choose **Save Changes**. It applies at once to everyone in the role.',
-        'To go back, choose **Use the Default**, then **Save Changes**.',
+        'Choose “Save Changes”. It applies at once to everyone in the role.',
+        'To go back, choose “Use the Default”, then “Save Changes”.',
       ],
       notes: [
-        'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
+        'A permission marked “Always kept” cannot be removed, so someone can always manage users and roles.',
+        'You can give a role only permissions you hold yourself.',
         'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
       ],
     },
@@ -90,12 +93,12 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Agency Settings**, then an area.',
         'Read what the setting does, and any legal basis under it. Choose **Edit**, enter the value and choose **Save**.',
-        'To go back to the default, choose **Reset** and confirm.',
-        'Before a large change, choose **Export settings** and keep the file.',
+        'To undo your change, choose “Reset to default” (or “Reset to the region’s”) and confirm.',
+        'Before a large change, choose “Export settings” and keep the file.',
       ],
       notes: [
         'Settings the law fixes can be made stricter, never looser.',
-        'A setting your region locks cannot be changed here. The page says who set each value.',
+        'A setting your region locks cannot be changed here. Under a region’s limit you may only be stricter. The page says who set each value.',
         'An import shows what would change and applies it only when you confirm.',
       ],
     },
@@ -116,8 +119,8 @@ export const administratorGuide: Guide = {
         'Choose **Narrative templates**, then **New template**.',
         'Enter a **Name**, choose who it is **For** (the agency or one role) and write the **Text**: headings and prompts in square brackets.',
         'To keep it to reports of certain offenses, enter their **Offense codes**. Choose **Save**.',
-        'To stop offering one to some roles, choose **Hide by role**, tick the roles and choose **Save**.',
-        'A region’s template can be hidden from your agency, not changed: find it on the same screen.',
+        'To stop offering one to some roles, choose **Hide by role**, tick the roles and choose **Save**. A template made for one role has no such button.',
+        'You cannot change a region’s template. Find it on the same screen and choose **Hide** to keep it from your agency.',
       ],
       notes: [
         'Never put names, numbers or other facts of a real record in a template.',
@@ -140,9 +143,9 @@ export const administratorGuide: Guide = {
       title: 'Check the audit log',
       steps: [
         'Choose **Logs**.',
-        'Pick what to **Show**, narrow it by user, record type or dates, then choose **Search**.',
+        'Pick what to **Show** (**Everything** includes sign-ins and account changes), narrow it by user, record type or dates, then choose **Search**.',
         'Open an entry’s details to see what happened, and follow its session or the record it is about.',
-        'Choose **Verify now** to check that the audit trail has not been altered.',
+        'Choose “Verify now” to check that the audit trail has not been altered.',
       ],
       notes: ['Looking at the log is itself recorded. Read only what your duties need.'],
     },
