@@ -122,6 +122,8 @@ public static class DeletedRecordCatalog
         new("PicklistSetting", Kind.NotARecord, null, null, null, "Picklist configuration."),
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
         new("JurisdictionSetting", Kind.NotARecord, null, null, null, "A region's setting (3.11): deleting it restores the default for its agencies."),
+        new("JurisdictionPicklist", Kind.NotARecord, null, null, null, "A region's published picklist (3.11): deleted when it stops publishing it; each agency keeps its own items."),
+        new("JurisdictionPicklistCopy", Kind.NotARecord, null, null, null, "What a region's list gave an agency's picklist item (3.11): never deleted."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),
         new("AgencyRoleSetting", Kind.NotARecord, null, null, null, "A role's setting (3.11): deleting it gives its people the agency's."),
         new("AgencyModule", Kind.NotARecord, null, null, null, "An agency's module state."),

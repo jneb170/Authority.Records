@@ -1,5 +1,6 @@
-// The interface screens' test data: the two connectors of this release and a connection, as the API answers them.
+// The interface screens' test data: three connectors of this release, a connection and a key, as the API answers them.
 import type { Connection, ConnectionActivity, Connector, MappingVersion } from './api';
+import type { ConnectionKey } from './connectionKeys';
 
 export const loopback: Connector = {
   key: 'loopback-practice',
@@ -15,6 +16,7 @@ export const loopback: Connector = {
   reachesRealSystem: false,
   canGoLive: true,
   mapped: false,
+  takesKeys: true,
   state: null,
   messageTypes: [{ key: 'loopback-note', version: 1, name: 'Practice note', description: 'A note', direction: 'Both' }],
 };
@@ -31,9 +33,19 @@ export const cadFile: Connector = {
   needsAgreement: true,
   reachesRealSystem: true,
   mapped: true,
+  takesKeys: false,
   messageTypes: [
     { key: 'call-for-service', version: 1, name: 'Call for service', description: 'A call', direction: 'Inbound' },
   ],
+};
+
+/** The dispatch system that calls in, on a server that allows real traffic. */
+export const cadHttps: Connector = {
+  ...cadFile,
+  key: 'cad-https',
+  name: 'Dispatch system that calls in',
+  transport: 'HttpsIn',
+  takesKeys: true,
 };
 
 export const noAgreement: Connection['agreement'] = {
@@ -97,6 +109,26 @@ export const traffic = (change: Partial<ConnectionActivity> = {}): ConnectionAct
   held: 0,
   failed: 0,
   codesToAnswer: 0,
+  keyEndsUtc: null,
+  ...change,
+});
+
+export const aKey = (change: Partial<ConnectionKey> = {}): ConnectionKey => ({
+  id: 'k1',
+  identifier: '0123456789abcdef',
+  lastFour: '9f3a',
+  mode: 'Test',
+  state: 'Working',
+  stateLabel: 'Works',
+  works: true,
+  canReplace: true,
+  canRevoke: true,
+  madeUtc: '2026-12-01T15:00:00',
+  madeBy: 'Ada Admin',
+  expiresUtc: '2027-12-01T15:00:00',
+  stopsUtc: null,
+  lastUsedUtc: null,
+  networks: [],
   ...change,
 });
 

@@ -1,6 +1,7 @@
 // The words the interface screens show for the engine's values. Every kind the server knows has an entry (the generated
 // types make a missing one a type error), so a new connector kind cannot reach a screen without its words. The other
 // system is always named and "Authority Records" is always us: an arrow alone never says which way data goes.
+import { utcInstant } from '../../time/zonedTime';
 import type {
   Agreement,
   Connection,
@@ -121,9 +122,13 @@ export function needsAPerson(
   if (reviewIsDue) needs.push('Agreement review overdue');
   if (activity?.failed && !retired) needs.push(`${count(activity.failed, 'message', 'messages')} failed`);
   if (activity?.held && !retired) needs.push(`${count(activity.held, 'message', 'messages')} held`);
+  if (activity?.keyEndsUtc) needs.push(keyHasEnded(activity.keyEndsUtc) ? 'Its key has stopped' : 'Its key stops soon');
   if (activity?.codesToAnswer) needs.push(`${count(activity.codesToAnswer, 'code', 'codes')} to answer`);
   return needs;
 }
+
+/** Whether a live key's end (`ConnectionActivity.keyEndsUtc`) has passed: nothing its system sends is let in any more. */
+export const keyHasEnded = (endsUtc: string, now: number = Date.now()) => utcInstant(endsUtc) <= now;
 
 /** From this many days before the review date the overview says it is coming (D3). */
 export const reviewNoticeDays = 60;

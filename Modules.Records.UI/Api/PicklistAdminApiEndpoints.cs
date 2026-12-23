@@ -6,6 +6,7 @@ using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
 using Modules.Records.Application.Picklists.Queries.GetPicklistLists;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.Picklists.Region;
 
 namespace Modules.Records.UI.Api;
 
@@ -27,7 +28,7 @@ public static class PicklistAdminApiEndpoints
             .Produces<IReadOnlyList<PicklistListDto>>()
             .WithSummary("Every picklist type, with its name, description and group, as the Picklists screen lists them")
             .WithDescription("In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list "
-                + "(POST /admin/picklists/{type}/ncic-import), or is null. The same for every agency. Needs picklist.read, as the lookups do.");
+                + "(POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. Needs picklist.read, as the lookups do.");
 
         lists.MapGet("/{type}/items", (string type, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetPicklistItemsQuery(type, ActiveOnly: false), ct))
@@ -35,6 +36,14 @@ public static class PicklistAdminApiEndpoints
             .WithSummary("Every item in one of the agency's picklists, inactive ones included, in display order")
             .WithDescription("As the Picklists screen lists them. A list the agency has never used gets the system defaults first. "
                 + "Needs picklist.read, as the lookups do.");
+
+        lists.MapGet("/{type}/region", async (string type, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetAgencyRegionPicklistQuery(type), ct) is { } region ? TypedResults.Ok(region) : ApiProblems.NotFound("picklist"))
+            .Produces<AgencyRegionPicklistDto>()
+            .WithSummary("What the agency's region gave this picklist, and whether the region has locked it")
+            .WithDescription("published is false where the region publishes no such list, and items is then empty. Each item is one the region gave, by the agency's item id: label and isActive are the "
+                + "region's, which the agency's own may differ from; ownLabel is the agency's label a lock keeps out of use, back when it is lifted. While locked is true, adding, "
+                + "changing, switching on or off an item of the list is a 422 with the code picklist.region-locked. Needs picklist.read, as the lookups do.");
 
         lists.MapPost("/{type}/items", async (string type, CreatePicklistItemRequest body, ISender sender, CancellationToken ct) =>
                 TypedResults.Created((string?)null, new CreatedIdResponse(await sender.Send(body.ToCommand(type), ct))))

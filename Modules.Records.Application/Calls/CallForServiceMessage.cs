@@ -101,11 +101,11 @@ public static class CallForServiceMessage
             new(TypeReceived, "Type as received", InterfaceFieldKind.Text, Required: true, MaxLength: CallForService.TypeMaxLength)
                 { Aliases = ["call type", "nature", "type", "initial type", "nature of call", "event type"] },
             new(TypeReceivedCode, "Who sees the type received", InterfaceFieldKind.Code, Required: true, MaxLength: 40, CodeList: CallTypes)
-                { CrosswalkOnly = true, Aliases = ["call type", "nature", "type", "initial type", "nature of call", "event type"] },
+                { CrosswalkOnly = true, Aliases = ["type received", "call type", "nature", "type", "initial type", "nature of call", "event type"] },
             new(TypeClosed, "Type as closed", InterfaceFieldKind.Text, MaxLength: CallForService.TypeMaxLength)
                 { Aliases = ["closed type", "final type", "final call type", "closing type"] },
             new(TypeClosedCode, "Who sees the type as closed", InterfaceFieldKind.Code, MaxLength: 40, CodeList: CallTypes)
-                { CrosswalkOnly = true, RequiredWith = TypeClosed, Aliases = ["closed type", "final type", "final call type", "closing type"] },
+                { CrosswalkOnly = true, RequiredWith = TypeClosed, Aliases = ["type closed", "closed type", "final type", "final call type", "closing type"] },
             new(Priority, "Priority", InterfaceFieldKind.Text, MaxLength: CallForService.PriorityMaxLength) { Aliases = ["pri", "call priority"] },
             new(Address, "Address", InterfaceFieldKind.Text, MaxLength: CallForService.AddressMaxLength)
                 { Aliases = ["location", "street", "call address", "incident address"] },

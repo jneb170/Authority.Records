@@ -229,13 +229,16 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      Everything between a browser and the host is sent over TLS, and plain HTTP is only redirected. No boundary
-      device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key set,
-      typed addresses go to Google.
+      Everything between a browser or another system and the host is sent over TLS. A browser's plain HTTP is only
+      redirected; another system's, whose call carries a key, is refused and recorded in its agency's audit log. No
+      boundary device filters spoofed traffic or controls outbound web requests. With a jurisdiction's Google Maps key
+      set, typed addresses go to Google.
     closed_by: [1.6I PR 6, 1.6 PR 8a, unplanned]
     evidence:
       - code: deploy/aws/Caddyfile#Strict-Transport-Security
+      - code: deploy/aws/Caddyfile#@systems
       - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+      - test: SystemsMessageTests.A_systems_call_is_never_redirected_and_plain_http_only_from_the_machine_itself
 
   - id: "AC-5"
     title: Duties are separated, and the access authorizations support it
@@ -406,6 +409,7 @@ controls:
       - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
       - test: InterfaceKeyCallLogTests.An_accepted_key_is_one_row_for_each_address_and_hour
       - test: InterfaceKeyCallLogTests.A_refused_call_that_named_an_agencys_key_is_in_that_agencys_trail
+      - test: SystemsMessageTests.Each_message_received_is_one_access_row_naming_the_key_and_the_message_and_nobody
       - code: deploy/aws/provision-lightsail.ps1#put-instance-public-ports
 
   - id: "AC-17(4)"
@@ -1287,13 +1291,15 @@ controls:
     hands: [application, hosting, agency]
     status: partly
     stops_at: >-
-      Another system calls with its own connection's key, which an agency may hold to its network. A person's device is
+      Another system hands in its messages with its own connection's key, which an agency may hold to its network and which
+      reaches that connection alone. A person's device is
       not identified: any with a browser can reach the sign-in page, nothing in the application or in front of it
       identifies the device, and the agency's own network controls are not relied on.
     closed_by: [unplanned, O15]
     evidence:
       - test: SystemsApiTests.Every_refused_call_gets_the_same_answer
       - test: InterfaceKeyAuthenticatorTests.A_key_held_to_a_network_works_from_there_only
+      - test: SystemsMessageTests.A_system_learns_of_its_own_messages_alone
 
   - id: "IA-4 a to c"
     title: Identifiers are authorized, chosen and given to the right party
@@ -1388,6 +1394,7 @@ controls:
       - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
       - test: InterfaceKeyFlowTests.A_key_is_in_the_answer_that_made_it_and_only_its_hash_is_kept
       - test: InterfaceKeyFlowTests.Revoking_stops_a_key_and_leaves_room_for_the_next
+      - test: web/src/features/interfaces/keys.test.tsx#makes a key for the networks typed, shows it once, and forgets it
 
   - id: "IA-5 f"
     title: Authenticators are changed yearly or on evidence of compromise
@@ -1395,11 +1402,13 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      An outside system's key ends after at most 365 days, whatever the agency sets. Nothing makes a password expire, and
-      a password found on the banned list later is not looked for.
+      An outside system's key ends after at most 365 days, whatever the agency sets, and the Interfaces pages say so
+      from a month before a live one does. Nothing makes a password expire, and a password found on the banned list
+      later is not looked for.
     closed_by: [1.5 PR 6b]
     evidence:
       - test: InterfaceKeyTests.No_key_lives_past_a_year_and_a_shorter_life_is_the_agencys_choice
+      - test: InterfaceKeyFlowTests.The_agency_is_told_a_month_before_its_live_key_ends_and_after_it_has
     verify: >-
       The quoted first clause names no authenticator type, so whether every password must change yearly has to be
       confirmed in the policy PDF (the digest's note under IA-5).
@@ -2586,11 +2595,14 @@ controls:
     hands: [hosting, application]
     status: not-met
     stops_at: >-
-      Sign-in through the API is limited per address, and searches and uploads per user. The sign-in pages have no
-      limit, and nothing stands in front of the host.
+      Sign-in through the API is limited per address, searches and uploads per user, and another
+      system's calls per key, by the minute and at once, and what it hands in, by the day. The
+      sign-in pages have no limit, and nothing stands in front of the host.
     closed_by: [1.5 PR 7a, 1.6 PR 8a]
     evidence:
       - code: Modules.Records.UI/Api/RecordsApi.cs#SignInRateLimitPolicy
+      - test: SystemsMessageTests.A_key_has_only_so_many_calls_under_way_at_once
+      - test: SystemsMessageTests.A_connection_hands_in_a_days_worth_and_no_more
 
   - id: "SC-7"
     title: The boundary is managed, and public parts are apart from internal ones
@@ -2651,12 +2663,14 @@ controls:
     hands: [application, hosting, provider]
     status: partly
     stops_at: >-
-      Browsers reach the host over TLS only. The hop from the proxy to the application is plain HTTP on the same host,
-      and the provider's terms on metadata are not on file.
+      Browsers and other systems reach the host over TLS only. The hop from the proxy to the application is plain HTTP
+      on the same host, and the provider's terms on metadata are not on file.
     closed_by: [1.6 PR 4c, 1.6 PR 8a, O5]
     evidence:
       - code: deploy/aws/Caddyfile#Strict-Transport-Security
+      - code: deploy/aws/Caddyfile#@systems
       - test: InsecureCookieTests.Another_host_over_plain_http_cannot_keep_a_session
+      - test: SystemsApiTests.A_key_is_taken_over_https_only
 
   - id: "SC-8(1)"
     title: Encryption in transit
@@ -2962,13 +2976,16 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      Requests pass their validators before they run, and values reach the database as parameters. Many requests have
+      Requests pass their validators before they run, and values reach the database as parameters. What another system
+      sends is limited in size, read by strict readers and held for a person when it does not fit. Many requests have
       no validator of their own, some of them with typed text, and nothing proves that their input is checked
       elsewhere.
     closed_by: [unplanned]
     evidence:
       - code: Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs#ValidationBehavior
       - test: IncidentApiTests.Save_WithTooLongNumbers_Returns400WithTheValidatorsFieldErrors
+      - test: SystemsMessageTests.What_the_connection_does_not_take_is_refused_and_stored_nowhere
+      - test: CadHttpsConnectorTests.What_is_not_one_call_is_unreadable_and_repeated_nowhere
 
   - id: "SI-11"
     title: Errors help without revealing what could be exploited

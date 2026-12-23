@@ -5,26 +5,35 @@ using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Messages;
 
-/// <summary>
-/// Who handed a message in (D8): a system's key (PR 3, PR 11) or a signed-in person's upload (PR 5a), exactly one; or neither, when
-/// it came from inside this server, from a simulator (PR 10), which only a connector that runs here may receive.
-/// </summary>
+/// <summary>Who handed a message in (D8): a system's key (PR 11) or a signed-in person's upload (PR 5a), exactly one.</summary>
 public sealed record InterfaceHandedInBy(Guid? KeyId, Guid? UserId)
 {
     public static InterfaceHandedInBy Key(Guid keyId) => new(keyId, null);
     public static InterfaceHandedInBy Person(Guid userId) => new(null, userId);
-
-    /// <summary>A simulator inside this server: no key and nobody signed in.</summary>
-    public static readonly InterfaceHandedInBy Simulator = new(null, null);
-
-    public bool IsSimulator => KeyId is null && UserId is null;
 }
 
 /// <summary>
-/// What storing a message answered (D8 step 2): its id, and whether the source's identifier had already been received on
-/// that connection, in which case nothing was stored and the id is the first one's (the systems route answers 200, not 202).
+/// What storing a message answered (D8 step 2): its id, when it was received, and whether the source's identifier had already
+/// been received on that connection, in which case nothing was stored and both are the first one's (the systems route answers
+/// 200, not 202).
 /// </summary>
-public sealed record InterfaceReceipt(Guid MessageId, bool AlreadyHad);
+public sealed record InterfaceReceipt(Guid MessageId, DateTime ReceivedUtc, bool AlreadyHad);
+
+/// <summary>
+/// The source's identifier was already received on the connection with other content (PR 11): not a repeat, which is answered
+/// with the first one's id, but a message that would otherwise be lost without a word. A system that sends a call's number as
+/// the identifier of each of its updates meets this at its first update. Nothing was stored.
+/// </summary>
+public sealed class InterfaceMessageIdReusedException(Guid firstMessageId)
+    : DomainException(ErrorCode,
+        "This identifier was already used for a message with other content, so nothing was stored. Give each message an identifier of its own, "
+        + "an update of the same call included.")
+{
+    public const string ErrorCode = "message-id-reused";
+
+    /// <summary>The message the identifier belongs to.</summary>
+    public Guid FirstMessageId { get; } = firstMessageId;
+}
 
 /// <summary>What storing a file's items answered (PR 5a): the batch they share, and how many messages it is.</summary>
 public sealed record InterfaceBatchReceipt(Guid BatchId, int Messages);
@@ -48,6 +57,7 @@ public static class InterfaceMessageStore
     /// <paramref name="connection"/> at <paramref name="receivedUtc"/>. A repeat of <paramref name="sourceMessageId"/> on the
     /// connection, in the same mode (test or live), stores nothing and answers with the first message's id (D8).
     /// </summary>
+    /// <exception cref="InterfaceMessageIdReusedException">The identifier is another message's: its content was not this.</exception>
     /// <exception cref="DomainException">
     /// The connection is not receiving (it must be in test or live), its connector does not receive that message type, the
     /// content is empty or too large, or the source's identifier is not one the monitor can show.
@@ -64,17 +74,17 @@ public static class InterfaceMessageStore
         DateTime receivedUtc,
         CancellationToken cancellationToken)
     {
-        EnsureReceives(registry, connection, messageType, handedInBy);
+        EnsureReceives(registry, connection, messageType);
         EnsureWithinLimit(content);
 
         var testMode = connection.Status == InterfaceConnectionStatus.Test;
         var sourceId = InterfaceMessage.CheckedSourceMessageId(sourceMessageId);
-        if (sourceId is not null && await FindBySourceAsync(db, connection, testMode, sourceId, cancellationToken) is { } first)
-            return new InterfaceReceipt(first, AlreadyHad: true);
+        var digest = await DigestAsync(protector, connection, content, cancellationToken);
+        if (sourceId is not null && await FindBySourceAsync(db, connection, testMode, sourceId, digest, cancellationToken) is { } first)
+            return first;
 
         var (message, stored) = await MakeAsync(
-            db, protector, connection, messageType, content, await DigestAsync(protector, connection, content, cancellationToken), sourceId,
-            handedInBy, receivedUtc, batch: null, cancellationToken);
+            db, protector, connection, messageType, content, digest, sourceId, handedInBy, receivedUtc, batch: null, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -84,11 +94,11 @@ public static class InterfaceMessageStore
             // Two hand-overs of one identifier at once: the unique index kept the first. Answer with its id.
             db.Detach(stored);
             db.Detach(message);
-            if (await FindBySourceAsync(db, connection, testMode, sourceId, cancellationToken) is { } raced)
-                return new InterfaceReceipt(raced, AlreadyHad: true);
+            if (await FindBySourceAsync(db, connection, testMode, sourceId, digest, cancellationToken) is { } raced)
+                return raced;
             throw;
         }
-        return new InterfaceReceipt(message.Id, AlreadyHad: false);
+        return new InterfaceReceipt(message.Id, message.ReceivedUtc, AlreadyHad: false);
     }
 
     /// <summary>
@@ -110,7 +120,7 @@ public static class InterfaceMessageStore
         DateTime receivedUtc,
         CancellationToken cancellationToken)
     {
-        EnsureReceives(registry, connection, messageType, handedInBy);
+        EnsureReceives(registry, connection, messageType);
         if (contents.Count == 0)
             throw new DomainException("interface.message.content", "The file holds nothing to store.");
         foreach (var content in contents)
@@ -164,12 +174,10 @@ public static class InterfaceMessageStore
         IFieldProtector protector, InterfaceConnection connection, ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
         protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
 
-    private static void EnsureReceives(
-        IInterfaceConnectorRegistry registry, InterfaceConnection connection, InterfaceMessageType messageType, InterfaceHandedInBy handedInBy)
+    private static void EnsureReceives(IInterfaceConnectorRegistry registry, InterfaceConnection connection, InterfaceMessageType messageType)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(messageType);
-        ArgumentNullException.ThrowIfNull(handedInBy);
 
         if (connection.Status is not (InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live))
             throw new DomainException("interface.message.not-receiving",
@@ -179,10 +187,6 @@ public static class InterfaceMessageStore
             || messageType.Direction != InterfaceDirection.Inbound)
             throw new DomainException("interface.message.type",
                 $"This connection does not receive the message type {messageType.Key} version {messageType.Version}.");
-        // A message with no key and no person behind it: only a connector whose other side runs inside this server may have one
-        // (the registry refuses one that says so and reaches a real system).
-        if (handedInBy.IsSimulator && receiver.Descriptor.Transport != InterfaceTransport.InProcess)
-            throw new DomainException("interface.message.handed-in", "A message is handed in with a system's key or by a signed-in person.");
     }
 
     private static void EnsureWithinLimit(ReadOnlyMemory<byte> content)
@@ -202,8 +206,7 @@ public static class InterfaceMessageStore
     {
         var message = InterfaceMessage.Receive(
             connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version,
-            connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch,
-            bySimulator: handedInBy.IsSimulator);
+            connection.Status == InterfaceConnectionStatus.Test, receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId, batch);
         var stored = InterfaceMessageContent.For(
             message,
             await protector.ProtectAsync(content, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken),
@@ -217,14 +220,23 @@ public static class InterfaceMessageStore
     /// The message the connection already holds with <paramref name="sourceId"/> in that mode, by the connection alone
     /// whatever agency the caller works in: the unique index is per connection and mode, so the question is whether the
     /// insert could succeed. A message is never soft deleted and has no restrictions, so only the agency filter is lifted.
+    /// Its content is compared by digest, which one key makes for good; were that key ever lost and replaced, a repeat of a
+    /// message from before would read as another content, and be refused rather than taken twice.
     /// </summary>
-    private static Task<Guid?> FindBySourceAsync(
-        IApplicationDbContext db, InterfaceConnection connection, bool testMode, string sourceId, CancellationToken cancellationToken) =>
-        db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency])
+    private static async Task<InterfaceReceipt?> FindBySourceAsync(
+        IApplicationDbContext db, InterfaceConnection connection, bool testMode, string sourceId, string digest, CancellationToken cancellationToken)
+    {
+        var first = await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(m => m.ConnectionId == connection.Id && m.JurisdictionId == connection.JurisdictionId && m.AgencyId == connection.AgencyId
                         && m.TestMode == testMode && m.SourceMessageId == sourceId)
-            .Select(m => (Guid?)m.Id)
+            .Select(m => new { m.Id, m.ReceivedUtc, m.ContentDigest })
             .FirstOrDefaultAsync(cancellationToken);
+        if (first is null)
+            return null;
+        if (first.ContentDigest is not null && !string.Equals(first.ContentDigest, digest, StringComparison.OrdinalIgnoreCase))
+            throw new InterfaceMessageIdReusedException(first.Id);
+        return new InterfaceReceipt(first.Id, first.ReceivedUtc, AlreadyHad: true);
+    }
 
     private static string Describe(InterfaceConnectionStatus status) => status switch
     {

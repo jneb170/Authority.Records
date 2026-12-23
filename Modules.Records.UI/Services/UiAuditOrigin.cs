@@ -41,6 +41,10 @@ public sealed class UiAuditOrigin(
     public string? ClientAddress => Capture().Address;
     public string? SessionId => Capture().Session;
 
+    /// <summary>Not kept either: until the key is accepted, the call is for no connection.</summary>
+    public Guid? InterfaceConnectionId =>
+        accessor.HttpContext is { } http && ApiRoutes.IsSystemsRequest(http) ? http.Features.Get<InterfaceCall>()?.ConnectionId : null;
+
     /// <summary>The circuit this scope serves has closed (<see cref="CircuitCloseHandler"/>). Never true for an HTTP request.</summary>
     public bool CallerLeft => circuitAddress.Closed;
 

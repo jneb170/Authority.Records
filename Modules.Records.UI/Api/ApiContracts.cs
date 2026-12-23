@@ -19,6 +19,7 @@ using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
@@ -685,6 +686,31 @@ public sealed record SetRegionSettingRequest(string? Value, bool? Locked)
 public sealed record PreviewRegionSettingRequest(string? Value, bool? Locked)
 {
     public PreviewRegionSettingQuery ToQuery(string key) => new(key, Value, Locked);
+}
+
+/// <summary>One item of a region's picklist as a request sends it; its place is its position in the list.</summary>
+public sealed record RegionPicklistItemRequest(string? Value, string? Label, bool? IsActive)
+{
+    /// <summary>A missing <c>isActive</c> is a switched-on item: the list is sent whole, and a new item is one to offer.</summary>
+    internal RegionPicklistEntry ToEntry() => new(Value ?? string.Empty, Label ?? string.Empty, IsActive ?? true);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/region/picklists/{type}</c> (roadmap 3.11, D31): the whole list in order, whether it is locked,
+/// which is asked for and never assumed, and the edition the list was read at.
+/// </summary>
+public sealed record PublishRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked, int? Edition)
+{
+    public PublishRegionPicklistCommand ToCommand(string type) => new(type, Entries(Items) ?? [], Locked, Edition);
+
+    internal static IReadOnlyList<RegionPicklistEntry>? Entries(IReadOnlyList<RegionPicklistItemRequest>? items) =>
+        items is null ? null : [.. items.Select(i => i?.ToEntry() ?? new RegionPicklistEntry(string.Empty, string.Empty, true))];
+}
+
+/// <summary>Body of <c>POST /api/v1/region/picklists/{type}/preview</c>: the list to preview, or no items for withdrawing it.</summary>
+public sealed record PreviewRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked)
+{
+    public PreviewRegionPicklistQuery ToQuery(string type) => new(type, PublishRegionPicklistRequest.Entries(Items), Locked);
 }
 
 /// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>

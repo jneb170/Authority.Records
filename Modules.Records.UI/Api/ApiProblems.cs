@@ -11,6 +11,8 @@ using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -81,6 +83,11 @@ namespace Modules.Records.UI.Api;
 /// <item><term>408</term><description>An upload (an attachment, or a file or sample for an interface connection, 1G.0) whose body was still arriving when the host's
 /// <c>Attachments:UploadTimeoutSeconds</c> ran out (<c>upload-timeout</c>, roadmap 1.8, A6), refused with no audit
 /// row.</description></item>
+/// <item><term>401, 403, 408, 409, 413</term><description>On the routes outside systems call (roadmap 1G.0, D28): a key that does not
+/// work, whatever the reason (<c>key-invalid</c>); a message type the connection does not take (<c>message-type-not-allowed</c>) or
+/// a connection the agency has paused (<c>connection-paused</c>); a message that did not arrive in time (<c>message-timeout</c>); an
+/// identifier already used for a message with other content (<c>message-id-reused</c>, with that message's <c>messageId</c>); a
+/// message over 1 MB (<c>message-too-large</c>).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB. An attachment over the host's limit (refused by the route, with no audit row), or over the agency's or a
 /// demo account's (refused by the upload's validator, audited), each with <c>errors</c> keyed <c>Upload</c> (roadmap 1.8,
@@ -159,7 +166,13 @@ public static class ApiProblems
     public const string RateLimitedCode = "rate-limited";
 
     /// <summary>On the systems routes (roadmap 1G.0, D28): one answer for a key that is missing, unknown, stopped or used from elsewhere.</summary>
-    public const string KeyInvalidCode = "key-invalid";
+    public const string KeyInvalidCode = InterfaceCallRefusedException.KeyInvalidCode;
+
+    /// <summary>On the systems routes: a message over <see cref="ReceiveInterfaceMessageCommand.MaxContentBytes"/> (413).</summary>
+    public const string MessageTooLargeCode = "message-too-large";
+
+    /// <summary>On the systems routes: a message that did not arrive in time (408).</summary>
+    public const string MessageTimeoutCode = "message-timeout";
 
     /// <summary>An identifier lookup in the audit log past the agency's hourly limit, or switched off (roadmap 1.4 PR 6b2).</summary>
     public const string AuditLookupLimitCode = "audit-lookup-limit";
@@ -283,6 +296,11 @@ public static class ApiProblems
     public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",
         $"{SessionLockedException.DefaultMessage} Send your password (and your code, when GET {ApiRoutes.Auth}/session says so) to " +
         $"POST {ApiRoutes.Auth}/reauthenticate, or sign out.");
+
+    /// <summary>The systems routes' one answer for a key that does not work, whatever the reason (roadmap 1G.0, D28).</summary>
+    public static IResult KeyInvalid() => Problem(StatusCodes.Status401Unauthorized, KeyInvalidCode, "The key is not valid",
+        "Send the connection's key in the Authorization header, as Bearer and the key. If it was working before, ask the agency "
+        + "whether it has been replaced or revoked.");
 
     /// <summary>
     /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,
@@ -459,6 +477,12 @@ public static class ApiProblems
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),
+
+        // What an outside system's connection does not allow now, and an identifier it used for another message (1G.0 PR 11).
+        InterfaceCallRefusedException { Code: InterfaceCallRefusedException.KeyInvalidCode } => KeyInvalid(),
+        InterfaceCallRefusedException refused => Problem(StatusCodes.Status403Forbidden, refused.Code, "Not allowed", refused.Message),
+        InterfaceMessageIdReusedException reused => Problem(StatusCodes.Status409Conflict, reused.Code, "Identifier already used", reused.Message,
+            new Dictionary<string, object?> { ["messageId"] = reused.FirstMessageId }),
 
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
 

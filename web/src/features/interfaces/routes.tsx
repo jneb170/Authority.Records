@@ -1,6 +1,6 @@
 // The interface engine's routes (roadmap 1G.0 PR 6), under Admin, Interfaces: the agency's connections, the connector
 // catalog, one connection, and under it (PR 7) its fields, its codes and the sample test, and (PR 8) a test file and (PR 9) its messages
-// by day; and the message monitor, of every connection or one (PR 9). The import of a live connection's file is under Calls
+// by day, and (PR 11) the keys its system calls in with; and the message monitor, of every connection or one (PR 9). The import of a live connection's file is under Calls
 // (calls/routes.tsx). For holders of interface.read; anyone else gets "Page not found", and where the agency has switched the
 // module off the page says so (requireRead with ModuleCatalog's key, layout/areas.ts). React only: there is no classic
 // interfaces page.
@@ -12,6 +12,7 @@ import { signedInRoute } from '../../routes/base';
 import { CatalogScreen } from './CatalogScreen';
 import { ConnectionNotFound, ConnectionScreen } from './ConnectionScreen';
 import { InterfacesScreen } from './InterfacesScreen';
+import { KeysScreen } from './KeysScreen';
 import { interfacesSearch, matchSearch, messagesSearch, trafficSearch } from './listSearch';
 import { MatchCodesScreen } from './MatchCodesScreen';
 import { MatchFieldsScreen } from './MatchFieldsScreen';
@@ -94,6 +95,17 @@ const sample = createRoute({
   },
 });
 
+const keys = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/keys',
+  beforeLoad: readable,
+  component: function KeysRoute() {
+    const { connectionId } = keys.useParams();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <KeysScreen key={connectionId} connectionId={connectionId} />;
+  },
+});
+
 const testFile = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/interfaces/connections/$connectionId/test-file',
@@ -131,4 +143,15 @@ const traffic = createRoute({
   },
 });
 
-export const interfaceRoutes = [home, catalog, connection, fields, codes, sample, testFile, messages, traffic] as const;
+export const interfaceRoutes = [
+  home,
+  catalog,
+  connection,
+  fields,
+  codes,
+  sample,
+  keys,
+  testFile,
+  messages,
+  traffic,
+] as const;

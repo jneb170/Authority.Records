@@ -209,6 +209,35 @@ public sealed class AuditBehaviorTests
         Assert.Equal([AuditSubject.ById(AuditSubjects.FieldContact, id)], entry.Subjects);
     }
 
+    /// <summary>A program with a key that asks by guessed ids adds no row with every call (roadmap 1G.0 PR 11); a person's misses stay a row each.</summary>
+    [Fact]
+    public async Task What_an_outside_system_does_not_find_is_one_row_whatever_it_asks_for_and_from_where()
+    {
+        async Task Ask(string key, string address) =>
+            await new AuditBehavior<ReferenceOfRecord, string?>(_writer, new SystemOrigin(key, address), new Tenant(Jurisdiction, Agency, User),
+                new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ReferenceOfRecord(Guid.NewGuid()), _ => Task.FromResult<string?>(null), default);
+        await Ask("key-1", "203.0.113.9");
+        await Ask("key-1", "203.0.113.9");
+        await Ask("key-1", "198.51.100.7");
+        await Ask("key-2", "203.0.113.9");
+        Assert.Equal(["key-1", "key-2"], _writer.Entries.Select(e => e.SessionId));
+        Assert.All(_writer.Entries, e => Assert.Equal((AuditOutcomes.NotFound, 1, $$"""{"ConnectionId":"{{SystemOrigin.Connection}}"}"""),
+            (e.Outcome, e.Subjects.Count, e.Payload)));
+
+        await Run(new ReferenceOfRecord(Guid.NewGuid()), (string?)null);
+        await Run(new ReferenceOfRecord(Guid.NewGuid()), (string?)null);
+        Assert.Equal(4, _writer.Entries.Count);
+    }
+
+    private sealed class SystemOrigin(string key, string address) : IAuditOrigin
+    {
+        public static readonly Guid Connection = Guid.NewGuid();
+        public string Source => AuditSources.Interface;
+        public string? ClientAddress => address;
+        public string? SessionId => key;
+        public Guid? InterfaceConnectionId => Connection;
+    }
+
     [Fact]
     public async Task A_successful_reference_lookup_writes_nothing()
     {
