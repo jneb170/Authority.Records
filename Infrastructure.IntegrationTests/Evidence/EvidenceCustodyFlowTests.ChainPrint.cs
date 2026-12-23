@@ -6,6 +6,7 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -316,6 +317,101 @@ public sealed partial class EvidenceCustodyFlowTests
         await FailedAsync(to, "- Entry 3 (Moved, recorded ", ") has no record in the audit trail.");
     }
 
+    /// <summary>
+    /// The last act and its record in the trail both gone, and the item put back to before it: nothing is left to compare. The place its record had
+    /// in the log is what the trail's own check finds, and until that is settled no chain of the agency is called verified.
+    /// </summary>
+    [Fact]
+    public async Task An_act_removed_with_its_record_is_for_the_trails_own_check_and_nothing_is_verified_while_that_is_open()
+    {
+        var locations = await SeedAsync();
+        var (robbed, other) = (await InStorageAsync(locations), await InStorageAsync(locations));
+        Assert.Contains("which the trail's own daily check looks for. It has not run yet.", CheckOf(await PrintChainAsync(Tech, robbed)).Body);
+
+        await AtTheConsoleAsync(async db => 1 + await db.Database.ExecuteSqlRawAsync("CREATE TABLE Kept AS SELECT * FROM EvidenceItems WHERE Id = {0}", robbed));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Moved, robbed) with { LocationId = locations["MAIN-BULK"] });
+        // An act after it, so that its record's place is inside the log.
+        await ActAsync(Tech, On(EvidenceCustodyKind.Moved, other) with { LocationId = locations["MAIN-BULK"] });
+        await _keys.SealAsync(CreateDb, verify: true);
+        var body = CheckOf(await PrintChainAsync(Tech, robbed)).Body;
+        Assert.Contains("daily check looks for. It last ran ", body);
+        Assert.Contains(", and nothing it found in the agency's log of changes is unsettled.", body);
+
+        await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("DELETE FROM EvidenceCustodyEvents WHERE EvidenceItemId = {0} AND Sequence = 3", robbed));
+        await AtTheConsoleAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AggregateId == robbed && r.Payload!.Contains("\"Sequence\":3")).ExecuteDeleteAsync());
+        await AtTheConsoleAsync(async db =>
+        {
+            var columns = string.Join(", ", (await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Kept')").ToListAsync()).Select(c => $"\"{c}\""));
+            return await db.Database.ExecuteSqlRawAsync($"UPDATE EvidenceItems SET ({columns}) = (SELECT {columns} FROM Kept) WHERE Id = {{0}}", robbed);
+        });
+        // Until the trail's check runs again the paper says when it last did.
+        Assert.Equal(Verified, CheckOf(await PrintChainAsync(Tech, robbed)).Heading);
+
+        await _keys.SealAsync(CreateDb, verify: true);
+        foreach (var item in new[] { robbed, other })
+        {
+            var chain = await PrintChainAsync(Tech, item);
+            Assert.Equal("Could not be checked in full", CheckOf(chain).Heading);
+            Assert.StartsWith("Nothing was found wrong with the entries below.\nThe audit trail's own check found something in the agency's log of changes that is not settled yet.", CheckOf(chain).Body);
+            Assert.All(RowsOf(chain, "chain"), r => Assert.Equal("Verified", r[^1]));
+        }
+
+        // Settled, but only by the application: a record of it changed at the database's console settles nothing.
+        await _keys.InAccountsAsync(db => db.AuditChainBreaks.ExecuteUpdateAsync(s => s.SetProperty(b => b.AcknowledgedUtc, DateTime.UtcNow)));
+        Assert.Equal("Could not be checked in full", CheckOf(await PrintChainAsync(Tech, other)).Heading);
+        await _keys.InAccountsAsync(async db =>
+        {
+            var key = await _keys.AuditRing.CurrentAsync(CancellationToken.None);
+            foreach (var found in await db.AuditChainBreaks.ToListAsync())
+                found.Acknowledge(Tech, "Looked into.", DateTime.UtcNow, key);
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(Verified, CheckOf(await PrintChainAsync(Tech, other)).Heading);
+    }
+
+    /// <summary>
+    /// "Could not be checked" is no way out for whoever alters an act: a record sealed since the keys were lost names keys that can be read, and a
+    /// custody key nobody has is believed only of a record that checks out.
+    /// </summary>
+    [Fact]
+    public async Task An_altered_act_whose_record_is_made_to_name_a_key_nobody_can_read_fails()
+    {
+        var locations = await SeedAsync();
+        var before = await InStorageAsync(locations);
+        await _keys.SealAsync(CreateDb);
+        var lost = (await _keys.AuditRing.CurrentAsync(CancellationToken.None)).Id;
+        _keys.LoseDataProtectionKeys();
+        await _keys.SealAsync(CreateDb);
+        var (seal, custody) = (await InStorageAsync(locations), await InStorageAsync(locations));
+        await _keys.SealAsync(CreateDb);
+
+        async Task AlterAsync(Guid item, Func<AuditLogReadModel, string> payload, bool unseal)
+        {
+            await AtTheConsoleAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE EvidenceCustodyEvents SET ToLocationPath = 'Elsewhere' WHERE EvidenceItemId = {0} AND Sequence = 2", item));
+            await AtTheConsoleAsync(async db =>
+            {
+                var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.AggregateId == item && r.Payload!.Contains("\"Sequence\":2"));
+                row.ScrubPayload(_ => payload(row));
+                var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == row.Id).OrderBy(s => s.Ordinal).ToListAsync()));
+                var changed = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == row.Id).ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.Payload, row.Payload).SetProperty(r => r.ContentDigest, digest).SetProperty(r => r.RowMacKeyId, lost).SetProperty(r => r.HashKeyId, lost));
+                return unseal
+                    ? await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == row.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.ChainId, (string?)null)
+                        .SetProperty(r => r.ChainSequence, (long?)null).SetProperty(r => r.PreviousHash, (string?)null).SetProperty(r => r.Hash, (string?)null).SetProperty(r => r.HashKeyId, (Guid?)null))
+                    : changed;
+            });
+        }
+
+        await AlterAsync(seal, row => row.Payload, unseal: false);
+        await FailedAsync(seal, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
+        await AlterAsync(custody, row => CustodyDigest.WithStamp(row.Payload, CustodyDigest.Read(row.Payload)! with { KeyId = Guid.NewGuid() }), unseal: true);
+        await FailedAsync(custody, "- The audit trail's record of entry 2 was altered, so the entry cannot be vouched for.");
+
+        // What was sealed before the keys were lost is no failure.
+        var chain = await PrintChainAsync(Tech, before);
+        Assert.Equal("Could not be checked", CheckOf(chain).Heading);
+    }
+
     // ---- What cannot be checked ----
 
     [Fact]
@@ -336,7 +432,7 @@ public sealed partial class EvidenceCustodyFlowTests
         }
         var chain = await PrintChainAsync(Tech, emptied);
         Assert.Equal("Could not be checked in full", CheckOf(chain).Heading);
-        Assert.StartsWith("Nothing was found wrong.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now.", CheckOf(chain).Body);
+        Assert.StartsWith("Nothing was found wrong with the entries below.\nEntry 2 could not be checked: a key or a record that the check needs cannot be read now.", CheckOf(chain).Body);
         Assert.Equal(["Verified", "Could not be checked"], RowsOf(chain, "chain").Select(r => r[^1]));
 
         // With its event gone too there is nothing for the emptied record to answer to: it is found, and which it was is not known.

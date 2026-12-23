@@ -43,7 +43,43 @@ public sealed class TestCustodyKeys : IDisposable
         services.AddSingleton(AuditRing);
         services.AddSingleton<AuditSealSignal>();
         services.AddSingleton<AuditRowMacInterceptor>();
-        services.AddTransient<IEvidenceChainVerification>(_ => new EvidenceChainVerifier(AuditRing, Ring)); // the rings of now
+        services.AddTransient(_ => Verification()); // over the rings of now
+    }
+
+    /// <summary>The check of an evidence chain with these keys and what this accounts database says of the trail.</summary>
+    public IEvidenceChainVerification Verification() => new EvidenceChainVerifier(AuditRing, Ring, _services.GetRequiredService<IServiceScopeFactory>());
+
+    /// <summary>
+    /// What the host does with the audit trail of the records <paramref name="records"/> opens: its start-up step (an epoch), the sealing of every
+    /// row waiting and, when <paramref name="verify"/>, the scheduled check of the whole trail.
+    /// </summary>
+    public async Task SealAsync(Func<AppDbContext> records, bool verify = false)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(AuditRing);
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_accounts));
+        services.AddScoped(_ => records());
+        services.AddSingleton<AuditAlertBook>();
+        services.AddSingleton<AuditBreakReporter>();
+        services.AddSingleton<AuditEpochService>();
+        services.AddSingleton<AuditChainSealer>();
+        services.AddSingleton<AuditChainVerifier>();
+        await using var host = services.BuildServiceProvider();
+        await host.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty: false, CancellationToken.None);
+        while (await host.GetRequiredService<AuditChainSealer>().SealBatchAsync(CancellationToken.None) > 0)
+        {
+        }
+        if (verify)
+            await host.GetRequiredService<AuditChainVerifier>().VerifyAsync(forceFull: true, CancellationToken.None);
+    }
+
+    /// <summary>Changes what the accounts database says of the trail, as the application would with its key or as somebody at its console could.</summary>
+    public async Task InAccountsAsync(Func<AuthDbContext, Task> change)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        await change(scope.ServiceProvider.GetRequiredService<AuthDbContext>());
     }
 
     /// <summary>

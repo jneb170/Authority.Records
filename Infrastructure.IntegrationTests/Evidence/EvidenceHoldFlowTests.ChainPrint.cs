@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
@@ -106,21 +107,26 @@ public sealed partial class EvidenceHoldFlowTests
         await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
         var hold = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, held.Item, Note: "Xylophone: wait for the appeal."));
         await Send(new LiftEvidenceHoldCommand(hold, "The appeal is over."));
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item, Note: "Quokka: the civil suit."));
 
         var chain = await PrintAsync(held);
         AssertVerified(chain);
-        Assert.Equal(["Court order", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+        Assert.Equal(["Court order", "Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
+        Assert.Contains("the civil suit", RowsOf(chain, "holds").Single(r => r[0] == "Legal hold")[3]);
         var lifted = RowsOf(chain, "holds").Single(r => r[0] == "Prosecutor's hold");
         Assert.Contains("Commander Osei", lifted[2]);
         Assert.Contains("wait for the appeal", lifted[3]);
         Assert.Contains("The appeal is over.", lifted[4]);
 
-        // Neither that the hold is an order's, nor that the paper could be leaving one out.
+        // Neither that one is an order's, which a legal hold with no more than that beside one with particulars would tell, nor that the paper
+        // could be leaving one out.
         AsCommander(Permissions.CourtOrderRead);
         chain = await PrintAsync(held);
         Assert.Equal(["Legal hold", "Prosecutor's hold"], RowsOf(chain, "holds").Select(r => r[0]).Order());
         var bare = RowsOf(chain, "holds").Single(r => r[0] == "Legal hold");
         Assert.All(bare.Skip(1), Assert.Null);
+        Assert.DoesNotContain("Quokka", Words(chain), StringComparison.Ordinal);
+        Assert.Contains("Particulars of legal holds in force (no permission)", chain.NotIncluded);
         Assert.DoesNotContain("court order", Words(chain), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("register", Words(chain), StringComparison.OrdinalIgnoreCase);
 
@@ -129,6 +135,29 @@ public sealed partial class EvidenceHoldFlowTests
         chain = await PrintAsync(held);
         Assert.Equal(["Legal hold"], RowsOf(chain, "holds").Select(r => r[0]));
         Assert.Contains(chain.NotIncluded, n => n.StartsWith("Particulars of holds", StringComparison.Ordinal));
+    }
+
+    /// <summary>As many requests as a page holds: the page after the last answers with the last again.</summary>
+    [Fact]
+    public async Task Every_disposition_request_is_printed_once_when_they_fill_the_last_page()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        AsCustodian();
+        // Saved at once: a command for each would take most of a minute.
+        await using (var db = CreateDb())
+        {
+            var (by, now) = (new EvidencePerson(Custodian, "Someone", null), DateTime.UtcNow);
+            for (var i = 0; i < ListPaging.MaxPageSize; i++)
+            {
+                var request = EvidenceDispositionRequest.Open(JurisdictionId, AgencyA, EvidenceDispositionKind.Sale, [held.Item], new EvidenceDispositionTerms("No longer needed."), by, now, Today());
+                request.Cancel("Asked too early.", by, now);
+                db.EvidenceDispositionRequests.Add(request);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var chain = await PrintAsync(held);
+        Assert.Equal(ListPaging.MaxPageSize, chain.Sections.Single(s => s.Code == "disposition").Blocks.OfType<ReportTable>().Count());
     }
 
     [Fact]

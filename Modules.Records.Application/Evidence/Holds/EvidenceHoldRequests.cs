@@ -343,7 +343,8 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
             : dto;
     }
 
-    private static EvidenceHoldDto Bare(EvidenceHoldReason reason) =>
+    /// <summary>That there is such a hold, and nothing else of it.</summary>
+    public static EvidenceHoldDto Bare(EvidenceHoldReason reason) =>
         new(reason, null, null, null, false, null, null, null, null, null, null, null, null);
 }
 

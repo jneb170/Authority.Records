@@ -191,8 +191,12 @@ internal static class AuditRowContents
     /// written with (<paramref name="contentChecksOut"/>, by <see cref="ReadAsync"/> or its own digest), its MAC checks out and, once it is
     /// sealed, so does its chain hash in <paramref name="chain"/>, and the sealer did not find it without a valid MAC.
     /// </summary>
+    /// <param name="sealedThisEpochFrom">
+    /// The first place of the chain sealed in the current epoch, for a caller that knows it. Every entry from there on names keys this epoch
+    /// can read, as the sealer MACs again what it cannot check: one that names another had its key columns changed, as <see cref="AuditChainVerifier"/> has it.
+    /// </param>
     internal static async Task<AuditRowStanding> StandingAsync(
-        AuditKeyRing keys, AuditLogReadModel row, bool contentChecksOut, string chain, CancellationToken cancellationToken)
+        AuditKeyRing keys, AuditLogReadModel row, bool contentChecksOut, string chain, CancellationToken cancellationToken, long? sealedThisEpochFrom = null)
     {
         if (row.SealFlag is not (null or AuditSealFlags.Unverified)
             || !contentChecksOut
@@ -211,6 +215,8 @@ internal static class AuditRowContents
             if (hashState == AuditKeyState.Unknown
                 || (hashState == AuditKeyState.Available && !hashKey!.Verifies(
                     AuditCanonical.Chain(chain, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value), row.Hash)))
+                return AuditRowStanding.Altered;
+            if (sequence >= sealedThisEpochFrom && (state == AuditKeyState.Unavailable || hashState == AuditKeyState.Unavailable))
                 return AuditRowStanding.Altered;
             unavailable |= hashState == AuditKeyState.Unavailable;
         }

@@ -78,11 +78,14 @@ public sealed class PrintEvidenceChainHandler(
         var check = EvidenceChainFindings.Of(item, chain, await verification.CheckAsync(db, item, chain, cancellationToken));
         if (check.HasFailed)
             logger.LogError("The chain of custody of evidence item {EvidenceItemId} failed its check against the audit trail: {Failures}", item.Id, check.ForLog());
+        else if (check.NotChecked.Count > 0 || check.Trail.Log.HasOpenFindings)
+            logger.LogWarning("The chain of custody of evidence item {EvidenceItemId} could not be checked in full: entries {Entries}; open findings in the audit trail: {OpenFindings}",
+                item.Id, check.NotChecked, check.Trail.Log.HasOpenFindings);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var requests = await RequestsAsync(item.Id, cancellationToken);
-        var holds = (await sender.Send(new GetEvidenceHoldsQuery(item.Id, IncludeLifted: true), cancellationToken))?.Holds ?? [];
+        var holds = await HoldsAsync(item.Id, cancellationToken);
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
@@ -131,6 +134,18 @@ public sealed class PrintEvidenceChainHandler(
         }
     }
 
+    /// <summary>
+    /// The item's holds as the caller is shown them, but for a legal hold in force, which says no more than that to anyone who may not know of an
+    /// order of the register. Such an order reads to them as a legal hold without a particular; on the page they must be able to tell a hold they
+    /// can lift from one they cannot (D24), and a paper that leaves the agency has no such need.
+    /// </summary>
+    private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken)
+    {
+        var holds = (await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [];
+        return db.Access.CanReadCourtOrders ? holds
+            : holds.Select(h => h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(h.Reason) : h).Distinct().ToList();
+    }
+
     /// <summary>Every disposition request the item is or was on, as the caller is shown it, the earliest first.</summary>
     private async Task<IReadOnlyList<EvidenceDispositionDto>> RequestsAsync(Guid itemId, CancellationToken cancellationToken)
     {
@@ -142,7 +157,8 @@ public sealed class PrintEvidenceChainHandler(
             foreach (var row in page.Items)
                 if (await sender.Send(new GetEvidenceDispositionQuery(row.Id), cancellationToken) is { } request)
                     requests.Add(request);
-            if (page.Items.Count < ListPaging.MaxPageSize)
+            // By the count, not by a page that is not full: a page past the last answers with the last again.
+            if (number >= page.TotalPages)
                 return requests;
         }
     }
@@ -210,6 +226,8 @@ public sealed class PrintEvidenceChainHandler(
             left.Add("The vehicle's make, model, color and numbers (no permission)");
         if (!currentUser.HasPermission(Permissions.EvidenceHold))
             left.Add("Particulars of holds, and holds since lifted (no permission)");
+        else if (!db.Access.CanReadCourtOrders)
+            left.Add("Particulars of legal holds in force (no permission)");
         if (content.Requests.Any(r => r.WordsWithheld))
             left.Add("Part of what was written on a disposition request (no permission)");
         if (!currentUser.HasPermission(Permissions.EvidenceAudit))

@@ -19,11 +19,16 @@ public enum CustodyDigestCheck
     Differs,
 
     /// <summary>
-    /// The key the row names cannot be read here (its Data Protection key lost, or no key of this installation has its id), or
-    /// the row's format version is one this build does not know (an older image after a rollback): "could not be checked",
-    /// never "verified" and never "failed".
+    /// The key the row names cannot be read here: its Data Protection key is lost. "Could not be checked", never "verified" and never "failed".
     /// </summary>
     CouldNotBeChecked,
+
+    /// <summary>
+    /// No key of this installation has the id the row names, or its format version is one this build does not know (an older image after a
+    /// rollback). Anybody can write such a value, so it is "could not be checked" only in a row the audit trail vouches for, and a failure in
+    /// any other.
+    /// </summary>
+    KeyOrFormUnknown,
 }
 
 /// <summary>A change row's custody digest: the HMAC, the custody key it was made with and the canonical form's version.</summary>
@@ -107,7 +112,8 @@ public static class CustodyDigest
     /// <summary>
     /// Recomputes <paramref name="custodyEvent"/>'s digest as the rows are now and compares it with the one its change row carries.
     /// A row that is not this event's, or carries no digest, <see cref="CustodyDigestCheck.Differs"/>; a key this host cannot
-    /// read, or a version this build does not know, <see cref="CustodyDigestCheck.CouldNotBeChecked"/>. Whether the row itself
+    /// read, <see cref="CustodyDigestCheck.CouldNotBeChecked"/>, and one it does not have, or a version this build does not know,
+    /// <see cref="CustodyDigestCheck.KeyOrFormUnknown"/>. Whether the row itself
     /// is as written, and whether every change row of the item has its event, <see cref="EvidenceChainVerifier"/> says.
     /// </summary>
     public static async Task<CustodyDigestCheck> CheckAsync(
@@ -131,7 +137,7 @@ public static class CustodyDigest
             || (stamp.Version < 4 && (custodyEvent.RecipientName is not null || custodyEvent.ReceivedByName is not null || custodyEvent.IdentificationSeen is not null)))
             return CustodyDigestCheck.Differs;
         if (stamp.Version > CurrentVersion)
-            return CustodyDigestCheck.CouldNotBeChecked;
+            return CustodyDigestCheck.KeyOrFormUnknown;
 
         var (state, key) = await keys.FindAsync(stamp.KeyId, cancellationToken);
         // A key id this process has not seen may be one another process made within the last minute: looked for again at
@@ -139,7 +145,7 @@ public static class CustodyDigest
         if (state == AuditKeyState.Unknown)
             (state, key) = await keys.FindAsync(stamp.KeyId, refreshNow: true, cancellationToken);
         if (state != AuditKeyState.Available)
-            return CustodyDigestCheck.CouldNotBeChecked;
+            return state == AuditKeyState.Unknown ? CustodyDigestCheck.KeyOrFormUnknown : CustodyDigestCheck.CouldNotBeChecked;
         return key!.Verifies(Canonical(custodyEvent, item, stamp.Version), stamp.Digest)
             ? CustodyDigestCheck.Matches
             : CustodyDigestCheck.Differs;

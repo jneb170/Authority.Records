@@ -99,7 +99,7 @@ public sealed class PostgresEvidenceChainVerificationTests : IDisposable
         await using var db = Context();
         var item = await db.EvidenceItems.AsNoTracking().SingleAsync(i => i.Id == itemId);
         var chain = await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.EvidenceItemId == itemId).OrderBy(e => e.Sequence).ToListAsync();
-        var check = await new EvidenceChainVerifier(_keys.AuditRing, _keys.Ring).CheckAsync(db, item, chain, CancellationToken.None);
+        var check = await _keys.Verification().CheckAsync(db, item, chain, CancellationToken.None);
         Assert.Equal(chain.Select(e => e.Id).Order(), check.Events.Keys.Order());
         // In the chain's order.
         return check with { Events = chain.ToDictionary(e => e.Id, e => check.Events[e.Id]) };

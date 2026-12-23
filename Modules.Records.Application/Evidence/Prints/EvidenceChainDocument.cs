@@ -98,18 +98,27 @@ internal sealed class EvidenceChainDocument(
     private ReportText Verification()
     {
         var check = content.Check;
+        var log = check.Trail.Log;
         const string scope = "The check covers the entries of the chain and what the item is. Holds, disposition requests, audits and inventories are printed as they are recorded.";
-        var open = check.NotChecked.Count == 0 ? null
-            : $"{Entries(check.NotChecked)} could not be checked: a key or a record that the check needs cannot be read now. That is no finding that anything was changed.";
+        string[] open =
+        [
+            .. check.NotChecked.Count == 0 ? Array.Empty<string>() :
+                [$"{Entries(check.NotChecked)} could not be checked: a key or a record that the check needs cannot be read now.{(log.HasOpenFindings ? "" : " That is no finding that anything was changed.")}"],
+            .. !log.HasOpenFindings ? Array.Empty<string>() :
+                ["The audit trail's own check found something in the agency's log of changes that is not settled yet. It may have nothing to do with this item, but until it is settled "
+                    + "an entry removed together with its record in the trail cannot be ruled out."],
+        ];
         if (check.HasFailed)
-            return new ReportText("NOT VERIFIED", null, string.Join("\n", ["This chain of custody does not agree with the audit trail:", .. Failures().Select(f => $"- {f}"), .. open is null ? Array.Empty<string>() : [open], scope]));
-        if (open is not null)
+            return new ReportText("NOT VERIFIED", null, string.Join("\n", ["This chain of custody does not agree with the audit trail:", .. Failures().Select(f => $"- {f}"), .. open, scope]));
+        if (open.Length > 0)
             return new ReportText(check.NotChecked.Count == _chain.Count ? "Could not be checked" : "Could not be checked in full", null,
-                string.Join("\n", ["Nothing was found wrong.", open, scope]));
+                string.Join("\n", ["Nothing was found wrong with the entries below.", .. open, scope]));
         return new ReportText("Verified against the audit trail", null, string.Join("\n",
         [
             $"When this was printed, {(_chain.Count == 1 ? "the one entry" : $"each of the {Number(_chain.Count)} entries")} below agreed with the record of it that the agency's tamper-evident audit trail "
                 + "keeps, every record the trail has of this item's custody had its entry below, and what the item's own record says agreed with its chain.",
+            "An entry removed together with its record in the trail leaves a gap in the trail, which the trail's own daily check looks for. "
+                + (log.CheckedAtUtc is { } at ? $"It last ran {Time(at)}, and nothing it found in the agency's log of changes is unsettled." : "It has not run yet."),
             scope,
         ]));
     }
