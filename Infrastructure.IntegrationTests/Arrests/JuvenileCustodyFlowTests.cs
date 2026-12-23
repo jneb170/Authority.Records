@@ -201,6 +201,61 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         Assert.Null((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile);
     }
 
+    /// <summary>A hospital is an answer for both, and an adult there is asked for a magistrate: what was recorded is shown and kept (D4).</summary>
+    [Fact]
+    public async Task What_a_magistrate_did_at_a_hospital_is_still_shown_and_kept_once_the_arrest_is_a_juveniles()
+    {
+        var arrestId = await ArrestAsync();
+        Now = ArrestedAt.AddHours(9);
+        var method = await ItemAsync(PicklistTypes.CustodyReleaseMethod, "Example bond");
+        var atHospital = new SaveArrestCustodyCommand(arrestId, null, ArrestCustodyAnswers.Hospital, PlaceName: "Example Hospital", MagistrateAt: After(3),
+            MagistrateName: "Hon. R. Ortiz", ProbableCauseAt: After(2), ReleasedAt: After(5), ReleaseMethodId: method);
+        await SaveAsync(arrestId, atHospital);
+        await BornAsync(arrestId, Born);
+
+        var read = await ReadAsync(arrestId);
+        IReadOnlyList<string> FieldsOf(ArrestCustodyDto custody, string code) => custody.Answers.Single(a => a.Code == code).Fields;
+        Assert.Equal(
+            [ArrestCustodyFields.Place, ArrestCustodyFields.MedicalReleaseAt, ArrestCustodyFields.ReleasedAt, ArrestCustodyFields.MagistrateAt,
+                ArrestCustodyFields.MagistrateName, ArrestCustodyFields.ProbableCauseAt, ArrestCustodyFields.ReleaseMethod],
+            FieldsOf(read, ArrestCustodyAnswers.Hospital));
+        Assert.DoesNotContain(read.Answers.Where(a => a.Code != ArrestCustodyAnswers.Hospital), a => a.Fields.Contains(ArrestCustodyFields.MagistrateAt));
+
+        // A page sends back what it was told to show: something else is saved, and these stand. They may be cleared, not changed.
+        var kept = await SaveAsync(arrestId, atHospital with { AffidavitWritten = true, Juvenile = new(ParentToldAt: After(1)) });
+        Assert.Equal(("Hon. R. Ortiz", method, true), (kept.MagistrateName, kept.ReleaseMethodId, kept.MagistrateAt is not null && kept.ProbableCauseAt is not null));
+        Assert.Equal("arrest.custody.magistrate-at", await RefusedAsync(arrestId, atHospital with { MagistrateAt = After(4) }));
+        var cleared = await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Hospital, PlaceName: "Example Hospital"));
+        Assert.Equal(ArrestCustodyAnswers.FieldsOf(ArrestCustodyAnswers.Hospital, juvenile: true), FieldsOf(cleared, ArrestCustodyAnswers.Hospital));
+    }
+
+    /// <summary>
+    /// Somebody who gave a child's date of birth proves to be grown. No answer of a juvenile's says that the agency holds an adult, but the
+    /// processing office, so the page has to say that the answer cannot stand.
+    /// </summary>
+    [Theory]
+    [InlineData(ArrestCustodyAnswers.JuvenileFacility)]
+    [InlineData(ArrestCustodyAnswers.ReleasedToAdult)]
+    [InlineData(ArrestCustodyAnswers.School)]
+    [InlineData(ArrestCustodyAnswers.ProcessingOffice)]
+    public async Task A_juveniles_answer_on_what_proves_an_adults_arrest_is_pointed_out(string answer)
+    {
+        var arrestId = await JuvenileAsync();
+        Now = ArrestedAt.AddHours(60);
+        Assert.Null((await SaveAsync(arrestId, new(arrestId, null, answer))).Warning);
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+
+        var read = await ReadAsync(arrestId);
+        Assert.Equal($"This is not a juvenile's arrest, and \"{ArrestCustodyAnswers.Label(answer)}\" is for a juvenile's. Correct where they went.", read.Warning);
+        Assert.Contains(answer, read.Answers.Select(a => a.Code));
+
+        // Put right, the adult's limits count from the arrest.
+        var corrected = await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail));
+        Assert.Null(corrected.Warning);
+        Assert.Equal(["past", "past"], corrected.Clocks.Select(c => c.State));
+        Assert.Equal([arrestId], await PastAsync());
+    }
+
     /// <summary>
     /// The arrest opens to everybody who reads arrests once it is no juvenile's: a date was corrected, or another person put on it. The names of
     /// a child's relatives stay with those who may see juveniles' records, and one who was not shown them does not clear them unawares.
@@ -228,11 +283,23 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         await SaveAsync(arrestId, Home with { ReleasedAt = After(3), Juvenile = new(ParentRelation: JuvenileAdults.Parent, ReleasedToRelation: JuvenileAdults.Parent) });
         Assert.True((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile!.NamesWithheld);
 
+        // A name is refused whether it is the one recorded or not, so that nobody finds it by trying; and the record is not taken back with it.
+        foreach (var guess in (string[])["Quillon Parentname", "Somebody Else"])
+            Assert.Equal("arrest.custody.parent-name", await RefusedAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new(ParentName: guess))));
+        foreach (var guess in (string[])["Quillon called back.", "Something else."])
+            Assert.Equal("arrest.custody.parent-note", await RefusedAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new(ParentNote: guess))));
+        Assert.Equal("arrest.custody.released-to-name", await RefusedAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new(ReleasedToName: "Quillon Adultname"))));
+        Assert.Equal("arrest.custody.answer", await RefusedAsync(arrestId, new(arrestId, null, null)));
+
         ActWith(Permissions.All.ToHashSet());
         var kept = (await ReadAsync(arrestId)).Juvenile!;
         Assert.Equal(("Quillon Parentname", "Quillon called back.", null, null, null),
             (kept.ParentName, kept.ParentNote, kept.ReleasedToName, kept.ParentRelation, kept.ParentToldAt));
         Assert.Null((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile);
+
+        // With no name kept from them, one who may not see juveniles' records takes a record back as before.
+        ActWith(Permissions.All.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        Assert.Null((await SaveAsync(arrestId, new(arrestId, null, null))).Answer);
     }
 
     private async Task BornAsync(Guid arrestId, DateTime born)
@@ -444,6 +511,12 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.School, PlaceName: "Example Middle School"));
         var school = await PrintedAsync();
         Assert.Equal(("Example Middle School", "Not recorded"), (school["School"], school["Parent or guardian told"]));
+
+        // A parent who took them home was told then, as the clock has it; another adult is not one who must be told.
+        await SaveAsync(arrestId, Home with { ReleasedAt = After(1.5), Juvenile = new(ReleasedToRelation: JuvenileAdults.Parent) });
+        Assert.Equal(("met", "When the juvenile was released to them, 06/15/2026 01:00 CDT"), (await StateAsync(arrestId, "parent-told"), (await PrintedAsync())["Parent or guardian told"]));
+        await SaveAsync(arrestId, Home with { ReleasedAt = After(1.5), Juvenile = new(ReleasedToRelation: JuvenileAdults.OtherAdult) });
+        Assert.Equal("Not recorded", (await PrintedAsync())["Parent or guardian told"]);
 
         var office = await ItemAsync(PicklistTypes.JuvenileProcessingOffice, "Station 1 juvenile room");
         await SaveAsync(arrestId, Home with

@@ -178,15 +178,17 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         }
     }
 
-    [Fact]
-    public async Task A_linked_arrest_is_marked_juvenile_by_its_own_primary_incident_on_another_incidents_print()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_linked_arrest_is_marked_juvenile_by_any_incident_it_is_linked_to_on_another_incidents_print(bool earlierIsPrimary)
     {
-        // Seventeen (an adult in Texas) at the arrest and at the printed incident, sixteen at the arrest's own primary
-        // incident, an earlier one: the conduct that makes the person a child is that incident's.
+        // Seventeen (an adult in Texas) at the arrest and at the printed incident, sixteen at an earlier one the arrest is also
+        // linked to, its own primary incident or not: the conduct that makes the person a child is that incident's.
         var nameId = await CreateNameAsync("Printearlier", "Ned", DateTime.Today.AddYears(-17).AddDays(-20));
         var earlierId = await CreateIncidentAsync(number: "26-PRINTEARLY");
         var printedId = await CreateIncidentAsync(number: "26-PRINTLATER");
-        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTEARLY", earlierId);
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTEARLY", earlierIsPrimary ? earlierId : printedId);
         await using (var db = CreateDb())
         {
             var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
@@ -199,7 +201,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
             db.Arrests.Add(arrest);
             await db.SaveChangesAsync();
         }
-        await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, printedId));
+        foreach (var id in new[] { printedId, earlierId })
+            await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, id));
 
         var report = await Send(new PrintIncidentReportCommand(printedId, Sections: [PrintSections.Persons, PrintSections.Links]));
 

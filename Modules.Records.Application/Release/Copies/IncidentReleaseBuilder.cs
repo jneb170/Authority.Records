@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
@@ -534,6 +535,9 @@ internal sealed class ReleaseProtections
             .ToListAsync(cancellationToken);
         var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
         var arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, arrests.Select(a => a.Id).ToList(), cancellationToken);
+        // The Juvenile restriction counts every report the arrest is linked to, where the dates here are this report's and the charges'.
+        var ownArrestIds = arrests.Select(a => a.Id).ToList();
+        var juvenileArrests = (await ArrestsHeld.JuvenileArrests(db).Where(id => ownArrestIds.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
         var citationIds = await db.IncidentCitationLinks.AsNoTracking().Where(l => l.IncidentId == incidentId).Select(l => l.CitationId).ToListAsync(cancellationToken);
         var citations = await db.Citations.AsNoTracking().ReadToDecide(access)
             .Where(c => citationIds.Contains(c.Id))
@@ -585,7 +589,6 @@ internal sealed class ReleaseProtections
             result.AddIdentifier(snapshot.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
         }
         // The state ID number on a linked arrest, however it is written: with the state's letters, or without its leading zeros.
-        var ownArrestIds = arrests.Select(a => a.Id).ToList();
         foreach (var stateId in await db.ArrestTrackings.AsNoTracking().Where(t => ownArrestIds.Contains(t.ArrestId) && t.StateIdNumber != null)
                      .Select(t => t.StateIdNumber!).ToListAsync(cancellationToken))
             foreach (var written in AuditIdentifierTokens.Spellings(AuditIdentifier.StateIdNumber, stateId))
@@ -810,7 +813,8 @@ internal sealed class ReleaseProtections
             if (IsBusiness(snapshot?.NameType, name))
                 continue;
             var key = RecordKey("arrest", arrest.Id, arrest.NameId);
-            var status = AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
+            var status = juvenileArrests.Contains(arrest.Id) ? Age.Under
+                : AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
             if (status == Age.Under)
                 result.Refusal = "release.juvenile";
             else if (status == Age.Unknown && !arrest.IsDeleted)

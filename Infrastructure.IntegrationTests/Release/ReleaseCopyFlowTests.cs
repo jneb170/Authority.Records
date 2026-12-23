@@ -148,6 +148,24 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrest_that_another_linked_report_makes_a_juveniles_refuses_the_copy_of_this_one()
+    {
+        // Eighteen at the arrest and on this report; fifteen on an earlier one that the arrest is linked to as well.
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, YearsAgo(18), "AR-26-REL10");
+        var earlierId = await CreateIncidentAsync(number: "26-RELEARLIER");
+        await CopyAsync(report);
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == earlierId).ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, DateTime.SpecifyKind(YearsAgo(3), DateTimeKind.Utc)));
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, earlierId, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
     public async Task A_linked_arrests_charges_are_named_once_with_their_counts_and_refuse_the_copy_when_dated_in_childhood()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));

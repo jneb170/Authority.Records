@@ -74,8 +74,8 @@ public sealed record CustodyTimeDto(DateTime At, string Zone, DateTime AtUtc);
 
 /// <param name="Fields">The fields asked under this answer: <c>facility</c>, <c>place</c>, <c>booked-at</c>, <c>medical-release-at</c>,
 /// <c>magistrate-at</c>, <c>magistrate-name</c>, <c>probable-cause-at</c>, <c>released-at</c>, <c>release-method</c>, and for a juvenile's
-/// arrest <c>released-to-name</c>, <c>released-to-relation</c>, <c>return-promised</c>, <c>juvenile-facility</c>. A save that gives another
-/// is refused.</param>
+/// arrest <c>released-to-name</c>, <c>released-to-relation</c>, <c>return-promised</c>, <c>juvenile-facility</c>. Under the answer recorded,
+/// also what stands from before the arrest became a juvenile's: it may be kept or cleared. A save that gives another is refused.</param>
 public sealed record ArrestCustodyAnswerDto(string Code, string Label, IReadOnlyList<string> Fields);
 
 /// <summary>What the State Department asks of an agency that arrests a foreign national, and where its list of countries is.</summary>
@@ -154,12 +154,23 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
 
     private const string ConsularUrl = "https://travel.state.gov/content/travel/en/consularnotification.html";
 
-    /// <summary>The answers to choose from, with the one recorded where it is no longer among them.</summary>
-    private static IReadOnlyList<ArrestCustodyAnswerDto> Answers(bool juvenile, string? recorded)
+    /// <summary>
+    /// The answers to choose from, with the one recorded where it is no longer among them. The one recorded also names what is recorded under it
+    /// that only an adult is asked, a magistrate's times on a juvenile at a hospital: a page shows and sends back the fields named, so one
+    /// left out would be hidden and then cleared by a save of something else (post-MVP item 6, D4).
+    /// </summary>
+    private static IReadOnlyList<ArrestCustodyAnswerDto> Answers(bool juvenile, ArrestCustodyEntry record)
     {
+        var recorded = ArrestCustody.Recorded(record);
         IEnumerable<string> codes = ArrestCustodyAnswers.For(juvenile).Select(a => a.Code);
-        return [.. (recorded is null ? codes : codes.Append(recorded).Distinct())
-            .Select(code => new ArrestCustodyAnswerDto(code, ArrestCustodyAnswers.Label(code), ArrestCustodyAnswers.FieldsOf(code, juvenile)))];
+        return [.. (record.Answer is null ? codes : codes.Append(record.Answer).Distinct())
+            .Select(code => new ArrestCustodyAnswerDto(code, ArrestCustodyAnswers.Label(code), Fields(code)))];
+
+        IReadOnlyList<string> Fields(string code)
+        {
+            var asked = ArrestCustodyAnswers.FieldsOf(code, juvenile);
+            return code != record.Answer ? asked : [.. asked, .. ArrestCustodyAnswers.FieldsOf(code).Where(f => recorded.Contains(f) && !asked.Contains(f))];
+        }
     }
 
     public async Task<ArrestCustodyDto?> Handle(GetArrestCustodyQuery request, CancellationToken cancellationToken)
@@ -193,7 +204,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
             record.ForeignNational, record.CountryId, Time(record.ConsularRightsAtUtc), Time(record.ConsulateToldAtUtc),
-            stored?.CustodyVersion, AgencyTimeZone.IanaId(zone), Answers(isJuvenile, record.Answer), ArrestCustodyFields.AlwaysFor(isJuvenile),
+            stored?.CustodyVersion, AgencyTimeZone.IanaId(zone), Answers(isJuvenile, record), ArrestCustodyFields.AlwaysFor(isJuvenile),
             new ConsularNoticeDto(ConsularText, ConsularUrl), [.. clocks.Select(Clock)],
             await WarningAsync(arrest, record, isJuvenile, arrestedAtUtc, settings, cancellationToken),
             record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null,
@@ -257,7 +268,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
         string?[] warnings =
         [
             Disagreement(type?.Value, type?.Label, record.Answer, settings),
-            .. juvenile ? OfJuvenile(record, arrest.NibrsJuvenileDisposition) : [FoundBefore(type?.Value, record, arrestedAtUtc, settings)],
+            .. juvenile ? OfJuvenile(record, arrest.NibrsJuvenileDisposition) : [NotJuvenile(record), FoundBefore(type?.Value, record, arrestedAtUtc, settings)],
         ];
         return warnings.Any(w => w is not null) ? string.Join(" ", warnings.Where(w => w is not null)) : null;
     }
@@ -296,6 +307,15 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
         if (expected is not null && reportedDisposition is { Length: > 0 } reported && reported != expected)
             yield return $"The case is recorded here as \"{JuvenileCaseHandlings.Label(record.Juvenile!.CaseHandling!)}\", but the crime report's juvenile disposition says otherwise.";
     }
+
+    /// <summary>
+    /// A juvenile's answer on what proved to be an adult's arrest (D4). An adult's limits are counted only under an answer that says they are
+    /// held, so one at a juvenile facility would wait for a magistrate with nothing saying so.
+    /// </summary>
+    private static string? NotJuvenile(ArrestCustodyEntry record) =>
+        record.Answer is { } answer && ArrestCustodyAnswers.All.All(a => a.Code != answer)
+            ? $"This is not a juvenile's arrest, and \"{ArrestCustodyAnswers.Label(answer)}\" is for a juvenile's. Correct where they went."
+            : null;
 
     private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings)
     {
@@ -362,8 +382,8 @@ public sealed class SaveArrestCustodyHandler(
             // A screen that does not know a juvenile's parts sends none: what is recorded of them stays, unless the whole record is taken back.
             request.Juvenile is { } typedOfJuvenile ? OfJuvenile(typedOfJuvenile, before.Juvenile ?? JuvenileCustodyEntry.Empty, Read)
                 : answer is null ? null : before.Juvenile?.Under(answer));
-        if (answer is not null && entry.Juvenile is { } parts && JuvenileCustody.WithholdsNames(isJuvenile, db.Access))
-            entry = entry with { Juvenile = JuvenileCustody.KeepingNames(parts, before.Juvenile?.Under(answer)) };
+        if (JuvenileCustody.WithholdsNames(isJuvenile, db.Access))
+            entry = entry with { Juvenile = JuvenileCustody.WithNamesKept(request.Juvenile, entry, before) };
 
         var custody = stored ?? new ArrestCustody(arrest.JurisdictionId, arrest.AgencyId, arrest.Id);
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;

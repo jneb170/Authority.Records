@@ -130,7 +130,7 @@ public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgency
         if (entry.Answer is null)
         {
             // Taking the answer back takes the record back, so a record always says where the person went.
-            if (Changes(ArrestCustodyEntry.Empty, entry).Count > 0)
+            if (Recorded(entry).Count > 0)
                 throw Refused(ArrestCustodyFields.Answer, "Say where the arrested person went first.");
             return;
         }
@@ -146,7 +146,7 @@ public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgency
                 : $"\"{label}\" is for a juvenile's arrest, and this is not one. If the person is a juvenile, correct their date of birth or the offense date first.");
 
         IReadOnlyList<string> asked = [.. ArrestCustodyAnswers.FieldsOf(entry.Answer, juvenile), .. ArrestCustodyFields.AlwaysFor(juvenile)];
-        foreach (var field in Changes(ArrestCustodyEntry.Empty, entry))
+        foreach (var field in Recorded(entry))
         {
             if (field == ArrestCustodyFields.Answer || asked.Contains(field))
                 continue;
@@ -239,6 +239,9 @@ public sealed partial class ArrestCustody : AggregateRoot, IMultiTenant, IAgency
         Compare(ArrestCustodyFields.CaseHandling, was.CaseHandling, now.CaseHandling);
         return changed;
     }
+
+    /// <summary>The fields that hold something in <paramref name="entry"/> (<see cref="ArrestCustodyFields"/>).</summary>
+    public static IReadOnlyList<string> Recorded(ArrestCustodyEntry entry) => Changes(ArrestCustodyEntry.Empty, entry);
 
     private static DomainException Refused(string field, string message) => new(CodePrefix + field, message);
 

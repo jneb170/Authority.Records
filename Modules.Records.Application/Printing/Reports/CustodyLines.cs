@@ -58,8 +58,10 @@ internal static class CustodyLines
             Add(ArrestCustodyFields.ProcessingOutAt, Time(juvenile.ProcessingOutAt));
             Add(ArrestCustodyFields.ParentName, Relative(juvenile.ParentName));
             Add(ArrestCustodyFields.ParentRelation, juvenile.ParentRelation is { } parent ? JuvenileAdults.Label(parent) : null);
-            // Said even when it is not recorded: whoever reviews the report looks for it.
-            Add(ArrestCustodyFields.ParentToldAt, Time(juvenile.ParentToldAt) ?? (juvenile.Applies ? "Not recorded" : null));
+            // Said even when it is not recorded: whoever reviews the report looks for it. One who took the juvenile home was told then, as the clock has it.
+            var tookHome = juvenile.ReleasedToRelation is { } taker && JuvenileAdults.MustBeTold.Contains(taker) ? Time(custody.ReleasedAt) : null;
+            Add(ArrestCustodyFields.ParentToldAt, Time(juvenile.ParentToldAt)
+                ?? (!juvenile.Applies ? null : tookHome is null ? "Not recorded" : $"When the juvenile was released to them, {tookHome}"));
             Add(ArrestCustodyFields.ParentNote, Relative(juvenile.ParentNote));
             if (juvenile.NamesWithheld)
                 lines.Add(new ReportField("Relatives' names", PseudonymSubstitution.WithheldCell));

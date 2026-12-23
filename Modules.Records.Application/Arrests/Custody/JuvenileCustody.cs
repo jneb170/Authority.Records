@@ -6,6 +6,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Arrests.Custody;
@@ -187,15 +188,34 @@ internal static class JuvenileCustody
     /// </summary>
     public static bool WithholdsNames(bool applies, RecordAccess access) => !applies && !access.QualifiesForJuvenile;
 
-    /// <summary>A save by one from whom the names are withheld: they were not shown, so a save that does not name them does not clear them.</summary>
-    public static JuvenileCustodyEntry KeepingNames(JuvenileCustodyEntry typed, JuvenileCustodyEntry? before) => typed with
+    /// <summary>
+    /// The juvenile's parts of a save by one from whom the names are withheld: they were not shown, so the save keeps them. One that names
+    /// somebody is refused whether or not it names who is recorded, which would tell a guess from a hit; so is one that takes the whole
+    /// record back, and them with it.
+    /// </summary>
+    public static JuvenileCustodyEntry? WithNamesKept(JuvenileCustodyInput? typed, ArrestCustodyEntry entry, ArrestCustodyEntry before)
     {
-        ParentName = Given(typed.ParentName) ?? before?.ParentName,
-        ParentNote = Given(typed.ParentNote) ?? before?.ParentNote,
-        ReleasedToName = Given(typed.ReleasedToName) ?? before?.ReleasedToName,
-    };
+        foreach (var (field, given) in ((string, string?)[])
+            [
+                (ArrestCustodyFields.ParentName, typed?.ParentName),
+                (ArrestCustodyFields.ParentNote, typed?.ParentNote),
+                (ArrestCustodyFields.ReleasedToName, typed?.ReleasedToName),
+            ])
+            if (!string.IsNullOrWhiteSpace(given))
+                throw new DomainException(ArrestCustody.CodePrefix + field, $"\"{ArrestCustodyFields.Label(field)}\" is for a juvenile's arrest only.");
 
-    private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+        if (entry.Answer is null)
+            return before.Juvenile is { } recorded && HasNames(recorded)
+                ? throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
+                    "The names of a juvenile's relatives are recorded here and kept from you, so you cannot take the record back. Ask somebody who may see juveniles' records.")
+                : entry.Juvenile;
+        // Whom they were released to goes with the answer that asks it, as everything asked under one answer does.
+        return before.Juvenile?.Under(entry.Answer) is { } kept && HasNames(kept)
+            ? (entry.Juvenile ?? JuvenileCustodyEntry.Empty) with { ParentName = kept.ParentName, ParentNote = kept.ParentNote, ReleasedToName = kept.ReleasedToName }
+            : entry.Juvenile;
+    }
+
+    private static bool HasNames(JuvenileCustodyEntry entry) => (entry.ParentName ?? entry.ParentNote ?? entry.ReleasedToName) is not null;
 
     public static JuvenileCustodyDto Dto(
         bool applies, bool withholdsNames, JuvenileCustodyEntry recorded, IReadOnlyList<ArrestClockDto> clocks, StateProfile state,
