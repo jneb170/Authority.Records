@@ -49,11 +49,13 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(("Alt+S", "Default"), Setting(mine, ConfigurationKeys.HotkeySave));
     }
 
-    /// <summary>A shortcut is set here or by the older route, kept once, and is what the screens are given to listen for.</summary>
+    /// <summary>What a person chose is what the screens are given to listen for, and nobody else's.</summary>
     [Fact]
-    public async Task A_shortcut_is_one_value_whichever_route_set_it()
+    public async Task A_shortcut_is_what_the_screens_are_given_and_is_audited()
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
 
         var set = await SaveAsync(officer, (ConfigurationKeys.HotkeySave, "ctrl+shift+s"));
 
@@ -62,13 +64,19 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(
             ("Ctrl+Shift+S", "Alt+S", "Default", JsonValueKind.Null),
             (save.GetProperty("ownValue").GetString(), save.GetProperty("inheritedValue").GetString(), save.GetProperty("inheritedSource").GetString(), save.GetProperty("keysTakenBy").ValueKind));
-        Assert.Equal("Ctrl+Shift+S", (await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("hotkeys").GetProperty("save").GetString());
-        Assert.Equal("Ctrl+Shift+S", (await JsonAsync(await officer.GetAsync("/api/v1/me/hotkeys"))).GetProperty("overrides").GetProperty("save").GetString());
+        Assert.Equal("Ctrl+Shift+S", await SaveKeysAsync(officer));
+        Assert.Equal("Alt+S", await SaveKeysAsync(colleague));
 
-        await JsonAsync(await officer.PutAsync("/api/v1/me/hotkeys", new { modify = "Alt+M" }));
-        var after = await ReadAsync(officer);
-        Assert.Equal(("Alt+S", "Default"), Setting(after, ConfigurationKeys.HotkeySave));
-        Assert.Equal(("Alt+M", "User"), Setting(after, ConfigurationKeys.HotkeyModify));
+        await SaveAsync(officer, (ConfigurationKeys.HotkeySave, null));
+        Assert.Equal("Alt+S", await SaveKeysAsync(officer));
+
+        var changes = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.EventType == "UserSettingsChanged").OrderBy(r => r.OccurredOnUtc)
+            .Select(r => JsonDocument.Parse(r.Payload).RootElement.GetProperty("Changed").GetProperty("Shortcut: Save"))
+            .Select(c => (c.GetProperty("From").GetString(), c.GetProperty("To").GetString()));
+        Assert.Equal([(null, "Ctrl+Shift+S"), ("Ctrl+Shift+S", null)], changes);
+
+        static async Task<string?> SaveKeysAsync(ApiClient client) =>
+            (await JsonAsync(await client.GetAsync("/api/v1/agency/settings"))).GetProperty("hotkeys").GetProperty("save").GetString();
     }
 
     /// <summary>Two actions cannot have the same keys: refused on the shortcut that was sent, by its place in the list, and nothing is saved.</summary>
@@ -247,14 +255,12 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         using var demo = await host.SignedInAsync(await SharedDemoAccountAsync());
 
         Assert.False((await ReadAsync(demo)).GetProperty("canSave").GetBoolean());
-        Assert.False((await JsonAsync(await demo.GetAsync("/api/v1/me/hotkeys"))).GetProperty("canSave").GetBoolean());
 
         foreach (var refused in new[]
                  {
                      await demo.PutAsync(Route, Body((ConfigurationKeys.Theme, "dark"))),
                      await demo.PutAsync(Route, Body((ConfigurationKeys.Theme, null))),
                      await demo.PutAsync(Route, Body((ConfigurationKeys.HotkeySave, "Ctrl+Shift+S"))),
-                     await demo.PutAsync("/api/v1/me/hotkeys", new { save = "Ctrl+Shift+S" }),
                  })
         {
             var problem = await Problem.ReadAsync(refused, HttpStatusCode.UnprocessableEntity);
@@ -263,7 +269,7 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         }
 
         Assert.Equal(("system", "Default"), Setting(await ReadAsync(demo), ConfigurationKeys.Theme));
-        Assert.Equal("Alt+S", (await JsonAsync(await demo.GetAsync("/api/v1/me/hotkeys"))).GetProperty("effective").GetProperty("save").GetString());
+        Assert.Equal(("Alt+S", "Default"), Setting(await ReadAsync(demo), ConfigurationKeys.HotkeySave));
     }
 
     [Fact]
@@ -273,9 +279,7 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
 
         Assert.True((await ReadAsync(visitor)).GetProperty("canSave").GetBoolean());
         Assert.Equal(("dark", "User"), Setting(await SaveAsync(visitor, (ConfigurationKeys.Theme, "dark")), ConfigurationKeys.Theme));
-        var hotkeys = await JsonAsync(await visitor.PutAsync("/api/v1/me/hotkeys", new { save = "Ctrl+Shift+S" }));
-        Assert.True(hotkeys.GetProperty("canSave").GetBoolean());
-        Assert.Equal("Ctrl+Shift+S", hotkeys.GetProperty("effective").GetProperty("save").GetString());
+        Assert.Equal(("Ctrl+Shift+S", "User"), Setting(await SaveAsync(visitor, (ConfigurationKeys.HotkeySave, "Ctrl+Shift+S")), ConfigurationKeys.HotkeySave));
     }
 
     /// <summary>The account matched by the demo's e-mail address (the host sets no other, so the default).</summary>

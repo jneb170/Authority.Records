@@ -422,20 +422,12 @@ await Shared.Infrastructure.Persistence.OrganizationPicklistDefaults.RunAsync(
 await Shared.Infrastructure.Persistence.FieldContactPicklistSeed.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.FieldContactPicklistSeed)));
-// Once (roadmap 3.11 PR 4a, D14): each region's shortcuts, name auto-linking and close rules, from their old columns to the
-// settings' region rows that everything now reads. A failure stops the start: without it a region's rules would be off in silence.
-await Shared.Infrastructure.Persistence.RegionSettingsCopy.RunAsync(
-    app.Services,
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RegionSettingsCopy)));
-// Once (roadmap 3.11 PR 5): the rows agencies hold under those settings from before they could, which nothing read, reset, so
-// that opening the settings to agencies brings none into use. A failure stops the start, for the same reason.
+// Once (roadmap 3.11 PR 5): the rows agencies hold under the seven settings regions had first, from before an agency could hold
+// one, which nothing read, reset, so that opening the settings to agencies brings none into use. A failure stops the start: an
+// agency's shortcuts, name linking or close rules would otherwise change with nobody told.
 await Shared.Infrastructure.Persistence.StrayRegionSettingRows.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayRegionSettingRows)));
-// Once (roadmap 3.11 PR 9a, D25): the shortcuts people set for themselves in each agency, to their own settings, one for all.
-await Shared.Infrastructure.Persistence.OwnShortcutsCopy.RunAsync(
-    app.Services,
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.OwnShortcutsCopy)));
 
 {
     using var scope = app.Services.CreateScope();
