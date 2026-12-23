@@ -323,19 +323,20 @@ internal static class JuvenileCustody
         && HasNames(recorded) ? recorded : null;
 
     /// <summary>
-    /// What taking the arrest off the incidents of <paramref name="screen"/> asks of its custody record, before the caller saves
-    /// (<see cref="ArrestPseudonyms.LeaveIncidentsAsync"/>). The pseudonyms of those incidents would no longer replace a name in it, so one who is
-    /// shown the replacement may not take them away. Nor may one from whom all the names are withheld, whoever they name: a refusal for a victim's
+    /// What taking the arrest off incidents with a pseudonym asks of its custody record, before the caller saves
+    /// (<see cref="ArrestPseudonyms.LeaveIncidentsAsync"/>). Their pseudonyms would no longer replace a name in it, so one who is shown the
+    /// replacement (<paramref name="hiding"/>: those of the incidents whose victims they may not see) may not take them away. Nor may one from whom all the names are withheld, whoever they name: a refusal for a victim's
     /// alone would tell them that a relative is the victim. For anybody else a form that shows a replacement is stale from here on.
     /// </summary>
     public static async Task LeaveAsync(
-        IApplicationDbContext db, ScreenSubstitution screen, Guid arrestId, JuvenileCustodyEntry recorded, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyCollection<ScreenSubstitution> hiding, Guid arrestId, JuvenileCustodyEntry recorded,
+        CancellationToken cancellationToken)
     {
-        if (!screen.SeesTrueName)
+        if (hiding.Count > 0)
         {
             if (await AreNamesWithheldAsync(db, arrestId, cancellationToken))
                 throw new DomainException(LinkHeldCode, NamesKeptLinkHeldMessage);
-            if (VictimIn(screen, recorded).Count > 0)
+            if (hiding.Any(screen => VictimIn(screen, recorded).Count > 0))
                 throw new DomainException(LinkHeldCode, LinkHeldMessage);
         }
         await ScreenPseudonyms.MoveCustodyVersionsAsync(db, [arrestId], cancellationToken);

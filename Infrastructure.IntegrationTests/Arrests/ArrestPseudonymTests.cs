@@ -114,7 +114,8 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
     private static async Task AssertHeldAsync(string message, Func<Task> unlink)
     {
         var refused = await Assert.ThrowsAsync<DomainException>(unlink);
-        Assert.Equal((ArrestPseudonyms.HeldCode, message), (refused.Code, refused.Message));
+        // As written: the arrest screen knows the refusal by it (linkOnlyCodes in ArrestScreen.tsx).
+        Assert.Equal(("arrest.pseudonym", message), (refused.Code, refused.Message));
     }
 
     private async Task<bool> IsLinkedAsync(Guid arrestId)
@@ -259,6 +260,71 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
         Assert.Equal(version, (await NarrativeAsync(id)).Version);
     }
 
+    /// <summary>One save can take the arrest off several incidents, so each is asked about, wherever it stands among them.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task An_ordinary_incident_left_in_the_same_save_does_not_let_the_protected_one_go(bool aFile, bool protectedFirst)
+    {
+        var arrestId = await ArrestAsync();
+        Guid? ordinary = protectedFirst ? null : await LinkedAsync(arrestId);
+        var protectedIncident = await LinkedWithVictimAsync(arrestId, "Pseudovictim", "Alma", "A.B.");
+        ordinary ??= await LinkedAsync(arrestId);
+        if (aFile)
+            await FileAsync(arrestId);
+        else
+            await NarrativeAsync(arrestId, "Arrest", Written);
+
+        ActWith(NonHolder);
+        await AssertHeldAsync(aFile ? ArrestPseudonyms.FileHeldMessage : ArrestPseudonyms.NarrativeHeldMessage,
+            () => SavePageAsync(arrestId, null, ordinary.Value, protectedIncident));
+        ActWith(Holder);
+        await SavePageAsync(arrestId, null, ordinary.Value, protectedIncident);
+        Assert.False(await IsLinkedAsync(arrestId));
+    }
+
+    /// <summary>As in two saves: the grant covers the incident whose victim the narrative names, and nothing is held for the other's.</summary>
+    [Fact]
+    public async Task Two_protected_incidents_left_in_one_save_are_each_asked_about_on_their_own()
+    {
+        ActAs(UserB, AgencyA);
+        var (arrestId, own) = await OnTheReportAsync();
+        ActAs(UserA, AgencyA);
+        var other = await LinkedWithVictimAsync(arrestId, "Othervictim", "Nora", "C.D.");
+        var id = await NarrativeAsync(arrestId, "Arrest", Written);
+        var ofTheOther = await NarrativeAsync(arrestId, "Statement", "Nora Othervictim was at home.");
+
+        ActAs(UserB, AgencyA);
+        ActWith(Holder, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        await AssertHeldAsync(ArrestPseudonyms.NarrativeHeldMessage, () => SavePageAsync(arrestId, null, own, other));
+        ActWith(Holder);
+        await Send(new AcquireNarrativeLockCommand(ofTheOther));
+        await Send(new UpdateNarrativeContentCommand(ofTheOther, "Statement", "A neighbor was at home.", (await NarrativeAsync(ofTheOther)).Version));
+
+        ActWith(Holder, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        await SavePageAsync(arrestId, null, own, other);
+        Assert.False(await IsLinkedAsync(arrestId));
+        Assert.Equal(Written, (await NarrativeAsync(id)).Content);
+    }
+
+    /// <summary>Outside Texas an agency's screens may show true names (1.27): nothing is kept from anybody, so nothing holds the arrest there.</summary>
+    [Fact]
+    public async Task With_true_names_on_its_screens_an_agency_lets_whoever_may_change_the_arrest_take_it_off()
+    {
+        var (arrestId, _) = await OnTheReportAsync();
+        await StateIsAsync("OK");
+        await SettingAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.Off);
+        var id = await NarrativeAsync(arrestId, "Arrest", Written);
+        await FileAsync(arrestId);
+
+        ActWith(NonHolder);
+        Assert.Equal(Written, (await NarrativeAsync(id)).Content);
+        await UnlinkAsync(arrestId, byThePage: true);
+        Assert.False(await IsLinkedAsync(arrestId));
+    }
+
     /// <summary>The pseudonyms of the incident it stays on still replace the name, so another is left as before.</summary>
     [Fact]
     public async Task Another_incident_with_no_pseudonym_is_left_and_the_name_stays_hidden()
@@ -333,6 +399,12 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
 
         await ReviewIsAsync(arrestId, ReviewStatuses.Pending);
         Assert.Equal("arrest.review.pending", (await Assert.ThrowsAsync<DomainException>(() => UnlinkAsync(arrestId, byThePage: false))).Code);
+        // The narrative's version alone too, not only the link that goes with it.
+        await using (var pending = CreateDb())
+        {
+            (await pending.Narratives.SingleAsync(n => n.Id == id)).MarkContentChanged();
+            Assert.Equal("arrest.review.pending", (await Assert.ThrowsAsync<DomainException>(() => pending.SaveChangesAsync())).Code);
+        }
         await ReviewIsAsync(arrestId, ReviewStatuses.Approved);
         await UnlinkAsync(arrestId, byThePage: false);
 
