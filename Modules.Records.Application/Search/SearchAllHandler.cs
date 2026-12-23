@@ -5,6 +5,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -100,7 +101,10 @@ public sealed class SearchAllHandler(
             : NameSearchScreen.NoName;
         // The type as stored, whatever its letter case (the validator refused one that is no type).
         var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names,
-            OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded);
+            OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded,
+            sources.Any(s => s is NameSearchSource)
+                ? await ClosedNameDetails.IdsAsync(db, jurisdictionId, nameIds: null, cancellationToken)
+                : []);
 
         // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
         // is counted to the cap and paged.

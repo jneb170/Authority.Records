@@ -94,7 +94,7 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
     private (NameMatchContext Match, NameSearchTerm Term) Read(SearchContext context)
     {
         var soundsLike = SearchSettings.Parse(context.Settings.Effective(ConfigurationKeys.SearchSoundsLike)) == SearchSettings.On;
-        return (new NameMatchContext(context.Db, context.JurisdictionId, soundsLike, context.Today),
+        return (new NameMatchContext(context.Db, context.JurisdictionId, soundsLike, context.Today, context.ClosedNameDetails),
             NameSearchTerm.Read(context.Term.Token, context.Today));
     }
 

@@ -516,6 +516,30 @@ internal static class AgencyScopeExtensions
         return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
     }
 
+    /// <summary>
+    /// Keeps the rows the user may see for where they were learned (roadmap 1.20; 3.3 D18): details of a person or a vehicle in the
+    /// shared index whose source, a report picked by <paramref name="sourceId"/>, is none or carries no mark that closes it to them.
+    /// A row learned from a closed report is left out whole, value and source. A report that is only another agency's, or of a type the
+    /// user does not read, is not closed: its row stays without naming it, as before.
+    /// </summary>
+    internal static IQueryable<T> WhereSourceAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId) =>
+        SourceAllows(access, sourceId) is { } allows ? query.Where(allows) : query;
+
+    /// <summary>The rows <see cref="WhereSourceAllows{T}"/> leaves out; none for a user from whom no record is closed.</summary>
+    internal static IQueryable<T> WhereSourceCloses<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId) =>
+        SourceAllows(access, sourceId) is { } allows
+            ? query.Where(Expression.Lambda<Func<T, bool>>(Expression.Not(allows.Body), allows.Parameters[0]))
+            : query.Where(_ => false);
+
+    private static Expression<Func<T, bool>>? SourceAllows<T>(RecordAccess access, Expression<Func<T, Guid?>> sourceId)
+    {
+        if (RecordAllows(access) is not { } allows)
+            return null;
+        var opened = new ReplaceParameter(allows.Parameters[0], Expression.Property(sourceId.Body, nameof(Nullable<Guid>.Value))).Visit(allows.Body);
+        return Expression.Lambda<Func<T, bool>>(
+            Expression.OrElse(Expression.Equal(sourceId.Body, Expression.Constant(null, typeof(Guid?))), opened), sourceId.Parameters[0]);
+    }
+
     /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>
     private static Expression<Func<Guid, bool>>? RecordAllows(RecordAccess access)
         => RecordAllows(access, UnitOf.LookedUp) is { } allows

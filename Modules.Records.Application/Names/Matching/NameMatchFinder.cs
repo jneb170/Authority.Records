@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Nicknames;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
@@ -181,6 +182,14 @@ internal sealed class NameMatchFinder
             .AsNoTracking()
             .Where(k => nameIds.Contains(k.NameId) && k.KeySource != NameMatchKeyReadModel.PrimaryKeySource)
             .ToListAsync(cancellationToken);
+        // Not those of a detail closed to the caller (roadmap 1.20; 3.3 D18): the evidence would say what a sealed report says.
+        // A name found by such a key alone then has none, and is no candidate.
+        if (!_wholeIndex && keys.Count > 0)
+        {
+            var closed = await ClosedNameDetails.IdsAsync(_db, keys[0].JurisdictionId, nameIds, cancellationToken);
+            if (closed.Count > 0)
+                keys.RemoveAll(k => closed.Contains(k.SourceItemId));
+        }
         return keys.ToLookup(k => k.NameId);
     }
 

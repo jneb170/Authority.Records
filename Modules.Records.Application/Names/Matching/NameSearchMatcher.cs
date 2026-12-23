@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Search.Sources;
@@ -185,23 +186,21 @@ internal sealed record NameSearchTerm(
 }
 
 /// <summary>What a name search reads beside its term: the database, the jurisdiction, the agency's sounds-like setting
-/// (D5) and the agency's date, which bounds a date or a year of birth.</summary>
-internal sealed record NameMatchContext(IApplicationDbContext Db, Guid JurisdictionId, bool SoundsLike, DateOnly Today)
+/// (D5), the agency's date, which bounds a date or a year of birth, and the details closed to the reader, whose keys find
+/// nobody for them (<see cref="ClosedNameDetails"/>; hardly ever any).</summary>
+internal sealed record NameMatchContext(
+    IApplicationDbContext Db, Guid JurisdictionId, bool SoundsLike, DateOnly Today, IReadOnlyList<Guid> ClosedDetails)
 {
     /// <summary>The context for the active agency, its settings read once.</summary>
     public static async Task<NameMatchContext> ReadAsync(
         IApplicationDbContext db, Guid jurisdictionId, TimeProvider time, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, db.Access.AgencyId, cancellationToken);
-        return For(db, jurisdictionId, settings, time);
-    }
-
-    public static NameMatchContext For(IApplicationDbContext db, Guid jurisdictionId, AgencySettings settings, TimeProvider time)
-    {
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(time.GetUtcNow().UtcDateTime, zone));
         return new NameMatchContext(db, jurisdictionId,
-            SearchSettings.Parse(settings.Effective(ConfigurationKeys.SearchSoundsLike)) == SearchSettings.On, today);
+            SearchSettings.Parse(settings.Effective(ConfigurationKeys.SearchSoundsLike)) == SearchSettings.On, today,
+            await ClosedNameDetails.IdsAsync(db, jurisdictionId, nameIds: null, cancellationToken));
     }
 }
 
@@ -323,8 +322,18 @@ internal static class NameSearchMatcher
     private static IQueryable<NameMatchKeyReadModel> Keys(NameMatchContext context, string? nameType)
     {
         var jurisdictionId = context.JurisdictionId;
-        var keys = context.Db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.JurisdictionId == jurisdictionId && !k.IsUnidentified);
+        var keys = Open(context, context.Db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.JurisdictionId == jurisdictionId && !k.IsUnidentified));
         return nameType is null ? keys : keys.Where(k => k.NameType == nameType);
+    }
+
+    /// <summary>
+    /// <paramref name="keys"/> without those made from a detail closed to the reader (3.3 D18). Without one, which is nearly
+    /// always, the query is as it was.
+    /// </summary>
+    private static IQueryable<NameMatchKeyReadModel> Open(NameMatchContext context, IQueryable<NameMatchKeyReadModel> keys)
+    {
+        var closed = context.ClosedDetails;
+        return closed.Count == 0 ? keys : keys.Where(k => !closed.Contains(k.SourceItemId));
     }
 
     /// <summary>The names a word matches, as a union of id sets one index serves each (A2).</summary>
@@ -430,7 +439,7 @@ internal static class NameSearchMatcher
     private static IQueryable<Guid> BornSet(NameMatchContext context, string? nameType, DateOnly? date, int? year)
     {
         var jurisdictionId = context.JurisdictionId;
-        var keys = context.Db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.JurisdictionId == jurisdictionId);
+        var keys = Open(context, context.Db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.JurisdictionId == jurisdictionId));
         if (nameType is not null)
             keys = keys.Where(k => k.NameType == nameType);
         if (date is { } day)

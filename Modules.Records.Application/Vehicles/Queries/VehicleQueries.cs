@@ -157,6 +157,7 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
             var linked = _db.VehiclePersonLinks
                 .Where(l => l.JurisdictionId == jurisdictionId && l.NameId == nameId && l.RemovedAtUtc == null)
                 .WhereNameAllows(_db.Access, l => l.NameId)
+                .WhereSourceAllows(_db.Access, l => l.SourceOwnerId) // nor by a link learned from a report closed to them (3.3 D18)
                 .Select(l => l.VehicleId);
             query = query.Where(v => linked.Contains(v.Id));
         }
@@ -274,7 +275,11 @@ internal static class VehicleDtoMapper
         // 1.3, D15): a row with no name would still say someone of that role is on file.
         var hidden = await AgencyScopeExtensions.HiddenNamesAsync(
             db.JuvenileOnlyNameRecords, db.Access, links.Select(l => l.NameId).ToList(), cancellationToken);
-        links = links.Where(l => !hidden.Contains(l.NameId)).ToList();
+        // The same for a link learned from a report closed to them (roadmap 1.20; 3.3 D18).
+        var vehicleId = vehicle.Id;
+        var closed = await db.VehiclePersonLinks.Where(l => l.VehicleId == vehicleId)
+            .WhereSourceCloses(db.Access, l => l.SourceOwnerId).Select(l => l.Id).ToListAsync(cancellationToken);
+        links = links.Where(l => !hidden.Contains(l.NameId) && !closed.Contains(l.Id)).ToList();
         if (links.Count == 0)
             return [];
 

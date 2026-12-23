@@ -30,7 +30,8 @@ public sealed class SetPrimaryMugshotHandler : IRequestHandler<SetPrimaryMugshot
             .Where(l => l.OwnerType == request.OwnerType && l.OwnerId == request.OwnerId)
             .ToListAsync(cancellationToken);
 
-        var target = links.FirstOrDefault(l => l.MugshotId == request.MugshotId)
+        var hidden = await SealedMugshots.HiddenAsync(_dbContext, [request.MugshotId], cancellationToken);
+        var target = links.FirstOrDefault(l => l.MugshotId == request.MugshotId && !hidden.Contains(l.MugshotId))
             ?? throw new InvalidOperationException("Mugshot link not found.");
 
         foreach (var link in links)
