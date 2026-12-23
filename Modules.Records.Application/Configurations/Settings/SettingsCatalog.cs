@@ -2028,7 +2028,7 @@ public static class SettingsCatalog
             ConfigurationKeys.MinInterfaceKeyGraceHours, ConfigurationKeys.MaxInterfaceKeyGraceHours, ConfigurationKeys.DefaultInterfaceKeyGraceHours),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyLifetimeDays, "Days before a key must be replaced",
             "How many days a system's key works before it must be replaced. At most 365: the CJIS Security Policy has authenticators changed " +
-            "every year. A key not used for 90 days stops working whatever this says.",
+            "every year. A change applies to the keys made after it. A key not used for 90 days stops working whatever this says.",
             ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
             legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled.",
             stricterIs: Stricter.Lower),
@@ -2535,7 +2535,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.StartingScreen,
             Area = SettingAreas.Display,
             Title = "Starting screen",
-            Description = "Where a person starts after signing in: the home page, the first record list they can read, or search. A screen the " +
+            Description = "Where a person starts after signing in or changing agency: the home page, the first record list they can read, or search. A screen the " +
                           "person can't open is passed over for them. An agency may set it for everyone or for a role, and a person may choose " +
                           "their own unless it is locked.",
             Kind = SettingKind.Choice,

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
@@ -44,6 +45,24 @@ public sealed class DemoRolesTests(DemoDatasetSeedTests.SeededHost host) : IClas
         await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoRolesTests)));
         Assert.Equal(row.RoleName, Assert.Single(await ReserveRowsAsync(agencyId)).RoleName);
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("reserve officer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Roadmap 3.11 PR 11: the records clerks start on Search, the visitors' role has nothing, and a value taken away since stays away.</summary>
+    [Fact]
+    public async Task The_records_clerks_are_given_a_starting_screen_once()
+    {
+        var (jurisdictionId, agencyId) = await DemoAgencyAsync();
+        Task<List<AgencyRoleSetting>> RowsAsync() => InScopeAsync(db => db.AgencyRoleSettings.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == agencyId).ToListAsync());
+        var given = Assert.Single(await RowsAsync());
+        Assert.Equal((RoleNames.Records, ConfigurationKeys.StartingScreen, StartingScreens.Search, false, false),
+            (given.RoleName, given.Key, given.Value, given.Locked, given.IsDeleted));
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId));
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await admin.DeleteAsync($"/api/v1/roles/{RoleNames.Records}/settings/{ConfigurationKeys.StartingScreen}")).StatusCode);
+        await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoRolesTests)));
+        Assert.True(Assert.Single(await RowsAsync()).IsDeleted);
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("starting screen", StringComparison.OrdinalIgnoreCase));
     }
 
     private Task<List<AgencyRole>> ReserveRowsAsync(Guid agencyId) => InScopeAsync(db => db.AgencyRoles.IgnoreQueryFilters().AsNoTracking()

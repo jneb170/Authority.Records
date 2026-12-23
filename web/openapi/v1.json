@@ -19887,6 +19887,147 @@
           null
         ]
       },
+      "InterfaceKeyDto": {
+        "properties": {
+          "canReplace": {
+            "type": "boolean"
+          },
+          "canRevoke": {
+            "type": "boolean"
+          },
+          "expiresUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "lastFour": {
+            "type": "string"
+          },
+          "lastUsedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "madeBy": {
+            "type": "string"
+          },
+          "madeUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/InterfaceKeyMode"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InterfaceKeyState"
+          },
+          "stateLabel": {
+            "type": "string"
+          },
+          "stopsUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "works": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "identifier",
+          "lastFour",
+          "mode",
+          "state",
+          "stateLabel",
+          "works",
+          "canReplace",
+          "canRevoke",
+          "madeUtc",
+          "madeBy",
+          "expiresUtc",
+          "stopsUtc",
+          "lastUsedUtc",
+          "networks"
+        ],
+        "type": "object"
+      },
+      "InterfaceKeyMadeDto": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/InterfaceKeyDto"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "key"
+        ],
+        "type": "object"
+      },
+      "InterfaceKeyMode": {
+        "enum": [
+          "Test",
+          "Live"
+        ]
+      },
+      "InterfaceKeyState": {
+        "enum": [
+          "Working",
+          "WorkingUntilReplaced",
+          "WaitingForConnection",
+          "ReplacedWaiting",
+          "Revoked",
+          "Replaced",
+          "Expired",
+          "Unused",
+          "TestingIsOver",
+          "ConnectionRetired"
+        ]
+      },
+      "InterfaceKeysDto": {
+        "properties": {
+          "canMake": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceKeyMode"
+            },
+            "type": "array"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceKeyDto"
+            },
+            "type": "array"
+          },
+          "takesKeys": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "takesKeys",
+          "canMake",
+          "keys"
+        ],
+        "type": "object"
+      },
       "InterfaceLetterCase": {
         "enum": [
           "AsGiven",
@@ -22886,6 +23027,34 @@
         "required": [
           "message",
           "atUtc"
+        ],
+        "type": "object"
+      },
+      "MakeInterfaceKeyRequest": {
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceKeyMode"
+              }
+            ]
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "mode",
+          "networks"
         ],
         "type": "object"
       },
@@ -38027,6 +38196,23 @@
         ],
         "type": "object"
       },
+      "ReplaceInterfaceKeyRequest": {
+        "properties": {
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "networks"
+        ],
+        "type": "object"
+      },
       "ReportAudience": {
         "enum": [
           "Internal",
@@ -42654,6 +42840,15 @@
       },
       "SettingByRoleDto": {
         "properties": {
+          "agencyLocked": {
+            "type": "boolean"
+          },
+          "agencyOwnValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "agencySource": {
             "$ref": "#/components/schemas/SettingSource"
           },
@@ -42695,6 +42890,8 @@
           "choices",
           "agencyValue",
           "agencySource",
+          "agencyOwnValue",
+          "agencyLocked",
           "mayLock",
           "roles"
         ],
@@ -66598,6 +66795,170 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/keys": {
+      "get": {
+        "description": "Needs interface.read. Never a key itself: its identifier, last four characters, what it is good for now and its dates. takesKeys is false for a connection whose system does not call in; canMake lists the modes a key can be made for now.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceKeysDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A connection's keys, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      },
+      "post": {
+        "description": "Needs interface.keys. mode is Test (works only while the connection is in test) or Live (works once it is live; it can be made from the start of testing). networks are the CIDR ranges or single addresses it may call from, at most 20; left out, any. secret is the whole key and is in this answer only. Refused (422) when the connection already has a key of that mode (interface.key.exists), for a mode that does not fit its status (interface.key.mode), for one whose system does not call in (interface.key.connector) or reaches a real system while this server allows no real traffic (interface.live-traffic-off), and for a network that is not one (interface.key.networks).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeInterfaceKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceKeyMadeDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Make a connection's key",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/keys/{keyId}/replace": {
+      "post": {
+        "description": "Needs interface.keys. The old key works on for the agency's grace period, so the other system can change it; an earlier one still in its own grace period stops now. An old key that never let a call in stops now instead, and the earlier one keeps its time. networks left out keeps the old key's; an empty list drops them. secret is the whole new key and is in this answer only. Refused (422) for a key that is not the current one (interface.key.stopped).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "keyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceInterfaceKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceKeyMadeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Make a new key in the place of a connection's current one",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/keys/{keyId}/revoke": {
+      "post": {
+        "description": "Needs interface.keys. Refused (422) for one that has already stopped (interface.key.stopped). Answers the key as it now stands.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "keyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceKeyDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Stop a key at once",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/mappings": {
       "get": {
         "description": "Needs interface.read. Every version of each message type's mapping, newest first: at most one live, at most one draft, the earlier and discarded ones kept.",
@@ -68845,7 +69206,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in; one you can't open is passed over, whoever chose it, and no page reads it yet. canSave is false for the shared demo account, which keeps none.",
+        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in or changing agency; one you can't open is passed over, whoever chose it. canSave is false for the shared demo account, which keeps none.",
         "responses": {
           "200": {
             "content": {
@@ -77329,7 +77690,7 @@
         ]
       },
       "put": {
-        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
+        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them, and so are those at the end of a list too long to keep whole. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -77353,7 +77714,7 @@
     },
     "/api/v1/roles/settings": {
       "get": {
-        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops a value of the role's own.",
+        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops a value of the role's own. agencyValue is what the agency's people have where their role has none, and agencyOwnValue and agencyLocked what the agency itself set for everyone, which PUT and DELETE /configuration/settings/{key} change (admin.config).",
         "responses": {
           "200": {
             "content": {

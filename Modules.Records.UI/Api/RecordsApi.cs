@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.UI.Api.Systems;
 using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
@@ -39,6 +40,7 @@ public static class RecordsApi
 
         AddPrincipalOnlyTenancy(services);
         ConfigureCookieForApi(services);
+        services.AddSystemsApi();
 
         services.Configure<AntiforgeryOptions>(o => o.HeaderName = AntiforgeryHeader.Name);
 
@@ -49,6 +51,7 @@ public static class RecordsApi
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                await SystemsApi.RecordLimitedAsync(context.HttpContext);
                 await RateLimitRefusal(context.HttpContext).ExecuteAsync(context.HttpContext);
             };
             // One partition per client address. Behind Caddy that is the visitor's address: the container trusts
@@ -98,7 +101,9 @@ public static class RecordsApi
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
         {
             options.ShouldInclude = description =>
-                description.RelativePath?.StartsWith(ApiRoutes.V1.TrimStart('/') + "/", StringComparison.OrdinalIgnoreCase) == true;
+                description.RelativePath?.StartsWith(ApiRoutes.V1.TrimStart('/') + "/", StringComparison.OrdinalIgnoreCase) == true
+                // The routes outside systems call have a document of their own (roadmap 1G.0, D25).
+                && !ApiRoutes.IsSystemsPath("/" + description.RelativePath);
             // A property read by CalendarDateJsonConverter is a date ("1990-05-01"). The schema generator cannot see
             // through a custom converter and would describe it as anything, so say so here.
             options.AddSchemaTransformer((schema, context, _) =>
@@ -133,15 +138,7 @@ public static class RecordsApi
                             ? "The time on the clock, with no offset (2026-11-30T22:00:00), in the agency's time zone."
                             : "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.";
                 }
-                // The web JSON defaults also read a number sent as a string, so the generator describes every number
-                // as "integer or string" with a digits pattern. The API always writes numbers, and a client should
-                // send them: describe them as numbers only, so generated client types are numbers (frontend-shell).
-                const Microsoft.OpenApi.JsonSchemaType numeric = Microsoft.OpenApi.JsonSchemaType.Integer | Microsoft.OpenApi.JsonSchemaType.Number;
-                if (schema.Type is { } type && (type & numeric) != 0 && type.HasFlag(Microsoft.OpenApi.JsonSchemaType.String))
-                {
-                    schema.Type = type & ~Microsoft.OpenApi.JsonSchemaType.String;
-                    schema.Pattern = null;
-                }
+                DescribeNumbersAsNumbers(schema);
                 return Task.CompletedTask;
             });
             options.AddDocumentTransformer((document, _, _) =>
@@ -158,6 +155,21 @@ public static class RecordsApi
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// The web JSON defaults also read a number sent as a string, so the generator describes every number as "integer or
+    /// string" with a digits pattern. The API always writes numbers, and a client should send them: describe them as numbers
+    /// only, so generated client types are numbers (frontend-shell).
+    /// </summary>
+    internal static void DescribeNumbersAsNumbers(Microsoft.OpenApi.OpenApiSchema schema)
+    {
+        const Microsoft.OpenApi.JsonSchemaType numeric = Microsoft.OpenApi.JsonSchemaType.Integer | Microsoft.OpenApi.JsonSchemaType.Number;
+        if (schema.Type is { } type && (type & numeric) != 0 && type.HasFlag(Microsoft.OpenApi.JsonSchemaType.String))
+        {
+            schema.Type = type & ~Microsoft.OpenApi.JsonSchemaType.String;
+            schema.Pattern = null;
+        }
     }
 
     /// <summary>
@@ -195,20 +207,30 @@ public static class RecordsApi
     /// belongs to several agencies chooses one for the session with <c>PUT /api/v1/auth/active-agency</c>; a page states
     /// the agency it was loaded for in <c>X-Active-Agency</c> (<see cref="ApiActiveAgencyFilter"/>), which can only cause
     /// a refusal.
+    /// <para>
+    /// A request on the systems routes (roadmap 1G.0, D25) has no person: its agency is its key's
+    /// (<see cref="SystemsTenantProvider"/>) and it holds nothing (<see cref="SystemsCurrentUserContext"/>). It is asked first,
+    /// because it is an API request too.
+    /// </para>
     /// </remarks>
     private static void AddPrincipalOnlyTenancy(IServiceCollection services)
     {
         services.AddScoped<BlazorTenantProvider>();
         services.AddScoped<HttpTenantProvider>();
-        services.AddScoped<ITenantProvider>(sp => IsApi(sp)
-            ? sp.GetRequiredService<HttpTenantProvider>()
+        services.AddScoped<ITenantProvider>(sp =>
+            IsSystems(sp) ? sp.GetRequiredService<SystemsTenantProvider>()
+            : IsApi(sp) ? sp.GetRequiredService<HttpTenantProvider>()
             : sp.GetRequiredService<BlazorTenantProvider>());
 
         services.AddScoped<BlazorCurrentUserContext>();
         services.AddScoped<HttpCurrentUserContext>();
-        services.AddScoped<ICurrentUserContext>(sp => IsApi(sp)
-            ? sp.GetRequiredService<HttpCurrentUserContext>()
+        services.AddScoped<ICurrentUserContext>(sp =>
+            IsSystems(sp) ? sp.GetRequiredService<SystemsCurrentUserContext>()
+            : IsApi(sp) ? sp.GetRequiredService<HttpCurrentUserContext>()
             : sp.GetRequiredService<BlazorCurrentUserContext>());
+
+        static bool IsSystems(IServiceProvider sp) =>
+            ApiRoutes.IsSystemsRequest(sp.GetRequiredService<IHttpContextAccessor>().HttpContext);
 
         static bool IsApi(IServiceProvider sp) =>
             ApiRoutes.IsApiRequest(sp.GetRequiredService<IHttpContextAccessor>().HttpContext);
@@ -316,6 +338,8 @@ public static class RecordsApi
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)
             document.RequireAuthorization();
 
+        // Outside the group above, with none of its filters: the caller is a system with a key (roadmap 1G.0, D25).
+        endpoints.MapSystemsApi();
         return endpoints;
     }
 }

@@ -516,6 +516,8 @@ public static class CourtOrderStoreCatalog
         // about an organization and an agency employee, never a record or a person in one.
         new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
         new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
+        // The keys outside systems call in with (1G.0 PR 3): identifiers, hashes and dates of a system's credential, and who made it.
+        new("InterfaceKeys", CourtOrderStoreClass.NoPersonData),
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared
         // by their own rules (a test message after 7 days); the content of a received message is a log too, encrypted and
         // deleted after the agency's content period. What is sent keeps its content in a table of its own, class Sent (PR 12b).

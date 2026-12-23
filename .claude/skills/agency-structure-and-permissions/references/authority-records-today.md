@@ -403,8 +403,8 @@ MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issu
 and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
 does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
-are a person's own theme, density, shortcuts and starting screen (`GetMySettingsQuery`, `SetMySettingsCommand`):
-`[OwnAccountRequest]` asks only that somebody is signed in.
+are a person's own theme, density, shortcuts and starting screen (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
+that somebody is signed in; and what an outside system sends with its connection's key (`PingInterfaceQuery`): `[InterfaceCallerRequest]`, which no person may send.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
 every records query, their own theme, density, shortcuts and starting screen aside. The record pages hide what the server would refuse, asking the same permission:

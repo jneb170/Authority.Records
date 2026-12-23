@@ -1,0 +1,172 @@
+/* Settings by role (RoleSettingsScreen.tsx, RoleOrderSection.tsx, ValueByRoleDialog.tsx). Tokens only (web/src/theme/tokens.css). */
+.sections {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 48rem;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  /* A long role name wraps instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.section > h2 {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+.note {
+  max-width: 48rem;
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.note:has(+ .sections) {
+  margin-bottom: var(--space-4);
+}
+
+.rows,
+.order {
+  margin: 0;
+  padding: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  list-style: none;
+}
+
+.row,
+.rank {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.row + .row,
+.rank + .rank {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.who {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.who h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.who p {
+  margin: 0;
+  font-size: var(--font-size-200);
+}
+
+.lock,
+.caution {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.who .lock {
+  justify-self: start;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--lock-bg);
+  color: var(--lock-fg);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+}
+
+.lock svg,
+.caution svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.rank {
+  gap: var(--space-2);
+  outline: none;
+}
+
+.rank[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.rank[data-dragging] {
+  opacity: 0.6;
+}
+
+/* Where a role would be dropped: React Aria draws one between each two rows while one is held. */
+.order :global(.react-aria-DropIndicator)[data-drop-target] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+}
+
+.handle {
+  display: grid;
+  place-items: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: grab;
+}
+
+.handle svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.place {
+  min-width: 1.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  text-align: right;
+}
+
+.rankName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retired {
+  color: var(--color-text-muted);
+}
+
+.actions,
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}

@@ -169,11 +169,11 @@ async function typeACorrection() {
 }
 
 describe('a tab that hears another tab switched (D17)', () => {
-  it('starts afresh at /app/ when it is not editing, with nothing cached', () => {
+  it('starts afresh at the user’s start when it is not editing, with nothing cached', () => {
     mount();
     anotherTabSwitched();
     expect(client.clear).toHaveBeenCalled();
-    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/');
+    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/start');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -225,7 +225,7 @@ describe('a tab that hears another tab switched (D17)', () => {
     await user.click(within(notice).getByRole('button', { name: 'Discard and continue in Second PD' }));
     expect(switches).toEqual([]);
     expect(client.clear).toHaveBeenCalled();
-    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/');
+    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/start');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 

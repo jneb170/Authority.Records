@@ -38,9 +38,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public Guid CurrentTenantId => _tenantProvider.GetJurisdictionId();
 
     /// <summary>
-    /// True when a signed-in user is executing this context's work, so agency-owned aggregates
-    /// are limited to <see cref="CurrentAgencyId"/>. False for background work with no user
-    /// (startup seeding, lock cleanup, the outbox processor), which is jurisdiction-wide.
+    /// True when a signed-in user is executing this context's work, or an outside system with its key
+    /// (<see cref="ITenantProvider.WorksForOneAgency"/>), so agency-owned aggregates are limited to
+    /// <see cref="CurrentAgencyId"/>. False for background work with no user (startup seeding, lock cleanup, the outbox
+    /// processor), which is jurisdiction-wide.
     /// </summary>
     public bool IsAgencyScoped => ResolveAgencyScope().IsScoped;
 
@@ -1227,7 +1228,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
         // Not cached until a user is known: a context created before sign-in state is
         // available must not stay unscoped for the rest of its life.
-        if (TryGetCurrentUserId() is null)
+        if (TryGetCurrentUserId() is null && !_tenantProvider.WorksForOneAgency)
             return (false, Guid.Empty);
 
         Guid agencyId;
@@ -1625,6 +1626,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, k => k.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Agency, k => !IsAgencyScoped || k.AgencyId == CurrentAgencyId);
 
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).

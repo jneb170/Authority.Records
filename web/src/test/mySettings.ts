@@ -7,6 +7,7 @@ const defaults: Record<string, string> = {
   HotkeyNew: 'Alt+N',
   HotkeyRelease: 'Escape',
   HotkeySave: 'Alt+S',
+  StartingScreen: 'Home',
   Theme: 'system',
 };
 
