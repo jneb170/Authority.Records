@@ -36,14 +36,26 @@ describe('itemOffers', () => {
   });
 
   it('offers a stored item’s moves and checkouts to a custodian, and nothing to an officer', () => {
-    expect(itemOffers(anItem(), undefined, custodian).kinds).toEqual(['Moved', 'CheckedOut', 'ReportedMissing']);
+    expect(itemOffers(anItem(), undefined, custodian).kinds).toEqual([
+      'Moved',
+      'CheckedOut',
+      'Recounted',
+      'Resealed',
+      'ReportedMissing',
+    ]);
     expect(itemOffers(anItem(), undefined, officer).kinds).toEqual([]);
   });
 
   it('offers a holder the hand-over, a custodian the check-in, and only a return from an outside party', () => {
     const mine = anItem({ status: 'CheckedOut', holderUserId: 'officer', dueOn: '2026-12-30' });
     expect(itemOffers(mine, undefined, officer).kinds).toEqual(['HandedOver']);
-    expect(itemOffers(mine, undefined, custodian).kinds).toEqual(['CheckedIn', 'CheckoutExtended', 'ReportedMissing']);
+    expect(itemOffers(mine, undefined, custodian).kinds).toEqual([
+      'CheckedIn',
+      'CheckoutExtended',
+      'Recounted',
+      'Resealed',
+      'ReportedMissing',
+    ]);
     const atLab = anItem({ status: 'CheckedOut', holderPartyCode: 'LAB', dueOn: '2026-12-30' });
     expect(itemOffers(atLab, undefined, officer).kinds).toEqual(['ReturnedFromParty']);
     // A custodian checks it in from the party in one step, as the server allows.
@@ -117,5 +129,28 @@ describe('itemOffers', () => {
     expect(itemOffers(item, undefined, officer).canEditNotes).toBe(true);
     expect(itemOffers(anItem(), undefined, officer).canEditNotes).toBe(false);
     expect(itemOffers(anItem(), undefined, custodian).canEditNotes).toBe(true);
+  });
+
+  it('takes one change of the values or the class at a time, and none of an item out to a party', () => {
+    const waiting = anItem({ pendingWitnessUserId: 'inv', pendingWitnessEventId: 'ev-5' });
+    expect(itemOffers(waiting, undefined, custodian).kinds).toEqual(['Moved', 'CheckedOut', 'ReportedMissing']);
+    expect(itemOffers(waiting, undefined, custodian).reclassify).toBe(false);
+    const asked = anItem({ pendingReclassificationEventId: 'ev-6' });
+    expect(itemOffers(asked, undefined, custodian).kinds).not.toContain('Recounted');
+    expect(itemOffers(asked, undefined, custodian).reclassify).toBe(false);
+    expect(itemOffers(anItem(), undefined, custodian).reclassify).toBe(true);
+    expect(itemOffers(anItem(), undefined, officer).reclassify).toBe(false);
+    expect(itemOffers(anItem({ status: 'Submitted' }), undefined, custodian).reclassify).toBe(false);
+  });
+
+  it('leaves a reclassification to an approver who did not ask for it, once the item is not missing', () => {
+    const request = anEvent({ id: 'ev-6', kind: 'ReclassifyRequested', recordedByUserId: 'tech' });
+    const item = anItem({ pendingReclassificationEventId: 'ev-6' });
+    expect(itemOffers(item, chain(request), approver).answerReclassification).toBe('ev-6');
+    expect(itemOffers(item, chain(request), custodian).answerReclassification).toBeUndefined();
+    const asker = user('tech', 'evidence.read', 'evidence.custody', 'evidence.approve-disposition');
+    expect(itemOffers(item, chain(request), asker).answerReclassification).toBeUndefined();
+    const missing = { ...item, status: 'Missing' as const };
+    expect(itemOffers(missing, chain(request), approver).answerReclassification).toBeUndefined();
   });
 });

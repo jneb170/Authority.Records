@@ -15,6 +15,10 @@ export interface ItemOffers {
   witness: string | undefined;
   /** Whether the user may change the notes: a custodian, or the submitter while it waits to be accepted. */
   canEditNotes: boolean;
+  /** Whether the user may ask to reclassify the item (D2). */
+  reclassify: boolean;
+  /** The reclassification waiting for an answer the user may give: anyone who may approve but the person who asked. */
+  answerReclassification: string | undefined;
 }
 
 export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined, user: CurrentUser): ItemOffers {
@@ -74,13 +78,18 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
     default:
       break;
   }
+  // Recounted or resealed where someone of the agency has it, one change of its values or class at a time.
+  const changeWaits = Boolean(item.pendingWitnessEventId) || Boolean(item.pendingReclassificationEventId);
   if (
     custody &&
     !missingReported &&
     !awaitsDestructionWitness &&
-    ['InStorage', 'InTransit', 'CheckedOut'].includes(item.status)
+    !changeWaits &&
+    (item.status === 'InStorage' || (item.status === 'CheckedOut' && item.holderUserId))
   )
-    kinds.push('ReportedMissing');
+    kinds.push('Recounted', 'Resealed');
+  const inCustody = ['InStorage', 'InTransit', 'CheckedOut'].includes(item.status) && !awaitsDestructionWitness;
+  if (custody && !missingReported && inCustody) kinds.push('ReportedMissing');
   // Someone other than the person who reported it confirms it missing, and never the person who has it or to whom it is
   // on its way.
   if (
@@ -107,6 +116,16 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
         ? waitingOnMe(item.pendingHandOffEventId, item.pendingReceiverUserId)
         : undefined,
     witness: intake ? waitingOnMe(item.pendingWitnessEventId, item.pendingWitnessUserId) : undefined,
+    reclassify: custody && inCustody && !changeWaits,
+    answerReclassification:
+      approve &&
+      item.pendingReclassificationEventId &&
+      chain &&
+      recordedBy(item.pendingReclassificationEventId) !== me &&
+      item.status !== 'Missing' &&
+      item.status !== 'Disposed'
+        ? item.pendingReclassificationEventId
+        : undefined,
     canEditNotes: custody || (intake && item.submittedByUserId === me && item.status === 'Submitted'),
   };
 }

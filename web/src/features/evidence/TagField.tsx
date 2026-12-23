@@ -7,15 +7,24 @@ import type React from 'react';
 import { TextField } from '../../components/fields';
 import { readScan, readScans, type Scan } from './tagInput';
 
+/** A scan that was read: a tag, or a location's label. */
+export type ReadableScan = Exclude<Scan, { kind: 'invalid' }>;
+
 export interface TagScanFieldProps {
   label: string;
   description?: ReactNode;
   /** What the field is for, behind the (i) beside the label. */
   help?: ReactNode;
   /** The tags read, upper-cased, in the order scanned. */
-  onTags: (tags: string[]) => void;
+  onTags?: ((tags: string[]) => void) | undefined;
   /** A location label's code; without it, a label scanned here is refused with a word on where it goes. */
   onLocation?: ((code: string) => void) | undefined;
+  /**
+   * In place of `onTags` and `onLocation`: the tags and labels read in one order, for a screen where a tag belongs to the label
+   * scanned before it (a pasted list can hold several shelves). Such a screen records at once, so what could not be read is said
+   * and taken out of the box: left there, it would be joined to the next scan and make a tag nobody scanned.
+   */
+  onScans?: ((scans: ReadableScan[]) => void) | undefined;
   /** What the field says, besides its own message about what it could not read (a tag the server does not know). */
   error?: string | undefined;
   id?: string;
@@ -31,6 +40,7 @@ export function TagScanField({
   help,
   onTags,
   onLocation,
+  onScans,
   error,
   id,
   inputRef,
@@ -46,14 +56,19 @@ export function TagScanField({
     const labels = scans.flatMap((s) => (s.kind === 'location' ? [s.code] : []));
     const invalid = scans.filter((s): s is Extract<Scan, { kind: 'invalid' }> => s.kind === 'invalid');
     const problems = invalid.map((s) => s.message);
-    if (labels.length > 0 && !onLocation)
+    if (labels.length > 0 && !onLocation && !onScans)
       problems.push(`LOC:${labels[labels.length - 1]} is a location label: scan tags here.`);
-    if (tags.length > 0) onTags(tags);
-    const last = labels[labels.length - 1];
-    if (onLocation && last !== undefined) onLocation(last);
+    if (onScans) {
+      const readable = scans.filter((s): s is ReadableScan => s.kind !== 'invalid');
+      if (readable.length > 0) onScans(readable);
+    } else {
+      if (tags.length > 0) onTags?.(tags);
+      const last = labels[labels.length - 1];
+      if (onLocation && last !== undefined) onLocation(last);
+    }
     setUnread(problems.length > 0 ? problems.join(' ') : undefined);
     // What could not be read stays in the box, to be corrected; everything read is taken out.
-    setText(invalid.map((s) => s.text).join(' '));
+    setText(onScans ? '' : invalid.map((s) => s.text).join(' '));
   };
 
   return (
@@ -68,7 +83,8 @@ export function TagScanField({
       value={text}
       onChange={(v) => {
         setText(v);
-        if (unread) setUnread(undefined);
+        // Where the box was emptied, the message stays until the next scan is read: a scanner types over it at once.
+        if (unread && !onScans) setUnread(undefined);
       }}
       error={unread ?? error}
       mono
