@@ -1,8 +1,6 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Systems;
@@ -35,17 +33,13 @@ public sealed class PingInterfaceHandler(IApplicationDbContext db, IInterfaceCal
 {
     public async Task<InterfacePingDto> Handle(PingInterfaceQuery request, CancellationToken cancellationToken)
     {
-        var call = caller.Call ?? throw new UnauthorizedAccessException("Only a system calling with its key may ask this.");
-        // Through the agency's own filter, whose agency is the key's: another agency's connection is never found.
-        var connection = await db.InterfaceConnections.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == call.ConnectionId && c.AgencyId == call.AgencyId, cancellationToken)
-            ?? throw new InvalidOperationException("Connection not found.");
-        var types = registry.Find(connection.ConnectorKey)?.Descriptor.MessageTypes ?? [];
+        var now = clock.GetUtcNow().UtcDateTime;
+        var (call, connection, _, takes) = await InterfaceCallerConnection.FindAsync(caller, db, registry, now, cancellationToken);
         return new InterfacePingDto(
             call.Mode,
-            connection.Status is InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live,
-            types.Where(t => t.Direction == InterfaceDirection.Inbound).Select(t => new InterfacePingMessageTypeDto(t.Key, t.Version)).ToList(),
-            clock.GetUtcNow().UtcDateTime,
+            connection.Status is InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live && takes.Count > 0,
+            takes.Select(t => new InterfacePingMessageTypeDto(t.Key, t.Version)).ToList(),
+            now,
             call.KeyStopsUtc);
     }
 }

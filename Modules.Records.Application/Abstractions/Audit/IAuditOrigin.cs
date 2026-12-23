@@ -18,6 +18,12 @@ public interface IAuditOrigin
     string? SessionId { get; }
 
     /// <summary>
+    /// The connection an outside system's call was let in for (roadmap 1G.0, D33), for the row's payload. Null for everything
+    /// else, and for a call whose key has not been accepted.
+    /// </summary>
+    Guid? InterfaceConnectionId => null;
+
+    /// <summary>
     /// True once the caller has gone: a Blazor circuit that closed (its tab was closed or reloaded) while a page's request
     /// was still running. The UI host waits for such a request before Blazor disposes the circuit's scope, up to a limit
     /// (roadmap 1.6D); one still running after it has the contexts it reads through disposed under it, so what it throws

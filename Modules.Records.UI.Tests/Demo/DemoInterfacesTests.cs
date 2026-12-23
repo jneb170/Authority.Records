@@ -1,11 +1,16 @@
+using System.Net;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Keys;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
@@ -21,14 +26,15 @@ namespace Modules.Records.UI.Tests.Demo;
 
 /// <summary>
 /// The demo's dispatch interface (roadmap 1G.0 PR 10) through the real host, whose background services do not run: each step is a
-/// pass of the simulator (<see cref="NorthlineCadSimulator"/>) and of the inbound worker. A fresh database gets one connection that
-/// is on and one in test, set up through the ordinary commands; the calls the simulator sends are five reports to review, topped up
-/// once fewer than three wait and never past a day's limit; a connection paused or retired is sent nothing; and a database seeded
-/// before (every demo database deployed until this) gains it all at its next start, unless the module is off. Its own seeded host.
+/// pass of the simulator (<see cref="NorthlineCadSimulator"/>), which calls the systems routes over HTTP with its key (PR 11), and
+/// of the inbound worker. A fresh database gets one connection that is on and one in test, set up through the ordinary commands,
+/// each with its key; the calls the simulator sends are five reports to review, topped up once fewer than three wait and never past
+/// a day's limit; a connection paused or retired is sent nothing, nor is one whose key was revoked; and a database seeded before
+/// (every demo database deployed until this) gains it all at its next start, unless the module is off. Its own seeded host.
 /// </summary>
-public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
+public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : IClassFixture<DemoInterfacesTests.CallingHost>
 {
-    private readonly MovableTime _time = new();
+    private readonly MovableTime _time = host.Time;
 
     [Fact]
     public async Task The_demo_is_set_up_its_calls_arrive_and_are_topped_up_and_a_database_seeded_before_gains_it()
@@ -42,6 +48,9 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("dispatch", StringComparison.Ordinal));
         await StartAgainAsync();
         await AssertSetUpAsync(admin, agencyId);
+        var liveKey = Assert.Single(await KeysAsync(admin, await ConnectionAsync(agencyId, DemoInterfaces.LiveName)));
+        var trialKey = Assert.Single(await KeysAsync(admin, await ConnectionAsync(agencyId, DemoInterfaces.TrialName)));
+        Assert.Equal((InterfaceKeyMode.Live, true, InterfaceKeyMode.Test, true), (liveKey.Mode, liveKey.Works, trialKey.Mode, trialKey.Works));
 
         // The first pass sends each its calls; a second, before they are worked through, sends nothing.
         Assert.Equal(DemoDispatchCalls.Opening.Count + DemoDispatchCalls.Trial.Count, await SimulateAsync());
@@ -49,12 +58,13 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         await host.ProcessInterfaceMessagesAsync();
         Assert.Equal(0, await SimulateAsync());
 
-        // Every live call was read, matched and applied; five wait for a report. Nobody's upload, nobody's key.
+        // Every live call was read, matched and applied; five wait for a report. Handed in with the connection's key, by nobody.
         var live = await ConnectionAsync(agencyId, DemoInterfaces.LiveName);
         var trial = await ConnectionAsync(agencyId, DemoInterfaces.TrialName);
         var messages = await MessagesAsync(live);
         Assert.Equal(DemoDispatchCalls.Opening.Count, messages.Count);
-        Assert.All(messages, m => Assert.Equal((null, null), (m.ReceivedByKeyId, m.ReceivedByUserId)));
+        Assert.All(messages, m => Assert.Equal((liveKey.Id, (Guid?)null, false), (m.ReceivedByKeyId, m.ReceivedByUserId, m.TestMode)));
+        Assert.All(await MessagesAsync(trial), m => Assert.Equal((trialKey.Id, true), (m.ReceivedByKeyId, m.TestMode)));
         Assert.Equal((NorthlineCadSimulator.KeptWaiting, messages.Count - NorthlineCadSimulator.KeptWaiting),
             (messages.Count(m => m.Outcome == InterfaceMessageOutcome.Suggested), messages.Count(m => m.Outcome == InterfaceMessageOutcome.Stored)));
         var queue = await host.SendAsAsync(visitor, new GetSuggestionsPageQuery());
@@ -76,8 +86,8 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         // A visitor corrects a field and accepts: the report is theirs, and four waiting are enough.
         var first = queue.Items[0];
         var reported = first.CallReceivedUtc.AddMinutes(5);
-        var made = await host.SendAsAsync(visitor, new AcceptSuggestionCommand(first.Id, first.Revision, new SuggestedReportValues(ReportedOn: reported)));
-        var report = await InScopeAsync(db => db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == made.IncidentId));
+        var accepted = await host.SendAsAsync(visitor, new AcceptSuggestionCommand(first.Id, first.Revision, new SuggestedReportValues(ReportedOn: reported)));
+        var report = await InScopeAsync(db => db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == accepted.IncidentId));
         Assert.Equal((first.CallNumber, reported), (report.CFSNum, report.ReportedOnUtc));
         Assert.Equal(0, await SimulateAsync());
 
@@ -113,7 +123,38 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
             await AnswerAllAsync(live);
         Assert.Equal(NorthlineCadSimulator.MostInADay, (await MessagesAsync(live)).Count);
         _time.Now += TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1);
+        admin = await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId); // yesterday's session is over
         Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
+
+        // A restart forgets the keys: the next start replaces each, and the calls go on. The old one works on for its grace period.
+        // An identifier that is no number of Northline's is passed over.
+        await AnswerAllAsync(live);
+        var earlier = (await MessagesAsync(live))[0].Id;
+        await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.Id == earlier)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.SourceMessageId, "sent by x")));
+        ForgetKeys(live, trial);
+        Assert.Equal(0, await SimulateAsync());
+        await StartAgainAsync();
+        Assert.Equal([InterfaceKeyState.Working, InterfaceKeyState.WorkingUntilReplaced], (await KeysAsync(admin, live)).Select(k => k.State));
+        Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
+
+        // Every key revoked, it is refused once, gives it up, and no start makes another; a new one, made on the page, is its own at once.
+        await AnswerAllAsync(live);
+        foreach (var key in (await KeysAsync(admin, live)).Where(k => k.CanRevoke))
+            await host.SendAsAsync(admin, new RevokeInterfaceKeyCommand(live, key.Id));
+        Assert.Equal(0, await SimulateAsync());
+        Assert.Null(host.Services.GetRequiredService<NorthlineCadKeys>().For(live, InterfaceKeyMode.Live));
+        await StartAgainAsync();
+        Assert.Equal(0, await SimulateAsync());
+        Assert.DoesNotContain(await KeysAsync(admin, live), k => k.Works);
+        var made = await host.SendAsAsync(admin, new MakeInterfaceKeyCommand(live, InterfaceKeyMode.Live));
+        Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
+        Assert.Equal(made.Key.Id, (await MessagesAsync(live))[^1].ReceivedByKeyId);
+
+        // Another connector's key is never the simulator's to hold.
+        var bench = await host.SendAsAsync(admin, new CreateInterfaceConnectionCommand("loopback", "Test bench"));
+        await host.SendAsAsync(admin, new MakeInterfaceKeyCommand(bench, InterfaceKeyMode.Test));
+        Assert.Null(host.Services.GetRequiredService<NorthlineCadKeys>().For(bench, InterfaceKeyMode.Test));
 
         // With the module off nothing is sent, however little waits.
         await AnswerAllAsync(live);
@@ -143,6 +184,13 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         Assert.Equal((InterfaceCrosswalkDisposition.NotRecorded, InterfaceCrosswalkDisposition.MapTo),
             (badges[DemoOfficers.Ramirez.Badge], badges[DemoOfficers.Chen.Badge]));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not set up the simulated dispatch", StringComparison.Ordinal));
+
+        // An answer that takes longer than the simulator waits is a cancelled call to it: it goes on to the next connection, and its
+        // pass ends as any other, so it looks again. Last, for what it logs is a warning about the dispatch system.
+        var slow = new Slow();
+        using var line = new NorthlineCadLine(slow, () => new Uri("https://localhost"));
+        Assert.Equal(0, await ActivatorUtilities.CreateInstance<NorthlineCadSimulator>(host.Services, line).RunOnceAsync(CancellationToken.None));
+        Assert.Equal(2, slow.Calls);
     }
 
     private async Task AssertSetUpAsync(TestAccount admin, Guid agencyId)
@@ -163,9 +211,31 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
     }
 
     private async Task<int> SimulateAsync() =>
-        await new NorthlineCadSimulator(
-            host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
-            _time, host.Services.GetRequiredService<ILogger<NorthlineCadSimulator>>()).RunOnceAsync(CancellationToken.None);
+        await ActivatorUtilities.CreateInstance<NorthlineCadSimulator>(host.Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>A line whose every call runs out of time, as <see cref="HttpClient"/> reports it.</summary>
+    private sealed class Slow : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 30 seconds elapsing.", new TimeoutException());
+        }
+    }
+
+    private void ForgetKeys(params Guid[] connections)
+    {
+        var held = host.Services.GetRequiredService<NorthlineCadKeys>();
+        foreach (var connection in connections)
+            foreach (var mode in Enum.GetValues<InterfaceKeyMode>())
+                if (held.For(connection, mode) is { } key)
+                    held.Forget(connection, mode, key);
+    }
+
+    private async Task<IReadOnlyList<InterfaceKeyDto>> KeysAsync(TestAccount admin, Guid connectionId) =>
+        (await host.SendAsAsync(admin, new GetInterfaceKeysQuery(connectionId))).Keys;
 
     private Task HoldAsync(List<Guid> messages) => InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => messages.Contains(m.Id))
         .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Held)));
@@ -180,7 +250,7 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
     });
 
     private Task<List<InterfaceMessage>> MessagesAsync(Guid connectionId) => InScopeAsync(db =>
-        db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().Where(m => m.ConnectionId == connectionId).OrderBy(m => m.ReceivedUtc).ToListAsync());
+        db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().Where(m => m.ConnectionId == connectionId).OrderBy(m => m.ReceivedUtc).ThenBy(m => m.SourceMessageId).ToListAsync());
 
     private Task<Guid> ConnectionAsync(Guid agencyId, string name) => InScopeAsync(db =>
         db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId && c.Name == name).Select(c => c.Id).SingleAsync());
@@ -263,9 +333,28 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         return await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
 
-    private sealed class MovableTime : TimeProvider
+    /// <summary>A host on the test's clock, whose simulator calls the in-memory server as it would call its own address.</summary>
+    public sealed class CallingHost : DemoDatasetSeedTests.SeededHost
     {
+        internal MovableTime Time { get; } = new();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Time));
+                services.Replace(ServiceDescriptor.Singleton(_ => new NorthlineCadLine(
+                    Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback), () => new Uri("https://localhost"))));
+            });
+        }
+    }
+
+    /// <summary>A clock the test moves. Each look at it is a moment later, so messages have the order they were sent in.</summary>
+    internal sealed class MovableTime : TimeProvider
+    {
+        private long _looks;
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow() => Now.AddTicks(Interlocked.Increment(ref _looks) * TimeSpan.TicksPerMicrosecond);
     }
 }

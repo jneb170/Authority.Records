@@ -28,11 +28,11 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
     {
         var call = Call();
         await Calls.AcceptedAsync(call, Dispatch);
-        await Calls.AcceptedAsync(call, IPAddress.Parse("::ffff:203.0.113.7"));
+        await Calls.AcceptedAsync(call, Dispatch.MapToIPv6());
         await Calls.AcceptedAsync(call, Elsewhere);
         Time.Advance(InterfaceKeyCallLog.AcceptedWindow - TimeSpan.FromSeconds(1));
         await Calls.AcceptedAsync(call, Dispatch);
-        Assert.Equal(["203.0.113.7", "198.51.100.4"], Audit.Door.Select(r => r.ClientAddress));
+        Assert.Equal([Dispatch.ToString(), "198.51.100.4"], Audit.Door.Select(r => r.ClientAddress));
         Time.Advance(TimeSpan.FromSeconds(1));
         await Calls.AcceptedAsync(call, Dispatch);
 
@@ -100,7 +100,7 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.NoKey), Dispatch);
         await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.UnknownKey), Dispatch);
         var first = Assert.Single(Audit.Door);
-        Assert.Equal((AuthenticationActions.KeyRefused, AuditOutcomes.Denied, "Warning", AuditSources.Interface, "203.0.113.7"),
+        Assert.Equal((AuthenticationActions.KeyRefused, AuditOutcomes.Denied, "Warning", AuditSources.Interface, Dispatch.ToString()),
             (first.ActionType, first.Outcome, first.Severity, first.Source, first.ClientAddress));
         Assert.Equal((null, null, "An outside system's call was refused: there is no such key."), (first.JurisdictionId, first.AgencyId, first.Message));
 
@@ -144,6 +144,17 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
         Time.Advance(TimeSpan.FromSeconds(40));
         Assert.Null(await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.UnknownKey), Dispatch));
         Assert.Equal(1, Audit.Door.Count(r => r.Message.StartsWith($"{Limits.RefusedPerMinute} more calls", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A dispatch system past a limit of its own does not have the calls beside it at its address told to wait.</summary>
+    [Fact]
+    public async Task A_good_key_past_a_limit_of_its_own_does_not_use_up_its_addresss_refusals()
+    {
+        foreach (var reason in new[] { InterfaceKeyRefusalReason.TooManyCalls, InterfaceKeyRefusalReason.TooManyAtOnce, InterfaceKeyRefusalReason.TooMuchSent })
+            for (var i = 0; i <= Limits.RefusedPerMinute; i++)
+                await Calls.LimitedAsync(Call(), Dispatch, reason);
+
+        Assert.Null(await Calls.RefusedAsync(Refused(InterfaceKeyRefusalReason.UnknownKey), Dispatch));
     }
 
     /// <summary>Neither somebody trying a stolen key nor a broken program beside a dispatch system keeps a key's use from its agency.</summary>

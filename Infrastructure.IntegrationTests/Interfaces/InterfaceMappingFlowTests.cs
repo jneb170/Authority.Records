@@ -269,6 +269,10 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PreviewInterfaceMappingQuery(connection.Id, mapping.Version.Id)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => UploadAsync(connection.Id, Csv(("B-1", "P1"))));
 
+        // Nor by a query that forgets to ask whose: the sample holds a real item of A's (its own filters, as a key's).
+        using (var scope = Provider.CreateScope())
+            Assert.Empty(await scope.ServiceProvider.GetRequiredService<IApplicationDbContext>().InterfaceMappingSamples.ToListAsync());
+
         // Agency B's own connection sees none of A's.
         Assert.Empty(await Send(new GetInterfaceMappingsQuery(theirs.Id)));
         Assert.Empty((await Send(new GetInterfaceCrosswalksQuery(theirs.Id))).Single().Entries);

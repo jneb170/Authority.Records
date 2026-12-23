@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Keys;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -25,8 +26,9 @@ namespace Modules.Records.UI.Demo;
 /// deploy); not <c>interface.replay</c> or <c>interface.content</c>.
 /// </summary>
 /// <remarks>
-/// Runs on every start until one of the agency's Northline connections has been turned on, the last step here: what an
-/// administrator then renames, pauses or retires stays so. A start that failed part way is finished by the next.
+/// Runs on every start until one of the agency's Northline connections has been turned on, the last step of the set-up: what an
+/// administrator then renames, pauses or retires stays so. A start that failed part way is finished by the next. The keys the
+/// simulator calls in with are seen to at every start (<see cref="EnsureKeysAsync"/>).
 /// </remarks>
 internal static class DemoInterfaces
 {
@@ -68,7 +70,11 @@ internal static class DemoInterfaces
         {
             var statuses = await Connections(db, agencyId).Select(c => c.Status).ToListAsync();
             if (statuses.Any(s => s is not (InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test)))
+            {
+                if (sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Interfaces))
+                    await EnsureKeysAsync(sp, db, agencyId);
                 return;
+            }
             await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
             if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Interfaces))
             {
@@ -83,11 +89,34 @@ internal static class DemoInterfaces
                 .Where(o => active.Contains(o.Value)).ToDictionary(o => o.Key, o => o.Value, StringComparer.Ordinal);
             await EnsureAsync(sp.GetRequiredService<ISender>(), db, agencyId, TrialName, officers, turnOn: false);
             await EnsureAsync(sp.GetRequiredService<ISender>(), db, agencyId, LiveName, officers, turnOn: true);
+            await EnsureKeysAsync(sp, db, agencyId);
             logger.LogInformation("Demo dataset: set up the simulated dispatch connections.");
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Demo dataset: could not set up the simulated dispatch connections.");
+        }
+    }
+
+    /// <summary>
+    /// Sees that the simulator holds the keys of the agency's Northline connections, which it keeps in memory and so has lost since
+    /// the last start: each current one is replaced, with its grace period, as an administrator would for a vendor who lost theirs.
+    /// The two connections made here get their first, a test key or a live one. One an administrator revoked stays revoked, and one
+    /// they made a connection for and gave no key stays without.
+    /// </summary>
+    private static async Task EnsureKeysAsync(IServiceProvider sp, AppDbContext db, Guid agencyId)
+    {
+        if (sp.GetService<NorthlineCadKeys>() is not { } held)
+            return; // A host that shows no demo has no simulator.
+        var sender = sp.GetRequiredService<ISender>();
+        foreach (var connection in await Connections(db, agencyId).Where(c => c.Status != InterfaceConnectionStatus.Retired).ToListAsync())
+        {
+            var keys = await sender.Send(new GetInterfaceKeysQuery(connection.Id));
+            foreach (var key in keys.Keys.Where(k => k.CanReplace && held.For(connection.Id, k.Mode) is null).ToList())
+                await sender.Send(new ReplaceInterfaceKeyCommand(connection.Id, key.Id));
+            if (keys.Keys.Count == 0 && connection.Name is (LiveName or TrialName))
+                foreach (var mode in InterfaceConnection.KeyModesFor(connection.Status).Take(1))
+                    await sender.Send(new MakeInterfaceKeyCommand(connection.Id, mode));
         }
     }
 

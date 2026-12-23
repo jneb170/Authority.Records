@@ -70,13 +70,31 @@ public sealed class InterfaceMessageStoreTests : InterfaceMessageHarness
         var connection = await ConnectionAsync();
         var first = await ReceiveAsync(connection, sourceId: "CAD-7");
 
-        var again = await ReceiveAsync(connection, "Different content entirely", sourceId: "CAD-7");
+        Time.Advance(TimeSpan.FromMinutes(2));
+        var again = await ReceiveAsync(connection, sourceId: "CAD-7");
 
+        Assert.False(first.AlreadyHad);
         Assert.True(again.AlreadyHad);
         Assert.Equal(first.MessageId, again.MessageId);
+        Assert.Equal(first.ReceivedUtc, again.ReceivedUtc);
         await using var db = CreateDb();
         Assert.Equal(1, await db.InterfaceMessages.IgnoreQueryFilters().CountAsync(m => m.ConnectionId == connection.Id));
         Assert.Equal(1, await db.InterfaceMessageContents.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_source_identifier_sent_again_with_other_content_is_refused_naming_the_first_and_loses_nothing_silently()
+    {
+        var connection = await ConnectionAsync();
+        var first = await ReceiveAsync(connection, sourceId: "CAD-7");
+
+        var reused = await Assert.ThrowsAsync<InterfaceMessageIdReusedException>(() =>
+            ReceiveAsync(connection, "The same call, now with an officer", sourceId: "CAD-7"));
+
+        Assert.Equal(InterfaceMessageIdReusedException.ErrorCode, reused.Code);
+        Assert.Equal(first.MessageId, reused.FirstMessageId);
+        await using var db = CreateDb();
+        Assert.Equal(first.MessageId, (await db.InterfaceMessages.IgnoreQueryFilters().SingleAsync(m => m.ConnectionId == connection.Id)).Id);
     }
 
     [Fact]
@@ -175,40 +193,6 @@ public sealed class InterfaceMessageStoreTests : InterfaceMessageHarness
         Assert.Equal(keyId, message.ReceivedByKeyId);
         Assert.Null(message.ReceivedByUserId);
         Assert.NotNull(both);
-    }
-
-    [Fact]
-    public async Task A_simulator_hands_a_message_in_only_where_the_other_side_runs_inside_this_server()
-    {
-        var registry = Provider.GetRequiredService<IInterfaceConnectorRegistry>();
-        var connection = await ConnectionAsync();
-        using var scope = Provider.CreateScope();
-        Task<InterfaceReceipt> Simulate(IInterfaceConnectorRegistry connectors) => InterfaceMessageStore.ReceiveAsync(
-            scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), FieldKeys.Protector, connectors, connection,
-            InterfaceMessageTypes.LoopbackTestIn, Encoding.UTF8.GetBytes("Simulated"), "S-1", InterfaceHandedInBy.Simulator, Now, CancellationToken.None);
-
-        // The same connection over a transport that another system uses: a message with nobody behind it is refused.
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Simulate(new OverTheNetwork(registry)));
-        Assert.Equal("interface.message.handed-in", refused.Code);
-        await AssertNothingStoredAsync();
-
-        var message = await MessageAsync((await Simulate(registry)).MessageId);
-        Assert.Null(message.ReceivedByKeyId);
-        Assert.Null(message.ReceivedByUserId);
-    }
-
-    /// <summary>The registry's connectors, each saying that its messages come over the network.</summary>
-    private sealed class OverTheNetwork(IInterfaceConnectorRegistry inner) : IInterfaceConnectorRegistry
-    {
-        public IReadOnlyList<IInterfaceConnector> All => inner.All;
-        public IInterfaceConnector? Find(string? key) => inner.Find(key) is IInterfaceReceiver found ? new Receiver(found) : null;
-
-        private sealed class Receiver(IInterfaceReceiver inner) : IInterfaceReceiver
-        {
-            public InterfaceConnectorDescriptor Descriptor => inner.Descriptor with { Transport = InterfaceTransport.HttpsIn };
-            public Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken) =>
-                inner.ReadAsync(message, context, cancellationToken);
-        }
     }
 
     [Fact]
