@@ -112,9 +112,14 @@ public sealed record RemoveCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersio
 /// stand for it.
 /// </param>
 /// <param name="InvolvementIds">
-/// For <c>Obliterate</c> on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; a list
+/// For <c>Obliterate</c> and <c>ReIdentify</c> on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; a list
 /// has to hold every one of those, and the others are the caller's to add. An empty list says that none goes, of a person on the report as an
 /// offender by an arrest, a citation or the crime data alone.
+/// </param>
+/// <param name="IdentityBasis">For <c>ReIdentify</c>, required: <c>GivenFalsely</c> or <c>ClericalError</c> (D17).</param>
+/// <param name="SubstituteNameId">For <c>ReIdentify</c>: the person who takes the place of the one named; left out when nobody knows who it was.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">
+/// For <c>ReIdentify</c> on an arrest: true when a protection order that arose from it named the wrong person too, and is no longer to point at it.
 /// </param>
 /// <remarks>
 /// The record and the person are left out of the audit trail like the subject (D21): the trail shows that the order was
@@ -132,11 +137,15 @@ public sealed record AddCourtOrderScopeLineCommand(
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
     bool? RetainClosed = null,
     [property: AuditRedact(AuditMask.Omit)] string? Instruction = null,
-    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<Guid>? InvolvementIds = null) : IRequest<Guid>;
+    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<Guid>? InvolvementIds = null,
+    [property: AuditRedact(AuditMask.Omit)] string? IdentityBasis = null,
+    [property: AuditRedact(AuditMask.Omit)] Guid? SubstituteNameId = null,
+    [property: AuditRedact(AuditMask.Omit)] bool? ProtectionOrderNamedWrongPerson = null) : IRequest<Guid>;
 
 /// <summary>
 /// Changes what is to happen to a record in the scope, replacing the line's decision whole (its note and instruction
-/// included). Like adding it, this needs the record readable by the caller; otherwise not found.
+/// included). Like adding it, this needs the record readable by the caller; otherwise not found. What was decided about the details learned
+/// from the record (<see cref="DecideCourtOrderLineRowsCommand"/>) is kept while the person, the basis and the substitute stay the same.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -149,7 +158,10 @@ public sealed record ChangeCourtOrderScopeLineCommand(
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
     bool? RetainClosed = null,
     [property: AuditRedact(AuditMask.Omit)] string? Instruction = null,
-    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<Guid>? InvolvementIds = null) : IRequest;
+    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<Guid>? InvolvementIds = null,
+    [property: AuditRedact(AuditMask.Omit)] string? IdentityBasis = null,
+    [property: AuditRedact(AuditMask.Omit)] Guid? SubstituteNameId = null,
+    [property: AuditRedact(AuditMask.Omit)] bool? ProtectionOrderNamedWrongPerson = null) : IRequest;
 
 /// <summary>Takes a record out of the scope. Like adding it, this needs the record readable by the caller; otherwise not found.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
@@ -358,15 +370,23 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// Of <paramref name="lines"/>, those that name a person on a report or its case with a victim whose name is kept from the caller (1.27): who is
-    /// on such a report, and as what, is not theirs to know.
+    /// Of <paramref name="lines"/>, those that name a person on a report, its case or its arrest with a victim whose name is kept from the caller
+    /// (1.27): who is on such a record, and as what, is not theirs to know. And those that put somebody in a wrongly named person's place whose name record the
+    /// caller cannot open (D17): what the line does could not be judged. A name record that is gone hides nothing.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
         var naming = lines.Where(l => l.PersonNameId is not null).ToList();
-        var withheld = await CourtOrderInvolvements.WithheldAsync(db, user, access, naming.Select(l => (l.RecordType, l.RecordId)), cancellationToken);
-        return naming.Where(l => withheld.Contains(l.RecordId)).Select(l => l.Id).ToHashSet();
+        var withheld = await CourtOrderInvolvements.WithheldAsync(
+            db, user, access, naming.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
+        var substitutes = naming.Select(l => l.SubstituteNameId).OfType<Guid>().Distinct().ToList();
+        var unreadable = substitutes.Except(await ReadableIdsAsync(db, access, CourtOrders.NameRecord, substitutes, cancellationToken)).ToHashSet();
+        foreach (var gone in unreadable.ToList())
+            if (!await RecordExistsAsync(db, CourtOrders.NameRecord, gone, cancellationToken))
+                unreadable.Remove(gone);
+        return naming.Where(l => withheld.Contains(l.RecordId) || (l.SubstituteNameId is { } substitute && unreadable.Contains(substitute)))
+            .Select(l => l.Id).ToHashSet();
     }
 
     /// <summary>
@@ -585,7 +605,7 @@ internal static class CourtOrderRules
     /// Why a line on this record needs the adviser's instruction whatever its disposition, or null: a known juvenile's
     /// record under a kind whose law does not reach one (D12), on a retained or obliterated line as on any other; removing
     /// whole a report that concerns someone besides the person (D14); removing an arrest, a citation or a name record
-    /// that is not the person's; or taking someone out of a report whom the order's search does not find to be the person.
+    /// that is not the person's; or taking someone out of a report, or off a record that stays, whom the order's search does not find to be the person.
     /// Read to decide; the answer is the refusal's text and names nobody.
     /// </summary>
     public static async Task<string?> InstructionNeededBecauseAsync(
@@ -609,13 +629,13 @@ internal static class CourtOrderRules
             && (await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, await Person(), [(recordType, recordId)], cancellationToken)).Contains(recordId))
             reasons.Add(recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord ? CourtOrders.SharedReportNote : CourtOrders.OtherPersonsRecordNote);
         if (TakesOutSomeoneElse(disposition, personNameId, await Person()))
-            reasons.Add(CourtOrders.OtherPersonTakenOutNote);
+            reasons.Add(disposition == CourtOrders.ReIdentify ? CourtOrders.OtherPersonReplacedNote : CourtOrders.OtherPersonTakenOutNote);
         return reasons.Count == 0 ? null : string.Join(" ", reasons);
     }
 
-    /// <summary>Whether the line takes out of a report a person who is not one the search matched to the order's subject.</summary>
+    /// <summary>Whether the line takes off a record that stays a person who is not one the search matched to the order's subject.</summary>
     private static bool TakesOutSomeoneElse(string disposition, Guid? personNameId, IReadOnlySet<Guid> person) =>
-        disposition == CourtOrders.Obliterate && personNameId is { } id && !person.Contains(id);
+        disposition is CourtOrders.Obliterate or CourtOrders.ReIdentify && personNameId is { } id && !person.Contains(id);
 
     /// <summary>
     /// What an order does with a record follows from who is on it, so it is decided by a caller who can read name records
@@ -624,14 +644,20 @@ internal static class CourtOrderRules
     /// record a line hidden from them (<see cref="WithheldLinesAsync"/>) is on.
     /// </summary>
     public static async Task RequireMayDecideOnAsync(
-        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, IEnumerable<(string RecordType, Guid RecordId)> records,
         CancellationToken cancellationToken)
     {
         RequireNameRead(access);
-        if ((await CourtOrderInvolvements.WithheldAsync(db, user, access, records, cancellationToken)).Count > 0)
+        if ((await CourtOrderInvolvements.WithheldAsync(db, user, access, records, WithholdsArrests(order), cancellationToken)).Count > 0)
             throw new DomainException(CourtOrders.PseudonymCode,
-                "A victim on this report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.");
+                "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.");
     }
+
+    /// <summary>
+    /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the
+    /// arrest as it is (<see cref="CourtOrder.EnsureDispositionAllowed"/> keeps it to that before anybody asks who is on it).
+    /// </summary>
+    public static bool WithholdsArrests(CourtOrder order) => order.Effect == CourtOrders.ReIdentify;
 
     /// <summary>
     /// Putting a record on an order, changing its line, or setting a candidate aside is a judgement about who the person on
@@ -703,7 +729,7 @@ internal static class CourtOrderValidation
 
     public static void ScopeLine<T>(
         AbstractValidator<T> v, Func<T, string> disposition, Func<T, string?> note, Func<T, string?> instruction,
-        Func<T, IReadOnlyList<Guid>?> involvementIds)
+        Func<T, IReadOnlyList<Guid>?> involvementIds, Func<T, string?> identityBasis)
     {
         v.RuleFor(x => disposition(x)).Must(d => CourtOrders.Dispositions.Contains(d))
             .WithName("Disposition").WithMessage($"Use one of: {string.Join(", ", CourtOrders.Dispositions)}.");
@@ -711,6 +737,8 @@ internal static class CourtOrderValidation
         v.RuleFor(x => instruction(x)).MaximumLength(CourtOrders.InstructionMaxLength).WithName("Instruction");
         v.RuleFor(x => involvementIds(x)).Must(ids => ids is null || ids.Count <= CourtOrders.MaxLineInvolvements)
             .WithName("InvolvementIds").WithMessage($"A line takes at most {CourtOrders.MaxLineInvolvements} entries off a report.");
+        v.RuleFor(x => identityBasis(x)).Must(b => b is null || CourtOrders.IdentityBases.Contains(b))
+            .WithName("IdentityBasis").WithMessage($"Use one of: {string.Join(", ", CourtOrders.IdentityBases)}.");
     }
 }
 
@@ -784,7 +812,7 @@ public sealed class AddCourtOrderScopeLineValidator : AbstractValidator<AddCourt
         RuleFor(x => x.RecordId).NotEmpty();
         RuleFor(x => x.RecordType).Must(t => CourtOrders.RecordTypes.Contains(t))
             .WithMessage($"Use one of: {string.Join(", ", CourtOrders.RecordTypes)}.");
-        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction, x => x.InvolvementIds);
+        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction, x => x.InvolvementIds, x => x.IdentityBasis);
     }
 }
 
@@ -794,7 +822,7 @@ public sealed class ChangeCourtOrderScopeLineValidator : AbstractValidator<Chang
     {
         RuleFor(x => x.Id).NotEmpty();
         RuleFor(x => x.LineId).NotEmpty();
-        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction, x => x.InvolvementIds);
+        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction, x => x.InvolvementIds, x => x.IdentityBasis);
     }
 }
 
@@ -1028,14 +1056,18 @@ public sealed class AddCourtOrderScopeLineHandler(
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
-        await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, [(request.RecordType, request.RecordId)], cancellationToken);
+        await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
+        order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
         var involvements = await CourtOrderInvolvements.ToTakeOffAsync(
             db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
+        await CourtOrderIdentities.RequireAsync(
+            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.SubstituteNameId, cancellationToken);
         var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
-            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements);
+            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements,
+            new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
         await db.SaveChangesAsync(cancellationToken);
         return id;
     }
@@ -1054,7 +1086,10 @@ public sealed class ChangeCourtOrderScopeLineHandler(
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
         var line = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId);
         if (line is not null)
-            await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, [(line.RecordType, line.RecordId)], cancellationToken);
+        {
+            await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
+            order.EnsureDispositionAllowed(line.RecordType, request.Disposition);
+        }
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         string? instructionNeeded = null;
         IReadOnlyList<Guid> involvements = [];
@@ -1064,9 +1099,12 @@ public sealed class ChangeCourtOrderScopeLineHandler(
                 db, access, tenant, zones, agencyId, order, line.RecordType, line.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
             involvements = await CourtOrderInvolvements.ToTakeOffAsync(
                 db, access, request.Disposition, line.RecordType, line.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
+            await CourtOrderIdentities.RequireAsync(
+                db, access, request.Disposition, line.RecordType, line.RecordId, request.PersonNameId, request.SubstituteNameId, cancellationToken);
         }
         order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed,
-            instructionNeeded, request.Instruction, involvements);
+            instructionNeeded, request.Instruction, involvements,
+            new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -1106,7 +1144,8 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
                 ? new CourtOrderRecordRef(r.RecordType, r.RecordId, number)
                 : throw new InvalidOperationException("Record not found.")));
         }
-        await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, records.Select(r => (r.RecordType, r.RecordId)), cancellationToken);
+        await CourtOrderRules.RequireMayDecideOnAsync(
+            db, currentUser, access, order, records.Select(r => (r.RecordType, r.RecordId)), cancellationToken);
         var found = await CourtOrderCandidateSearch.RunAsync(
             db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);
         var candidates = found.Candidates.Select(c => (c.RecordType, c.RecordId)).ToHashSet();
@@ -1150,7 +1189,10 @@ public sealed class DeclareCourtOrderScopeCompleteHandler(
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
         if (order.Status == CourtOrders.Received)
+        {
             await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
+            await CourtOrderIdentities.RequireDecidedAsync(db, db.Access, order, cancellationToken);
+        }
         order.DeclareScopeComplete(tenant.GetUserId(), DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -1181,11 +1223,18 @@ public sealed class ConfirmCourtOrderScopeHandler(
         // An approval names what it approves: a scope with a record the confirmer cannot open, in it or set aside from it,
         // is not theirs to confirm.
         await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm it", cancellationToken);
+        // What was decided about each detail learned from a record is confirmed with the scope (D17), so the confirmer reads them all.
+        if (await CourtOrderLineRowReading.HidesAnyAsync(db, currentUser, db.Access, order, cancellationToken))
+            throw new DomainException("court-order.scope.unreadable",
+                "This order's scope decides on a detail that you cannot open: it is on a name record, or about a place or a vehicle, that is closed to you. You cannot confirm it.");
         var undecided = order.Status == CourtOrders.Scoped
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
         if (order.Status == CourtOrders.Scoped)
+        {
             await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
+            await CourtOrderIdentities.RequireDecidedAsync(db, db.Access, order, cancellationToken);
+        }
         order.Confirm(request.ScopeVersion, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
     }
