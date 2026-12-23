@@ -221,11 +221,8 @@ public static class SettingsCatalog
     }
 
     /// <summary>The kinds of field contact (roadmap 1.17, D2), as a person reads them.</summary>
-    private static IReadOnlyList<SettingChoice> FieldContactKinds => Choices(
-        (nameof(FieldContactKind.Observation), "Observation"),
-        (nameof(FieldContactKind.Consensual), "Consensual encounter"),
-        (nameof(FieldContactKind.Detention), "Detention"),
-        (nameof(FieldContactKind.MotorVehicleStop), "Motor vehicle stop"));
+    private static IReadOnlyList<SettingChoice> FieldContactKindChoices =>
+        Choices([.. Enum.GetValues<FieldContactKind>().Select(k => (k.ToString(), FieldContactKinds.Label(k)))]);
 
     /// <summary>A list with a legal floor in its stored form: the codes in order with the floor added, or the text as typed when it cannot be read.</summary>
     private static string FloorListCanonical<TValue>(FieldContactValueList<TValue> list, string value) where TValue : struct, Enum =>
@@ -1166,7 +1163,7 @@ public static class SettingsCatalog
             Description = "The kinds of field contact that cannot be submitted without saying what justified them. A detention and a " +
                           "motor vehicle stop always need it. The change applies to contacts submitted from then on.",
             Kind = SettingKind.ChoiceList,
-            AllowedValues = FieldContactKinds,
+            AllowedValues = FieldContactKindChoices,
             DefaultFor = _ => FieldContactValueList<FieldContactKind>.Write(FieldContactSettings.BasisRequiredKinds.Default),
             ToCanonical = v => FloorListCanonical(FieldContactSettings.BasisRequiredKinds, v),
             Check = FloorListCheck(ConfigurationKeys.FieldContactBasisRequiredKinds, FieldContactSettings.BasisRequiredKinds),
@@ -1277,7 +1274,7 @@ public static class SettingsCatalog
             Area = SettingAreas.FieldContacts,
             Title = "Purpose of a field contact search",
             Description = "Required: a search of the field contacts asks why it is made, and the answer is kept with the search in the " +
-                          "audit log. Off: it does not ask. Not acted on yet.",
+                          "audit log. Off: it does not ask.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((FieldContactSearchPurposes.Off, "Not asked"), (FieldContactSearchPurposes.Required, "Required")),
             DefaultFor = _ => FieldContactSearchPurposes.Off,

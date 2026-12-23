@@ -160,11 +160,22 @@ internal sealed partial class ScreenPseudonyms
             return protecting;
         if (scope == PermissionScope.Agency)
             return null;
-        // Through the filters, as the decision incident by incident reads them: one the caller cannot see is not covered.
-        var covered = db.Incidents.AsNoTracking()
+        var covered = IncidentsCovered(db, access, scope);
+        return protecting.Where(id => !covered.Contains(id));
+    }
+
+    /// <summary>
+    /// The incidents a grant of <see cref="Permissions.RecordsPseudonym"/> at <paramref name="scope"/> covers, as
+    /// <see cref="RecordScopeCheck"/> decides one: a deleted one only for a reader of deleted incidents. It says so itself, because
+    /// a query that reads to decide switches the soft-delete filter off for all of it.
+    /// </summary>
+    private static IQueryable<Guid> IncidentsCovered(IApplicationDbContext db, RecordAccess access, PermissionScope scope)
+    {
+        var deleted = access.CanSeeDeletedIncidents;
+        return db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(i => !i.IsDeleted || deleted)
             .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
             .Select(i => i.Id);
-        return protecting.Where(id => !covered.Contains(id));
     }
 
     /// <summary>
@@ -397,7 +408,7 @@ internal sealed partial class ScreenPseudonyms
     /// 7 December 2026 on #579, question 1): without it such a form could send back the screened text, which would then be
     /// saved, or no name id for the hidden person, which would then unlink them (<see cref="HidesPersonAsync"/> no longer
     /// hides anyone). The field contacts linked to the incident are shown under its pseudonyms too and are moved for the same
-    /// reason (roadmap 1.17 PR 4b). A save that sends no version is not checked; the incident's details command, which no screen sends,
+    /// reason (roadmap 1.17 PR 4b), and so are the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
     /// carries none.
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
@@ -419,6 +430,8 @@ internal sealed partial class ScreenPseudonyms
                 .Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Distinct()
             .ToList();
+        // A juvenile's custody record names their parent, who can be the victim (post-MVP item 6).
+        await MoveCustodyVersionsAsync(db, arrests, cancellationToken);
         var narrativeIds = await db.NarrativeLinks.AsNoTracking()
             .Where(l => (l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId)
                         || (l.OwnerType == NarrativeOwnerTypes.Arrest && arrests.Contains(l.OwnerId)))
@@ -434,6 +447,18 @@ internal sealed partial class ScreenPseudonyms
             .ToListAsync(cancellationToken);
         foreach (var narrative in narratives)
             narrative.MarkContentChanged();
+    }
+
+    /// <summary>
+    /// Gives a new version to the custody records of <paramref name="arrestIds"/> that name a juvenile's relatives, tracked for the
+    /// caller's save: what a form was shown replaced may be shown so no longer (a pseudonym withdrawn, or the arrest taken off the
+    /// incident it is on), and the replacement would then be saved as the name.
+    /// </summary>
+    public static async Task MoveCustodyVersionsAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+    {
+        foreach (var custody in await db.ArrestCustodies.Where(c => arrestIds.Contains(c.ArrestId)
+                     && (c.ParentName != null || c.ParentNote != null || c.ReleasedToName != null)).ToListAsync(cancellationToken))
+            custody.MarkContentChanged();
     }
 
     /// <summary>

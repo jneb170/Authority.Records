@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
@@ -54,16 +55,18 @@ internal static class AuditLogNameRows
     /// <summary>
     /// The searches and lists of the name index (<c>NameRowTests</c> holds them to those there are). What was typed is a person's
     /// name, and one that leaves a protected victim out for its caller finds nothing, or a record of another type first, where it
-    /// would have found any other name: so each is a row about names whatever it returned.
+    /// would have found any other name: so each is a row about names whatever it returned. The search of the field contacts is
+    /// one: it finds people as these do, and by a plate or a place it is a row like its others.
     /// </summary>
     internal static readonly string[] NameLookups =
     [
         nameof(SearchAllQuery), nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(GetNamesByJurisdictionQuery),
         nameof(FindNameMatchesQuery), nameof(GetNameDuplicateCandidatesQuery), nameof(ExportNameListCommand),
+        nameof(SearchFieldContactsQuery),
     ];
 
     /// <summary>
-    /// The requests whose row is filed under the first name they found, not one they were asked about: the lookups, and a name's
+    /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's
     /// creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>

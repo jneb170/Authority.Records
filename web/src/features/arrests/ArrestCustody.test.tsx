@@ -9,7 +9,16 @@ import type { AgencySettings } from '../../api/agency';
 import { ApiProblem } from '../../api/problems';
 import { dateTimeValue, setDateTime } from '../../test/dateTime';
 import type { ArrestCustodyRecord, SaveArrestCustody } from './api';
-import { at, custodyRecord, instant, magistrateClock, releaseClock } from './custodyFixtures';
+import {
+  at,
+  custodyRecord,
+  instant,
+  juvenileRecord,
+  magistrateClock,
+  parentClock,
+  processingClock,
+  releaseClock,
+} from './custodyFixtures';
 
 const settings = {
   timeZoneId: 'America/Chicago',
@@ -316,6 +325,8 @@ it('opens with what a new arrest could not save, and why, and saves it from ther
     unsaved: {
       answer: 'Hospital',
       facilityId: '',
+      processingOfficeId: '',
+      juvenileFacilityId: '',
       placeName: 'Medical City',
       problem: new ApiProblem(500, { status: 500, code: 'server-error', detail: 'Try again.' }),
     },
@@ -326,6 +337,204 @@ it('opens with what a new arrest could not save, and why, and saves it from ther
   await waitFor(() =>
     expect(sent[0]).toMatchObject({ expectedVersion: null, answer: 'Hospital', placeName: 'Medical City' }),
   );
+});
+
+it('does not offer again an answer that a new arrest could not save because the person is a juvenile', async () => {
+  stored = juvenileRecord();
+  mount({
+    unsaved: {
+      answer: 'Jail',
+      facilityId: 'jail-1',
+      processingOfficeId: '',
+      juvenileFacilityId: '',
+      placeName: '',
+      problem: new ApiProblem(422, { status: 422, code: 'arrest.custody.answer', detail: 'Not for a juvenile.' }),
+    },
+  });
+  expect(await screen.findByText(/Not for a juvenile\./)).toBeInTheDocument();
+  expect(where()).toHaveTextContent('Not recorded');
+  expect(sent).toHaveLength(0);
+});
+
+describe('a juvenile’s custody record', () => {
+  const facts = () =>
+    Object.fromEntries(
+      screen.getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    );
+
+  it('asks a juvenile’s own questions, under their headings, and sends the whole of them', async () => {
+    stored = juvenileRecord();
+    const { container } = mount();
+    await edit();
+    await userEvent.click(where());
+    expect(screen.queryByRole('option', { name: 'Taken to jail' })).toBeNull();
+    await userEvent.click(await screen.findByRole('option', { name: 'Released to a parent or other adult' }));
+    for (const heading of ['Processing office', 'Parent or guardian', 'Juvenile court', 'Statement'])
+      expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument();
+    expect(screen.getByText(/to be told promptly, with the reason \(Family Code 52\.02\(b\)\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Magistrate' })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Released to' }), 'Alex Doe');
+    await userEvent.click(screen.getByRole('button', { name: /Who that is/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Parent' }));
+    await userEvent.click(
+      within(screen.getByRole('radiogroup', { name: /Promised to bring the juvenile/ })).getByRole('radio', {
+        name: 'Yes',
+      }),
+    );
+    setDateTime('Released at', '2026-11-20T11:00');
+    setDateTime('Parent or guardian told', '2026-11-20T08:40');
+    await userEvent.type(screen.getByRole('textbox', { name: /How they were told/ }), 'By telephone.');
+    await userEvent.click(screen.getByRole('button', { name: /What became of the case/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'First offender program' }));
+    await save();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      answer: 'ReleasedToAdult',
+      releasedAt: { at: '2026-11-20T11:00:00', choice: null },
+      magistrateAt: null,
+      juvenile: {
+        releasedToName: 'Alex Doe',
+        releasedToRelation: 'Parent',
+        returnPromised: true,
+        parentToldAt: { at: '2026-11-20T08:40:00', choice: null },
+        parentNote: 'By telephone.',
+        parentName: null,
+        caseHandling: 'FirstOffender',
+        facilityId: null,
+      },
+    });
+  });
+
+  it('says who took them and that this told the parent, and leaves out the groups nobody filled in', async () => {
+    stored = juvenileRecord(
+      { releasedToName: 'Alex Doe', releasedToRelation: 'Guardian', returnPromised: true, caseHandling: 'Informal' },
+      { version: 'v1', answer: 'ReleasedToAdult', releasedAt: at('2026-11-20T11:00') },
+    );
+    const { container } = mount();
+    await screen.findByText('Alex Doe');
+    expect(facts()).toMatchObject({
+      'Released to': 'Alex Doe',
+      'Who that is': 'Guardian',
+      'Promised to bring the juvenile to court': 'Yes',
+      'Parent or guardian told': 'When the juvenile was released to them',
+      'Juvenile court’s office told': 'Not recorded',
+      'What became of the case': 'Handled by the agency, not referred',
+    });
+    expect(screen.queryByRole('heading', { name: 'Processing office' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Statement' })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('shows the juvenile’s clocks, and says from when the office’s is counted', async () => {
+    stored = juvenileRecord(
+      { clocks: [processingClock({ state: 'past' }), parentClock({ state: 'past' })] },
+      { version: 'v1', answer: 'ProcessingOffice' },
+    );
+    mount();
+    const list = await screen.findByRole('list', { name: 'Time limits' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(list).toHaveTextContent(/When they were brought there is not recorded, so this counts from the arrest\./);
+    expect(list).toHaveTextContent(/Not told yet: /);
+  });
+
+  it('puts a refusal of a juvenile’s part on its field', async () => {
+    stored = juvenileRecord({}, { version: 'v1', answer: 'JuvenileFacility' });
+    refusal = new ApiProblem(422, {
+      status: 422,
+      code: 'arrest.custody.juvenile-facility',
+      detail: 'Not on the list.',
+    });
+    mount();
+    await edit();
+    await save();
+    expect(await screen.findByRole('link', { name: 'Juvenile facility: Not on the list.' })).toBeInTheDocument();
+  });
+
+  it('shows a protected victim’s name replaced, does not let it be changed, and sends it back as shown', async () => {
+    stored = juvenileRecord(
+      {
+        parentName: '[A.B.]',
+        parentRelation: 'Parent',
+        parentNote: 'Left a message.',
+        victimWithheldIn: ['parent-name'],
+      },
+      { version: 'v1', answer: 'School' },
+    );
+    mount();
+    await edit();
+    const name = screen.getByRole('textbox', { name: 'Parent or guardian' });
+    expect(name).toHaveAttribute('readonly');
+    expect(name).toHaveAccessibleDescription(/names a victim who has a pseudonym/);
+    expect(screen.getByRole('textbox', { name: /How they were told/ })).not.toHaveAttribute('readonly');
+    await save();
+    await waitFor(() => expect(sent[0]?.juvenile?.parentName).toBe('[A.B.]'));
+  });
+
+  it('keeps what an adult was asked under the answer that stands, and shows it', async () => {
+    const record = juvenileRecord();
+    stored = {
+      ...record,
+      version: 'v1',
+      answer: 'Hospital',
+      magistrateAt: at('2026-11-20T12:00'),
+      answers: record.answers.map((a) =>
+        a.code === 'Hospital' ? { ...a, fields: [...a.fields, 'magistrate-at'] } : a,
+      ),
+    };
+    mount();
+    await edit();
+    expect(screen.queryByRole('textbox', { name: 'Magistrate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Probable cause was found then too/ })).toBeNull();
+    await save();
+    await waitFor(() => expect(sent[0]?.magistrateAt).toEqual({ at: '2026-11-20T12:00:00', choice: null }));
+  });
+});
+
+describe('what stands from when the arrest was a juvenile’s', () => {
+  const stands = () =>
+    juvenileRecord(
+      { applies: false, parentRelation: 'Parent', caseHandling: 'Referred', namesWithheld: true },
+      { version: 'v1', answer: 'CitedAndReleased' },
+    );
+
+  it('is shown apart, says whose names are withheld, and is left as it is by a save', async () => {
+    stored = stands();
+    const { container } = mount();
+    expect(await screen.findByRole('heading', { name: 'Recorded as a juvenile’s' })).toBeInTheDocument();
+    expect(screen.getByText(/relatives are recorded and withheld from you/)).toBeInTheDocument();
+    expect(screen.getByText('Referred to juvenile court')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    await edit();
+    expect(screen.queryByRole('heading', { name: 'Processing office' })).toBeNull();
+    await userEvent.click(where());
+    expect(await screen.findByRole('option', { name: 'Taken to jail' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await save();
+    await waitFor(() => expect(sent[0]?.juvenile).toBeNull());
+  });
+
+  it('is cleared when that is asked for, and says what goes', async () => {
+    stored = stands();
+    mount();
+    await edit();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Clear what is recorded as a juvenile’s' }));
+    expect(screen.getByText('Saving clears: Relation to the juvenile, What became of the case.')).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(sent[0]?.juvenile).toEqual({}));
+  });
+
+  it('is not offered to be cleared where it names a victim whose name is replaced', async () => {
+    stored = juvenileRecord(
+      { applies: false, parentName: '[A.B.]', victimWithheldIn: ['parent-name'] },
+      { version: 'v1', answer: 'CitedAndReleased' },
+    );
+    mount();
+    await edit();
+    expect(screen.queryByRole('checkbox', { name: /Clear what is recorded/ })).toBeNull();
+    expect(screen.getByText(/only a user who may see the victim’s name can clear it/)).toBeInTheDocument();
+  });
 });
 
 it('keeps the page’s Save hotkey to the custody form', async () => {

@@ -8,7 +8,9 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -61,6 +63,10 @@ public abstract class FieldContactHarness : MasterIndexHarness
         ActAs(user, AgencyA);
         ActInRole(UserRoles[user]);
     }
+
+    protected static HashSet<string> Without(string role, params string[] permissions) => [.. RolePermissions.For(role).Except(permissions)];
+    protected static HashSet<string> With(string role, params string[] permissions) => [.. RolePermissions.For(role), .. permissions];
+    protected static HashSet<string> OfficerWithout(params string[] permissions) => Without(RoleNames.Officer, permissions);
 
     protected async Task<FieldContactOptionsDto> OptionsAsync() => _options ??= await Send(new GetFieldContactOptionsQuery());
 
@@ -233,6 +239,46 @@ public abstract class FieldContactHarness : MasterIndexHarness
         db.Vehicles.Add(vehicle);
         await db.SaveChangesAsync();
         return vehicle.Id;
+    }
+
+    /// <summary>A report of <paramref name="author"/>'s, a supervisor, on which <paramref name="victim"/> has the pseudonym A.B.</summary>
+    protected async Task<(Guid Incident, Guid Pseudonym)> ReportOfVictimAsync(Guid author, Guid victim, bool draft = false)
+    {
+        As(author);
+        ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
+        var incident = await CreateIncidentAsync(open: !draft);
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        return (incident, await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+    }
+
+    /// <summary>
+    /// The officer's contact with a victim who has the pseudonym A.B. on a linked incident, first on it and named in each text,
+    /// and someone else, with a vehicle.
+    /// </summary>
+    /// <param name="victimFirst">False puts the other person first on it, whom a list's row then names.</param>
+    /// <param name="draftReport">True leaves the incident a draft, which can still be deleted.</param>
+    protected async Task<(Guid Contact, Guid Incident, Guid Victim, Guid Other, Guid Pseudonym)> VictimAsync(bool victimFirst = true, bool draftReport = false)
+    {
+        As(Supervisor);
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", dob: new DateTime(1990, 5, 20), phone: "9725550144");
+        var (incident, pseudonym) = await ReportOfVictimAsync(Supervisor, victim, draftReport);
+
+        As(Officer);
+        var other = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));
+        FieldContactPersonEntry[] people =
+        [
+            Named(victim) with { DescriptionAtTime = "Alma Pseudovictim, red coat" },
+            Named(other, FieldContactPersonRole.Companion) with { DescriptionAtTime = "Husband of Alma Pseudovictim" },
+        ];
+        var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Alma Pseudovictim pointed him out",
+            victimFirst ? people : [people[1], people[0]]) with
+        {
+            Narrative = "Spoke with Alma Pseudovictim about it", LocationDetail = "Porch",
+            Vehicles = [new FieldContactVehicleEntry { VehicleId = await VehicleAsync(), Description = "Alma Pseudovictim drives it" }],
+        });
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
+        return (contact.Id, incident, victim, other, pseudonym);
     }
 
     protected async Task SetAsync(string key, string value)

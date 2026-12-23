@@ -32,7 +32,7 @@ In order of how much they block a Texas agency:
 2. (Built 2026-12-22, but for attempt or conspiracy: `Documents/specs/arrest-to-court.md`.) Arrest charges
    cannot carry the facts state reporting and the prosecutor need.
 3. (Built 2026-12-22.) No tracking number or state ID number on an arrest.
-4. (Built: the restriction with roadmap 1.3; the custody record on 2026-12-23, screens to follow: `Documents/specs/juvenile-custody.md`.)
+4. (Built: the restriction with roadmap 1.3; the custody record and its screens on 2026-12-23: `Documents/specs/juvenile-custody.md`.)
    No juvenile workflow or restriction. Still missing: destruction under 58.001(c), the school notice (CCP 15.27), the basis for
    photographs and fingerprints.
 5. (Built 2026-12-23, but for bail: `Documents/specs/arrest-to-court.md`, PRs 3 and 4.) No record of magistration,
@@ -141,7 +141,7 @@ Guidance (built in arrest to court PRs 1 and 3 but for bail, the emergency prote
 
 ## Juvenile handling
 
-Guidance. Built on 2026-12-23 but for the third point, the "unknown" of the first and the screens
+Guidance. Built on 2026-12-23 but for the third point and the "unknown" of the first
 (`Documents/specs/juvenile-custody.md`):
 
 - A domain service computes juvenile status from date of birth and offense date using

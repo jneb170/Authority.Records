@@ -82,13 +82,15 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
   const setAside = request.items.some(
     (i) => i.outcome?.awaitsWitness && i.blockers.includes('evidence.disposition.not-approved'),
   );
-  // One whose approval was set aside cannot be confirmed: that is said instead.
-  const mine = request.items.some(
+  // One whose approval was set aside cannot be confirmed, nor yet one the rules ask for a sign-off of since: that is said instead.
+  const mine = request.items.filter(
     (i) =>
       i.outcome?.awaitsWitness &&
       i.outcome.witnessUserId === user.userId &&
       !i.blockers.includes('evidence.disposition.not-approved'),
   );
+  const mayConfirm = mine.some((i) => i.signOffsNeeded.length === 0);
+  const lacksSignOff = mine.some((i) => i.signOffsNeeded.length > 0);
 
   useEffect(() => {
     document.title = `Disposition request ${request.recordNumber} — Authority Records`;
@@ -125,10 +127,16 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
           of it decides it and carries it out.
         </StatusMessage>
       )}
-      {mine && (
+      {mine.length > 0 && (
         <StatusMessage kind="info">
-          You are named as the witness of a destruction here. Confirm what you saw on{' '}
-          <Link to="/evidence/mine">My evidence</Link>.
+          You are named as the witness of a destruction here.{' '}
+          {mayConfirm && (
+            <>
+              Confirm what you saw on <Link to="/evidence/mine">My evidence</Link>.
+            </>
+          )}
+          {mayConfirm && lacksSignOff && ' '}
+          {lacksSignOff && 'An item that still needs a sign-off cannot be confirmed until it is recorded.'}
         </StatusMessage>
       )}
       {setAside && (

@@ -146,6 +146,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         'The **Status** card and the review panel offer the steps your role and agency allow, such as **Open** or **Submit for review**.',
+        'For a juvenile, **Custody** asks for the processing office, the parent or guardian and the juvenile court. The jail is not offered.',
         'Your agency’s policy and the magistrate’s deadlines apply whether or not a screen shows them.',
       ],
     },

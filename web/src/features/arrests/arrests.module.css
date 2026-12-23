@@ -301,6 +301,10 @@
   font-size: var(--font-size-300);
 }
 
+.custodyNote + .custodyFields {
+  margin-top: var(--space-3);
+}
+
 .clocks {
   display: flex;
   flex-direction: column;

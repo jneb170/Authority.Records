@@ -44,12 +44,15 @@ import {
   saveArrestCustody,
 } from './api';
 import { NameSearch } from './ArresteePicker';
-import { NewNameDialog } from './NewNameDialog';
+import { NewNameDialog, type ChosenName } from './NewNameDialog';
 import { arrestTypeDraftWarning, arrestedAtChoices } from './arrestForm';
 import { arrestTypeHelp } from './arrestTypes';
 import {
   createArrest,
+  custodyAsks,
+  custodyDetails,
   droppedIncidents,
+  isJuvenileArrest,
   newArrestDefaults,
   nextArrestDefaults,
   newArrestLabels,
@@ -59,7 +62,16 @@ import {
   type NewArrestPicks,
   type NewArrestValues,
 } from './createArrest';
-import { custodyAnswers, custodyLimits, noJails, placeLabel } from './custodyForm';
+import {
+  custodyAnswers,
+  custodyLabels,
+  custodyLimits,
+  juvenileCustodyAnswers,
+  noJails,
+  noJuvenileFacilities,
+  noProcessingOffices,
+  placeLabel,
+} from './custodyForm';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
 import { ArrestChargeLines } from './ArrestChargeLines';
@@ -74,8 +86,20 @@ import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const formId = 'new-arrest';
-const asks = (v: NewArrestValues, what: 'facility' | 'place') =>
-  custodyAnswers.find((a) => a.code === v.custodyAnswer)?.asks === what;
+/** The list each answer's place is chosen from: one form field, whose list goes with the answer. */
+const placeLists = {
+  facility: { label: 'facilityId', picklist: ArrestPicklists.bookingFacility, whenEmpty: noJails },
+  processingOffice: {
+    label: 'processingOfficeId',
+    picklist: ArrestPicklists.juvenileProcessingOffice,
+    whenEmpty: noProcessingOffices,
+  },
+  juvenileFacility: {
+    label: 'juvenileFacilityId',
+    picklist: ArrestPicklists.juvenileFacility,
+    whenEmpty: noJuvenileFacilities,
+  },
+} as const;
 const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
   i.incidentNum || `Incident ${i.recordNumber}`;
 
@@ -137,7 +161,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
   const typedType = useWatch({ control, name: 'arrestTypeId' });
   const { field: wentTo } = useController({ name: 'custodyAnswer', control });
-  const asksWhere = custodyAnswers.find((a) => a.code === wentTo.value)?.asks;
 
   // From an incident: it is the primary, read for its number (its record number is what the create takes).
   const fromIncident = useQuery({
@@ -146,7 +169,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   });
   // Create waits for the incident, so an arrest started from one is never created without it unawares.
   const incidentPending = Boolean(incidentId) && can.incidents && fromIncident.isPending;
-  const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
+  const [arrestee, setArrestee] = useState<ChosenName>();
   const [nameTyped, setNameTyped] = useState('');
   const [creatingName, setCreatingName] = useState(false);
   const [primary, setPrimary] = useState<IncidentRef>();
@@ -155,7 +178,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Another number for each arrest entered here, so the next one's charges start with an empty form.
   const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
-  const chooseArrestee = (n: { id: string; label: string }) => {
+  const chooseArrestee = (n: ChosenName) => {
     setArrestee(n);
     // The search's words are not kept for a later "New name…" once someone is chosen.
     setNameTyped('');
@@ -193,6 +216,20 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const typed = useWatch({ control, name: 'arrestedAt' });
   const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
   const lineCheck = useChargeLineErrors(picks.charges, arrestedOn);
+
+  // A juvenile goes to other places than an adult and never to jail: an answer the list lacks is neither shown nor sent.
+  // It is not cleared: while a date is being retyped the list can be the other one for a moment.
+  const juvenile = isJuvenileArrest(
+    arrestee?.dateOfBirth,
+    arrestedOn,
+    picks.charges.map((c) => c.offenseDate),
+    settings.juvenileCustodyUnderAge,
+  );
+  const answers: readonly { code: string; label: string }[] = juvenile ? juvenileCustodyAnswers : custodyAnswers;
+  const answerGone = wentTo.value !== '' && !answers.some((a) => a.code === wentTo.value);
+  const custodyAnswer = answerGone ? '' : wentTo.value;
+  const asksWhere = custodyAsks(custodyAnswer);
+  const placeList = asksWhere && asksWhere !== 'place' ? placeLists[asksWhere] : undefined;
 
   // Where Cancel and the save lead: back to the incident, or to the list.
   const back = () =>
@@ -257,8 +294,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         unsavedCustody: custodyFailed
           ? {
               answer: submitted.custodyAnswer,
-              facilityId: asks(submitted, 'facility') ? submitted.custodyFacilityId : '',
-              placeName: asks(submitted, 'place') ? submitted.custodyPlace : '',
+              ...custodyDetails(submitted),
               problem: outcome.custodyProblem,
             }
           : undefined,
@@ -295,8 +331,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   };
 
   // handleSubmit is called when the form is submitted, not during render: the callback reads refs (inFlight).
-  const onValid = async (values: NewArrestValues) => {
+  const onValid = async (typedValues: NewArrestValues) => {
     {
+      const values = answerGone
+        ? { ...typedValues, custodyAnswer: '', custodyFacilityId: '', custodyPlace: '' }
+        : typedValues;
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving) return;
       inFlight.current = true;
       let created = false;
@@ -582,28 +621,38 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               <SelectField
                 id={fieldId(formId, 'custodyAnswer')}
                 label={newArrestLabels.custodyAnswer}
-                help="The booking, the magistrate and the release are recorded on the arrest once it is created."
-                options={[
-                  { id: '', label: 'Not known yet' },
-                  ...custodyAnswers.map((a) => ({ id: a.code, label: a.label })),
-                ]}
-                selectedKey={wentTo.value}
+                description={
+                  juvenile
+                    ? 'By the dates entered this is a juvenile’s arrest, so jail is not among the answers.'
+                    : undefined
+                }
+                help={
+                  juvenile
+                    ? 'Who was told, the processing office’s times and the release are recorded on the arrest once it is created.'
+                    : 'The booking, the magistrate and the release are recorded on the arrest once it is created.'
+                }
+                options={[{ id: '', label: 'Not known yet' }, ...answers.map((a) => ({ id: a.code, label: a.label }))]}
+                selectedKey={custodyAnswer}
                 onSelectionChange={(answer) => {
-                  // A hospital and an agency share the field: the name of the one is not the other's.
-                  if (answer !== wentTo.value) setValue('custodyPlace', '');
+                  // The answers share the two fields: the name or the item of the one is not the other's.
+                  if (answer !== wentTo.value) {
+                    setValue('custodyPlace', '');
+                    setValue('custodyFacilityId', '');
+                  }
                   wentTo.onChange(answer);
                 }}
               />
-              {asksWhere === 'facility' && (
+              {placeList && (
                 <PicklistField
+                  key={placeList.picklist}
                   formId={formId}
                   control={control}
                   name="custodyFacilityId"
-                  label={newArrestLabels.custodyFacilityId}
-                  picklist={ArrestPicklists.bookingFacility}
+                  label={custodyLabels(custodyAnswer)[placeList.label]}
+                  picklist={placeList.picklist}
                   isReadOnly={false}
                   loadedId=""
-                  whenEmpty={noJails}
+                  whenEmpty={placeList.whenEmpty}
                 />
               )}
               {asksWhere === 'place' && (
@@ -611,7 +660,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                   formId={formId}
                   control={control}
                   name="custodyPlace"
-                  label={placeLabel(wentTo.value)}
+                  label={placeLabel(custodyAnswer)}
                   maxLength={custodyLimits.place}
                   autoCapitalize="words"
                 />

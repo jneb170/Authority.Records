@@ -53,8 +53,9 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         typeof(PagedResult<VehicleListItemDto>),
         // The agency's protection orders (1.18) and warrants (1.16): the record reads, which the lock routes read too.
         typeof(ProtectionOrderDto), typeof(WarrantDto),
-        // The agency's field contacts (1.17): one, a page, and those linked to a report.
+        // The agency's field contacts (1.17): one, a page, those linked to a report, and those a name is on.
         typeof(FieldContactDto), typeof(PagedResult<FieldContactListItemDto>), typeof(IReadOnlyList<FieldContactListItemDto>),
+        typeof(FieldContactsOnNameDto),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -112,6 +113,9 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public async Task<PagedResult<FieldContactListItemDto>> ApplyAsync(PagedResult<FieldContactListItemDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<FieldContactsOnNameDto> ApplyAsync(FieldContactsOnNameDto section, CancellationToken ct) =>
+        section with { Contacts = await ApplyAsync(section.Contacts, ct) };
 
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };

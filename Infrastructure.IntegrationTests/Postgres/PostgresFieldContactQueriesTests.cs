@@ -56,7 +56,9 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
     public void Dispose() => _database?.Dispose();
 
     /// <summary>A detention submitted by <paramref name="submitter"/>, two people on it, its reporting officer named and its row written.</summary>
-    private async Task<FieldContact> ContactAsync(Guid? unit, int daysAgo, Guid? author = null, Guid? submitter = null, Guid? officer = null, Guid? incident = null)
+    private async Task<FieldContact> ContactAsync(
+        Guid? unit, int daysAgo, Guid? author = null, Guid? submitter = null, Guid? officer = null, Guid? incident = null,
+        FieldContactPersonInput[]? persons = null, FieldContactVehicleInput[]? vehicles = null)
     {
         var (by, submits) = (author ?? Author, submitter ?? author ?? Author);
         // As the host saves: the contact's author is whoever is signed in.
@@ -66,9 +68,20 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
             Tenant(), new TestDomainEventDispatcher());
         var place = new LocationFactory().Create(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
         app.Locations.Add(place);
+        app.LocationReadModels.Add(LocationReadModel.From(place));
         await app.SaveChangesAsync();
         var contact = TestFieldContacts.New(Database.TenantId, Database.AgencyId, place.Id, by, DateTime.UtcNow.Date.AddDays(-daysAgo).AddHours(10),
-            TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Companion), TestFieldContacts.Unidentified(50, 60));
+            persons ?? [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Companion), TestFieldContacts.Unidentified(50, 60)]);
+        if (vehicles is not null)
+        {
+            contact.AcquireLock(new UserModificationContext(by), TimeSpan.FromMinutes(15));
+            contact.Update(new FieldContactDetails
+            {
+                Kind = contact.Kind, ReasonId = contact.ReasonId, ContactedAt = AgencyLocalTime.FromUtc(contact.ContactedAtUtc, TimeZoneInfo.Utc), LocationId = place.Id, LegalBasis = contact.LegalBasis,
+                Persons = persons!, Vehicles = vehicles,
+            }, new FieldContactSubmitRules([], new HashSet<Guid>()), null, new UserModificationContext(by));
+            contact.ReleaseLock(new UserModificationContext(by));
+        }
         if (unit is { } owning)
             ((IUnitOwned)contact).StampOwningUnit(owning);
         var context = new UserModificationContext(submits);
@@ -101,6 +114,12 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
     {
         var user = new HoldsEverything();
         return new FieldContactListHandlers(db, Tenant(), user, new EveryModule(), new FieldContactPresenter(db, Tenant(), user, new NoUserNames()));
+    }
+
+    private FieldContactSearchHandlers SearchHandlers(AppDbContext db, params string[] without)
+    {
+        var user = new HoldsEverything(without);
+        return new FieldContactSearchHandlers(db, Tenant(), user, new EveryModule(), new FieldContactPresenter(db, Tenant(), user, new NoUserNames()));
     }
 
     [PostgresFact]
@@ -136,6 +155,69 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         await using var context = ContextFor(PermissionScope.Agency, PermissionScope.Agency);
         var row = (await Handlers(context).Handle(new GetFieldContactsPageQuery(ReportingOfficerUserId: Reviewer), CancellationToken.None)).Items.Single();
         Assert.Equal((reporting.Id, "Oscar Officer", FieldContactPersonRole.Companion), (row.Id, row.Officer, row.Person!.Role)); // the first person entered
+    }
+
+    /// <summary>
+    /// The searches and the sections of PR 4c in each shape their SQL takes: people, vehicles and places joined in at each scope
+    /// of the read, and a contact tied to an incident with a victim's pseudonym left out of a person's or a vehicle's results.
+    /// </summary>
+    [PostgresFact]
+    public async Task Searches_and_sections_find_by_person_vehicle_and_place_and_leave_out_who_is_hidden_on_postgres()
+    {
+        var incident = Guid.NewGuid();
+        Name NewName(string last, string first) => new(Database.TenantId, Database.AgencyId, NameTypes.Person, last, first, null, null, null,
+            new DateTime(1990, 5, 20), null, null, null, null, null, null, null, null, null, null, null, true, null);
+        var (known, victim) = (NewName("O'SAMPLE", "JORDAN"), NewName("PSEUDOVICTIM", "ALMA"));
+        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND" });
+        await using (var app = Database.CreateAppContext())
+        {
+            app.AddRange(known, victim, car);
+            // As the projections write them: this context dispatches no events.
+            app.NameReadModels.AddRange(NameReadModel.From(known, null), NameReadModel.From(victim, null));
+            app.NameMatchKeyReadModels.AddRange(new[] { known, victim }.SelectMany(n => NameMatchKeyReadModel.KeysFor(n, NameMatchKeyTypes.None)));
+            app.VictimPseudonyms.Add(VictimPseudonym.Record(Database.TenantId, Database.AgencyId, Guid.NewGuid(), InvolvementOwnerTypes.Incident, incident, victim.Id,
+                "A.B.", VictimPseudonyms.StalkingRecordingIndecentAssault, null, new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 1),
+                VictimPseudonyms.Texas, ["Pseudovictim", "Alma"], Author, DateTime.UtcNow));
+            await app.SaveChangesAsync();
+        }
+
+        FieldContactVehicleInput OnRecord(string plate) => new() { VehicleId = car.Id, Snapshot = ReportVehicleSnapshot.Of(car, null, Author), PlateNumber = plate };
+        FieldContactPersonInput Named(Name name) => TestFieldContacts.Named(name, Author);
+        var plain = await ContactAsync(North, 2, persons: [TestFieldContacts.Unidentified(30, 40), Named(known)],
+            vehicles: [OnRecord("ABC1234") with { PlateStateCode = "TX" }]);
+        var tied = await ContactAsync(South, 3, incident: incident, persons: [Named(victim), Named(known)], vehicles: [OnRecord("ABC1239")]);
+        var untied = await ContactAsync(North, 4, persons: [Named(victim)]);
+
+        async Task<List<Guid>> FindAsync(SearchFieldContactsQuery search, PermissionScope scope = PermissionScope.Agency, params string[] without)
+        {
+            await using var db = ContextFor(scope, PermissionScope.Agency);
+            return (await SearchHandlers(db, without).Handle(search, CancellationToken.None)).Items.Select(i => i.Id).ToList();
+        }
+        const string pseudonym = Permissions.RecordsPseudonym;
+
+        // Someone who may see the true names.
+        Assert.Equal([plain.Id, tied.Id], await FindAsync(new(Name: "o'sample jordan 5/20/1990")));
+        Assert.Equal([plain.Id], await FindAsync(new(Name: "O'Sample"), PermissionScope.Unit));
+        Assert.Equal([tied.Id, untied.Id], await FindAsync(new(NameId: victim.Id, DateOfBirth: new DateOnly(1990, 5, 20))));
+        Assert.Equal([plain.Id, tied.Id], await FindAsync(new(PlatePattern: "abc123?", PlateStateCode: "TX")));
+        Assert.Equal([plain.Id], await FindAsync(new(PlatePattern: "ABC1234", VehicleId: car.Id, Name: "O'Sample", From: DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-5)))));
+        Assert.Equal([untied.Id], await FindAsync(new(LocationId: untied.LocationId)));
+        Assert.Equal([plain.Id, tied.Id, untied.Id], await FindAsync(new(AddressContains: "main, austin")));
+
+        // Someone who may not: neither the person nor the vehicle says which contact the pseudonym is on.
+        Assert.Empty(await FindAsync(new(Name: "Pseudovictim"), without: pseudonym));
+        Assert.Equal([plain.Id, tied.Id], await FindAsync(new(NameId: known.Id), without: pseudonym));
+        Assert.Equal([plain.Id], await FindAsync(new(PlatePattern: "ABC12*"), without: pseudonym));
+        Assert.Equal([plain.Id], await FindAsync(new(NameId: known.Id, VehicleId: car.Id), without: pseudonym));
+        Assert.Equal([tied.Id], await FindAsync(new(LocationId: tied.LocationId), without: pseudonym));
+
+        await using var context = ContextFor(PermissionScope.Agency, PermissionScope.Agency);
+        var sections = SearchHandlers(context, pseudonym);
+        var onName = (await sections.Handle(new GetFieldContactsForNameQuery(victim.Id), CancellationToken.None))!;
+        Assert.True(onName.Withheld);
+        Assert.Equal([untied.Id], onName.Contacts.Items.Select(i => i.Id));
+        Assert.Equal([plain.Id], (await sections.Handle(new GetFieldContactsForVehicleQuery(car.Id), CancellationToken.None))!.Items.Select(i => i.Id));
+        Assert.Equal([tied.Id], (await sections.Handle(new GetFieldContactsForLocationQuery(tied.LocationId!.Value), CancellationToken.None))!.Items.Select(i => i.Id));
     }
 
     [PostgresFact]
@@ -261,10 +343,10 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         public RecordAccess Current => access;
     }
 
-    private sealed class HoldsEverything : ICurrentUserContext
+    private sealed class HoldsEverything(params string[] without) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => false;
-        public bool HasPermission(string permission) => true;
+        public bool HasPermission(string permission) => !without.Contains(permission);
         public bool IsDemoUser => false;
     }
 

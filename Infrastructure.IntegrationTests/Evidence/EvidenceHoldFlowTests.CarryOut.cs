@@ -160,16 +160,22 @@ public sealed partial class EvidenceHoldFlowTests
         await DestroyAsync(asked.Id, held); // by the custodian, before the officer
         await SetAsync(ConfigurationKeys.EvidenceDispositionSignOffs, nameof(EvidenceSignOffKind.Prosecutor));
 
+        Task SignsAsync() => Send(new RecordProsecutorSignOffCommand(asked.Id, 1, [held.Item], Reyes with { SignedOn = Today() }));
         foreach (var (who, may) in new[] { (Custodian2, false), (Approver, false), (Custodian, false), (Reader, false), (Detective, true) })
         {
             As(who, RoleNames.EvidenceTechnician);
             var shown = (await ReadAsync(asked.Id)).Items.Single();
             Assert.Equal((who, may), (who, shown.CallerMayRecordProsecutor));
             Assert.Equal([EvidenceSignOffKind.Prosecutor], shown.SignOffsNeeded);
+            // Nor taken from them if it is sent all the same.
+            if (!may)
+                Assert.Equal(EvidenceDispositionCodes.SeparationOfDuties, await Assert.ThrowsAnyAsync<Exception>(SignsAsync) is EvidenceBatchRefusedException batch
+                    ? Assert.Single(batch.Refusals).Code
+                    : await CodeAsync(SignsAsync));
         }
         Assert.Equal(EvidenceDispositionCodes.SignOffRequired, await CodeAsync(() => ConfirmsAsync(held)));
         As(Detective, RoleNames.EvidenceTechnician);
-        await Send(new RecordProsecutorSignOffCommand(asked.Id, 1, [held.Item], Reyes with { SignedOn = Today() }));
+        await SignsAsync();
         await ConfirmsAsync(held);
         Assert.Equal(EvidenceDispositionStatus.Completed, (await ReadAsync(asked.Id)).Status);
     }

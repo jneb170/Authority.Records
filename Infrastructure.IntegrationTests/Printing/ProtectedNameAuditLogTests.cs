@@ -16,6 +16,7 @@ using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtec
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
@@ -163,7 +164,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     private static readonly string[] Finds =
     [
         nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(ExportNameListCommand),
-        nameof(GetNameDuplicateCandidatesQuery), nameof(CreateNameCommand),
+        nameof(GetNameDuplicateCandidatesQuery), nameof(SearchFieldContactsQuery), nameof(CreateNameCommand),
     ];
 
     /// <summary>The row as a holder reads it, but for what it says and the request it was written in.</summary>
@@ -289,6 +290,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         {
             await Send(new SearchNamesQuery(NameContains: surname));
             await Send(new SearchAllQuery(surname));
+            await Send(new SearchFieldContactsQuery(Name: surname));
         }
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(victims[3])));
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new DownloadAttachmentCommand(victims[3])));
@@ -350,13 +352,14 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             await Send(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name)));
             await Send(new SearchNamesQuery(NameContains: name));
             await Send(new SearchAllQuery(name));
+            await Send(new SearchFieldContactsQuery(Name: name));
             await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name))));
         }
 
-        string[] lookups = [nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(ExportNameListCommand)];
+        string[] lookups = [nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(SearchFieldContactsQuery), nameof(ExportNameListCommand)];
         var searches = (await InFullAsync()).Values
             .Where(r => lookups.Contains(r.EventType) || r.Payload.Contains("\"OutputType\":\"NameList\"")).ToList();
-        Assert.Equal(15, searches.Count); // each export has its output's row as well
+        Assert.Equal(18, searches.Count); // each export has its output's row as well
         Assert.Contains(searches, r => r.RecordType == string.Empty && r.Payload.Contains("Alma Pseudovictim"));
         Assert.Contains(searches, r => r.RecordType == "Export" && r.Message.Contains("Alma Pseudovictim"));
 
@@ -382,7 +385,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         [
             Searched(nameof(GetVehiclesPageQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), null),
             Searched(nameof(SearchAllQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), AuditSubjects.Name),
-            Searched(nameof(GetNamesPageQuery), null),
+            Searched(nameof(GetNamesPageQuery), null), Searched(nameof(SearchFieldContactsQuery), AuditSubjects.FieldContact),
         ];
         var ids = rows.Select(r => r.Id).ToArray();
         await using (var db = CreateDb())
