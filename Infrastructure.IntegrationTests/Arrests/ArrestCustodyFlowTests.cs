@@ -258,6 +258,12 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
             await AddAsync(await ArrestAsync(level), hospital);
             await AddAsync(await ArrestAsync(level), hospital with { MedicalReleaseAt = At(ArrestedAt.AddHours(10)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MedicalReleaseAt = At(ArrestedAt.AddHours(16)) });
+            // A magistrate saw them, with no finding: before the hospital let them go, at that minute, after it, and with no word of that.
+            foreach (var answer in new[] { hospital, Jailed })
+                foreach (var seen in new[] { 9, 10, 12 })
+                    await AddAsync(await ArrestAsync(level), answer with { MedicalReleaseAt = At(ArrestedAt.AddHours(10)), MagistrateAt = At(ArrestedAt.AddHours(seen)) });
+            await AddAsync(await ArrestAsync(level), hospital with { MagistrateAt = At(ArrestedAt.AddHours(5)) });
+            await AddAsync(await ArrestAsync(level), Jailed with { ProbableCauseAt = At(ArrestedAt.AddDays(-20)) });
             await AddAsync(await ArrestAsync(level), Jailed with { ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)), ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
@@ -377,6 +383,9 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
 
         var clock = (await ReadAsync(arrestId)).Clocks[0];
         Assert.Equal((true, new DateTime(2026, 6, 14)), (clock.FromDayStart, clock.StartedAt!.At));
+        // A release limit that counts from a hospital's release counts from a known time.
+        var released = (await SaveAsync(arrestId, Jailed with { MedicalReleaseAt = At(ArrestedAt.AddMinutes(20)) })).Clocks;
+        Assert.Equal([("magistrate", true), ("release", false)], released.Select(c => (c.Kind, c.FromDayStart)));
         // Booked at a time that day, which is after its start.
         Assert.NotNull((await SaveAsync(arrestId, Jailed with { BookedAt = new CustodyTime(new DateTime(2026, 6, 14, 1, 0, 0)) })).BookedAt);
     }
@@ -441,6 +450,24 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(type: type);
         var saved = await SaveAsync(arrestId, new(arrestId, null, answer));
         Assert.Equal((answer, warned), (saved.Answer, saved.Warning is not null));
+    }
+
+    [Theory]
+    [InlineData("TurnedSelfIn", true)]
+    [InlineData("Warrant", false)]
+    [InlineData(null, true)]
+    public async Task Probable_cause_found_before_the_arrest_ends_the_release_limit_and_is_warned_about_where_the_type_says_no_warrant(string? type, bool warned)
+    {
+        var arrestId = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, type);
+        _clock.Now = ArrestedAt.AddHours(30);
+        await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)) });
+        Assert.Equal(type != "Warrant", (await PastAsync()).Contains(arrestId));
+
+        var saved = await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)), ProbableCauseAt = At(ArrestedAt.AddDays(-20)) });
+
+        Assert.Equal(warned, saved.Warning?.StartsWith("Probable cause is recorded as found before the arrest", StringComparison.Ordinal) ?? false);
+        Assert.Equal(type == "Warrant" ? null : "met", await StateAsync(arrestId, "release"));
+        Assert.Empty(await PastAsync());
     }
 
     [Fact]

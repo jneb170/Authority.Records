@@ -4,7 +4,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
-/// An arrest's custody record on the arrest report (post-MVP item 5, D17): what is recorded, and no line for what is not. The clocks are
+/// An arrest's custody record on the arrest report (post-MVP item 5, D16): what is recorded, and no line for what is not. The clocks are
 /// not printed, because a printed one is wrong an hour later. The nationality is on this report, which stays with those who work the
 /// case, and on nothing released to the public.
 /// </summary>

@@ -7,7 +7,7 @@ using Modules.Records.Domain.DomainEvents;
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// What became of the arrested person (post-MVP item 5, D11 to D17 of <c>Documents/specs/arrest-to-court.md</c>): where they went, the
+/// What became of the arrested person (post-MVP item 5, D11 to D20 of <c>Documents/specs/arrest-to-court.md</c>): where they went, the
 /// jail, when a magistrate saw them, when and how they were released, and what was done about their consulate. Most of it is known
 /// hours after the report and from the jail, so it stands beside the arrest as <see cref="ArrestTracking"/> does and is no part of
 /// what the report says: no lock, no amendment and no new approval. One row per arrest, made by the first save that answers where the
@@ -41,7 +41,7 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
     public DateTime? MagistrateAtUtc { get; private set; }
     public string? MagistrateName { get; private set; }
 
-    /// <summary>When a magistrate found probable cause, which can be on the papers and before the person is seen.</summary>
+    /// <summary>When a magistrate found probable cause: on the papers before the person is seen, or before the arrest, on a warrant.</summary>
     public DateTime? ProbableCauseAtUtc { get; private set; }
 
     /// <summary>When the person left the agency's custody: released, or turned over to another agency.</summary>
@@ -168,7 +168,8 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
                 continue;
             if (time > nowUtc)
                 throw Refused(field, $"\"{ArrestCustodyFields.Label(field)}\" cannot be in the future.");
-            if (time < arrestedAtUtc)
+            // A warrant is given on probable cause found before the arrest, and a person may turn themself in on one.
+            if (time < arrestedAtUtc && field != ArrestCustodyFields.ProbableCauseAt)
                 throw Refused(field, $"\"{ArrestCustodyFields.Label(field)}\" cannot be before the arrest.");
         }
         if (entry.BookedAtUtc is { } booked && entry.ReleasedAtUtc is { } released && released < booked

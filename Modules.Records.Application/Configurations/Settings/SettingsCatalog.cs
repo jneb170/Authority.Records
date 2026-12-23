@@ -757,7 +757,7 @@ public static class SettingsCatalog
         ArrestLimitHours(
             ConfigurationKeys.ArrestFelonyReleaseHours, "Hours to release without probable cause: felony",
             "How many hours after an arrest without a warrant a person held for a felony must be released when no magistrate has found " +
-            "probable cause.",
+            "probable cause. An arrest with no charge recorded yet is held to the misdemeanor's limit instead.",
             "Not set: no release limit is shown for a felony.",
             s => s.ArrestFelonyReleaseHours, s => s.ArrestFelonyReleaseAuthority,
             hours => $"A person arrested for a felony without a warrant is released on bond by the {hours}th hour when no magistrate has found probable cause"),

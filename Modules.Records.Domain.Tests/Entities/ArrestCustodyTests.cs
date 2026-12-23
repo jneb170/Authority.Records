@@ -96,6 +96,20 @@ public sealed class ArrestCustodyTests
     }
 
     [Fact]
+    public void Only_a_finding_of_probable_cause_can_be_older_than_the_arrest_as_on_a_warrant()
+    {
+        var before = Arrested.AddMinutes(-1);
+        Assert.Equal(ArrestCustodyFields.MedicalReleaseAt, Refused(new(ArrestCustodyAnswers.Jail, MedicalReleaseAtUtc: before)));
+        Assert.Equal(ArrestCustodyFields.MagistrateAt, Refused(new(ArrestCustodyAnswers.Jail, MagistrateAtUtc: before)));
+        Assert.Equal(ArrestCustodyFields.ReleasedAt, Refused(new(ArrestCustodyAnswers.Jail, ReleasedAtUtc: before)));
+        Assert.Equal(ArrestCustodyFields.ConsularRightsAt, Refused(new(ArrestCustodyAnswers.Jail, ForeignNational: true, ConsularRightsAtUtc: before)));
+        Assert.Equal(ArrestCustodyFields.ConsulateToldAt, Refused(new(ArrestCustodyAnswers.Jail, ForeignNational: true, ConsulateToldAtUtc: before)));
+        Assert.Equal(ArrestCustodyFields.ProbableCauseAt, Refused(new(ArrestCustodyAnswers.Jail, ProbableCauseAtUtc: Now.AddMinutes(1))));
+
+        Assert.True(Set(new(ArrestCustodyAnswers.Jail, ProbableCauseAtUtc: Arrested.AddDays(-20))));
+    }
+
+    [Fact]
     public void A_time_already_saved_is_not_measured_again_when_the_arrests_own_time_was_corrected()
     {
         var entry = new ArrestCustodyEntry(ArrestCustodyAnswers.Jail, BookedAtUtc: Arrested.AddHours(1));

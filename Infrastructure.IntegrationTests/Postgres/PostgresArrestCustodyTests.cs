@@ -82,12 +82,16 @@ public sealed class PostgresArrestCustodyTests
             await db.Database.MigrateAsync();
         Arrest unanswered = await ArrestAsync(database, "A26-0941"), felony = await ArrestAsync(database, "A26-0942", felony: true),
             seen = await ArrestAsync(database, "A26-0943"), cited = await ArrestAsync(database, "A26-0944"), hospital = await ArrestAsync(database, "A26-0945"),
-            noInstant = await ArrestAsync(database, "A26-0946");
+            noInstant = await ArrestAsync(database, "A26-0946"), found = await ArrestAsync(database, "A26-0947"), seenThenHospital = await ArrestAsync(database, "A26-0948"),
+            letGo = await ArrestAsync(database, "A26-0949");
         await RecordAsync(database, felony, new(ArrestCustodyAnswers.Jail));
         await RecordAsync(database, seen, new(ArrestCustodyAnswers.Jail, MagistrateAtUtc: ArrestedAt.AddHours(9)));
         await RecordAsync(database, cited, new(ArrestCustodyAnswers.CitedAndReleased));
         await RecordAsync(database, hospital, new(ArrestCustodyAnswers.Hospital));
         await RecordAsync(database, noInstant, new(ArrestCustodyAnswers.Jail));
+        await RecordAsync(database, found, new(ArrestCustodyAnswers.Jail, MagistrateAtUtc: ArrestedAt.AddHours(9), ProbableCauseAtUtc: ArrestedAt.AddHours(9)));
+        await RecordAsync(database, seenThenHospital, new(ArrestCustodyAnswers.Hospital, MagistrateAtUtc: ArrestedAt.AddHours(9)));
+        await RecordAsync(database, letGo, new(ArrestCustodyAnswers.Hospital, MedicalReleaseAtUtc: ArrestedAt.AddHours(10), MagistrateAtUtc: ArrestedAt.AddHours(12)));
         database.Query($"UPDATE \"Arrests\" SET \"ArrestedAtUtc\" = NULL WHERE \"Id\" = '{noInstant.Id}'");
 
         async Task<HashSet<Guid>> AskAsync(bool past, double hours)
@@ -100,9 +104,11 @@ public sealed class PostgresArrestCustodyTests
         Assert.Empty(await AskAsync(past: false, 23.9));
         Assert.Equal(new HashSet<Guid> { unanswered.Id, felony.Id, hospital.Id, noInstant.Id }, await AskAsync(past: false, 24));
         Assert.Empty(await AskAsync(past: true, 24));
-        Assert.Equal(new HashSet<Guid> { unanswered.Id, noInstant.Id }, await AskAsync(past: true, 24.1));
-        Assert.Equal(new HashSet<Guid> { unanswered.Id, felony.Id, hospital.Id, noInstant.Id }, await AskAsync(past: true, 48.1));
+        // A magistrate who saw the person and found no probable cause does not stop the release limit; one who found it does.
+        Assert.Equal(new HashSet<Guid> { unanswered.Id, noInstant.Id, seen.Id, seenThenHospital.Id }, await AskAsync(past: true, 24.1));
+        Assert.Equal(new HashSet<Guid> { unanswered.Id, noInstant.Id, seen.Id, seenThenHospital.Id, letGo.Id }, await AskAsync(past: true, 34.1));
+        Assert.Equal(new HashSet<Guid> { unanswered.Id, felony.Id, hospital.Id, noInstant.Id, seen.Id, seenThenHospital.Id, letGo.Id }, await AskAsync(past: true, 48.1));
         // Eight days on, nobody asks any more about the one that was never answered.
-        Assert.Equal(new HashSet<Guid> { felony.Id, hospital.Id, noInstant.Id }, await AskAsync(past: true, 192));
+        Assert.Equal(new HashSet<Guid> { felony.Id, hospital.Id, noInstant.Id, seen.Id, seenThenHospital.Id, letGo.Id }, await AskAsync(past: true, 192));
     }
 }
