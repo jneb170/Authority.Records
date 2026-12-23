@@ -120,12 +120,12 @@ No unbuilt dependency at `b3c335b`:
 
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 5b (PRs 3c, 4a, 4b, 5a-1, 5a-2, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+  (4a) and PR 7a, 1.11 PR 5b-2 (PRs 3c, 4a, 4b, 5a-1, 5a-2, 5b-1, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice is built (PRs 2, 3, 4a, 4b, 5 and 8a); its next is PR 4c. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
-- **Post-MVP item 5, arrest to court:** PR 2 and PR 3 (PR 1 is built).
+- **Post-MVP item 5, arrest to court:** PR 3 (PRs 1 and 2 are built).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
@@ -423,13 +423,13 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 ### 1.11 Property and evidence custody
 
-Spec `Documents/specs/1.11-evidence-custody.md`. PR 5b is next (4a, 4b, 5a-1, 5a-2, 6, 7a, 8 and 9 are built).
+Spec `Documents/specs/1.11-evidence-custody.md`. PR 5b-2 is next (4a, 4b, 5a-1, 5a-2, 5b-1, 6, 7a, 8 and 9 are built).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a-2 (built) |
-| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b |
-| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 5b and 7b |
+| [1.11-pr5b2](1.11-pr5b2.md) | the return to owner | M to L | Opus `xhigh` |  | 1.11 PR 5b-1 (built) |
+| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b-2 |
+| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 5b-2 and 7b |
 
 Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 
@@ -516,14 +516,13 @@ so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is lef
 
 ### Arrest to court (post-MVP item 5)
 
-Spec `Documents/specs/arrest-to-court.md`. Not a core item. PR 1 (charge lines and tracking numbers, on the server) is
-built and wrote these three. PRs 2 and 3 may run side by side.
+Spec `Documents/specs/arrest-to-court.md`. Not a core item. PRs 1 and 2 (charge lines and tracking numbers, on the
+server and on screen) are built.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [arrest-to-court-pr2](arrest-to-court-pr2.md) | the screens for charges and tracking numbers | M | Opus `high` |  | nothing unmerged |
 | [arrest-to-court-pr3](arrest-to-court-pr3.md) | the custody section and the arrest types, on the server | L | Opus `xhigh` | proposed | nothing unmerged |
-| [arrest-to-court-pr4](arrest-to-court-pr4.md) | the custody and arrest type screens | M | Opus `high` |  | arrest to court PR 2 and 3 |
+| [arrest-to-court-pr4](arrest-to-court-pr4.md) | the custody and arrest type screens | M | Opus `high` |  | arrest to court PR 3 |
 
 ### 1.23 Field-usable layout on tablets and phones
 

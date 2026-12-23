@@ -104,7 +104,8 @@ public sealed class EvidenceDispositionRequestTests
         data.Add(EvidenceDispositionKind.Destroy, Terms with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
         data.Add(EvidenceDispositionKind.Destroy, Terms with { OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
         data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order }, null);
-        data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order, OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
+        data.Add(EvidenceDispositionKind.Sale, plain with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
+        data.Add(EvidenceDispositionKind.Sale, plain with { OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
         data.Add(EvidenceDispositionKind.WriteOff, plain with { CourtOrderId = order }, nameof(plain.CourtOrderId));
         foreach (var kind in new[] { EvidenceDispositionKind.TransferPermanently, EvidenceDispositionKind.DeliverForDisposition })
         {
@@ -455,11 +456,12 @@ public sealed class EvidenceDispositionRequestTests
     }
 
     private static EvidenceCarriedOut Act(EvidenceDispositionRequest request, EvidenceItem item, EvidencePerson by, DateTime at, EvidencePerson? witness = null) =>
-        new(item.CarryOut(request.Id, request.Kind, request.Terms, null, witness, new EvidenceAct(by, at)), null, NoSignOffs, Nobody);
+        new(item.CarryOut(request.Id, request.Kind, request.Terms, null, witness, new EvidenceAct(by, at)), null, NoSignOffs, Nobody, DateOnly.FromDateTime(at));
 
     private static List<string> CarryOutProblems(EvidenceDispositionRequest request, Guid item, EvidencePerson by, EvidencePerson? witness = null,
-        EvidenceDispositionVerdict? verdict = null, EvidenceItemPeople? people = null, DateTime? at = null) =>
-        request.CarryOutProblems(item, by.UserId, witness?.UserId, at ?? Now.AddHours(1), verdict ?? NoSignOffs, people ?? Nobody).Select(p => p.Code).ToList();
+        EvidenceDispositionVerdict? verdict = null, EvidenceItemPeople? people = null, DateTime? at = null, IReadOnlyCollection<EvidenceAttestation>? attested = null) =>
+        request.CarryOutProblems(item, new EvidenceCarryOutAct(by.UserId, witness?.UserId, at ?? Now.AddHours(1), Today, attested ?? []), verdict ?? NoSignOffs, people ?? Nobody)
+            .Select(p => p.Code).ToList();
 
     [Fact]
     public void Items_carried_out_leave_an_outcome_each_and_the_last_completes_the_request()
@@ -565,6 +567,84 @@ public sealed class EvidenceDispositionRequestTests
         // An act is not dated before it was approved; within the approval's own millisecond it is not said to be.
         Assert.Equal([EvidenceDispositionRequest.BeforeApprovalCode], CarryOutProblems(request, _coat, Custodian, at: Now.AddMinutes(-1)));
         Assert.Empty(CarryOutProblems(request, _coat, Custodian, at: Now));
+    }
+
+    /// <summary>What the state's law asks (D18): its day, the prosecutor's words, and what whoever carries it out confirms.</summary>
+    [Fact]
+    public void The_laws_first_day_stops_the_act_and_not_the_approval_and_its_attestations_are_given_at_the_act()
+    {
+        var knife = Stored("EV-1");
+        var request = Open(knife.Id, _coat);
+        var law = NoSignOffs with { NotBefore = Today, Attestations = new HashSet<EvidenceAttestation> { EvidenceAttestation.NotClaimed } };
+        var waits = law with { NotBefore = Today.AddDays(1) };
+        Decide(request, approve: true, Approver, waits, knife.Id, _coat);
+
+        Assert.Equal([EvidenceDispositionCodes.State, EvidenceDispositionCodes.AttestationRequired], CarryOutProblems(request, _coat, Custodian, verdict: waits));
+        Assert.Equal([EvidenceDispositionCodes.State], CarryOutProblems(request, _coat, Custodian, verdict: waits, attested: [EvidenceAttestation.NotClaimed]));
+        Assert.Equal([EvidenceDispositionCodes.AttestationRequired], CarryOutProblems(request, _coat, Custodian, verdict: law, attested: [EvidenceAttestation.SoldToLicensedDealer]));
+        Assert.Empty(CarryOutProblems(request, _coat, Custodian, verdict: law, attested: [EvidenceAttestation.NotClaimed]));
+
+        // The event itself is asked, not only its caller: by the agency's date of the act, and by what it says was attested.
+        var at = Now.AddHours(1);
+        var silent = Act(request, knife, Custodian, at) with { Verdict = law };
+        Assert.Equal(EvidenceDispositionCodes.AttestationRequired, Refused(() => request.CarryOut(1, [silent], at)));
+        var coat = Stored("EV-2");
+        var second = Open(coat.Id);
+        Decide(second, approve: true, Approver, law, coat.Id);
+        var act = coat.CarryOut(second.Id, second.Kind, second.Terms, null, null, new EvidenceAct(Custodian, at), [EvidenceAttestation.NotClaimed]);
+        Assert.Equal(EvidenceDispositionCodes.State, Refused(() => second.CarryOut(1, [new EvidenceCarriedOut(act, null, law, Nobody, Today.AddDays(-1))], at)));
+        second.CarryOut(1, [new EvidenceCarriedOut(act, null, law, Nobody, Today)], at);
+        Assert.Equal(EvidenceDispositionStatus.Completed, second.Status);
+        Assert.Equal("NotClaimed", act.Attestations);
+    }
+
+    [Fact]
+    public void Where_the_law_asks_the_prosecutor_to_say_more_a_document_that_does_not_is_followed_by_one_that_does()
+    {
+        var request = Open();
+        var law = Both with { ProsecutorAttests = "the limitation period for the offense has run" };
+        SignAs(request, Detective, _knife);
+        ProsecutorSigns(request, _knife);
+        Assert.Empty(Missing(request, _knife));
+        Assert.Equal([EvidenceSignOffKind.Prosecutor], request.MissingSignOffs(_knife, law));
+        var problem = Assert.Single(request.DecisionProblems(_knife, approve: true, Approver, law, Nobody));
+        Assert.Equal(EvidenceDispositionCodes.SignOffRequired, problem.Code);
+        Assert.Contains(law.ProsecutorAttests!, problem.Message, StringComparison.Ordinal);
+
+        // The same again is a second of the same; one that says it is not.
+        Assert.Equal(EvidenceDispositionRequest.SignedOffCode, Refused(() => ProsecutorSigns(request, _knife)));
+        var attesting = Prosecutor with { DocumentReference = "Letter 26-120", AttestsGround = true };
+        request.RecordProsecutorSignOff(1, [_knife], attesting, Custodian2, Now, DateOf);
+        Assert.Empty(request.MissingSignOffs(_knife, law));
+        Assert.Equal(EvidenceDispositionRequest.SignedOffCode, Refused(() => request.RecordProsecutorSignOff(1, [_knife], attesting, Custodian2, Now, DateOf)));
+
+        // It was about the ground then named: other terms ask for it again.
+        request.ChangeTerms(1, Terms with { State = new EvidenceStateTerms(EvidenceReleaseGround.LimitationExpired) }, Custodian, Now, Today);
+        Assert.Contains(EvidenceSignOffKind.Prosecutor, request.MissingSignOffs(_knife, law));
+    }
+
+    /// <summary>Each term is on the version's row and comes back from it, and the state's left empty are none.</summary>
+    [Fact]
+    public void Every_term_is_kept_as_it_was_given()
+    {
+        var state = new EvidenceStateTerms(EvidenceReleaseGround.SentenceServed, Today.AddDays(-9), Today.AddDays(-8), Today.AddDays(-7), null,
+            EvidenceOwnerNotice.Newspaper, Today.AddDays(-6));
+        var specimen = new EvidenceStateTerms(EvidenceReleaseGround.SpecimenAcquitted, RetentionNoticeOn: Today.AddDays(-5));
+        var request = Open();
+        request.ChangeTerms(1, Terms with { OrderCourt = " County Court 2 ", OrderNumber = " 26-114 ", State = state }, Custodian, Now, Today);
+        Assert.Equal(Terms with { OrderCourt = "County Court 2", OrderNumber = "26-114", State = state }, request.Terms);
+        request.ChangeTerms(2, Terms with { State = specimen }, Custodian, Now, Today);
+        Assert.Equal(specimen, request.Terms.State);
+        request.ChangeTerms(3, Terms with { State = new EvidenceStateTerms() }, Custodian, Now, Today);
+        Assert.Equal(Terms, request.Terms);
+        // Nothing is still nothing: no new version.
+        Assert.False(request.ChangeTerms(4, Terms with { State = new EvidenceStateTerms() }, Custodian, Now, Today));
+
+        var sale = new EvidenceStateTerms(FairMarketValue: 750.5m, SaleNoticeOn: Today.AddDays(-4), ReturnNoticeOn: Today.AddDays(-3));
+        var sold = EvidenceDispositionRequest.Open(Jurisdiction, Agency, EvidenceDispositionKind.Sale, [_knife], new("Never claimed.", State: sale), Custodian, Now, Today);
+        Assert.Equal(sale, sold.Terms.State);
+        // Every one of them was used above, so a term added later and not kept fails here.
+        Assert.Equal(10, typeof(EvidenceStateTerms).GetConstructors().Max(c => c.GetParameters().Length));
     }
 
     [Fact]

@@ -5944,6 +5944,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Attestations")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid?>("CorrectsEventId")
                         .HasColumnType("uuid");
 
@@ -6448,6 +6452,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AttestsGround")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("DocumentReference")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -6513,8 +6520,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("AttorneyNoticeMailedOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("CourtNoticeMailedOn")
+                        .HasColumnType("date");
+
                     b.Property<Guid?>("CourtOrderId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("DefendantNoticeProvedOn")
+                        .HasColumnType("date");
 
                     b.Property<string>("DestructionMethodCode")
                         .HasMaxLength(100)
@@ -6523,11 +6539,34 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("EvidenceDispositionRequestId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("FairMarketValue")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("Ground")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("OrderCourt")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<bool>("OrderDirectsDisposition")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("OrderNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("OwnerNotice")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly?>("OwnerNoticeOn")
+                        .HasColumnType("date");
 
                     b.Property<string>("PartyCode")
                         .HasMaxLength(100)
@@ -6553,7 +6592,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("RecordedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("RetentionNoticeOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ReturnNoticeOn")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("ReviewOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("SaleNoticeOn")
                         .HasColumnType("date");
 
                     b.Property<int>("Version")

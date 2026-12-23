@@ -11,9 +11,17 @@ namespace Modules.Records.Domain.Entities.Evidence;
 /// <param name="ReviewOn">When a kept item is looked at again.</param>
 /// <param name="CourtOrderId">The order of the register that is its basis (D28): it lifts that order's own hold.</param>
 /// <param name="OrderDirectsDisposition">
-/// The order itself says to destroy or return the items, which alone sets a legal floor aside (the owner, 6 December 2026), and the agency's
-/// own days with it.
+/// The order itself says what becomes of the items, which its covering them does not: most orders of the register are about records. To destroy
+/// or return them, which alone sets a legal floor aside (the owner, 6 December 2026), and the agency's own days with it; or to let them go in
+/// another way, which only meets a law that asks for an order.
 /// </param>
+/// <param name="OrderCourt">
+/// The court of an order the request names without the register (<see cref="EvidenceHoldReason.CourtOrder"/>'s, or a magistrate's own): what
+/// the law asks an order for may go on it. It is said of every item of the request, as nothing here holds which it covers, and lifts no hold and
+/// no floor.
+/// </param>
+/// <param name="OrderNumber">That order's or its cause's number.</param>
+/// <param name="State">What the law of the agency's state asks for, or null where it asks for nothing.</param>
 public sealed record EvidenceDispositionTerms(
     string? Reason,
     string? PartyCode = null,
@@ -21,13 +29,19 @@ public sealed record EvidenceDispositionTerms(
     string? DestructionMethodCode = null,
     DateOnly? ReviewOn = null,
     Guid? CourtOrderId = null,
-    bool OrderDirectsDisposition = false)
+    bool OrderDirectsDisposition = false,
+    string? OrderCourt = null,
+    string? OrderNumber = null,
+    EvidenceStateTerms? State = null)
 {
     public const int ReasonMinLength = EvidenceHold.NoteMinLength;
     public const int ReasonMaxLength = EvidenceHold.NoteMaxLength;
 
     /// <summary>The longest a kept item waits before it is looked at again, in years.</summary>
     public const int MaxYearsToReview = 10;
+
+    /// <summary>The request names an order by its court and number.</summary>
+    public bool NamesAnOrder => !string.IsNullOrWhiteSpace(OrderCourt) && !string.IsNullOrWhiteSpace(OrderNumber);
 
     /// <summary>The first thing wrong with these terms for a disposition of this kind, with the term it is about, or null.</summary>
     public (string Term, string Message)? ProblemFor(EvidenceDispositionKind kind, DateOnly today)
@@ -62,9 +76,18 @@ public sealed record EvidenceDispositionTerms(
         }
         if (CourtOrderId is not null && !EvidenceDispositionRules.TakesAnOrder(kind))
             return (nameof(CourtOrderId), "This kind of disposition does not rest on a court's order.");
-        if (OrderDirectsDisposition && (CourtOrderId is null || kind is not (EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner)))
-            return (nameof(OrderDirectsDisposition), "An order can direct that items are destroyed or returned: name the order.");
-        return null;
+        if (OrderDirectsDisposition && CourtOrderId is null)
+            return (nameof(OrderDirectsDisposition), "Name the order that directs what becomes of the items.");
+        if (EvidenceHoldText.LineProblem(OrderCourt, EvidenceHold.CourtMaxLength, "court") is { } court)
+            return (nameof(OrderCourt), court);
+        if (EvidenceHoldText.LineProblem(OrderNumber, EvidenceHold.NumberMaxLength, "order's number") is { } number)
+            return (nameof(OrderNumber), number);
+        if (string.IsNullOrWhiteSpace(OrderCourt) != string.IsNullOrWhiteSpace(OrderNumber))
+            return string.IsNullOrWhiteSpace(OrderCourt)
+                ? (nameof(OrderCourt), "Give the court whose order it is.") : (nameof(OrderNumber), "Give the order's number.");
+        if (NamesAnOrder && !EvidenceDispositionRules.TakesAnOrder(kind))
+            return (nameof(OrderNumber), "This kind of disposition does not rest on a court's order.");
+        return State?.ProblemFor(kind, today) is { } state ? ($"{nameof(State)}.{state.Term}", state.Message) : null;
     }
 
     /// <summary>These terms as they are kept: each text trimmed, and nothing for one left blank.</summary>
@@ -74,12 +97,17 @@ public sealed record EvidenceDispositionTerms(
         return this with
         {
             Reason = Text(Reason), PartyCode = Text(PartyCode), PartyReference = Text(PartyReference), DestructionMethodCode = Text(DestructionMethodCode),
+            OrderCourt = Text(OrderCourt), OrderNumber = Text(OrderNumber), State = State is { IsEmpty: false } ? State : null,
         };
     }
 }
 
 /// <summary>What the prosecutor sent (roadmap 1.11, D15): who signed the items off, of which office, on what day and in what document.</summary>
-public sealed record EvidenceProsecutorSignOff(string? ProsecutorName, string? ProsecutorOffice, DateOnly? SignedOn, string? DocumentReference)
+/// <param name="AttestsGround">
+/// The document says what the law of the agency's state asks of it (<see cref="EvidenceDispositionVerdict.ProsecutorAttests"/>).
+/// </param>
+public sealed record EvidenceProsecutorSignOff(
+    string? ProsecutorName, string? ProsecutorOffice, DateOnly? SignedOn, string? DocumentReference, bool AttestsGround = false)
 {
     public const int NameMaxLength = EvidenceCustodyEvent.NameMaxLength;
     public const int DocumentReferenceMaxLength = 100;
@@ -128,6 +156,20 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
     public DateOnly? ReviewOn { get; private set; }
     public Guid? CourtOrderId { get; private set; }
     public bool OrderDirectsDisposition { get; private set; }
+    public string? OrderCourt { get; private set; }
+    public string? OrderNumber { get; private set; }
+
+    // What the state's law asks for (EvidenceStateTerms), all null where it asks for nothing.
+    public EvidenceReleaseGround? Ground { get; private set; }
+    public DateOnly? DefendantNoticeProvedOn { get; private set; }
+    public DateOnly? AttorneyNoticeMailedOn { get; private set; }
+    public DateOnly? CourtNoticeMailedOn { get; private set; }
+    public DateOnly? RetentionNoticeOn { get; private set; }
+    public EvidenceOwnerNotice? OwnerNotice { get; private set; }
+    public DateOnly? OwnerNoticeOn { get; private set; }
+    public decimal? FairMarketValue { get; private set; }
+    public DateOnly? SaleNoticeOn { get; private set; }
+    public DateOnly? ReturnNoticeOn { get; private set; }
 
     public DateTime RecordedAtUtc { get; private set; }
     public Guid RecordedByUserId { get; private set; }
@@ -135,7 +177,12 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
 
     private EvidenceDispositionTermsVersion() { } // EF Core materialization
 
-    public EvidenceDispositionTerms Terms => new(Reason, PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition);
+    public EvidenceDispositionTerms Terms => new(
+        Reason, PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition, OrderCourt, OrderNumber,
+        StateTerms is { IsEmpty: false } state ? state : null);
+
+    private EvidenceStateTerms StateTerms => new(Ground, DefendantNoticeProvedOn, AttorneyNoticeMailedOn, CourtNoticeMailedOn, RetentionNoticeOn,
+        OwnerNotice, OwnerNoticeOn, FairMarketValue, SaleNoticeOn, ReturnNoticeOn);
 
     internal static EvidenceDispositionTermsVersion Create(EvidenceDispositionRequest request, int version, EvidenceDispositionTerms terms,
         EvidencePerson by, DateTime nowUtc) => new()
@@ -152,6 +199,18 @@ public sealed class EvidenceDispositionTermsVersion : IMultiTenant, IAgencyOwned
         ReviewOn = terms.ReviewOn,
         CourtOrderId = terms.CourtOrderId,
         OrderDirectsDisposition = terms.OrderDirectsDisposition,
+        OrderCourt = terms.OrderCourt,
+        OrderNumber = terms.OrderNumber,
+        Ground = terms.State?.Ground,
+        DefendantNoticeProvedOn = terms.State?.DefendantNoticeProvedOn,
+        AttorneyNoticeMailedOn = terms.State?.AttorneyNoticeMailedOn,
+        CourtNoticeMailedOn = terms.State?.CourtNoticeMailedOn,
+        RetentionNoticeOn = terms.State?.RetentionNoticeOn,
+        OwnerNotice = terms.State?.OwnerNotice,
+        OwnerNoticeOn = terms.State?.OwnerNoticeOn,
+        FairMarketValue = terms.State?.FairMarketValue,
+        SaleNoticeOn = terms.State?.SaleNoticeOn,
+        ReturnNoticeOn = terms.State?.ReturnNoticeOn,
         RecordedAtUtc = nowUtc,
         RecordedByUserId = by.UserId,
         RecordedByName = by.Name,
@@ -259,6 +318,9 @@ public sealed class EvidenceDispositionSignOff : IMultiTenant, IAgencyOwned
     public DateOnly? SignedOn { get; private set; }
     public string? DocumentReference { get; private set; }
 
+    /// <summary>The document says what the state's law asks of the prosecutor for the ground the request names.</summary>
+    public bool AttestsGround { get; private set; }
+
     public DateTime RecordedAtUtc { get; private set; }
 
     /// <summary>The case officer who gave it, or whoever recorded the prosecutor's.</summary>
@@ -282,6 +344,7 @@ public sealed class EvidenceDispositionSignOff : IMultiTenant, IAgencyOwned
         ProsecutorOffice = prosecutor?.ProsecutorOffice?.Trim(),
         SignedOn = prosecutor?.SignedOn,
         DocumentReference = prosecutor?.DocumentReference?.Trim(),
+        AttestsGround = prosecutor?.AttestsGround ?? false,
         RecordedAtUtc = nowUtc,
         RecordedByUserId = by.UserId,
         RecordedByName = by.Name,
@@ -385,5 +448,19 @@ public sealed class EvidenceDispositionOutcome : IMultiTenant, IAgencyOwned
 /// <param name="Act">The event that carries it out (<see cref="EvidenceItem.CarryOut"/>).</param>
 /// <param name="WitnessConfirmed">For a destruction with a witness, their confirmation; none yet when it is only recorded.</param>
 /// <param name="People">Who handled, signed off and freed the item, on any request.</param>
+/// <param name="On">The agency's date of the act, which the law's days are counted to.</param>
 public sealed record EvidenceCarriedOut(
-    EvidenceCustodyEvent Act, EvidenceCustodyEvent? WitnessConfirmed, EvidenceDispositionVerdict Verdict, EvidenceItemPeople People);
+    EvidenceCustodyEvent Act, EvidenceCustodyEvent? WitnessConfirmed, EvidenceDispositionVerdict Verdict, EvidenceItemPeople People, DateOnly On)
+{
+    /// <summary>The act as <see cref="EvidenceDispositionRequest.CarryOutProblems"/> is asked about it.</summary>
+    public EvidenceCarryOutAct Asked => new(Act.RecordedByUserId, Act.WitnessUserId, Act.OccurredAtUtc, On, Act.Attested);
+}
+
+/// <summary>An act that carries an item out, as it is asked about (<see cref="EvidenceDispositionRequest.CarryOutProblems"/>).</summary>
+/// <param name="By">Who does it; at a witness's confirmation, who recorded it.</param>
+/// <param name="Witness">The second person at a destruction, or null.</param>
+/// <param name="AtUtc">When it was done.</param>
+/// <param name="On">The agency's date then, which the law's days are counted to.</param>
+/// <param name="Attested">What whoever does it says is so.</param>
+public sealed record EvidenceCarryOutAct(
+    Guid By, Guid? Witness, DateTime AtUtc, DateOnly On, IReadOnlyCollection<EvidenceAttestation> Attested);

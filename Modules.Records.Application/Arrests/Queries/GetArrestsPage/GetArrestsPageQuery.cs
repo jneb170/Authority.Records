@@ -18,6 +18,10 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 /// Only arrests that came from a motor vehicle stop and have no stop data recorded (roadmap 1.17, A4); none in an agency that
 /// records no stop data here.
 /// </param>
+/// <param name="TrackingMissing">
+/// Only arrests that lack the state tracking number their charges need (<see cref="Tracking.ArrestsLackingNumber"/>); none in an agency
+/// that sets no days to report an arrest.
+/// </param>
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsPageQuery(
@@ -29,7 +33,8 @@ public sealed record GetArrestsPageQuery(
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
-    bool StopDataMissing = false)
+    bool StopDataMissing = false,
+    bool TrackingMissing = false)
     : IRequest<PagedResult<ArrestDto>>;
 
 /// <summary>The columns the Arrests list sorts by. The values match the list's column keys.</summary>

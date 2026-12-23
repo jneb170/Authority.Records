@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Evidence.Items;
 
@@ -124,6 +125,7 @@ public sealed record EvidenceItemDto(
 /// </summary>
 /// <param name="DispositionRequestId">The disposition request the event carries out.</param>
 /// <param name="ReviewOn">The day a kept item is looked at again.</param>
+/// <param name="Attestations">What whoever carried out the disposition confirmed, where a state's law asked it.</param>
 public sealed record EvidenceCustodyEventDto(
     Guid Id,
     int Sequence,
@@ -153,7 +155,8 @@ public sealed record EvidenceCustodyEventDto(
     string? Reason,
     Guid? DispositionRequestId,
     DateOnly? ReviewOn,
-    string? DestructionMethodCode);
+    string? DestructionMethodCode,
+    IReadOnlyList<EvidenceAttestation> Attestations);
 
 /// <summary>Where an item came from or went to: a location with its path as it was, an agency user, or an outside party; one of them.</summary>
 public sealed record EvidenceEndpointDto(

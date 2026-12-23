@@ -39,9 +39,23 @@ public abstract partial class ArrestTrackingRules
 
     public string StateIdLabel => "State ID number (SID)";
 
+    /// <summary>What each number looks like and where it is read, for the person typing it; null where no format is on file.</summary>
+    public abstract string? NumberHint { get; }
+    public abstract string? StateIdHint { get; }
+    public abstract string? SuffixHint { get; }
+
     public abstract string? ReadNumber(string? typed);
     public abstract string? ReadStateId(string? typed);
     public abstract string? ReadSuffix(string? typed);
+
+    /// <summary>A stored or typed number without its spaces and hyphens, in capitals: what a search compares; null for none.</summary>
+    public static string? SearchForm(string? number) => Compact(number);
+
+    /// <summary>
+    /// The state ID number a search box's words may be, as <see cref="SearchForm"/> gives a stored one; null when they cannot be
+    /// one. Never a refusal: the words may be any other number.
+    /// </summary>
+    public virtual string? StateIdSearchForm(string? typed) => Compact(typed);
 
     /// <summary>The jail's own number, whatever its form: letters, digits, spaces, hyphens, slashes and periods.</summary>
     public string? ReadBookingNumber(string? typed) => Plain(
@@ -90,6 +104,9 @@ public abstract partial class ArrestTrackingRules
         public override string ShortNumberLabel => "TRN";
         public override string SuffixLabel => "Charge suffix (TRS)";
         public override string ShortSuffixLabel => "TRS";
+        public override string? NumberHint => "Nine digits and a check digit, from the Livescan receipt or the CR-43.";
+        public override string? StateIdHint => "Up to eight digits, from the DPS return.";
+        public override string? SuffixHint => "The letter A and three digits: A001 for the first charge.";
 
         public override string? ReadNumber(string? typed)
         {
@@ -113,6 +130,14 @@ public abstract partial class ArrestTrackingRules
             if (!TexasStateIdForm().IsMatch(text) || text.All(c => c == '0'))
                 throw new DomainException(StateIdCode, "A Texas SID is up to eight digits.");
             return text.PadLeft(8, '0');
+        }
+
+        public override string? StateIdSearchForm(string? typed)
+        {
+            var text = Compact(typed) ?? string.Empty;
+            if (text.StartsWith("TX", StringComparison.Ordinal))
+                text = text[2..];
+            return TexasStateIdForm().IsMatch(text) ? text.PadLeft(8, '0') : null;
         }
 
         public override string? ReadSuffix(string? typed)
@@ -144,6 +169,9 @@ public abstract partial class ArrestTrackingRules
         public override string ShortNumberLabel => "Tracking number";
         public override string SuffixLabel => "Charge tracking number";
         public override string ShortSuffixLabel => "Charge tracking";
+        public override string? NumberHint => null;
+        public override string? StateIdHint => null;
+        public override string? SuffixHint => null;
 
         public override string? ReadNumber(string? typed) =>
             Plain(typed, MaxNumberLength, GeneralForm(), NumberCode, "The state tracking number", Allowed);

@@ -4,8 +4,9 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { addCharge } from './chargeLines';
 import { ApiProblem } from '../../api/problems';
 import { markArrestDeleted, type Arrest } from './api';
 import { dateTimeParts, dateTimeValue, setDateTime } from '../../test/dateTime';
@@ -78,21 +79,40 @@ vi.mock('./api', async (original) => ({
   arrestChargesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'charges'],
     queryFn: () =>
-      Promise.resolve([
-        {
-          chargeId: 'c1',
-          offenseName: 'Robbery',
-          levelLabel: 'Felony 2',
-          statuteLabel: 'PC 29.02',
-          dpsOffenseCode: '12990003',
-          nibrsLabel: '120',
-          isActive: true,
-          isCitationEligible: false,
-          linkedAtUtc: '2026-11-20T20:31:00',
-          ucrCode: '120',
-          chargeLevel: 'Felony',
-        },
-      ]),
+      Promise.resolve(
+        !savedLine
+          ? []
+          : [
+              {
+                chargeId: 'c1',
+                offenseName: 'Robbery',
+                levelLabel: 'Felony 2',
+                statuteLabel: 'PC 29.02',
+                dpsOffenseCode: '12990003',
+                nibrsLabel: '120',
+                isActive: true,
+                isCitationEligible: false,
+                linkedAtUtc: '2026-11-20T20:31:00',
+                ucrCode: '120',
+                chargeLevel: 'Felony',
+                arrestLine: { lineId: 'l1', sequence: 1, offenseDate: null, familyViolence: null, ...savedLine },
+              },
+            ],
+      ),
+  }),
+  arrestTrackingQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'tracking'],
+    queryFn: () =>
+      Promise.resolve({
+        bookingNumber: null,
+        stateTrackingNumber: null,
+        stateIdNumber: null,
+        chargeNumbers: [{ lineId: 'l1', numbers: ['A001'] }],
+        version: 'v1',
+        sameNumber: [],
+        missingDueOn: null,
+        labels: { stateTrackingNumber: 'TRN', shortChargeNumber: 'TRS', chargeNumber: 'TRS' },
+      }),
   }),
   arrestIncidentsQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'incidents'],
@@ -203,6 +223,8 @@ const place = (id: string, street: string, recordNumber: number) => ({
   city: 'Plano',
   zip: '75074',
 });
+/** What the arrest says of its one charge, as last read. */
+let savedLine: { counts: number } | undefined = { counts: 1 };
 /** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
 const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 /** When set, the in-effect request fails. */
@@ -1432,13 +1454,15 @@ describe('the arrest record', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery, charge 1' }));
     expect(screen.getByText('To be removed on save')).toBeInTheDocument();
-    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
-    expect(screen.getByText('Robbery will be removed on save.')).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('arrest-charges-l1-charge')).toHaveFocus());
+    // Its own number goes with it, and the save would not stop for it: said here.
+    expect(screen.getByText('Robbery will be removed on save. A001 goes with this charge.')).toBeInTheDocument();
+    expect(screen.getByText('A001 goes with this charge.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Robbery' }));
-    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Robbery' }));
+    await waitFor(() => expect(document.getElementById('arrest-charges-l1-charge')).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Robbery, charge 1' }));
     await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
@@ -1452,7 +1476,67 @@ describe('the arrest record', () => {
     expect(screen.getAllByText(/Not in effect/)).toHaveLength(1);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });
+    expect(saved[0]).toMatchObject({
+      charges: [{ chargeId: 'c2', lineId: null, counts: 1, offenseDate: null, familyViolence: null }],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    });
+  });
+
+  it('puts a line’s error on the line, whether the screen or the server found it, and saves once it is corrected', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const counts = await screen.findByRole('textbox', { name: 'Counts' });
+    await userEvent.clear(counts);
+    await userEvent.type(counts, '0');
+    await userEvent.click(firstSave());
+    const link = await screen.findByRole('link', { name: 'Charge 1, Robbery, counts: Enter from 1 to 99 counts.' });
+    expect(saved).toHaveLength(0);
+    await userEvent.click(link);
+    expect(counts).toHaveFocus();
+    await userEvent.clear(counts);
+    await userEvent.type(counts, '2');
+    expect(screen.queryByText('Enter from 1 to 99 counts.')).toBeNull();
+    saveAnswer = new ApiProblem(400, {
+      status: 400,
+      code: 'validation',
+      detail: 'Refused by the server.',
+      errors: { 'Charges[0].OffenseDate': ['Refused by the server.'], ArrestNum: ['Taken.'] },
+    });
+    await userEvent.click(firstSave());
+    expect(
+      await screen.findByRole('link', { name: 'Charge 1, Robbery, offense date: Refused by the server.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Arrest number: Taken.' })).toBeInTheDocument();
+    expect(screen.getByText('2 fields need attention')).toBeInTheDocument();
+    saveAnswer = undefined;
+    fireEvent.change(screen.getByLabelText('Offense date'), { target: { value: '2026-11-01' } });
+    expect(screen.queryByText('Refused by the server.')).toBeNull();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({
+      charges: [{ chargeId: 'c1', lineId: 'l1', counts: 2, offenseDate: '2026-11-01', familyViolence: null }],
+    });
+  });
+
+  it('does not send the list over charges someone else changed meanwhile: it is a version conflict', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const counts = await screen.findByRole('textbox', { name: 'Counts' });
+    await userEvent.type(counts, '{Backspace}4');
+    savedLine = { counts: 7 };
+    try {
+      await userEvent.click(firstSave());
+      expect(await screen.findByText('This arrest changed since you began editing')).toBeInTheDocument();
+      expect(saved).toHaveLength(0);
+      expect(screen.getByText('4 counts')).toBeInTheDocument();
+    } finally {
+      savedLine = { counts: 1 };
+    }
   });
 
   it('warns about no charge when the in-effect check fails, and says the charges went unchecked', async () => {
@@ -1475,7 +1559,7 @@ describe('the arrest record', () => {
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery, charge 1' }));
     expect(screen.getByText('To be removed on save')).toBeInTheDocument();
     expect(screen.queryByText(/Not in effect/)).toBeNull();
   });
@@ -1491,7 +1575,7 @@ describe('the arrest record', () => {
     await userEvent.type(number, '-2');
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ chargeIdsToAdd: [], chargeIdsToRemove: [] });
+    expect(saved[0]).toMatchObject({ charges: null, chargeIdsToAdd: [], chargeIdsToRemove: [] });
   });
 
   it('changes the location in Modify, and otherwise sends it as the newest read has it', async () => {
@@ -1524,6 +1608,10 @@ describe('the arrest record', () => {
 
   it('says a just-created arrest was created, names the incidents it could not link, and stages what was not saved', async () => {
     saved.length = 0;
+    savedLine = undefined;
+    onTestFinished(() => {
+      savedLine = { counts: 1 };
+    });
     const theft = { id: 'c2', offenseName: 'Theft', isActive: true, isCitationEligible: false };
     mount((c) =>
       handOver(c, id, {
@@ -1531,7 +1619,7 @@ describe('the arrest record', () => {
         dropped: [{ id: incB, recordNumber: 10022, incidentNum: '26-000222' }],
         unsaved: {
           arrestTypeId: 'type-1',
-          charges: [theft as never],
+          charges: addCharge([], theft, '').lines,
           problem: new ApiProblem(400, { status: 400, code: 'validation', title: 'Invalid', detail: 'Refused.' }),
         },
       }),
@@ -1547,7 +1635,7 @@ describe('the arrest record', () => {
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', chargeIdsToAdd: ['c2'] });
+    expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', charges: [{ chargeId: 'c2', counts: 1 }] });
   });
 });
 

@@ -660,6 +660,39 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.MustCloseAllArrests, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
+        // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        new()
+        {
+            Key = ConfigurationKeys.ArrestReportDays,
+            Area = SettingAreas.Arrests,
+            Title = "Days to report an arrest to the state",
+            Description = "How many days after an arrest its report is due at the state's criminal history file. The arrests list and the " +
+                          "arrest's page then show which arrests still lack the state's tracking number, and when it is due. It is asked of an " +
+                          "arrest for a felony or a misdemeanor, but of a Class C misdemeanor only when it involves family violence. Not set: " +
+                          "no arrest is shown as lacking one.",
+            Kind = SettingKind.WholeNumber,
+            // Reported sooner than the law asks is stricter; later is not offered.
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinArrestReportDays,
+            Maximum = ConfigurationKeys.MaxArrestReportDays,
+            DefaultFor = s => s.ArrestReportDays?.ToString(),
+            UnsetMeans = "Not set: no arrest is shown as lacking a state tracking number.",
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays,
+                $"ArrestReportDays must be a whole number of days between {ConfigurationKeys.MinArrestReportDays} and {ConfigurationKeys.MaxArrestReportDays}."),
+            CheckForAgency = (v, ctx) => ctx.State.ArrestReportDays is { } most && int.TryParse(v.Trim(), out var days) && days > most
+                ? $"ArrestReportDays must be at most {most} for an agency in {ctx.State.Name}" +
+                  (ctx.State.ArrestReportAuthority is { } law ? $" ({law})." : ".")
+                : null,
+            LegalBasisFor = s => s.ArrestReportAuthority is { } law
+                ? $"The arresting agency reports the arrest within {s.ArrestReportDays} days after it ({law})."
+                : null,
+            // A longer time stored before the agency was in a state that sets one is read as the state's.
+            ResolveWith = (stored, s) =>
+                stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays, out var days)
+                    ? Math.Min(days, s.ArrestReportDays ?? days).ToString()
+                    : s.ArrestReportDays?.ToString(),
+        },
         // ---- Names ----
         new()
         {

@@ -141,7 +141,7 @@ public sealed record StateProfile(string Code)
     /// Why a firearm or weapon in evidence was seized, where the state's disposal rules turn on it (roadmap 1.11, D2 and D18): in
     /// Texas an offense involving a weapon (CCP art. 18.19), an emergency detention (art. 18.191), or another basis (art. 18.17),
     /// read on the statute text on 2026-12-06. None where no state's rules are on file: such an agency records no seizure basis.
-    /// Intake and a reclassification take the basis only from this list; PR 5b hangs the Texas disposal rules on it.
+    /// Intake and a reclassification take the basis only from this list; <see cref="EvidenceDispositionLaw"/> hangs its rules on it.
     /// </summary>
     public IReadOnlyList<EvidenceSeizureBasis> EvidenceSeizureBases => IsTexas ? TexasEvidenceSeizureBases : [];
 
@@ -158,7 +158,7 @@ public sealed record StateProfile(string Code)
     /// The least the state's law has a class of evidence kept, each with its citation (roadmap 1.11, D18): no setting goes under one, and
     /// each is applied whatever is stored and whatever the item is held for. Texas, Code of Criminal Procedure art. 38.43, read on the
     /// statute text on 2026-12-06 and checked again on 2026-12-22: a sexual assault examination kit's contents not less than 40 years or
-    /// until the limitation period has run, whichever is longer ((c-1)), the second half being the prosecutor's to attest (PR 5b); other
+    /// until the limitation period has run, whichever is longer ((c-1)), the second half being the prosecutor's to attest (<see cref="EvidenceDispositionLaw"/>); other
     /// biological evidence until the limitation period or the sentence has run ((c)), which no count of days says. Art. 38.50, read on
     /// 2026-12-22, has the blood or urine of an intoxication case (Penal Code ch. 49) kept by how the case ends: two years or the
     /// limitation period, whichever is longer, with no charge, the sentence after a conviction, and until an acquittal or a dismissal with
@@ -173,10 +173,18 @@ public sealed record StateProfile(string Code)
     ];
 
     /// <summary>
-    /// Whether any rule of the state's own keeps evidence (its floors, and the rules on its disposal PR 5b adds for these seizure bases
-    /// and the pawnshop flag): what an agency that leaves the state goes on keeping for 30 days (owner, 9 December 2026).
+    /// What the state's law asks before evidence leaves the agency, beside its floors (roadmap 1.11, D18): the ground and notices for biological
+    /// evidence, the court's order for contraband, drugs and weapons, the owner's notice for unclaimed property. Null where no such law is on
+    /// file: an agency there is asked for none of it, and sees none of it.
     /// </summary>
-    public bool HasEvidenceRules => EvidenceRetentionFloors.Count > 0 || EvidenceSeizureBases.Count > 0 || RecordsEvidencePawnshopFlag;
+    public EvidenceDispositionLaw? EvidenceDispositionLaw => IsTexas ? Evidence.EvidenceDispositionLaw.Texas : null;
+
+    /// <summary>
+    /// Whether any rule of the state's own keeps evidence (its floors, its law on disposal, the seizure bases and the pawnshop flag it goes by):
+    /// what an agency that leaves the state goes on keeping for 30 days (owner, 9 December 2026).
+    /// </summary>
+    public bool HasEvidenceRules => EvidenceRetentionFloors.Count > 0 || EvidenceDispositionLaw is not null
+        || EvidenceSeizureBases.Count > 0 || RecordsEvidencePawnshopFlag;
 
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
@@ -344,6 +352,16 @@ public sealed record StateProfile(string Code)
     /// of Texas DPS, or plain tracking numbers where no state's format is on file.
     /// </summary>
     public ArrestTrackingRules ArrestTracking => IsTexas ? ArrestTrackingRules.Texas : ArrestTrackingRules.General;
+
+    /// <summary>
+    /// The days after an arrest in which the arresting agency reports it to the state's criminal history file, where the state's law
+    /// is on file: "not later than the seventh day after the date of the arrest" in Texas. Null elsewhere. An agency may set fewer,
+    /// never more (<see cref="ConfigurationKeys.ArrestReportDays"/>).
+    /// </summary>
+    public int? ArrestReportDays => IsTexas ? 7 : null;
+
+    /// <summary>The law that sets <see cref="ArrestReportDays"/>, where it is on file.</summary>
+    public string? ArrestReportAuthority => IsTexas ? "Code of Criminal Procedure art. 66.252(b) and (e)" : null;
 
     /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
