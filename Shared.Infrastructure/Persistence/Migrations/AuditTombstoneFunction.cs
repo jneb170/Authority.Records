@@ -9,7 +9,7 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// It takes no text: whoever may call it can put the tombstone over parts of an entry, and nothing else over anything. It refuses an entry
 /// without an integrity row that names it, authenticated by the application and not yet in a chain, so that each replacement has one of its own.
 /// Whether that row is genuine it cannot say, since the key is not in the database: the verifier does, and reports an entry emptied on the word of a
-/// planted row as altered. It refuses integrity rows themselves.
+/// planted row as altered. It refuses integrity rows themselves, but for the one kind that names a record: a file that failed its check.
 /// </para>
 /// <para>
 /// It runs as its owner. Where the application has roles of its own (1.6 PR 13), those may neither update the audit tables nor own this: the step that
@@ -58,7 +58,7 @@ internal static class AuditTombstoneFunction
                 "AggregateId" = CASE WHEN parts & 4 <> 0 THEN '00000000-0000-0000-0000-000000000000'::uuid ELSE e."AggregateId" END,
                 "RecordNumber" = CASE WHEN parts & 4 <> 0 THEN NULL ELSE e."RecordNumber" END,
                 "RestrictedRecordId" = CASE WHEN parts & 8 <> 0 THEN NULL ELSE e."RestrictedRecordId" END
-                WHERE e."Id" = entry AND e."Category" <> 'Integrity';
+                WHERE e."Id" = entry AND (e."Category" <> 'Integrity' OR e."ActionType" = 'RecordFileMismatch');
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'There is no such audit entry to empty (roadmap 1.20 PR 9).' USING ERRCODE = '23001';
             END IF;

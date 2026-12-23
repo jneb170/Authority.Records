@@ -23,7 +23,10 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// done by one function (<see cref="AuditTombstoneFunction"/>), which writes the tombstone and nothing else, and only over an entry with such a
 /// row: where the application's roles may not update these tables (1.6 PR 13), calling it is all they may do.
 /// </para>
-/// <para>Integrity rows are never emptied: they name no record but the order they are about, and the backing of other entries is among them.</para>
+/// <para>
+/// Integrity rows are not emptied (<see cref="ThatNameRecords"/>): they name no record but the order they are about, and the backing of other entries is
+/// among them. The one kind that does name a record is: a file that failed its check, with the record it is on.
+/// </para>
 /// </remarks>
 public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombstones
 {
@@ -62,11 +65,15 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         return counts.Select(c => new AuditTombstoneCount(c.Key, c.Value.Entries, c.Value.Subjects)).ToList();
     }
 
+    /// <summary>The entries that can name a record, which <see cref="AuditTombstoneFunction"/> holds to as well.</summary>
+    internal static IQueryable<AuditLogReadModel> ThatNameRecords(IQueryable<AuditLogReadModel> entries) =>
+        entries.Where(r => r.Category != AuditCategories.Integrity || r.ActionType == IntegrityActions.RecordFileMismatch);
+
     private static IQueryable<AuditLogReadModel> Entries(AppDbContext db, AuditTombstoneRequest request)
     {
         var (jurisdiction, since) = (request.JurisdictionId, request.WrittenSinceUtc);
-        var entries = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => (r.JurisdictionId == jurisdiction || r.JurisdictionId == null) && r.Category != AuditCategories.Integrity);
+        var entries = ThatNameRecords(db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking())
+            .Where(r => r.JurisdictionId == jurisdiction || r.JurisdictionId == null);
         return since is null ? entries : entries.Where(r => r.OccurredOnUtc >= since);
     }
 
@@ -268,10 +275,11 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
                 : null;
 
             // An entry about it loses all it says, and so does one of which nothing it listed is left. One that lists others too has the first on the
-            // row itself and loses that one; how many were found is not the record's, and what was asked for can be, when it was a name.
+            // row itself and loses that one; how many were found is not the record's, and what was asked for can be, when it was a name. The words of
+            // a file that failed its check are the file's, though the record it is on is listed with it.
             var isLast = lost.Count > 0 && (own is not null || row.AggregateId == Guid.Empty)
                 && subjects.Except(lost.Select(l => l.Subject)).All(s => s.RecordId is null && s.RecordNumber is null);
-            var isAbout = text is not null || (own is not null && subjects.Count == 0) || (stamped is not null && own is null) || isLast;
+            var isAbout = text is not null || (own is not null && (subjects.Count == 0 || row.Category == AuditCategories.Integrity)) || (stamped is not null && own is null) || isLast;
             var isAsked = lost.Count > 0 && _request.WithWhatWasAsked && row.Payload != NothingAsked;
             var numbers = lost.Select(l => l.Subject.RecordNumber).Append(own is null ? null : row.RecordNumber).OfType<long>().ToHashSet();
             var parts = AuditContentParts.None;

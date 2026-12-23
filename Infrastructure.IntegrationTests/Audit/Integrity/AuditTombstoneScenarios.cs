@@ -150,5 +150,50 @@ internal static class AuditTombstoneScenarios
         Assert.Equal(backings.Count, (await h.IntegrityRowsAsync(IntegrityActions.Redaction)).Count);
     }
 
+    /// <summary>
+    /// A file that failed its check is told of in an integrity row, which names the file and the record it is on: the one kind that can be emptied. It goes
+    /// with its record, or with the file alone; any other integrity row stays as it is.
+    /// </summary>
+    public static async Task EmptiesTheRowOfAFileThatFailedItsCheckAsync(AuditIntegrityHarness h)
+    {
+        var (arrest, itsFile, incident, file, order) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var withRecord = await h.FailedCheckAsync(itsFile, AuditSubject.ById(AuditSubjects.Arrest, arrest), "7-1");
+        var alone = await h.FailedCheckAsync(file, AuditSubject.ById(AuditSubjects.Incident, incident), "8-2");
+        var another = await h.FailedCheckAsync(Guid.NewGuid(), AuditSubject.ById(AuditSubjects.Incident, incident), "8-3");
+        var ofOrder = await h.IntegrityAsync(IntegrityActions.RestoredRecordsRemoved, "Checked.", "{}", AuditSubject.ById(AuditSubjects.CourtOrder, order));
+        await h.SealAllAsync();
+
+        await h.TombstoneAsync(Removal(arrest, itsFile, file, order));
+
+        foreach (var id in new[] { withRecord, alone })
+        {
+            var row = await h.RowAsync(id);
+            Assert.Equal((AuditSubjects.Attachment, Guid.Empty, AuditTombstone.Message, AuditTombstone.Payload), (row.RecordType, row.AggregateId, row.Message, row.Payload));
+        }
+        Assert.Equal([null, null], (await h.SubjectsOfAsync(withRecord)).Select(s => s.RecordId));
+        Assert.Equal([null, incident], (await h.SubjectsOfAsync(alone)).Select(s => s.RecordId));
+        Assert.StartsWith("Attachment 8-3:", (await h.RowAsync(another)).Message, StringComparison.Ordinal);
+        Assert.Equal((order, "Checked."), ((await h.RowAsync(ofOrder)).AggregateId, (await h.RowAsync(ofOrder)).Message));
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+    }
+
+    /// <summary>The row <c>AttachmentIntegrityAlarm</c> writes.</summary>
+    private static Task<Guid> FailedCheckAsync(this AuditIntegrityHarness h, Guid file, AuditSubject on, string reference) =>
+        h.IntegrityAsync(IntegrityActions.RecordFileMismatch, $"Attachment {reference}: its stored file is missing, so it was not served.",
+            $$"""{"reference":"{{reference}}","expectedSha256":"ab","actualSha256":null,"problem":"Missing"}""", AuditSubject.ById(AuditSubjects.Attachment, file), on);
+
+    public static async Task<Guid> IntegrityAsync(this AuditIntegrityHarness h, string action, string message, string payload, params AuditSubject[] subjects)
+    {
+        var row = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = action, EventType = "Check", Outcome = AuditOutcomes.Succeeded, Severity = "Critical",
+            OccurredOnUtc = DateTime.UtcNow, JurisdictionId = AuditIntegrityHarness.Jurisdiction, AgencyId = AuditIntegrityHarness.AgencyA,
+            Source = AuditSources.System, Subjects = subjects, Message = message, Payload = payload,
+        }, null);
+        await h.SaveAsync(row);
+        return row.Id;
+    }
+
     public static string Contents(AuditLogReadModel r) => $"{r.AggregateId} {r.RecordNumber} {r.RestrictedRecordId} {r.Message} {r.Payload}";
 }

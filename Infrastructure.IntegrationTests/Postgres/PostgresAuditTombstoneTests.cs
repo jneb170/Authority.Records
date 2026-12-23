@@ -42,6 +42,10 @@ public sealed class PostgresAuditTombstoneTests : IAsyncLifetime
     public Task So_does_every_entry_that_was_not_sealed_yet() => ReplacesEveryEntryThatNamesTheRecordAsync(_h, sealedFirst: false);
 
     [PostgresFact]
+    public Task The_row_of_a_file_that_failed_its_check_goes_with_the_file_and_no_other_integrity_row_does() =>
+        EmptiesTheRowOfAFileThatFailedItsCheckAsync(_h);
+
+    [PostgresFact]
     public async Task The_function_empties_an_entry_only_with_a_new_integrity_row_that_backs_it()
     {
         var gone = Guid.NewGuid();
@@ -69,7 +73,7 @@ public sealed class PostgresAuditTombstoneTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task The_function_never_empties_an_integrity_row()
+    public async Task The_function_never_empties_an_integrity_row_that_names_no_record()
     {
         var gone = Guid.NewGuid();
         await _h.ChangeAsync(gone, "{}");

@@ -52,7 +52,7 @@ Under `Shared.Infrastructure/`:
 | `Audit/Integrity/AuditChainVerifier.cs` | 33-89 | `VerifyAsync` (54), `TryVerifyAsync` (72) | Verification. |
 | `Audit/Integrity/AuditRetention.cs` | 81-110 | `ApplyAsync` (100), `Decide` (110) | The only code that removes audit rows. |
 | `Audit/Integrity/AuditRowContents.cs` | 69-203 | `ReadAsync` (80), `BackingAsync` (175) | Whether a row's content is what it was written with, or was emptied by the application (1.20 PR 9): the verifier, the sealer, retention and a break's fingerprint all ask it. |
-| `Audit/Integrity/AuditTombstoner.cs` | 27-304 | `ReplaceAsync` (41), `FindAsync` (91), `Judge` (222) | Empties the entries that name what is gone, each backed by a `Redaction` row (`IAuditTombstones`), through the PostgreSQL function of `Persistence/Migrations/AuditTombstoneFunction.cs`. |
+| `Audit/Integrity/AuditTombstoner.cs` | 31-312 | `ReplaceAsync` (44), `FindAsync` (98), `Judge` (229) | Empties the entries that name what is gone, of integrity rows only a file that failed its check (`ThatNameRecords`), each backed by a `Redaction` row (`IAuditTombstones`), through the PostgreSQL function of `Persistence/Migrations/AuditTombstoneFunction.cs`. |
 | `Audit/Integrity/AuditAlerts.cs` | 26-252 | `AuditAlertBook` (26), `AlertingAuditWriter` (209), `AuditAlertMonitor` (234) | Alerts. |
 | `Audit/Integrity/AuditIdentifierTokenizer.cs` | 97-139 | `Tokenize` (106), `AuditIdentifierTokenLookup` (126) | Keyed tokens; the lookup. |
 | `Audit/Integrity/AuditKeyTrail.cs` | 17-141 | `RecordAsync` (60) | At each start, the trail names each non-integrity key in use (identifier, user name, custody) and says when a lost one was replaced. |

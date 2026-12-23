@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -231,6 +232,47 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         var emptied = await EntryOfTrailAsync(old);
         Assert.Equal((r.IncidentId, "Incident updated.", AuditTombstone.Payload), (emptied.AggregateId, emptied.Message, emptied.Payload));
         Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
+    }
+
+    /// <summary>A narrative is no part of the report by any key. Its text can have named them once and not now, so that nothing of it is redacted.</summary>
+    [Fact]
+    public async Task An_earlier_title_of_a_narrative_that_named_them_goes_from_the_trail_and_the_outbox_though_no_text_was_redacted()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Statement", "Orson Vexley ran.");
+        Guid narrative;
+        await using (var db = CreateDb())
+            narrative = await db.Narratives.Select(n => n.Id).SingleAsync();
+        async Task RetitleAsync(string title)
+        {
+            await using var db = CreateDb();
+            var version = await db.Narratives.Select(n => n.ContentVersion).SingleAsync();
+            await Send(new UpdateNarrativeContentCommand(narrative, title, "Orson Vexley ran.", version));
+        }
+        await RetitleAsync("Statement of Marlowe Quillfeather");
+        await RetitleAsync("Statement");
+        Assert.Contains("AuditTrailEntries: NarrativeContentUpdated", await PlacesOfPersonAsync(r));
+        Assert.Contains("OutboxMessages.Content", await TracesAsync(["Statement of Marlowe Quillfeather"]));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync(["Statement of Marlowe Quillfeather"]));
+        await using (var db = CreateDb())
+            Assert.Equal("Statement", await db.Set<NarrativeReadModel>().IgnoreQueryFilters().Where(n => n.Id == narrative).Select(n => n.Title).SingleAsync());
+
+        await using var accounts = CreateAccountsDb();
+        var carriedOut = await accounts.CourtOrderJournalEntries.MaxAsync(e => e.WrittenAtUtc);
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.Add(AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "NarrativeContentUpdated", "Information", carriedOut.AddDays(-1), JurisdictionId,
+                narrative, 3, AuditSubjects.Narrative, "Updated", UserA, "Narrative updated.", $$"""{"NarrativeId":"{{narrative}}","Title":"Statement of Marlowe Quillfeather"}""",
+                userDisplayName: "Officer Tester", agencyId: AgencyA));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+        Assert.Empty(await TracesAsync(["Statement of Marlowe Quillfeather"]));
     }
 
     /// <summary>

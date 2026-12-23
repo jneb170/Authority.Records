@@ -32,8 +32,8 @@ internal sealed partial class CourtOrderRemoval
     {
         // Removed again after a restore, a report the person was out of already lost what was said of it then. What was done to it since stays.
         var lines = _lines.Where(l => l.IsBack).Select(l => l.Id).ToHashSet();
-        var changed = _rowsCleared.Concat(_changedByText.Select(c => KeyValuePair.Create(c.Key.Id, c.Value))).Where(c => lines.Contains(c.Value))
-            .DistinctBy(c => c.Key).ToDictionary();
+        var changed = _rowsCleared.Select(r => KeyValuePair.Create(r.Key, r.Value.Line)).Concat(_changedByText.Select(c => KeyValuePair.Create(c.Key.Id, c.Value)))
+            .Where(c => lines.Contains(c.Value)).DistinctBy(c => c.Key).ToDictionary();
         if (order.Again)
             foreach (var (id, line) in await CourtOrderTrail.ChangedAsync(db, _walk, order.OrderId,
                          _lines.Where(l => l.IsBack).SelectMany(l => l.Journaled!.Contents.Select(c => new CourtOrderTrail.Line(l.Id, l.Disposition, c))).ToList(), cancellationToken))

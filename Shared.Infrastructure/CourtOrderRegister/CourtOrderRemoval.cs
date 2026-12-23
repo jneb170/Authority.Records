@@ -105,9 +105,11 @@ internal sealed partial class CourtOrderRemoval(
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
-            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value))).ToList()), cancellationToken);
+            // The narratives of a cleared report with them: an event of theirs that was not delivered yet goes below.
+            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
+                .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line))).ToList()), cancellationToken);
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
-                _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, Line: r.Value)))
+                _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
             _restricted = await RestrictedAsync(_lines, cancellationToken);

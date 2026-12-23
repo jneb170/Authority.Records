@@ -5,6 +5,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -64,8 +65,8 @@ internal static class CourtOrderTrail
         var changed = new Dictionary<Guid, Guid>();
         var (records, kept) = await RecordsAsync(db, orderId, lines, cancellationToken);
         if (records.Count > 0)
-            foreach (var (id, line) in await RowsOfAsync(walk, records, kept, cancellationToken))
-                changed.TryAdd(id, line);
+            foreach (var (id, row) in await RowsOfAsync(walk, records, kept, cancellationToken))
+                changed.TryAdd(id, row.Line);
 
         var texts = lines.SelectMany(l => (l.Content.Texts ?? []).Where(t => t.Spans.Length > 0).Select(t => (Row: (t.Table, Id: Guid.Parse(t.Id)), Line: l.Id)))
             .GroupBy(t => t.Row).ToDictionary(g => g.Key, g => g.First().Line);
@@ -118,18 +119,24 @@ internal static class CourtOrderTrail
             records.All(r => nameOf.ContainsKey(r.Line)));
     }
 
-    /// <summary>Everything of the reports and the cases a person is taken out of that has an id of its own, with the line of each.</summary>
-    public static async Task<Dictionary<Guid, Guid>> RowsOfAsync(
+    /// <summary>
+    /// Everything of the reports and the cases a person is taken out of that has an id of its own, with the line of each. Their narratives as well, which
+    /// no key makes a part of them: a title can have named the person once, and a text that does not now is not one that was redacted.
+    /// </summary>
+    public static async Task<Dictionary<Guid, (string Table, Guid Line)>> RowsOfAsync(
         CourtOrderWalk walk, IEnumerable<(string Table, Guid Id, Guid Line)> records, CourtOrderRows except, CancellationToken cancellationToken)
     {
         var rows = new CourtOrderRows();
         await walk.FollowAsync(rows, records, except, [CourtOrderKeyRule.GoesWith], cancellationToken);
-        var ids = new Dictionary<Guid, Guid>();
+        foreach (var (table, id, line) in await walk.NamedByAsync("NarrativeLinks", rows.In("NarrativeLinks").Values.ToList(), cancellationToken))
+            if (table == "Narratives")
+                rows.Add(table, id, line);
+        var ids = new Dictionary<Guid, (string, Guid)>();
         foreach (var name in rows.Tables)
             if (CourtOrderStoreCatalog.Find(name) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
                 foreach (var row in rows.In(name).Values)
                     if (row.Id is { } id)
-                        ids.TryAdd(id, row.Line);
+                        ids.TryAdd(id, (name, row.Line));
         return ids;
     }
 
@@ -154,8 +161,8 @@ internal static class CourtOrderTrail
     public static async Task<bool> IsThereAsync(AppDbContext db, AuditTombstoneRequest request, DateTime before, CancellationToken cancellationToken)
     {
         var jurisdiction = request.JurisdictionId;
-        var entries = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
-            .Where(e => (e.JurisdictionId == jurisdiction || e.JurisdictionId == null) && e.Category != AuditCategories.Integrity && e.OccurredOnUtc < before);
+        var entries = AuditTombstoner.ThatNameRecords(db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking())
+            .Where(e => (e.JurisdictionId == jurisdiction || e.JurisdictionId == null) && e.OccurredOnUtc < before);
         var (gone, changed) = (request.Removed.Keys.ToList(), request.Changed.Keys.ToList());
         return (gone.Count > 0 && await entries.AnyAsync(e => gone.Contains(e.AggregateId), cancellationToken))
                || (gone.Count > 0 && await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.RecordId != null && gone.Contains(s.RecordId.Value))

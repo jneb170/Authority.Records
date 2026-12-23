@@ -32,6 +32,10 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
     public Task Every_entry_that_names_a_removed_record_loses_it_and_every_chain_still_verifies(bool sealedFirst) =>
         ReplacesEveryEntryThatNamesTheRecordAsync(_h, sealedFirst);
 
+    [Fact]
+    public Task The_row_of_a_file_that_failed_its_check_goes_with_the_file_and_no_other_integrity_row_does() =>
+        EmptiesTheRowOfAFileThatFailedItsCheckAsync(_h);
+
     // ---- Which entries, and what of them --------------------------------------------------------------------------
 
     [Fact]
@@ -154,30 +158,18 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_the_jurisdictions_entries_from_the_time_asked_for_are_touched_and_integrity_entries_never()
+    public async Task Only_the_jurisdictions_entries_from_the_time_asked_for_are_touched()
     {
         var gone = Guid.NewGuid();
         var since = DateTime.UtcNow.AddHours(-1);
         var early = await _h.ChangeAsync(gone, "{}", at: since.AddMinutes(-1));
         var late = await _h.ChangeAsync(gone, "{}", at: since.AddMinutes(1));
-        var integrity = AuditLogReadModel.CreateAccess(new AuditAccessEntry
-        {
-            Category = AuditCategories.Integrity, ActionType = IntegrityActions.RestoredRecordsRemoved, EventType = "Check", Outcome = AuditOutcomes.Succeeded,
-            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = AuditIntegrityHarness.Jurisdiction, Source = AuditSources.System,
-            Subjects = [AuditSubject.ById(AuditSubjects.CourtOrder, gone)], Message = "Checked.", Payload = "{}",
-        }, null);
-        await using (var db = _h.RawRecords())
-        {
-            db.AuditLogReadModels.Add(integrity);
-            await db.SaveChangesAsync();
-        }
 
         Assert.Empty(await _h.TombstoneAsync(new AuditTombstoneRequest(Guid.NewGuid()) { Removed = new Dictionary<Guid, Guid> { [gone] = Line } }));
         Assert.Equal(new AuditTombstoneCount(Line, 1, 0), Assert.Single(await _h.TombstoneAsync(Removal(gone) with { WrittenSinceUtc = since })));
 
         Assert.Equal((gone, gone), await RecordAsync(early));
         Assert.Equal((Guid.Empty, null), await RecordAsync(late));
-        Assert.Equal((gone, null), await RecordAsync(integrity.Id));
     }
 
     [Fact]
