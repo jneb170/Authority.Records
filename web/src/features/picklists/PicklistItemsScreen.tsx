@@ -272,13 +272,13 @@ function PicklistItems({ list }: { list: PicklistList }) {
             ))}
           </ul>
           <p>
-            They are added after your own items, and nothing you have is changed or switched on. If two items then mean the
-            same, switch off the one you do not use.
+            They are added after your own items, and nothing you have is changed or switched on. If two items then mean
+            the same, switch off the one you do not use.
           </p>
           {list.type === 'ArrestType' && (
             <p className={styles.note}>
-              If your agency has changed “Arrest types in NIBRS” or “Arrest types made on a warrant” in its settings, add
-              the new codes there too.
+              If your agency has changed “Arrest types in NIBRS” or “Arrest types made on a warrant” in its settings,
+              add the new codes there too.
             </p>
           )}
           <div className={styles.panelActions}>

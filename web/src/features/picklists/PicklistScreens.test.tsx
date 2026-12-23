@@ -471,10 +471,11 @@ describe('a picklist', () => {
     });
     const { container } = show(<PicklistItemsScreen type="ArrestType" />);
     const panel = await screen.findByRole('region', { name: 'Default items this list does not have' });
-    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Warrant from another agency WarrantOtherAgency',
-      'Turned self in TurnedSelfIn',
-    ]);
+    expect(
+      within(panel)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Warrant from another agency WarrantOtherAgency', 'Turned self in TurnedSelfIn']);
     expect(panel).toHaveTextContent('Arrest types in NIBRS');
     expect((await axe(container)).violations).toEqual([]);
 

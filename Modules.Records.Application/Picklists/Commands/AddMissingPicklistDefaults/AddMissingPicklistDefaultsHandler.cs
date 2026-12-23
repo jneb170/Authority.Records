@@ -31,12 +31,17 @@ public sealed class AddMissingPicklistDefaultsHandler(IApplicationDbContext db, 
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex)
         {
-            // Someone else added them at the same moment, and the unique index refused these: the list has them. Any other failure surfaces.
-            if ((await MissingPicklistDefaults.FindAsync(db, jurisdictionId, agencyId, type, cancellationToken)).Count > 0)
+            // The unique index refused a code someone else added at the same moment, and nothing of this was saved. With every one
+            // there now, the list has them; with only some, adding again will work. Any other failure surfaces.
+            var left = await MissingPicklistDefaults.FindAsync(db, jurisdictionId, agencyId, type, cancellationToken);
+            if (left.Count == 0)
+                return new([]);
+            if (left.Count == missing.Count)
                 throw;
-            return new([]);
+            throw new InvalidOperationException(
+                "Another change to this picklist was saved while the default items were being added. Add them again.", ex);
         }
 
         return new(missing);
