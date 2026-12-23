@@ -38598,6 +38598,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "withholdsUnseen": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [

@@ -421,7 +421,7 @@ public sealed partial class ReleaseCopyFlowTests
     /// that something was withheld, and the agency that it must ask for a decision; the issuer is told of nothing else (D25).
     /// </summary>
     [Theory]
-    [InlineData(ReleaseCopies.FullReport, NondisclosureAccesses.PermissionOnly, Permissions.RestrictedNondisclosure)]
+    [InlineData(ReleaseCopies.Report, NondisclosureAccesses.PermissionOnly, Permissions.RestrictedNondisclosure)]
     [InlineData(ReleaseCopies.BasicInformation, NondisclosureAccesses.AllReaders, Permissions.RestrictedSensitive)]
     public async Task A_copy_says_that_something_was_withheld_when_its_issuer_cannot_open_the_arrest(string kind, string setting, string without)
     {
