@@ -424,7 +424,7 @@ public static class CourtOrderStoreCatalog
         // from being removed, and its typed words can name a person. Its terms can name the court order that is their basis, which the
         // register never deletes. Insert-only or never deleted, as the chain of custody is: the exemption that takes the chain takes them (PR 4d).
         new("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
-        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Reason", "PartyReference")
+        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Reason", "PartyReference", "OrderNumber")
             .GoesWith("EvidenceDispositionRequestId"),
         Row("EvidenceDispositionItems", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),

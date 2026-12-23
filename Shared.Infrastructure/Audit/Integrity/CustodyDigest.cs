@@ -55,7 +55,7 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 public static class CustodyDigest
 {
     /// <summary>The format version new digests are made with.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>The change row payload's properties (none is typed text, so the payload scrubber leaves them as they are).</summary>
     public const string DigestProperty = "CustodyDigest";
@@ -123,7 +123,8 @@ public static class CustodyDigest
         if (changeRow.AggregateId != item.Id || EventIdOf(changeRow.Payload) != custodyEvent.Id
             || custodyEvent.JurisdictionId != item.JurisdictionId || custodyEvent.AgencyId != item.AgencyId
             || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1
-            || (stamp.Version < 2 && (custodyEvent.ReviewOn is not null || custodyEvent.DestructionMethodCode is not null)))
+            || (stamp.Version < 2 && (custodyEvent.ReviewOn is not null || custodyEvent.DestructionMethodCode is not null))
+            || (stamp.Version < 3 && custodyEvent.Attestations is not null))
             return CustodyDigestCheck.Differs;
         if (stamp.Version > CurrentVersion)
             return CustodyDigestCheck.CouldNotBeChecked;
@@ -149,6 +150,7 @@ public static class CustodyDigest
         {
             1 => Version1(custodyEvent, item),
             2 => Version2(custodyEvent, item),
+            3 => Version3(custodyEvent, item),
             _ => throw new ArgumentOutOfRangeException(nameof(version), version, "No custody digest format of this version."),
         };
     }
@@ -156,7 +158,7 @@ public static class CustodyDigest
     /// <summary>
     /// Version 1 (1.11 PR 3a-2): every column of the event as PR 3a-1 created the table, then, for <c>Submitted</c>, what the item
     /// is: its tenant and owning unit, tag, property item, report and intake copy, which the save guard holds fixed
-    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, as version 2 is, and so is what both write below: the field names are
+    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, as each later one is, and so is what they write below: the field names are
     /// written out rather than taken from the properties, so a renamed property changes no byte, and a column added later is a new
     /// version's own. <c>CustodyDigestTests</c> pins the bytes of each with a known answer.
     /// </summary>
@@ -174,6 +176,16 @@ public static class CustodyDigest
         var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV2);
         WriteFirstColumns(w, e);
         w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 3 (1.11 PR 5b-1): with what whoever carried a disposition out attested, where a state's law asks it.</summary>
+    private static byte[] Version3(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV3);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode).Text("Attestations", e.Attestations);
         WriteItem(w, e, item);
         return w.ToArray();
     }

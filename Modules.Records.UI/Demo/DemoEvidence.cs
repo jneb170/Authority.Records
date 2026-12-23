@@ -412,7 +412,7 @@ internal static class DemoEvidence
                 continue;
             }
 
-            // Its latest item, disposed of or not: one a later step took further (a seeded return, PR 5b) is left as it is, never
+            // Its latest item, disposed of or not: one a later step took further (a seeded return, PR 5b-2) is left as it is, never
             // taken in again.
             var held = await db.EvidenceItems.AsNoTracking()
                 .Where(i => i.AgencyId == agencyId && i.PropertyItemId == entry.PropertyItemId)

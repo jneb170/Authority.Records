@@ -61,6 +61,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// (the state profile, roadmap 1.11, D2; none outside Texas), so a client never tests for a state's code.</param>
 /// <param name="EvidenceRecordsPawnshop">Whether the agency's state records if an item recorded as stolen came from a pawnshop
 /// (the state profile, roadmap 1.11, D2).</param>
+/// <param name="EvidenceTakesStateTerms">Whether the law of the agency's state asks for more when evidence is disposed of (the state profile,
+/// roadmap 1.11, D18; for 30 days that of a state the agency left): only then does a request take <c>terms.state</c>.</param>
 /// <param name="OrganizationRequiredFields">What a new organization must carry when the screen asks the server to check it
 /// (<c>OrganizationRequiredFields</c> codes: Type, Premises, Phone; none when the agency requires none; roadmap 1.13, D18).</param>
 /// <param name="ArrestNumberAsked">Whether an arrest is shown as lacking the state's tracking number (the agency has days to report an
@@ -88,6 +90,7 @@ public sealed record ClientSettingsDto(
     bool EvidenceTagsPrePrinted,
     IReadOnlyList<string> EvidenceSeizureBases,
     bool EvidenceRecordsPawnshop,
+    bool EvidenceTakesStateTerms,
     IReadOnlyList<string> OrganizationRequiredFields,
     bool ArrestNumberAsked,
     bool ArrestLimitsSet);
@@ -139,6 +142,7 @@ public sealed class GetClientSettingsHandler(
             EvidenceTagsPrePrinted: EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource)) == EvidenceTagSources.PrePrinted,
             EvidenceSeizureBases: [.. settings.State.EvidenceSeizureBases.Select(b => b.ToString())],
             EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag,
+            EvidenceTakesStateTerms: settings.EvidenceDispositionLaws.Count > 0,
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
             ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
             ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny);

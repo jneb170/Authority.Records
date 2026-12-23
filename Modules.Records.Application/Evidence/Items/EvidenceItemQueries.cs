@@ -234,7 +234,7 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
             e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
             correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason,
-            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode)).ToList());
+            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested)).ToList());
     }
 }
 
