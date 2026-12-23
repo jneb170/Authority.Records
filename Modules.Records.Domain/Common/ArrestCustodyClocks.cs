@@ -90,7 +90,8 @@ public static class ArrestCustodyClocks
         };
         if (!onWarrant && limits.ReleaseHours(felony) is { } hours)
             clocks.Add(Clock(ArrestClockKind.Release, felony, ReleaseStart(custody, arrestedAtUtc, limits), hours, limits.ReleaseWarningHours,
-                Earliest(custody?.ProbableCauseAtUtc, custody?.MagistrateAtUtc, custody?.ReleasedAtUtc), nowUtc));
+                // The law asks whether a magistrate has found probable cause, which seeing the person does not say (D19).
+                Earliest(custody?.ProbableCauseAtUtc, custody?.ReleasedAtUtc), nowUtc));
         return clocks;
     }
 

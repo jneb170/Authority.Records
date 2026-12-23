@@ -30,6 +30,7 @@ import {
   KeyRound,
   Landmark,
   ListChecks,
+  ListOrdered,
   MapPin,
   MapPinned,
   Megaphone,
@@ -74,6 +75,12 @@ export interface NavEntry {
   /** Never where /app lands (`landingEntry`): a page opened now and then, not one to start a day on. */
   neverLanding?: boolean;
   /**
+   * A list of records, which "First list" as a starting screen can mean (layout/startingScreen.ts). The server names the
+   * permissions that open one (`RecordListReads`, SettingsCatalog.cs), and a test holds the two together
+   * (FirstListNavigationTests.cs). Not Cases: they need incident.read too, so Incidents always comes before them.
+   */
+  recordList?: true;
+  /**
    * Other screens this entry is current on, nearer than any entry's own path: Organizations is a redirect to the Names
    * list of organizations, so it is current there, on a new organization started from it and on the classify screen,
    * not Names.
@@ -101,9 +108,9 @@ export const navigation: NavSection[] = [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
       { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
-      { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
+      { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents', recordList: true },
       // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
-      { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls' },
+      { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls', recordList: true },
       {
         label: 'Incoming review',
         icon: icon(Inbox),
@@ -121,9 +128,9 @@ export const navigation: NavSection[] = [
         andAnyOf: [Permissions.incidentRead],
         to: '/cases',
       },
-      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
-      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
-      { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
+      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests', recordList: true },
+      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations', recordList: true },
+      { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names', recordList: true },
       // Roadmap 1.13 PR 5a: the Names list of organizations (an organization is a name, D1), under name.read as Names.
       {
         label: 'Organizations',
@@ -142,27 +149,29 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.nameMerge],
         to: '/names/duplicates',
       },
-      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
+      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
-      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
+      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.11).
-      { label: 'Evidence', icon: icon(Archive), anyOf: [Permissions.evidenceRead], to: '/evidence' },
+      { label: 'Evidence', icon: icon(Archive), anyOf: [Permissions.evidenceRead], to: '/evidence', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.9).
-      { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles' },
+      { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles', recordList: true },
       {
         label: 'Protection orders',
         icon: icon(ShieldAlert),
         anyOf: [Permissions.protectionOrderRead],
         to: '/protection-orders',
+        recordList: true,
       },
       // A new module: React screens only, no Blazor page (roadmap 1.16).
-      { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants' },
+      { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants', recordList: true },
       // Stops, detentions and other contacts (roadmap 1.17): React screens only.
       {
         label: 'Field contacts',
         icon: icon(MessagesSquare),
         anyOf: [Permissions.fieldContactRead],
         to: '/field-contacts',
+        recordList: true,
       },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
@@ -247,6 +256,15 @@ export const navigation: NavSection[] = [
       },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
+      // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only. It becomes a
+      // part of the Roles screens when they come here (1.3R PR 6).
+      {
+        label: 'Settings by role',
+        icon: icon(ListOrdered),
+        anyOf: [Permissions.adminRoles],
+        to: '/admin/roles/settings',
+        neverLanding: true,
+      },
       // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
       { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
       { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },

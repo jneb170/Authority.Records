@@ -92,6 +92,12 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
 
     private Task SettingAsync(string key, string value) => Send(new SetAgencyConfigurationCommand(key, value));
 
+    private async Task<(bool Any, bool Magistrate)> LimitsSetAsync()
+    {
+        var client = await Send(new GetClientSettingsQuery());
+        return (client.ArrestLimitsSet, client.ArrestMagistrateLimitSet);
+    }
+
     private async Task StateIsAsync(string state)
     {
         await using var db = CreateDb();
@@ -211,7 +217,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Equal(
             [
                 "Where the arrested person went: \"Held at a hospital\" (before: not recorded). Custody record changed: Hospital or agency.",
-                "Where the arrested person went: \"Taken to jail\" (before: \"Held at a hospital\"). Custody record changed: Hospital or agency, Foreign national, Country.",
+                "Where the arrested person went: \"Taken to jail\" (before: \"Held at a hospital\"). Custody record changed: Hospital or agency, Nationality and consulate.",
                 "Custody record changed: Probable cause affidavit.",
             ],
             rows.Where(r => r.ActionType == "CustodyUpdated").Select(r => r.Message));
@@ -254,6 +260,8 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
             await AddAsync(await ArrestAsync(level), Jailed with { MedicalReleaseAt = At(ArrestedAt.AddHours(16)) });
             await AddAsync(await ArrestAsync(level), Jailed with { ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)) });
+            await AddAsync(await ArrestAsync(level), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)), ProbableCauseAt = At(ArrestedAt.AddHours(3)) });
+            await AddAsync(await ArrestAsync(level, "Warrant"), Jailed with { MagistrateAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level), Jailed with { ReleasedAt = At(ArrestedAt.AddHours(3)) });
             await AddAsync(await ArrestAsync(level, timeUnknown: true), Jailed);
         }
@@ -298,6 +306,21 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_person_a_magistrate_saw_without_finding_probable_cause_is_still_found_past_the_release_limit()
+    {
+        var arrestId = await ArrestAsync(OffenseLevel.ClassBMisdemeanor, "OnView");
+        _clock.Now = ArrestedAt.AddHours(30);
+        await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)) });
+        Assert.Equal(("met", "past"), (await StateAsync(arrestId, "magistrate"), await StateAsync(arrestId, "release")));
+        Assert.Equal([arrestId], await PastAsync());
+        Assert.Empty(await DueAsync());
+
+        await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)), ProbableCauseAt = At(ArrestedAt.AddHours(10)) });
+        Assert.Equal("met", await StateAsync(arrestId, "release"));
+        Assert.Empty(await PastAsync());
+    }
+
+    [Fact]
     public async Task In_Texas_the_clocks_cite_the_law_and_the_agency_may_be_stricter_but_not_looser()
     {
         var arrestId = await ArrestAsync(OffenseLevel.ClassAMisdemeanor);
@@ -308,7 +331,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Contains("14.06(a)", clocks[0].Law);
         Assert.Contains("17.033", clocks[1].Law);
         Assert.Equal((new DateTime(2026, 6, 16, 23, 30, 0), "CDT"), (clocks[0].DueAt!.At, clocks[0].DueAt!.Zone));
-        Assert.True((await Send(new GetClientSettingsQuery())).ArrestLimitsSet);
+        Assert.Equal((true, true), await LimitsSetAsync());
 
         await SettingAsync(ConfigurationKeys.ArrestMagistrateHours, "36");
         var stricter = (await ReadAsync(arrestId)).Clocks[0];
@@ -334,7 +357,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Equal(("magistrate", "running", null, null, null, ArrestedAt), (clock.Kind, clock.State, clock.LimitHours, clock.DueAt, clock.Law, clock.StartedAt!.AtUtc));
         Assert.Empty(await DueAsync());
         Assert.Empty(await PastAsync());
-        Assert.False((await Send(new GetClientSettingsQuery())).ArrestLimitsSet);
+        Assert.Equal((false, false), await LimitsSetAsync());
 
         // Its own limit, which here may be longer than Texas's, cites no law and counts a hospital stay as any other time.
         await SettingAsync(ConfigurationKeys.ArrestMisdemeanorReleaseHours, "72");
@@ -342,7 +365,8 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Empty(await DueAsync());
         var release = (await ReadAsync(hospital)).Clocks.Single(c => c.Kind == "release");
         Assert.Equal(("past", 72, null), (release.State, release.LimitHours, release.Law));
-        Assert.True((await Send(new GetClientSettingsQuery())).ArrestLimitsSet);
+        // A release limit alone leaves nothing for the "Magistrate due" filter to find, so it is not offered.
+        Assert.Equal((true, false), await LimitsSetAsync());
     }
 
     [Fact]

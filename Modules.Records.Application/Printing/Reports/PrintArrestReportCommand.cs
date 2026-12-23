@@ -166,7 +166,7 @@ internal sealed class ArrestReportBuilder(
                 ]),
                 .. custody?.Answer is null ? [] : new ReportBlock[]
                 {
-                    new ReportFields(CustodyLines.Of(custody, (at, zone) => p.WallClock(at, zone), custodyLabel, personPseudonym is not null)),
+                    new ReportFields(CustodyLines.Of(custody, (at, zone) => p.WallClock(at, zone), custodyLabel, pseudonyms.Text, personPseudonym is not null)),
                 },
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),

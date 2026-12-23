@@ -172,12 +172,12 @@ public class LoginModel : PageModel
 
     /// <summary>
     /// Where a demo sign-in lands: the page the visitor followed a link to, a classic page or one in the React app,
-    /// or else the React app's home (<c>/app/</c>). The site's root is not a page asked for (it only redirects,
+    /// or else the React app's start (<c>/app/start</c>), which is their starting screen. The site's root is not a page asked for (it only redirects,
     /// <see cref="ClassicRedirects"/>): a signed-out visit to the bare address is sent here with <c>ReturnUrl=/</c>. Only
     /// a local URL in printable ASCII is followed, so a crafted link cannot send a visitor to another site, nor make
     /// the redirect fail after the visitor's account was made (the server refuses any other character in a
     /// <c>Location</c> header; a link the app or the sign-in challenge makes is percent-encoded). Anything else lands on
-    /// the app's home. A sign-in with a password keeps its own landing (OnPostAsync).
+    /// the app's start. A sign-in with a password keeps its own landing (OnPostAsync).
     /// </summary>
     internal static string DemoLandingUrl(string? returnUrl, IUrlHelper url)
     {
@@ -186,7 +186,7 @@ public class LoginModel : PageModel
         var path = returnUrl?.Split('?', '#')[0];
         var asked = !string.IsNullOrEmpty(path) && path != "/" && path != "~/" && path != siteRoot;
         var followable = asked && returnUrl!.All(c => c is >= ' ' and <= '~') && url.IsLocalUrl(returnUrl);
-        return followable ? returnUrl! : url.Content("~" + WebAppEndpoints.BasePath + "/");
+        return followable ? returnUrl! : url.Content("~" + WebAppEndpoints.StartPath);
     }
 
     /// <summary>

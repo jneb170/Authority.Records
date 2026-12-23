@@ -119,7 +119,8 @@ public static class RoleApiEndpoints
                 + "is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody "
                 + "has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role "
                 + "alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops "
-                + "a value of the role's own.");
+                + "a value of the role's own. agencyValue is what the agency's people have where their role has none, and agencyOwnValue and "
+                + "agencyLocked what the agency itself set for everyone, which PUT and DELETE /configuration/settings/{key} change (admin.config).");
 
         roles.MapPut("/order", async (SetRoleOrderRequest request, ISender sender, CancellationToken ct) =>
                 {
@@ -128,7 +129,7 @@ public static class RoleApiEndpoints
                 })
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Rank the agency's roles")
-            .WithDescription("roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings "
+            .WithDescription("roles lists role keys from the highest-ranked down; roles left out rank after them, and so are those at the end of a list too long to keep whole. It decides whose settings "
                 + "somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named "
                 + "twice, is a 400 under errors.Roles. Audited in the agency's trail.");
 

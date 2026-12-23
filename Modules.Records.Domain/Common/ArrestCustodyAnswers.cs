@@ -53,7 +53,7 @@ public static class ArrestCustodyAnswers
     };
 }
 
-/// <summary>The parts of a custody record, by the names a refusal, the audit log and the screens' field list share.</summary>
+/// <summary>The parts of a custody record, by the names a refusal and the screens' field list share.</summary>
 public static class ArrestCustodyFields
 {
     public const string Answer = "answer";
@@ -75,7 +75,14 @@ public static class ArrestCustodyFields
     /// <summary>Asked under every answer.</summary>
     public static readonly IReadOnlyList<string> Always = [Affidavit, ForeignNational, Country, ConsularRightsAt, ConsulateToldAt];
 
-    /// <summary>What a person reads for the field, in a refusal and in the audit log.</summary>
+    /// <summary>
+    /// What the audit log and the event call the field. The parts asked of a foreign national share one name: only a foreign national has
+    /// a country or a consulate to tell, so naming those would say what the person is.
+    /// </summary>
+    public static string ChangeLabel(string field) =>
+        field is ForeignNational or Country or ConsularRightsAt or ConsulateToldAt ? "Nationality and consulate" : Label(field);
+
+    /// <summary>What a person reads for the field, in a refusal and on the arrest report.</summary>
     public static string Label(string field) => field switch
     {
         Answer => "Where the person went",

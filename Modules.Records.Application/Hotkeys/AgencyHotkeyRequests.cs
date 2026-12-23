@@ -144,7 +144,9 @@ public sealed class UpdateAgencyHotkeysHandler(IApplicationDbContext db, ITenant
         var wasLocked = settings.Row(setting)?.Locked == true;
         var inherited = mine.Inherited(setting).Value!;
         // Only a value of the agency's own can be locked, so keys it would inherit are its own while they are locked, and no
-        // longer: lifting the lock leaves an agency that chose nothing following its region again.
+        // longer: lifting the lock leaves an agency holding the keys it would inherit following its region again. Which of the two put
+        // them there is not kept. So keys of its own that equal the region's go back to the region too, and where the region has
+        // changed its keys meanwhile the agency keeps those it locked: lifting a lock changes nobody's keys.
         var lifted = wasLocked && askedLock == false && HotkeyRules.Same(stored!, inherited);
         var wanted = string.IsNullOrWhiteSpace(asked) ? null
             : stored is not null && HotkeyRules.Same(asked, stored) && !lifted ? stored

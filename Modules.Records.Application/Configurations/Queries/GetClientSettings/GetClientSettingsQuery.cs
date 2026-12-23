@@ -68,7 +68,9 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="ArrestNumberAsked">Whether an arrest is shown as lacking the state's tracking number (the agency has days to report an
 /// arrest, <c>ArrestReportDays</c>: post-MVP item 5), so the arrests list offers that filter only then.</param>
 /// <param name="ArrestLimitsSet">Whether the agency holds an arrest to any hours (<c>ArrestMagistrateHours</c> or a release limit: post-MVP
-/// item 5), so the arrests list offers "Magistrate due" and "Held past a limit" only then.</param>
+/// item 5), so the arrests list offers "Held past a limit" only then.</param>
+/// <param name="ArrestMagistrateLimitSet">Whether one of them is the magistrate's (<c>ArrestMagistrateHours</c>), so the list offers
+/// "Magistrate due" only then: an agency may set a release limit alone.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -93,7 +95,8 @@ public sealed record ClientSettingsDto(
     bool EvidenceTakesStateTerms,
     IReadOnlyList<string> OrganizationRequiredFields,
     bool ArrestNumberAsked,
-    bool ArrestLimitsSet);
+    bool ArrestLimitsSet,
+    bool ArrestMagistrateLimitSet);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -145,6 +148,7 @@ public sealed class GetClientSettingsHandler(
             EvidenceTakesStateTerms: settings.EvidenceDispositionLaws.Count > 0,
             OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)),
             ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
-            ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny);
+            ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny,
+            ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null);
     }
 }
