@@ -170,6 +170,8 @@ internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.WitnessNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
         builder.Property(x => x.Reason).HasMaxLength(EvidenceCustodyEvent.ReasonMaxLength);
         builder.Property(x => x.DestructionMethodCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.Attestations).HasMaxLength(EvidenceAttestations.MaxLength);
+        builder.Ignore(x => x.Attested);
 
         builder.Ignore(x => x.From);
         builder.Ignore(x => x.To);
@@ -402,6 +404,11 @@ internal sealed class EvidenceDispositionTermsVersionConfiguration : IEntityType
         builder.Property(x => x.PartyCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
         builder.Property(x => x.PartyReference).HasMaxLength(EvidenceCustodyEvent.ExternalReferenceMaxLength);
         builder.Property(x => x.DestructionMethodCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.OrderCourt).HasMaxLength(EvidenceHold.CourtMaxLength);
+        builder.Property(x => x.OrderNumber).HasMaxLength(EvidenceHold.NumberMaxLength);
+        builder.Property(x => x.Ground).HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.OwnerNotice).HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.FairMarketValue).HasPrecision(10, EvidenceStateTerms.FairMarketValueScale);
         builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
         builder.Ignore(x => x.Terms);
 

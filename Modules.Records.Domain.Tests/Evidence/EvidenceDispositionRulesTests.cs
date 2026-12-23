@@ -17,7 +17,7 @@ public sealed class EvidenceDispositionRulesTests
 
     private static readonly EvidenceDispositionFacts Item = new(
         EvidenceStatus.InStorage, null, HasPendingAct: false, EvidenceRetentionClasses.General, EverHeldAsEvidence: true, [], Free, TakenIn, [],
-        EvidenceDispositionSignOffs.Default, Today);
+        EvidenceDispositionSignOffs.Default, Today, EvidenceCustodyReason.Evidence, SeizureBasis: null, Laws: []);
 
     private static readonly EvidenceDispositionTerms Plain = new("No longer needed.");
 
@@ -61,13 +61,8 @@ public sealed class EvidenceDispositionRulesTests
 
     [Theory]
     [MemberData(nameof(Kinds))]
-    public void In_a_state_whose_rules_are_not_built_only_keeping_is_offered_and_a_return_nowhere(EvidenceDispositionKind kind)
-    {
-        Assert.Equal(kind != EvidenceDispositionKind.Retain, EvidenceDispositionRules.NotAvailable(kind, [StateProfile.Texas]) is not null);
-        // A state the agency left lately still counts, whatever stands beside it.
-        Assert.Equal(kind != EvidenceDispositionKind.Retain, EvidenceDispositionRules.NotAvailable(kind, [StateProfile.FromConfigValue("OK"), StateProfile.Texas]) is not null);
-        Assert.Equal(kind == EvidenceDispositionKind.ReturnToOwner, EvidenceDispositionRules.NotAvailable(kind, [StateProfile.FromConfigValue("OK")]) is not null);
-    }
+    public void Every_kind_is_offered_but_a_return_to_the_owner(EvidenceDispositionKind kind) =>
+        Assert.Equal(kind == EvidenceDispositionKind.ReturnToOwner, EvidenceDispositionRules.NotAvailable(kind) is not null);
 
     // ---- State ----
 
