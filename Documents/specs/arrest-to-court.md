@@ -21,6 +21,8 @@ Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one, 
 - [x] **PR 4: the custody and arrest type screens.** The custody section with its clocks and warnings; the list's two
       filters; where the person went on the new-arrest form and in "Custody now" on a new filing; what each arrest type is;
       the demo's custody records. Opus `high`, 2 rounds.
+- [x] **After PR 4: the default arrest types an agency lacks.** A button on the agency's arrest type list that adds them.
+      Opus `high`, up to 2 rounds.
 
 The order: PR 2 needs PR 1. PR 3 needs PR 1 (its table stands beside the tracking numbers) and may start before PR 2
 merges. PR 4 needs PRs 2 and 3.
@@ -270,9 +272,28 @@ released or never held, the question is left to be answered with what the record
 bond from at large. It follows the arrest chosen until the user answers it. A draft and a refile keep what they say.
 
 **Arrest types.** The field's help says what each of the agency's types is (`arrestTypes.ts`), for those that keep a standard code. A
-type the agency made, or kept from before ("Custodial"), is not described. **Limit:** an agency gets the default types it lacks when
-an administrator adds any item to the list; there is no button that only does that.
+type the agency made, or kept from before ("Custodial"), is not described. An agency gets the default types it lacks
+with a button on the list ([after PR 4](#after-pr-4-the-default-arrest-types-an-agency-lacks)).
 
 **The demo.** Every arrest has a custody record, with times counted from the seeding (`DemoDataset.Custody.cs`). The robbery's clocks
 run. The burglary's is past: he is in jail and nobody recorded a magistrate. The history covers the other answers, all released. Its
 shoplifting and disorderly conduct arrests are now "Summons or citation", and a person no jail took has no booking number.
+
+### After PR 4: the default arrest types an agency lacks
+
+An agency gets a list's defaults when it first reads the list, so one that began before December 2026 has neither "Warrant from
+another agency" nor "Turned self in". Its Arrest Type list (`/app/admin/picklists/ArrestType`) now names the default types it does
+not have, with their codes, and "Add these items" adds them after its own.
+
+- **What is missing** is worked out in one place (`Picklists/MissingPicklistDefaults.cs`), for the read
+  (`missingDefaults` on `GET /admin/picklists`) and the change (`POST /admin/picklists/{type}/missing-defaults`, `admin.picklists`). A type
+  is held when any item of the agency's has its code, switched off or not and in any letter case, so nothing is switched back on, renamed or
+  doubled. Two types that mean the same under different codes ("Probable cause" and "On view") are the agency's to tell apart: the page says so.
+- **Adding any item to the list still adds every missing default first**, as it does for every list (`CreatePicklistItemHandler`), and the
+  page says so. That seeding compares codes with their case, so an agency with its own `ONVIEW` gets `OnView` beside it that way.
+- **A region's list** (3.11 PR 12) is not added to: a locked one refuses with `picklist.region-locked`, and one the region publishes unlocked,
+  or gave the agency before it stopped, has nothing missing, since what the region left out does not come back. An agency may still add an item of its own.
+- **Only the arrest types.** Their defaults changed in PR 3 and agencies already running were not given the new ones. Another list needs one entry in
+  `MissingPicklistDefaults.Lists`; one whose defaults follow the agency's state needs that state too.
+- **The two settings that name arrest types** (`NibrsArrestTypeMap`, `ArrestWarrantTypes`) know the new codes by default. An agency that has
+  changed either adds the codes itself, which the page says; nothing checks it.
