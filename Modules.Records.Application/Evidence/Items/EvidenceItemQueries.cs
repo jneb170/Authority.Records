@@ -256,9 +256,13 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             .Where(r => r.AgencyId == agencyId && r.Id == requestId)
             .Select(r => new { r.JurisdictionId, r.RecipientNameId })
             .FirstOrDefaultAsync(cancellationToken);
-        if (recipient?.RecipientNameId is not { } nameId || await EvidenceRecipients.IsUnseenAsync(db, currentUser, recipient.JurisdictionId, nameId, cancellationToken))
+        if (recipient?.RecipientNameId is not { } nameId)
             return (true, true);
-        await EvidenceRecipients.RecordShownAsync(db, currentUser, [nameId], cancellationToken);
+        // By the record it was merged into, as for the words, should the request not have followed a merge.
+        var person = (await EvidenceRecipients.SurvivorsAsync(db, recipient.JurisdictionId, [nameId], cancellationToken))[nameId];
+        if (await EvidenceRecipients.IsUnseenAsync(db, currentUser, recipient.JurisdictionId, person, cancellationToken))
+            return (true, true);
+        await EvidenceRecipients.RecordShownAsync(db, currentUser, [person], cancellationToken);
         return (false, (await EvidenceRecipients.RequestsWithUnseenAsync(db, currentUser, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
     }
 }

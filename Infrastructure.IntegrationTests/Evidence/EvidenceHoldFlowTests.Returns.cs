@@ -7,6 +7,7 @@ using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -152,6 +153,10 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(field, await FieldAsync(() => AskAsync(Return, GiveBack, coat.Item, bag.Item)));
         await OwnedByAsync(bag, other);
         Assert.Equal(field, await FieldAsync(() => AskAsync(Return, GiveBack, coat.Item, bag.Item)));
+        // Nor does somebody who may not read the name index find anyone in it.
+        ActAs(Custodian, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician).Except([Permissions.NameRead]).ToHashSet());
+        Assert.Equal(field, await FieldAsync(() => Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = owner }, [coat.Item]))));
         // Someone who is not there reads as someone who may not be seen; and only a return names anyone.
         Assert.Equal(field, await FieldAsync(() => AskAsync(Return, GiveBack with { RecipientNameId = Guid.NewGuid() }, coat.Item)));
         Assert.Equal(field, await FieldAsync(() => AskAsync(Destroy, Incinerate with { RecipientNameId = owner }, coat.Item)));
@@ -504,6 +509,59 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(("Vance, Ruth", true, true), (read.Terms.RecipientName, read.WordsWithheld, read.PartNotShown));
         Assert.DoesNotContain("Brooks", System.Text.Json.JsonSerializer.Serialize(read), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = mother }))));
+    }
+
+    /// <summary>Each thing somebody typed along the way may name whom the items were to go back to: why they were relinked, denied and cancelled.</summary>
+    [Fact]
+    public async Task Why_a_return_was_relinked_denied_or_cancelled_is_told_only_to_who_may_see_everyone_it_named()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var (coat, bag) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var victim = await PseudonymousVictimAsync(coat, "Pseudovictim");
+        AsCommander();
+        var mother = await CreateNameAsync("Vance", "Ruth");
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item, bag.Item]))).Id;
+        AsCommander();
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, asked, victim, mother, "Relinked: Alma Pseudovictim is the daughter."));
+        As(Approver, RoleNames.Supervisor, Permissions.RecordsPseudonym);
+        await Send(new DecideEvidenceDispositionCommand(asked, 2, false, [coat.Item], "Denied: Alma Pseudovictim wants it herself."));
+        AsCommander();
+        await Send(new CancelEvidenceDispositionCommand(asked, "Cancelled: Alma Pseudovictim comes for both."));
+
+        async Task<(string?, string?, string?, bool)> TypedAsync()
+        {
+            var read = await ReadAsync(asked);
+            return (read.Terms.RelinkReason, read.Items.Single(i => i.ItemId == coat.Item).Decisions.Single().Note, read.CancelReason, read.WordsWithheld);
+        }
+        AsCommander();
+        Assert.Equal(("Relinked: Alma Pseudovictim is the daughter.", "Denied: Alma Pseudovictim wants it herself.", "Cancelled: Alma Pseudovictim comes for both.", false), await TypedAsync());
+        AsCustodian(Custodian2);
+        Assert.Equal((null, null, null, true), await TypedAsync());
+        Assert.DoesNotContain("Pseudovictim", System.Text.Json.JsonSerializer.Serialize(await ReadAsync(asked)), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A request that did not follow a merge, committed as it was made, still names who the record stands for now.</summary>
+    [Fact]
+    public async Task The_chain_hides_a_recipient_whose_record_was_merged_into_one_out_of_sight()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (survivor, retired) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Brooks", "Hanna"));
+        var coat = await ShelvedItemAsync(drop);
+        var closed = await ApprovedAsync(Return, GiveBack with { RecipientNameId = retired }, coat);
+        await GiveBackAsync(closed, StolenCheck, new EvidencePartyReceipt("Theo Brooks"), items: [coat]);
+        AsCommander();
+        await Send(new MergeNamesCommand(survivor, retired, [], SamePerson));
+        await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
+            new JuvenileOnlyNameRecord(survivor, Guid.NewGuid(), RestrictableRecordTypes.Incident, JurisdictionId, AgencyB, recordDeleted: false, Now)));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.EvidenceDispositionRequests.Where(r => r.Id == closed).ExecuteUpdateAsync(s => s.SetProperty(r => r.RecipientNameId, retired)));
+
+        AsCustodian();
+        var release = Assert.Single((await Send(new GetEvidenceChainQuery(coat.Item)))!.Events, e => e.Kind == EvidenceCustodyKind.ReleasedToOwner);
+        Assert.Equal(((string?)null, (string?)null, true, true), (release.RecipientName, release.ReceivedByName, release.RecipientNotShown, release.WordsWithheld));
     }
 
     /// <summary>The page is marked by the age the recipient had the day they were given the item (1.7), and an unknown age marks nothing.</summary>
