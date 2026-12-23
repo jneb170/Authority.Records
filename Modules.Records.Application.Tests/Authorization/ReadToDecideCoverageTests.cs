@@ -243,13 +243,14 @@ public sealed class ReadToDecideCoverageTests
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
                 + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it."),
-            ["CourtOrderRegister/CourtOrderIdentities.cs"] = (4,
-                "Whether the person a line names is on the arrest or citation the clerk can open, and whether the name record to take their place "
-                + "still stands and is a person: the line is refused, or a restored or merged substitute is counted. No value of a name goes out."),
+            ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
+                "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
+                + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
             ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (9,
                 "Every detail of a name record learned from a line's arrest or citation, whoever's it stands on: how many wait for a decision, "
                 + "and their digests. A detail's words go out only for a name record, an address and a contact the reader can open "
-                + "(ShownAsync), and only with name.read; the rest are counted."),
+                + "(ShownAsync), and only with name.read; the rest are counted. One on a deleted name record goes out as well, since the order reaches it, "
+                + "without that record's number and name for a reader who may not see deleted names."),
             ["CourtOrderRegister/CourtOrderPersonTerms.cs"] = (1,
                 "The person's names, dates and numbers (ReleaseDecideReads), and what a report they are taken out of copied of them: which places "
                 + "are marked in a text the clerk can already open, for a reader of name records only, and whether they made a records request. "

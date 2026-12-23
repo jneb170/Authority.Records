@@ -180,7 +180,7 @@ public static class CourtOrderApiEndpoints
 
         orders.MapPost("/{id:guid}/scope/{lineId:guid}/rows", DecideLineRowsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Decide details learned from the record: whether each is the wrongly named person's; 200 with the order")
-            .WithDescription($"Needs court-order.write and the line's record readable by you. rows are up to {CourtOrders.MaxLineRows}, each with rowId and digest as "
+            .WithDescription($"Needs court-order.write and the line's record readable by you. rows are up to {CourtOrders.MaxLineRowsPerRequest}, each with rowId and digest as "
                 + $"they were shown and a decision ({List(CourtOrders.RowDecisions)}): Keep leaves the detail on the name record it is on, Move takes it to "
                 + "substituteNameId's, Delete deletes it as the wrongly named person's, all when the order is carried out. One that is not among those you were "
                 + "shown, that changed since, or that cannot be moved is a 422 court-order.rows, and nothing is decided. expectedVersion is required to Move, since the line can "

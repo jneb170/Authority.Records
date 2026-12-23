@@ -14,6 +14,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// </summary>
 internal static class CourtOrderIdentities
 {
+    private const string PersonCode = "court-order.person";
+
     private const string NotStanding =
         "The name record picked for whoever takes the person's place was deleted or merged into another. Pick one that stands.";
 
@@ -32,14 +34,14 @@ internal static class CourtOrderIdentities
         await CourtOrderRules.RequirePersonAsync(db, access, substituteNameId, cancellationToken);
         var people = await CourtOrderInvolvements.PersonAsync(db, access, person, cancellationToken);
         if (!await IsOnAsync(db, access, recordType, recordId, people, cancellationToken))
-            throw new DomainException("court-order.person", "The person named is not the one on this record.");
+            throw new DomainException(PersonCode, "The person named is not the one on this record.");
         if (substituteNameId is { } substitute && await ProblemAsync(db, access, people, substitute, cancellationToken) is { } problem)
             throw new DomainException(CourtOrders.SubstituteCode, problem);
     }
 
     /// <summary>
-    /// What keeps the scope from being declared or confirmed: the lines whose substitute no longer stands in for the person, and the undecided
-    /// details of each line. Those the caller cannot see count as well.
+    /// What keeps the scope from being declared or confirmed: the lines whose person is no longer on the record (somebody put it right meanwhile), those
+    /// whose substitute no longer stands in for the person, and the undecided details of each line. Those the caller cannot see count as well.
     /// </summary>
     public static async Task<CourtOrderIdentitiesOpen> OpenAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
@@ -48,24 +50,37 @@ internal static class CourtOrderIdentities
         if (lines.Count == 0)
             return CourtOrderIdentitiesOpen.None;
         var people = await CourtOrderInvolvements.PeopleAsync(db, access, lines.Select(l => l.PersonNameId!.Value).ToList(), cancellationToken);
-        var withoutStanding = 0;
-        foreach (var line in lines.Where(l => l.SubstituteNameId is not null))
-            if (order.RemovesName(line.SubstituteNameId!.Value)
-                || await ProblemAsync(db, access, people[line.PersonNameId!.Value].ToHashSet(), line.SubstituteNameId!.Value, cancellationToken) is not null)
+        var (withoutPerson, withoutStanding) = (0, 0);
+        foreach (var line in lines)
+        {
+            var person = people[line.PersonNameId!.Value].ToHashSet();
+            if (!await IsOnAsync(db, access, line.RecordType, line.RecordId, person, cancellationToken))
+                withoutPerson++;
+            if (line.SubstituteNameId is { } substitute
+                && (order.RemovesName(substitute) || await ProblemAsync(db, access, person, substitute, cancellationToken) is not null))
                 withoutStanding++;
+        }
         var rows = await CourtOrderSourcedRows.ReadAsync(db, access, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
-        return new CourtOrderIdentitiesOpen(withoutStanding, lines.ToDictionary(l => l.Id, l =>
+        return new CourtOrderIdentitiesOpen(withoutPerson, withoutStanding, lines.ToDictionary(l => l.Id, l =>
         {
             var person = people[l.PersonNameId!.Value].ToHashSet();
             return CourtOrderSourcedRows.ToDecide(l, rows, person).Count(r => CourtOrderSourcedRows.DecisionOn(l, r, person) is null);
         }));
     }
 
-    /// <summary>Refuses a declaration or a confirmation while a line's substitute does not stand or a detail is undecided. It names no record and no person (D25).</summary>
+    /// <summary>
+    /// Refuses a declaration or a confirmation while a line does not say which mistake it is about, its person is not on the record, its substitute does not
+    /// stand or a detail is undecided. It names no record and no person (D25).
+    /// </summary>
     public static async Task RequireDecidedAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
+        // First, since saying it clears what was decided of the line's details.
+        order.EnsureIdentitiesSaid();
         var open = await OpenAsync(db, access, order, cancellationToken);
+        if (open.PersonsNotOnRecord > 0)
+            throw new DomainException(PersonCode,
+                "A person this scope takes off a record is not on it any more: the record names somebody else now. Change the line, or take the record out of the scope.");
         if (open.SubstitutesNotStanding > 0)
             throw new DomainException(CourtOrders.SubstituteCode,
                 "Whoever takes the person's place on a record in this scope cannot: their name record was deleted, was merged into another, or is removed by this order. "
@@ -79,7 +94,7 @@ internal static class CourtOrderIdentities
     /// <summary>
     /// Whether the person is on the arrest or the citation: as the one arrested or cited, as the one it copied then, or in any role. A
     /// record that says of nobody whom the index knows that they were arrested or cited can be anyone's, so whoever the clerk names is taken. A report or a case is
-    /// asked by the entries it takes off (<see cref="CourtOrderInvolvements.ToTakeOffAsync"/>).
+    /// asked by the entries it takes off (<see cref="CourtOrderInvolvements.ToTakeOffAsync"/>). Read to decide: the answer is the same whoever declares or confirms.
     /// </summary>
     private static async Task<bool> IsOnAsync(
         IApplicationDbContext db, RecordAccess access, string recordType, Guid recordId, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
@@ -87,10 +102,10 @@ internal static class CourtOrderIdentities
         if (recordType is not (CourtOrders.ArrestRecord or CourtOrders.CitationRecord))
             return true;
         var subjects = recordType == CourtOrders.ArrestRecord
-            ? (await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access).Where(a => a.Id == recordId).Select(a => a.NameId).ToListAsync(cancellationToken))
+            ? (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => a.Id == recordId).Select(a => a.NameId).ToListAsync(cancellationToken))
                 .Concat(await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access).Where(s => s.ArrestId == recordId)
                     .Select(s => s.SourceNameId).ToListAsync(cancellationToken))
-            : (await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => c.Id == recordId).Select(c => c.DefendantNameId).ToListAsync(cancellationToken))
+            : (await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => c.Id == recordId).Select(c => c.DefendantNameId).ToListAsync(cancellationToken))
                 .Concat(await db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access).Where(s => s.CitationId == recordId)
                     .Select(s => s.SourceNameId).ToListAsync(cancellationToken));
         var known = subjects.OfType<Guid>().ToHashSet();
@@ -114,13 +129,14 @@ internal static class CourtOrderIdentities
     }
 }
 
+/// <param name="PersonsNotOnRecord">Lines whose person is no longer the one on the arrest or the citation, nor in any role on it.</param>
 /// <param name="SubstitutesNotStanding">Lines whose substitute was deleted, merged away, is removed by the order itself or turned out to be the person.</param>
 /// <param name="UndecidedByLine">For each line of a mistaken identity, the details learned from its record that nobody has decided.</param>
-internal sealed record CourtOrderIdentitiesOpen(int SubstitutesNotStanding, IReadOnlyDictionary<Guid, int> UndecidedByLine)
+internal sealed record CourtOrderIdentitiesOpen(int PersonsNotOnRecord, int SubstitutesNotStanding, IReadOnlyDictionary<Guid, int> UndecidedByLine)
 {
-    public static readonly CourtOrderIdentitiesOpen None = new(0, new Dictionary<Guid, int>());
+    public static readonly CourtOrderIdentitiesOpen None = new(0, 0, new Dictionary<Guid, int>());
 
     public int UndecidedRows => UndecidedByLine.Values.Sum();
 
-    public bool IsNothing => SubstitutesNotStanding == 0 && UndecidedRows == 0;
+    public bool IsNothing => PersonsNotOnRecord == 0 && SubstitutesNotStanding == 0 && UndecidedRows == 0;
 }

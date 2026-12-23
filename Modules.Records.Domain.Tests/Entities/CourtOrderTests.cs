@@ -597,6 +597,8 @@ public sealed class CourtOrderTests
 
         order.ReopenScope();
         Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
+        // Nor is a detail decided before: the answer would clear it again.
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
         order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, line.PersonNameId, null, null, identity: GaveAName);
         order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Scoped, order.Status);

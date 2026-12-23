@@ -97,8 +97,8 @@ public sealed class DecideCourtOrderLineRowsValidator : AbstractValidator<Decide
     {
         RuleFor(x => x.Id).NotEmpty();
         RuleFor(x => x.LineId).NotEmpty();
-        RuleFor(x => x.Rows).NotEmpty().Must(r => r is null || r.Count <= CourtOrders.MaxLineRows)
-            .WithMessage($"Decide at most {CourtOrders.MaxLineRows} details at once.");
+        RuleFor(x => x.Rows).NotEmpty().Must(r => r is null || r.Count <= CourtOrders.MaxLineRowsPerRequest)
+            .WithMessage($"Decide at most {CourtOrders.MaxLineRowsPerRequest} details at once.");
         RuleFor(x => x.ExpectedVersion).NotNull().When(x => x.Rows?.Any(r => r?.Decision == CourtOrders.MoveRow) == true)
             .WithMessage("Send the version the details were read with to move one.");
         RuleForEach(x => x.Rows).NotNull().ChildRules(r =>

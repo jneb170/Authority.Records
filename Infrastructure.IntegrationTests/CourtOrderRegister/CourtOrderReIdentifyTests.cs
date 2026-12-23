@@ -4,6 +4,8 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
@@ -669,6 +671,40 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
     }
 
     // ---- Helpers ----
+
+    [Fact]
+    public async Task A_scope_that_takes_off_somebody_the_arrest_no_longer_names_waits()
+    {
+        var r = await ArrestAsync();
+        var real = await RealAsync();
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId);
+        await SetRestAsideAsync(orderId);
+        await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+
+        // Somebody puts the arrest right by hand meanwhile: what the line would take off now is the one really arrested.
+        await Send(new AcquireArrestLockCommand(r.ArrestId));
+        var arrest = (await Send(new GetArrestByIdQuery(r.ArrestId)))!;
+        await Send(Versioned(new SaveArrestPageCommand(r.ArrestId, real, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty)));
+
+        ActAs(Supervisor, AgencyA);
+        var order = await GetAsync(orderId);
+        Assert.False(order.CanBeConfirmedByCaller);
+        Assert.Equal("court-order.person", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse(order.ScopeVersion))))).Code);
+        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
+        Assert.Equal("court-order.person", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null)))).Code);
+
+        // Whoever may not open the arrest gets the same answer: it does not turn on who asks.
+        ActWith(Without(Permissions.ArrestRead));
+        Assert.Equal("court-order.person", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null)))).Code);
+
+        ActWith(Clerk);
+        await Send(new RemoveCourtOrderScopeLineCommand(orderId, null, lineId));
+        Assert.Empty((await GetAsync(orderId)).ScopeLines);
+    }
 
     private static HashSet<string> Without(string permission) => [.. Clerk.Except([permission])];
 

@@ -275,8 +275,10 @@ public static class CourtOrders
     public const int MaxSetAsides = 10000;
     /// <summary>Candidates one request may set aside together, with one reason.</summary>
     public const int MaxSetAsidesPerRequest = 500;
-    /// <summary>Details learned from a record that one request decides together, and that one line can hold decisions about.</summary>
-    public const int MaxLineRows = 500;
+    /// <summary>Decisions about details learned from its record that one line can hold.</summary>
+    public const int MaxLineRows = 10000;
+    /// <summary>Details learned from a record that one request decides together.</summary>
+    public const int MaxLineRowsPerRequest = 500;
     /// <summary>A digest that says which content was read (<see cref="CourtOrderTexts.Digest"/>).</summary>
     public const int DigestLength = 64;
 

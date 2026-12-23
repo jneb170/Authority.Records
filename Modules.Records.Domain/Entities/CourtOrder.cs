@@ -692,6 +692,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         var line = Line(lineId);
         if (line.Disposition != CourtOrders.ReIdentify)
             throw new DomainException(CourtOrders.RowsCode, "Only on a record a wrongly named person is taken off are the details learned from it decided one by one.");
+        // Saying it later would clear what is decided here.
+        if (line.IdentityBasis is null)
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
         if (choices.Count == 0 || choices.Any(c => c.RowId == Guid.Empty || c.Digest.Length != CourtOrders.DigestLength)
             || choices.DistinctBy(c => c.RowId).Count() != choices.Count)
             throw new DomainException(CourtOrders.RowsCode, "Name each detail once, with what was read of it.");
@@ -1148,12 +1151,13 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         _scopeLines.FirstOrDefault(l => l.Id == lineId)
         ?? throw new DomainException("court-order.record", "That record is not on this order.");
 
+    private const string IdentityUnsaid = "A line in this scope does not say how the person came to be named on the record. Change the line and say so.";
+
     /// <summary>A line that was added before it was asked which mistake it is about has to say so before anybody approves it (D17).</summary>
-    private void EnsureIdentitiesSaid()
+    public void EnsureIdentitiesSaid()
     {
         if (_scopeLines.Any(l => CourtOrders.NeedsIdentityBasis(l.Disposition) && l.IdentityBasis is null))
-            throw new DomainException(CourtOrders.IdentityCode,
-                "A line in this scope does not say how the person came to be named on the record. Change the line and say so.");
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
     }
 
     private CourtOrderSetAside SetAsideOf(Guid setAsideId) =>
