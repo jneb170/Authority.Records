@@ -158,6 +158,9 @@ public static class ApiProblems
     public const string DemoLimitCode = "demo-limit";
     public const string RateLimitedCode = "rate-limited";
 
+    /// <summary>On the systems routes (roadmap 1G.0, D28): one answer for a key that is missing, unknown, stopped or used from elsewhere.</summary>
+    public const string KeyInvalidCode = "key-invalid";
+
     /// <summary>An identifier lookup in the audit log past the agency's hourly limit, or switched off (roadmap 1.4 PR 6b2).</summary>
     public const string AuditLookupLimitCode = "audit-lookup-limit";
     public const string AntiforgeryCode = "antiforgery";

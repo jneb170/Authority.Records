@@ -18,7 +18,7 @@ There is a service for each other area the classic pages and the server's prints
 
 ### Tenant Provider (`BlazorTenantProvider`)
 
-Overrides `HttpTenantProvider` for pages and interactive server circuits (requests under `/api` keep `HttpTenantProvider`; see `.claude/skills/http-api-conventions/references/as-built.md`). During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
+Overrides `HttpTenantProvider` for pages and interactive server circuits (requests under `/api` keep `HttpTenantProvider`, and those under `/api/v1/systems` get `SystemsTenantProvider`; see `.claude/skills/http-api-conventions/references/as-built.md`). During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
 
 ### Pages
 

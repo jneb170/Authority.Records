@@ -20,10 +20,11 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <c>AuditRead</c> or <c>Integrity</c> (roadmap 1.4).</param>
 /// <param name="Outcome">How the attempt ended (CJIS AU-3): <c>Succeeded</c>, <c>Denied</c>, <c>Rejected</c>, <c>NotFound</c>,
 /// <c>Conflict</c>, <c>Cancelled</c> or <c>Failed</c>. A change row is always <c>Succeeded</c>: it records a change that was saved.</param>
-/// <param name="Source"><c>Web</c>, <c>Api</c> or <c>System</c>.</param>
+/// <param name="Source"><c>Web</c>, <c>Api</c>, <c>System</c>, or <c>Interface</c> for an outside system's call.</param>
 /// <param name="ClientAddress">The client's address (CJIS AU-3(1)); null for system work and rows written before 1.4.</param>
 /// <param name="SessionId">The session's id (its sign-in's <c>sid</c>), so a reviewer can follow a session from its sign-in
-/// row (roadmap 1.4 PR 6b, from PR 4a's review); null for system work.</param>
+/// row (roadmap 1.4 PR 6b, from PR 4a's review); an outside system's key identifier for its calls;
+/// null for system work.</param>
 /// <param name="CorrelationId">The request the row was written in: its access row and the change rows its save wrote share it.
 /// Null when <paramref name="NameDetailsWithheld"/>: it would lead to the report the person was entered on.</param>
 /// <param name="AccessOutcome">For a change row, the outcome of the access row its request wrote, when the reader may see one:

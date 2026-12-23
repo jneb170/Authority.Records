@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces.Systems;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -7,7 +8,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// Architecture guard: every command and query in the application layer names the permission it needs, so the
 /// server, not a page attribute or a hidden button, decides who can change or read records (issue #125, roadmap
 /// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test, unless it is on the closed list
-/// of a person's own settings (<see cref="OwnAccountRequestAttribute"/>), which ask only that somebody is signed in.
+/// of a person's own settings (<see cref="OwnAccountRequestAttribute"/>), which ask only that somebody is signed in, or on
+/// that of what an outside system may send with its key (<see cref="InterfaceCallerRequestAttribute"/>).
 /// </summary>
 public sealed class CommandAuthorizationCoverageTests
 {
@@ -96,7 +98,7 @@ public sealed class CommandAuthorizationCoverageTests
     public static TheoryData<Type> AllRequests()
     {
         var data = new TheoryData<Type>();
-        foreach (var type in RequestTypes().Where(t => !IsOwnAccount(t)))
+        foreach (var type in RequestTypes().Where(t => !IsOwnAccount(t) && !IsForSystems(t)))
             data.Add(type);
         return data;
     }
@@ -116,6 +118,28 @@ public sealed class CommandAuthorizationCoverageTests
         Assert.All(own, t => Assert.Null(PermissionOf(t)));
         // None names whose: that is the session's to say.
         Assert.All(own, t => Assert.DoesNotContain(t.GetProperties(), p => p.Name.Contains("User", StringComparison.Ordinal)));
+    }
+
+    internal static bool IsForSystems(Type request) => request.IsDefined(typeof(InterfaceCallerRequestAttribute), inherit: false);
+
+    /// <summary>
+    /// The requests an outside system sends with its connection's key (roadmap 1G.0, D25), each with what the system may do by
+    /// it. No person sends one and no permission allows it: the connection its key stands for does. A key does one thing, so a
+    /// request added here widens what every key in every vendor's hands can do.
+    /// </summary>
+    [Fact]
+    public void Only_these_requests_are_an_outside_systems_to_send()
+    {
+        var systems = RequestTypes().Where(IsForSystems).ToList();
+
+        Assert.Equal(
+            [("PingInterfaceQuery", "A system asks whether its key works and whether its connection takes messages now.")],
+            systems.Select(t => (t.Name, t.GetCustomAttributes(typeof(InterfaceCallerRequestAttribute), false).Cast<InterfaceCallerRequestAttribute>().Single().Why))
+                .OrderBy(t => t.Name, StringComparer.Ordinal));
+        Assert.All(systems, t => Assert.True(PermissionOf(t) is null && !IsOwnAccount(t), $"{t.Name} is a person's or a system's, not both."));
+        // None names whose: the connection, its agency and its key are the caller's.
+        Assert.All(systems, t => Assert.DoesNotContain(t.GetProperties(),
+            p => p.Name.Contains("Connection", StringComparison.Ordinal) || p.Name.Contains("Agency", StringComparison.Ordinal) || p.Name.Contains("Key", StringComparison.Ordinal)));
     }
 
     [Theory]

@@ -423,7 +423,9 @@ public sealed class GetInterfaceConnectionHistoryHandler(IApplicationDbContext d
         return changes
             .OrderByDescending(c => c.ConnectionVersion)
             .Select(c => new InterfaceConnectionChangeDto(c.ChangedAtUtc, c.ChangedByUserId,
-                names.GetValueOrDefault(c.ChangedByUserId) ?? "A former user", c.Kind, c.Summary))
+                c.ChangedByUserId == InterfaceConnectionChange.TheSystem
+                    ? "The system"
+                    : names.GetValueOrDefault(c.ChangedByUserId) ?? "A former user", c.Kind, c.Summary))
             .ToList();
     }
 }
