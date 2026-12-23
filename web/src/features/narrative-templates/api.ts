@@ -14,9 +14,14 @@ export const narrativeTemplateKeys = {
   all: ['narrative-templates', 'admin'] as const,
 };
 
+/**
+ * The agency's own templates. The answer holds its roles' and the region's too (roadmap 3.11, D32), which this screen
+ * leaves out until it can say whose each is and hide the region's (PR 13b).
+ */
 export const narrativeTemplatesQuery = queryOptions({
   queryKey: narrativeTemplateKeys.all,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/narrative-templates', { signal })),
+  select: (all) => all.filter((t) => t.from === 'Agency'),
 });
 
 export const createNarrativeTemplate = (body: SaveNarrativeTemplateRequest) =>
