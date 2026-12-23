@@ -109,6 +109,26 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Moves the arrest's version and nothing it says, as opening it to edit it does.</summary>
+    protected async Task MoveVersionAsync(Guid arrestId)
+    {
+        await using var db = CreateDb();
+        await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version + 1));
+    }
+
+    /// <summary>The agency's name is asked for after the arrest was read and before the facts are: where something can come between.</summary>
+    protected sealed class Meanwhile(Func<Task> change) : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public async Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        {
+            await change();
+            return "Example Police Department";
+        }
+    }
+
     /// <summary>An order in the register that names the arrest, logged by a clerk who may. It puts no mark on the arrest.</summary>
     protected async Task<Guid> LogOrderAsync(string kind, string disposition, Guid arrestId, bool? retainClosed = null)
     {

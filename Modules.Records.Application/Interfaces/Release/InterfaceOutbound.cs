@@ -17,7 +17,16 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="Message">The message, when it may go; otherwise null.</param>
 /// <param name="RecordVersion">The record's version the decision was made on.</param>
 /// <param name="Marks">The restrictions the decision was made on.</param>
-public sealed record InterfacePrepared(InterfaceRelease Release, InterfaceOutboundMessage? Message, long RecordVersion, RecordRestrictions Marks);
+/// <param name="Facts">What else it was made on.</param>
+public sealed record InterfacePrepared(
+    InterfaceRelease Release, InterfaceOutboundMessage? Message, long RecordVersion, RecordRestrictions Marks, InterfaceReleaseFacts Facts)
+{
+    /// <summary>
+    /// It may go, but the record was saved between the reading of what it says and of what the decision asks: there is no message yet, and it must be
+    /// looked at again. Nothing else would say so: opening a record to edit it moves its version and raises nothing.
+    /// </summary>
+    public bool ChangedMeanwhile => Release.Sends && Message is null;
+}
 
 /// <summary>
 /// The one way from a record to an outbound message (roadmap 1G.0 PR 12a, D18): read the record, ask the release decision, build.
@@ -35,10 +44,13 @@ public static class InterfaceOutbound
     /// the record is not the agency's, is gone, or is not one the message is for (D26): nothing is sent and nothing is written.
     /// </summary>
     /// <param name="heldBackFields">What the agency holds back beside the other limits (D19): the rule's.</param>
+    /// <param name="sentBefore">
+    /// Something of the record was handed over before. What must now be held back is then told of also when the message is no longer for the record (D23).
+    /// </param>
     public static async Task<InterfacePrepared?> PrepareAsync(
         IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
         InterfaceMessageType messageType, ArrestForBookingConditions conditions, Guid recordId, CancellationToken cancellationToken,
-        IReadOnlySet<string>? heldBackFields = null)
+        IReadOnlySet<string>? heldBackFields = null, bool sentBefore = false)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
@@ -48,29 +60,32 @@ public static class InterfaceOutbound
         // came between the two is seen, and holds it back.
         var source = await ArrestForBookingReader.ReadAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken);
         var state = (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [recordId], cancellationToken)).SingleOrDefault();
-        if (state is null || !state.Meets(conditions))
+        if (state is null || (!sentBefore && !state.Meets(conditions)))
             return null;
 
         var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
-        if (!release.Sends)
-            return new InterfacePrepared(release, null, state.Version, state.Marks);
-        // Gone between the two reads, or changed under them: the next look has it whole.
-        if (source is null || source.Version != state.Version)
+        if (release.Sends && !state.Meets(conditions))
             return null;
-        return new InterfacePrepared(release, ArrestForBookingMessage.Build(release, source), state.Version, state.Marks);
+        // Changed between the two reads: what was read is not what was decided on (ChangedMeanwhile).
+        var message = release.Sends && source is not null && source.Version == state.Version ? ArrestForBookingMessage.Build(release, source) : null;
+        return new InterfacePrepared(release, message, state.Version, state.Marks, state.Facts);
     }
 
     /// <summary>
     /// Whether what <paramref name="prepared"/> was decided on still stands, asked as late as it can be, just before the message is handed over: the
-    /// connection is live, and the record carries the marks the decision saw. A no is not a decision to hold it back: the record is looked at again.
+    /// connection and the rule are live, and the record carries the marks, and the register says of it, what the decision saw. A no is not a decision to
+    /// hold it back: the record is looked at again.
     /// </summary>
     public static async Task<bool> StillStandsAsync(
-        IApplicationDbContext db, InterfaceConnection connection, InterfacePrepared prepared, CancellationToken cancellationToken)
+        IApplicationDbContext db, InterfaceConnection connection, InterfaceRule rule, InterfacePrepared prepared, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
-        return await db.InterfaceConnections.AsNoTracking().AnyAsync(c => c.Id == connection.Id && c.Status == InterfaceConnectionStatus.Live, cancellationToken)
-            && await db.RestrictedRecords.AsNoTracking().Where(r => r.RecordId == prepared.Release.RecordId).Select(r => r.Restrictions)
-                .FirstOrDefaultAsync(cancellationToken) == (int)prepared.Marks;
+        if (!await db.InterfaceConnections.AsNoTracking().AnyAsync(c => c.Id == connection.Id && c.Status == InterfaceConnectionStatus.Live, cancellationToken)
+            || !await db.InterfaceRules.AsNoTracking().AnyAsync(r => r.Id == rule.Id && r.Status == InterfaceRuleStatus.Live, cancellationToken))
+            return false;
+        var settings = await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken);
+        return (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [prepared.Release.RecordId], cancellationToken)).SingleOrDefault() is { } now
+            && now.Marks == prepared.Marks && now.Facts == prepared.Facts;
     }
 
     /// <summary>

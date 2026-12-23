@@ -40,6 +40,9 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
 
     private readonly SwitchedModules _modules = new();
 
+    /// <summary>What a test has happen once in the middle of a look: after the record was read and before it is decided on, and after the decision.</summary>
+    protected Func<Task>? AfterReading, AfterDeciding;
+
     /// <summary>One at a time, as SQLite's one connection needs. The PostgreSQL tests run it as the host does.</summary>
     protected virtual OutboundDeliveryWorkerOptions WorkerOptions { get; } = new() { ConnectionsAtOnce = 1, RecordsAtOnce = 1 };
 
@@ -48,6 +51,8 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
         base.ConfigureServices(services);
         Restored.Set(NothingCameBack);
         services.AddSingleton<IAgencyModules>(_modules);
+        services.AddSingleton<ICaseAssigneeDirectory>(new Meanwhile(() => OnceAsync(ref AfterReading)));
+        services.AddSingleton<IFieldProtector>(new DigestsAfter(() => OnceAsync(ref AfterDeciding), () => FieldKeys.Protector));
         services.AddSingleton<IInterfaceConnector>(Teller);
         var jail = LoopbackConnector.Declared with { Key = SendingJail, Name = "A jail that is sent to", DestinationKind = InterfaceDestinationKind.Jail };
         Add(jail);
@@ -57,6 +62,31 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
 
         void Add(InterfaceConnectorDescriptor descriptor) =>
             services.AddSingleton<IInterfaceConnector>(sp => new ThroughTheLoopback(descriptor, sp.GetRequiredService<LoopbackConnector>()));
+    }
+
+    /// <summary>Done by a person, elsewhere: inside the engine's own work a save would be refused (D24).</summary>
+    protected async Task ElsewhereAsync(Func<Task> work)
+    {
+        var (userId, agencyId, _) = Acting;
+        ActAs(UserA, AgencyA);
+        try
+        {
+            Task done;
+            using (ExecutionContext.SuppressFlow())
+                done = Task.Run(work);
+            await done;
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+    }
+
+    private Task OnceAsync(ref Func<Task>? change)
+    {
+        var now = change;
+        change = null;
+        return now is null ? Task.CompletedTask : ElsewhereAsync(now);
     }
 
     protected void SwitchInterfaces(bool on, Guid? agencyId = null)
@@ -86,9 +116,10 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     protected async Task<InterfaceRule> RuleAsync(
         InterfaceConnection connection, ArrestForBookingTrigger trigger = ArrestForBookingTrigger.Recorded, Guid? facility = null, params string[] heldBack)
     {
-        var rule = InterfaceRule.Draft(connection, Booking.Key, Booking.Version, 1, new InterfaceRuleTerms(trigger.ToString(), facility, heldBack), UserA, Now);
-        rule.PutLive(false, UserA, Now);
         await using var db = CreateDb();
+        var number = 1 + await db.InterfaceRules.IgnoreQueryFilters().CountAsync(r => r.ConnectionId == connection.Id);
+        var rule = InterfaceRule.Draft(connection, Booking.Key, Booking.Version, number, new InterfaceRuleTerms(trigger.ToString(), facility, heldBack), UserA, Now);
+        rule.PutLive(false, UserA, Now);
         db.InterfaceRules.Add(rule);
         await db.SaveChangesAsync();
         return rule;
@@ -190,6 +221,25 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
         public bool Allows(Guid agencyId, Guid userId, string permission) => true;
         public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
         public void Invalidate(Guid agencyId) { }
+    }
+
+    /// <summary>The digest of a message is made between the decision and the last question before the hand-over.</summary>
+    private sealed class DigestsAfter(Func<Task> change, Func<IFieldProtector> keys) : IFieldProtector
+    {
+        public Task<byte[]> ProtectAsync(ReadOnlyMemory<byte> value, string context, CancellationToken cancellationToken = default) =>
+            keys().ProtectAsync(value, context, cancellationToken);
+
+        public Task<byte[]> RevealAsync(ReadOnlyMemory<byte> protectedValue, string context, CancellationToken cancellationToken = default) =>
+            keys().RevealAsync(protectedValue, context, cancellationToken);
+
+        public async Task<string> DigestAsync(ReadOnlyMemory<byte> value, string context, CancellationToken cancellationToken = default)
+        {
+            await change();
+            return await keys().DigestAsync(value, context, cancellationToken);
+        }
+
+        public Task<bool> NeedsNewKeyAsync(ReadOnlyMemory<byte> protectedValue, CancellationToken cancellationToken = default) =>
+            keys().NeedsNewKeyAsync(protectedValue, cancellationToken);
     }
 
     private sealed class FixedMonitor(InterfaceHostOptions value) : IOptionsMonitor<InterfaceHostOptions>

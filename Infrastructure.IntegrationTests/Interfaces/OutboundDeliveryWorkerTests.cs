@@ -464,11 +464,7 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         Teller.Does = async (_, _) =>
         {
             Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered(null));
-            // By a person, elsewhere: inside the engine's own work the save would be refused (D24).
-            Task correcting;
-            using (ExecutionContext.SuppressFlow())
-                correcting = Task.Run(() => CorrectAsync(arrest, 9));
-            await correcting;
+            await ElsewhereAsync(() => CorrectAsync(arrest, 9));
             return InterfaceDeliveryOutcome.Delivered(null);
         };
         await DeliverAsync();
@@ -573,6 +569,29 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         }
     }
 
+    /// <summary>As above, with a nondisclosure order: who reads the register is told of it, and sees all three lines; who does not sees one.</summary>
+    [Fact]
+    public async Task Two_equal_lines_with_a_nondisclosure_between_them_are_one_line_to_who_does_not_read_the_register()
+    {
+        await SendingAsync();
+        var child = await ArrestAsync("AR-26-0340", new DateTime(2011, 6, 1), last: "Child");
+        await DeliverAsync();
+        var order = await LogOrderAsync(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, child);
+        await SayItChangedAsync(child);
+        await DeliverAsync();
+        await using (var db = CreateDb())
+            await db.CourtOrders.Where(o => o.Id == order).ExecuteUpdateAsync(set => set.SetProperty(o => o.Status, CourtOrders.Withdrawn));
+        await SayItChangedAsync(child);
+        await DeliverAsync();
+
+        Assert.Equal([(false, false), (false, false), (false, true)], (await LedgerAsync()).Select(e => (e.RepeatsWithoutHeld, e.RepeatsWithoutOrders)));
+        foreach (var (without, lines) in new[] { (Permissions.CourtOrderCarryOut, 3), (Permissions.CourtOrderRead, 1) })
+        {
+            ActWith(Permissions.Agency.Except([without]).ToHashSet());
+            Assert.Equal(lines, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
+        }
+    }
+
     /// <summary>
     /// D33: a message that was never answered and leaves again after its record was held back leaves anew. The other system keeps it once, by its
     /// id; the ledger and the audit trail say of both times that it left, or a list of copies would have the first date for the second.
@@ -639,25 +658,89 @@ public sealed class OutboundDeliveryWorkerTests : InterfaceDeliveryHarness
         Assert.Equal([NotConfirmed, Sent], (await LedgerAsync()).Where(e => e.RecordId == child && e.ConnectionId == own.Id).Select(e => e.Outcome));
     }
 
+    /// <summary>
+    /// Opening an arrest to edit it moves its version and raises nothing. If that comes while the worker reads it, the arrest must stay due: nothing else
+    /// would send it.
+    /// </summary>
     [Fact]
-    public async Task What_was_decided_no_longer_stands_once_the_record_is_marked_or_the_connection_is_paused()
+    public async Task An_arrest_that_is_opened_while_it_is_read_stays_due_and_is_sent_by_the_next_look()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0337");
+        AfterReading = () => MoveVersionAsync(arrest);
+        Assert.Equal(0, await DeliverAsync());
+
+        var state = (await StateAsync(connection, arrest))!;
+        Assert.Equal((null, 0, null), (state.TryId, state.Tries, state.OutcomeUtc));
+        Assert.Empty(ArrivedAt(connection));
+        Assert.Equal(1, await DeliverAsync(TimeSpan.FromSeconds(5)));
+        Assert.Single(ArrivedAt(connection));
+    }
+
+    /// <summary>What comes between the decision and the hand-over is seen: the message does not leave, and the record is looked at again as it is then.</summary>
+    [Theory]
+    [InlineData("marked", InterfaceSendOutcome.Withheld)]
+    [InlineData("ordered", InterfaceSendOutcome.Withheld)]
+    [InlineData("rule turned off", InterfaceSendOutcome.NotMatched)]
+    [InlineData("rule replaced", InterfaceSendOutcome.Sent)]
+    [InlineData("paused", null)]
+    public async Task What_was_decided_is_asked_once_more_just_before_the_message_leaves(string change, InterfaceSendOutcome? then)
     {
         var connection = await SendingAsync();
         var arrest = await ArrestAsync("AR-26-0334");
-        var prepared = (await PrepareAsync(connection, arrest))!;
-        Assert.True(await StandsAsync());
-        await SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder);
-        Assert.False(await StandsAsync());
-        await SetMarksAsync(arrest, RecordRestrictions.None);
-        Assert.True(await StandsAsync());
-        await ChangeAsync(connection, c => c.Pause(UserA, Now));
-        Assert.False(await StandsAsync());
-
-        async Task<bool> StandsAsync()
+        AfterDeciding = change switch
         {
-            await using var db = CreateDb();
-            return await InterfaceOutbound.StillStandsAsync(db, connection, prepared, CancellationToken.None);
+            "marked" => () => SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder),
+            "ordered" => () => LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, arrest),
+            "paused" => () => ChangeAsync(connection, c => c.Pause(UserA, Now)),
+            _ => async () =>
+            {
+                await using (var db = CreateDb())
+                {
+                    (await db.InterfaceRules.IgnoreQueryFilters().SingleAsync(r => r.ConnectionId == connection.Id)).TurnOff(UserA, Now);
+                    await db.SaveChangesAsync();
+                }
+                if (change == "rule replaced")
+                    await RuleAsync(connection, heldBack: ArrestForBookingMessage.LicenseNumber);
+            },
+        };
+        Assert.Equal(0, await DeliverAsync());
+
+        var state = (await StateAsync(connection, arrest))!;
+        Assert.Equal((null, 0, null, 0L), (state.TryId, state.Tries, state.OutcomeUtc, state.Messages));
+        Assert.NotNull(state.DueSinceUtc);
+        Assert.Empty(ArrivedAt(connection));
+        Assert.Empty(await LedgerAsync());
+
+        await DeliverAsync(TimeSpan.FromSeconds(5));
+        state = (await StateAsync(connection, arrest))!;
+        Assert.Equal(then, state.OutcomeUtc is null ? null : state.Outcome);
+        Assert.All(ArrivedAt(connection), sent => Assert.DoesNotContain(License, sent));
+        Assert.Equal(then == InterfaceSendOutcome.Sent ? 1 : 0, ArrivedAt(connection).Count);
+    }
+
+    /// <summary>D23: the jail has the arrest, whatever became of it since. What it must not have any more is told of, and only that.</summary>
+    [Fact]
+    public async Task What_was_sent_and_is_marked_is_listed_also_once_the_person_is_no_longer_on_the_way_to_the_jail()
+    {
+        await SendingAsync();
+        var (sent, never) = (await ArrestAsync("AR-26-0338"), await ArrestAsync("AR-26-0339", answer: ArrestCustodyAnswers.CitedAndReleased, last: "Never"));
+        await DeliverAsync();
+        await using (var db = CreateDb())
+            await db.ArrestCustodies.Where(c => c.ArrestId == sent)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.Answer, ArrestCustodyAnswers.CitedAndReleased).SetProperty(c => c.FacilityId, (Guid?)null));
+        await SayItChangedAsync(sent);
+        await DeliverAsync();
+        Assert.Equal(Sent, Assert.Single(await LedgerAsync()).Outcome);
+
+        foreach (var arrest in new[] { sent, never })
+        {
+            await SetMarksAsync(arrest, RecordRestrictions.Sensitive);
+            await SayItChangedAsync(arrest);
         }
+        await DeliverAsync();
+        var line = Assert.Single(await LedgerAsync(), e => e.Outcome == Withheld);
+        Assert.Equal((sent, true), (line.RecordId, line.SentBefore));
     }
 
     /// <summary>1.20, D29: a record that an old backup brought back looks like any other, and only the check after a restore knows of it.</summary>

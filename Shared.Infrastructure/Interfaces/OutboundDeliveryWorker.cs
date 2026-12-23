@@ -286,12 +286,15 @@ public sealed class OutboundDeliveryWorker(
 
         try
         {
-            var prepared = rule is null ? null : await PrepareAsync(scope.ServiceProvider, db, connection, rule, state.RecordId, cancellationToken);
-            if (prepared is null)
+            var prepared = rule is null ? null : await PrepareAsync(scope.ServiceProvider, db, connection, rule, state, cancellationToken);
+            if (rule is null || prepared is null)
             {
                 state.NothingSent(InterfaceSendOutcome.NotMatched, Now);
                 return await SaveLookAsync();
             }
+            // Saved while it was being read: what to send is not known yet, and nothing would raise it again.
+            if (prepared.ChangedMeanwhile)
+                return await LookAgainAsync();
             var connector = SenderOf(connection.ConnectorKey, await AgencySettings.ReadAsync(db, served.AgencyId, cancellationToken))
                 ?? throw new InvalidOperationException("The connection's connector stopped being available during the pass.");
             if (prepared.Message is not { } message)
@@ -305,12 +308,9 @@ public sealed class OutboundDeliveryWorker(
             if (state.EndIfNothingNew(digest, Now))
                 return await SaveLookAsync();
 
-            // Asked once more: a mark put on the record, or the connection paused, since the decision. Nothing of the look is saved.
-            if (!await InterfaceOutbound.StillStandsAsync(db, connection, prepared, cancellationToken))
-            {
-                await SettleAsync(served, stateId, tryId, (s, _) => s.GiveBack());
-                return Look.Nothing;
-            }
+            // Asked once more: a mark or an order put on the record, the rule ended or the connection paused, since the decision.
+            if (!await InterfaceOutbound.StillStandsAsync(db, connection, rule, prepared, cancellationToken))
+                return await LookAgainAsync();
 
             var handOver = state.HandOver(digest);
             if (handOver.IsNew || !await InterfaceLedger.TellsOfAsync(
@@ -332,14 +332,20 @@ public sealed class OutboundDeliveryWorker(
         {
             // The record was raised again under the try, or the try outlived its claim. Nothing left, and nothing of the look was saved: the
             // record is looked at again as it is now.
-            await SettleAsync(served, stateId, tryId, (s, _) => s.GiveBack());
-            return Look.Nothing;
+            return await LookAgainAsync();
         }
         catch (Exception ex)
         {
             // Its type only, never the exception itself: met while the message was open, its text can quote it.
             logger.LogError("Send state {StateId} on interface connection {ConnectionId}: the try failed with {ErrorType}.", stateId, served.Id, ex.GetType().FullName);
             await SettleAsync(served, stateId, tryId, (s, now) => s.TryFailed(InterfaceFailureCause.OurError, OurErrorReason, tries, WaitAfter(s.Tries + 1), now));
+            return Look.Nothing;
+        }
+
+        // Nothing of the look is saved, and no try is counted: the record stays due.
+        async Task<Look> LookAgainAsync()
+        {
+            await SettleAsync(served, stateId, tryId, (s, _) => s.GiveBack());
             return Look.Nothing;
         }
 
@@ -353,7 +359,7 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>The record as the rule's message, or the decision that holds it back; null when the rule is not for it.</summary>
     private async Task<InterfacePrepared?> PrepareAsync(
-        IServiceProvider scope, AppDbContext db, InterfaceConnection connection, InterfaceRule rule, Guid recordId, CancellationToken cancellationToken)
+        IServiceProvider scope, AppDbContext db, InterfaceConnection connection, InterfaceRule rule, InterfaceSendState state, CancellationToken cancellationToken)
     {
         // A type or a connector that this release no longer has sends nothing; the rule's page says so.
         if (InterfaceMessageTypes.Find(rule.MessageTypeKey, rule.MessageTypeVersion) is not { } type
@@ -361,7 +367,7 @@ public sealed class OutboundDeliveryWorker(
             || !connector.Descriptor.MessageTypes.Contains(type))
             return null;
         return await InterfaceOutbound.PrepareAsync(db, scope.GetRequiredService<ICaseAssigneeDirectory>(), connection, connector, type,
-            ArrestForBookingConditions.Of(rule), recordId, cancellationToken, rule.HeldBackFields);
+            ArrestForBookingConditions.Of(rule), state.RecordId, cancellationToken, rule.HeldBackFields, sentBefore: state.Messages > 0);
     }
 
     /// <summary>Hands one message over. Whatever the connector does, there is an outcome, unless the host is stopping.</summary>

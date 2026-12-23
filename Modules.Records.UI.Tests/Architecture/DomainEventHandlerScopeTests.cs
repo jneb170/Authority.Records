@@ -78,7 +78,7 @@ public sealed class DomainEventHandlerScopeTests
         [typeof(FieldContactProjectionHandler)] =
             "FieldContactReadModelSync: the contact past the soft-delete and agency filters; its row by id.",
         [typeof(InterfaceRecordDueHandler)] =
-            "The arrest's agency's live connections and rules, and the send states, all read with every filter off, by the arrest's own agency.",
+            "The arrest's agency's live connections and rules, and the send states, all read past the agency filter, by the arrest's own agency; the jurisdiction's stays on.",
         [typeof(PropertyItemProjectionHandler)] =
             "PropertyItemReadModelSync: the item and its row with every filter off, by id.",
         [typeof(VehicleProjectionHandler)] =

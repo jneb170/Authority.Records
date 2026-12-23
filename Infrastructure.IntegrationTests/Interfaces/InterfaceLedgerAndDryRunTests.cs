@@ -148,7 +148,7 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.Equal(before, await AskAsAdminAsync(carriesOut: false));
         Assert.Equal(before, await AskAsAdminAsync(carriesOut: true));
         Assert.Contains("AR-26-0134", before);
-        // Who reads the register and carries nothing out is told of a nondisclosure, and of no order that takes the arrest away (D23).
+        // Who reads the register and carries nothing out is told of a nondisclosure, and of no order that takes the arrest away (3.3, D21).
         ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
         var reads = await AskAsync(connection);
         if (disposition == CourtOrders.Restrict)
