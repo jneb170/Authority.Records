@@ -102,7 +102,7 @@ export function effectKeeps(e: RegionPicklistEffect): string[] {
       `Keeps ${counted(e.ownItems, 'one item', 'items')} the region’s list does not have.${e.added.length ? twice : ''}`,
     );
   }
-  if (e.notForItsState.length) lines.push(`Isn’t given ${named(e.notForItsState)}: marked for another state.`);
+  if (e.notForItsState.length) lines.push(`Isn’t given ${named(e.notForItsState)}: for agencies of another state.`);
   return lines;
 }
 

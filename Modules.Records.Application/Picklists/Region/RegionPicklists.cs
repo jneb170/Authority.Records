@@ -66,7 +66,7 @@ internal static class RegionPicklists
             return place;
         }
 
-        var plan = RegionPicklistPlan.For(RegionList.Of(list), state, defaults, [], new Dictionary<Guid, PicklistCopyState>());
+        var plan = RegionPicklistPlan.For(RegionList.Of(list), value => PicklistDefaults.IsForState(picklistType, value, state), defaults, [], new Dictionary<Guid, PicklistCopyState>());
         Add(db, jurisdictionId, agencyId, picklistType, plan.Added);
         return plan.Added.Count;
     }
@@ -118,7 +118,7 @@ internal static class RegionPicklists
     public static RegionPicklistPlan Plan(
         string picklistType, RegionList region, StateProfile state, IEnumerable<PicklistItem> items, IEnumerable<JurisdictionPicklistCopy> copies) =>
         RegionPicklistPlan.For(
-            region, state, PicklistDefaults.For(picklistType, state),
+            region, value => PicklistDefaults.IsForState(picklistType, value, state), PicklistDefaults.For(picklistType, state),
             [
                 .. items.OrderBy(i => i.SortOrder).ThenBy(i => i.Value, StringComparer.Ordinal)
                     .Select(i => new AgencyListItem(i.Id, i.Value, i.Label, i.SortOrder, i.IsActive, i.CannotBeSwitchedOff)),

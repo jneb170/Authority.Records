@@ -26,6 +26,31 @@ public sealed class PicklistDefaultsTests
     }
 
     [Theory]
+    [InlineData(PicklistTypes.WarrantType, "TX:ARREST", "TX")]
+    [InlineData(PicklistTypes.WarrantType, "ARREST", "OK")]
+    [InlineData(PicklistTypes.WarrantType, "arrest", "OK")]
+    [InlineData(PicklistTypes.WarrantType, "FUGITIVE", "TX")]
+    [InlineData(PicklistTypes.WarrantType, "BENCH", "TX OK")]
+    [InlineData(PicklistTypes.WarrantType, "OUR-OWN", "TX OK")]
+    [InlineData(PicklistTypes.ProtectionOrderType, "FINAL", "OK")]
+    [InlineData(PicklistTypes.ProtectionOrderCondition, "TX:GPS", "TX")]
+    [InlineData(PicklistTypes.Court, "ARREST", "TX OK")]
+    [InlineData(PicklistTypes.Court, "OK:MUNI", "OK")]
+    public void A_code_is_for_every_state_but_one_marked_for_another_or_that_only_others_start_with(string type, string value, string states)
+    {
+        foreach (var state in new[] { "TX", "OK" })
+            Assert.Equal(states.Contains(state, StringComparison.Ordinal), PicklistDefaults.IsForState(type, value, StateProfile.FromConfigValue(state)));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllTypes))]
+    public void Every_default_an_agency_starts_with_is_for_its_state(string type)
+    {
+        foreach (var state in new[] { StateProfile.Texas, StateProfile.FromConfigValue("OK"), StateProfile.Unknown })
+            Assert.All(PicklistDefaults.For(type, state), d => Assert.True(PicklistDefaults.IsForState(type, d.Value, state)));
+    }
+
+    [Theory]
     [MemberData(nameof(AllTypes))]
     public void Defaults_FitThePicklistColumns_AndHaveUniqueValues(string type)
     {

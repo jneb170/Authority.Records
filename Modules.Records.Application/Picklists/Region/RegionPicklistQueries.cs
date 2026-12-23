@@ -8,7 +8,6 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
-using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Application.Picklists.Region;
 
@@ -88,7 +87,7 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
                      .ThenBy(PicklistAdminMetadata.GetDisplayName, StringComparer.OrdinalIgnoreCase))
         {
             var list = lists.GetValueOrDefault(type);
-            var without = agencies.Count(a => plans.TryGetValue((type, a), out var plan) && !plan.IsDone);
+            var without = agencies.Count(a => plans.TryGetValue((type, a), out var plan) && plan.ChangesItems);
             var group = PicklistAdminMetadata.GetGroupKey(type);
             var published = list is { IsDeleted: false };
             summaries.Add(new RegionPicklistSummaryDto(
@@ -115,7 +114,7 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
             type, PicklistAdminMetadata.GetDisplayName(type), PicklistAdminMetadata.GetDescription(type), published, published && list!.Locked,
             list?.Edition ?? 0,
             list is null
-                ? [.. (await DefaultsAsync(jurisdictionId, type, agencies, cancellationToken)).Select(d => Item(d.Value, d.Label, d.IsActive))]
+                ? [.. (await DefaultsAsync(jurisdictionId, type, agencies, cancellationToken)).Select(d => Item(d.Value, d.Label, isActive: true))]
                 : [.. list.Items.OrderBy(i => i.SortOrder).Select(i => Item(i.Value, i.Label, i.IsActive))],
             list is null
                 ? [.. agencies.Select(a => new RegionPicklistAgencyDto(a.Id, a.Name, Nothing))]
@@ -124,23 +123,21 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
 
     /// <summary>
     /// What a region that never published the list starts from: the defaults its agencies started with. A region can hold
-    /// agencies of two states, and then has both states' items. One marked for a state reaches only that state's agencies
-    /// (D9); one that carries no mark and that only some of the states start with is offered switched off, since it would
-    /// reach them all. Published as it stands, the list takes nothing from an agency and gives it nothing of another state's.
+    /// agencies of two states, and then has both states' items, each of which reaches only the agencies it is for (D9,
+    /// <see cref="PicklistDefaults.IsForState"/>): published as it stands, the list changes no agency's.
     /// </summary>
-    private async Task<IEnumerable<(string Value, string Label, bool IsActive)>> DefaultsAsync(
+    private async Task<IEnumerable<(string Value, string Label)>> DefaultsAsync(
         Guid jurisdictionId, string type, IReadOnlyList<AgencyListing> agencies, CancellationToken cancellationToken)
     {
         if (!PicklistDefaults.StateDependent.Contains(type))
-            return PicklistDefaults.For(type).Select(d => (d.Value, d.Label, true));
+            return PicklistDefaults.For(type);
         if (agencies.Count == 0)
-            return PicklistDefaults.For(type, StateProfile.Unknown).Select(d => (d.Value, d.Label, true));
+            return PicklistDefaults.For(type, StateProfile.Unknown);
         var settings = await AgencySettings.ReadAgenciesAsync(
             db, agencies.Select(a => a.Id), [ConfigurationKeys.AgencyState], anyJurisdiction: false, cancellationToken);
-        var states = agencies.Select(a => settings.For(jurisdictionId, a.Id).State).DistinctBy(s => s.Code)
-            .Select(s => PicklistDefaults.For(type, s)).ToList();
-        return states.SelectMany(s => s).DistinctBy(d => d.Value)
-            .Select(d => (d.Value, d.Label, StateMarkedValues.StateOf(d.Value) is not null || states.All(s => s.Any(other => other.Value == d.Value))));
+        return agencies.Select(a => settings.For(jurisdictionId, a.Id).State).DistinctBy(s => s.Code)
+            .SelectMany(s => PicklistDefaults.For(type, s))
+            .DistinctBy(d => d.Value);
     }
 
     public async Task<IReadOnlyList<RegionPicklistAgencyDto>> Handle(PreviewRegionPicklistQuery request, CancellationToken cancellationToken)

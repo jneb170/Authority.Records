@@ -181,7 +181,7 @@ public sealed class RegionPicklistPlanTests
     {
         var list = Open(("Jail", "Jail", true), ("Hospital", "Hospital", true), ("Other", "Other", true));
         var plan = _agency.Take(list);
-        Assert.Equal((false, false, 3), (plan.IsDone, plan.ChangesItems, plan.Changed.Count));
+        Assert.Equal((false, false, true, 3), (plan.IsDone, plan.ChangesItems, plan.Effect.HasList, plan.Changed.Count));
         Assert.True(_agency.Take(Open(("Jail", "County jail", true))).ChangesItems);
         Assert.True(_agency.Take(Open(("Annex", "Annex", true))).ChangesItems);
     }
@@ -208,6 +208,36 @@ public sealed class RegionPicklistPlanTests
         var plan = _agency.Take(Locked(("Jail", "Jail", true)));
         Assert.True(_agency["Fixed"].IsActive);
         Assert.Equal((1, 2), (plan.Effect.OwnItems, plan.Effect.OwnItemsStop));
+    }
+
+    /// <summary>As an address type or a loss role switched off before the rule was made may be stored.</summary>
+    [Fact]
+    public void An_item_that_can_never_be_switched_off_and_was_found_off_stays_on_when_the_lock_that_switched_it_on_is_lifted()
+    {
+        _agency.Create("Fixed", "Fixed", isActive: false, cannotBeSwitchedOff: true);
+        (string, string, bool)[] list = [("Jail", "Jail", true), ("Fixed", "Fixed", true)];
+        _agency.Take(Open(list));
+        Assert.False(_agency["Fixed"].IsActive);
+
+        _agency.Take(Locked(list));
+        _agency.Take(Open(list));
+        Assert.True(_agency["Fixed"].IsActive);
+        _agency.Take(RegionList.None);
+        Assert.True(_agency["Fixed"].IsActive);
+    }
+
+    /// <summary>Its record of what it was given is written by the next publish: until then the region's page has nothing to ask for.</summary>
+    [Fact]
+    public void An_agency_that_adds_an_item_the_region_has_switched_off_still_has_the_list()
+    {
+        var list = Open(("Jail", "Jail", true), ("Hospital", "Hospital", true), ("Other", "Other", true), ("Old", "Old jail", false));
+        _agency.Take(list);
+        _agency.Create("Old", "Our old jail");
+
+        var plan = _agency.Plan(list);
+        Assert.Equal((false, false, true), (plan.IsDone, plan.ChangesItems, plan.Effect.HasList));
+        _agency.Take(list);
+        Assert.Equal("Our old jail", _agency["Old"].Label);
     }
 
     [Fact]
@@ -263,7 +293,8 @@ public sealed class RegionPicklistPlanTests
         }
 
         public RegionPicklistPlan Plan(RegionList list, string state = "TX") =>
-            RegionPicklistPlan.For(list, StateProfile.FromConfigValue(state), Defaults, Snapshot(), _copies);
+            RegionPicklistPlan.For(
+                list, value => PicklistDefaults.IsForState(PicklistTypes.BookingFacility, value, StateProfile.FromConfigValue(state)), Defaults, Snapshot(), _copies);
 
         public RegionPicklistPlan Take(RegionList list, string state = "TX")
         {

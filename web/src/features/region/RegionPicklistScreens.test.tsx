@@ -260,7 +260,6 @@ it('can switch on, or remove, an item of a list that was never published', async
   const user = userEvent.setup();
   const items = jails.items.map((i) => ({ ...i, published: false, isActive: i.value !== 'City' }));
   await screenOf({ published: false, edition: 0, items });
-  expect(screen.getByText(/One that only some states’ agencies start with is switched off/)).toBeInTheDocument();
   await user.click(button('Switch on City holding'));
   expect(button('Switch off City holding')).toHaveFocus();
   expect(button('Remove City holding')).toBeInTheDocument();

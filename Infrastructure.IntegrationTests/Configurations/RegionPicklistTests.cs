@@ -162,9 +162,17 @@ public sealed class RegionPicklistTests : MasterIndexHarness
             db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.AgencyState, "OK"));
             await db.SaveChangesAsync();
         }
+        var texas = (Existing: AgencyA, Later: Guid.NewGuid(), State: StateProfile.FromConfigValue("TX"));
+        var oklahoma = (Existing: AgencyB, Later: Guid.NewGuid(), State: StateProfile.FromConfigValue("OK"));
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, oklahoma.Later, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
         foreach (var type in PicklistDefaults.StateDependent)
         {
-            var before = (Texas: await LabelsAsync(AgencyA, type), Oklahoma: await LabelsAsync(AgencyB, type));
+            await LabelsAsync(AgencyA, type);
+            await LabelsAsync(AgencyB, type);
             RegionPicklistDto? start = null;
             await AsRegionAdminAsync(async () => start = await Send(new GetRegionPicklistQuery(type)));
 
@@ -173,11 +181,19 @@ public sealed class RegionPicklistTests : MasterIndexHarness
                 Assert.Superset(PicklistDefaults.For(type, StateProfile.FromConfigValue(state)).Select(d => d.Value).ToHashSet(), codes.ToHashSet());
             Assert.Equal(codes.Distinct(), codes);
 
-            // Published as it is offered, it gives neither state's agencies what only the other's start with, and takes nothing away.
-            var published = await PublishAsync(type, false, [.. start.Items.Select(i => new RegionPicklistEntry(i.Value, i.Label, i.IsActive))]);
-            Assert.Empty(published.NotCopiedTo);
-            Assert.Equal(before.Texas.Order(), (await LabelsAsync(AgencyA, type)).Order());
-            Assert.Equal(before.Oklahoma.Order(), (await LabelsAsync(AgencyB, type)).Order());
+            // Published as it is offered, locked or not, each agency has what its own state's start with and nothing of the
+            // other's: one that has its list, and one that first opens it later.
+            foreach (var locked in new[] { false, true })
+            {
+                var published = await PublishAsync(type, locked, [.. start.Items.Select(i => On(i.Value, i.Label))]);
+                Assert.Empty(published.NotCopiedTo);
+                foreach (var (existing, later, state) in new[] { texas, oklahoma })
+                {
+                    var own = PicklistDefaults.For(type, state).Select(d => d.Label).Order().ToList();
+                    Assert.Equal(own, (await LabelsAsync(existing, type)).Order());
+                    Assert.Equal(own, (await LabelsAsync(later, type)).Order());
+                }
+            }
         }
     }
 

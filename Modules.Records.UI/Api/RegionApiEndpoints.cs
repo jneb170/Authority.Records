@@ -89,7 +89,7 @@ public static class RegionApiEndpoints
             .Produces<IReadOnlyList<RegionPicklistAgencyDto>>()
             .WithSummary("What publishing a picklist, locked or not, would do to each agency's list, without changing anything")
             .WithDescription("Send items and locked as PUT takes them, or no items to preview withdrawing the list. Items are named by the region's labels: added, changed, switchedOff, keepsOwnLabel, "
-                + "stillOffered (switched off by the region, still on in the agency), keptOff (switched off by the agency itself), notForItsState (marked for another state), ownStops (the "
+                + "stillOffered (switched off by the region, still on in the agency), keptOff (switched off by the agency itself), notForItsState (for agencies of another state), ownStops (the "
                 + "agency's own label, or its switching the item off, put aside by the lock). ownItems counts the agency's items the region's list does not have that it goes on offering, ownItemsStop those a lock switches off, and ownResumes the items that lifting one gives back.");
     }
 

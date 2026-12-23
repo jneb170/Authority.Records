@@ -115,7 +115,7 @@ describe('what a publish does to an agency', () => {
       'Keeps its own label for A.',
       'Still offers B, which the region has switched off.',
       'Has switched off C itself.',
-      'Isn’t given D: marked for another state.',
+      'Isn’t given D: for agencies of another state.',
     ]);
   });
 
