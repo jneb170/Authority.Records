@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ReleaseCopyElement } from './api';
 import { applySpans, composePreview, findOccurrences, mergeSpans, pieces, spansOf, type TextSpan } from './copyText';
 import cases from './spanMergeCases.json';
 import { description, element, testCopy } from './testRelease';
@@ -172,6 +173,38 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     expect(preview.withheld).toEqual([{ label: 'Description, part', citation: "Gov't Code 552.108(a)(1)" }]);
     expect(JSON.stringify(preview)).not.toContain('Sandoval');
     expect(JSON.stringify(preview)).not.toContain('555-0100');
+  });
+
+  it('lists what a court order withholds under its own law only where the agency cites it, and never before it is recorded', () => {
+    const withheld = (over: Partial<ReleaseCopyElement>) =>
+      composePreview(
+        testCopy({
+          sections: [
+            {
+              title: 'Persons',
+              elements: [
+                element({
+                  key: 'person.bbbb.name',
+                  label: 'Person 2, name',
+                  value: null,
+                  protection: 'Withheld',
+                  decision: 'Withheld',
+                  ...over,
+                }),
+              ],
+            },
+          ],
+        }),
+      );
+    // Cited with everything confidential by law, the default: the server sends the one reason every protected item has.
+    const shared = withheld({ reasonCode: 'TX-PROTECTED' });
+    expect([Boolean(shared.protectedLine), shared.withheld]).toEqual([true, []]);
+    // Under its own law, where the agency chose so.
+    const own = withheld({ reasonCode: 'TX-552.142', printedCitation: "Gov't Code 552.142" });
+    expect(own.withheld).toEqual([{ label: 'Person 2, name', citation: "Gov't Code 552.142" }]);
+    // Withheld for the clerk's own reason before the order came.
+    const pending = withheld({ reasonCode: 'TX-552.108(a)(1)', protectionPending: true });
+    expect([Boolean(pending.protectedLine), pending.withheld]).toEqual([true, []]);
   });
 
   it('withholds an element by the citation stored with its decision, and leaves out a section with nothing included', () => {

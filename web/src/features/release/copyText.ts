@@ -201,7 +201,9 @@ export function composePreview(copy: ReleaseCopy): Preview {
         continue;
       }
       if (element.decision !== 'Included') {
-        if (element.reasonCode === protectedCode || element.protection === 'Withheld') {
+        // One the law withholds that is not recorded yet is shown there too; it is on the list once recorded, where the
+        // agency cites its own law for it.
+        if (element.reasonCode === protectedCode || element.protectionPending) {
           protectedWithheld = true; // not printed in place: the one line covers it
           continue;
         }
