@@ -18,6 +18,7 @@ using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -113,6 +114,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await Send(new RebuildReadModelsCommand());
         Assert.Equal([], await TracesAsync([r.NameId, ownEntry, "Quillfeather", "Marlowe", "Wexcombe"], [.. OwnRecord, .. OwnPhoto]));
         await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
+        await NoEntryPutsThemOnAsync(r.NameId, r.ArrestId, r.IncidentId, caseId, filing);
     }
 
     /// <summary>The arrest is somebody's nobody knows, until somebody does.</summary>
@@ -422,6 +424,31 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
             n.Emails.Count, n.Employers.Count, n.DescriptorHistory.Count);
     }
 
+    /// <summary>Whoever takes the place is said to use the vehicle already, since another day: they are not on it twice.</summary>
+    [Fact]
+    public async Task A_role_on_a_vehicle_that_the_arrested_person_has_now_is_not_given_them_twice()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (real, third) = (await RealAsync(), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+        await LearnEverythingAsync(r.ArrestId, third, await CreateNameAsync("Bystander", "Benedek", new DateTime(1982, 6, 7)));
+        Guid own;
+        await using (var before = CreateDb())
+            own = await Send(new LinkVehiclePersonCommand(await before.VehiclePersonLinks.Select(l => l.VehicleId).SingleAsync(), real, VehiclePersonRoles.KnownUser,
+                VehiclePersonBases.Report, FromDate: new DateTime(2024, 5, 6)));
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        var details = (await RowsAsync(orderId, lineId)).Rows;
+        await DecideAsync(orderId, lineId, [.. details.Select(d => (d.RowId, d.Kind == NameProfileItemKinds.OrganizationContact ? CourtOrders.KeepRow : CourtOrders.MoveRow))]);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal([own], await db.VehiclePersonLinks.Select(l => l.Id).ToListAsync());
+    }
+
     /// <summary>A merge of two name records says of each detail it moved that it did: that goes with the detail, wherever the merge put it.</summary>
     [Theory]
     [InlineData("somebody else")]
@@ -489,6 +516,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Contains(await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId).ToListAsync(), x => x.IndexEntryId == real);
         Assert.Equal(["Harbour"], await db.Set<NameAlias>().IgnoreQueryFilters().Select(a => a.LastOrBusinessName).ToListAsync());
         await NobodyIsSaidToBeAnotherAsync(r.PersonId, real);
+        await NoEntryPutsThemOnAsync(r.PersonId, r.ArrestId, r.IncidentId);
 
         await DeliverOutboxAsync();
         await Send(new RebuildReadModelsCommand());
@@ -551,6 +579,54 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal(2, await db.CaseFilings.SelectMany(f => f.Charges).CountAsync());
         Assert.Empty(await TracesAsync([r.PersonId], [.. OwnRecord, "NameInvolvements", "InvolvementReadModels", "IncidentOffenders", "VehicleInvolvements", "NameAliases",
             "CourtOrderLineInvolvements"]));
+    }
+
+    /// <summary>
+    /// The filing says of no arrest that it is for it, and the report and its case are not on the order: who the defendant was is still not said anywhere beside it.
+    /// </summary>
+    [Fact]
+    public async Task The_trail_of_a_filing_that_names_no_arrest_does_not_say_who_the_defendant_was()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var filing = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        await Send(new ExportFilingPacketCommand(filing, 1));
+        await DeliverOutboxAsync();
+        var real = await RealAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => NoEntryPutsThemOnAsync(r.NameId, filing)); // the packet's
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal(real, (await db.CaseFilings.SingleAsync(f => f.Id == filing)).DefendantNameId);
+        await NoEntryPutsThemOnAsync(r.NameId, filing, r.ArrestId);
+        await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
+    }
+
+    /// <summary>
+    /// The person has two name records that nobody merged. The arrest is under the one and has an entry under the other; the arrest's line takes the other off it, and
+    /// the report's line the one: they would be out of the report with their arrest still on it.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_whose_line_takes_another_name_record_off_it_still_puts_the_person_on_the_report()
+    {
+        var r = await SharedReportAsync();
+        var twin = await CreateNameAsync("Quillfeather", "Marlo", new DateTime(1990, 4, 12));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, r.ArrestId, twin, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, twin, instruction: "Adviser: do.");
+        var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
+            Instruction: "Adviser: do.", InvolvementIds: [r.Suspect, r.Witness], IdentityBasis: CourtOrders.GivenFalsely));
+        await DecideAllAsync(orderId, report, CourtOrders.KeepRow);
+        await ConfirmAsync(orderId);
+
+        Assert.Contains("An arrest or a citation of the person that stays is on this report", await RefusedForAsync(orderId), StringComparison.Ordinal);
     }
 
     /// <summary>What stands for a victim's name was given to them: whoever takes their place on the report does not get it.</summary>

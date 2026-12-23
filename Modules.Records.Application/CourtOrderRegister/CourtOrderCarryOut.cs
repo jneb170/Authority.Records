@@ -12,9 +12,10 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
-/// Carries out a confirmed order whose lines take whole records away, or leave them in ordinary use (roadmap 1.20 PR 4b, D31).
-/// It deletes for good: the records, everything that belongs to them, their copies and their files. All of it or none: an order
-/// it cannot finish is refused, naming the line, and nothing changes. The audit row names the order alone (D21).
+/// Carries out a confirmed order whose lines take whole records away, take a person out of one that stays (PR 5b) or off one that named
+/// them by mistake (PR 8b), or leave them in ordinary use (roadmap 1.20 PR 4b, D31). It deletes for good: the records, everything that
+/// belongs to them, their copies and their files. All of it or none: an order it cannot finish is refused, naming the line, and nothing
+/// changes. The audit row names the order alone (D21).
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]

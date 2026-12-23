@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
@@ -176,6 +177,23 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         var read = await RowsAsync(orderId, lineId);
         await Send(new DecideCourtOrderLineRowsCommand(orderId, Guid.Parse(read.Version), lineId,
             [.. decisions.Select(d => new CourtOrderLineRowInput(d.Row, read.Rows.Single(r => r.RowId == d.Row).Digest, d.Decision))]));
+    }
+
+    /// <summary>No entry of the trail, and no event, names the person, by id or by number, beside a record they were taken off.</summary>
+    protected async Task NoEntryPutsThemOnAsync(Guid person, params Guid[] records)
+    {
+        await using var db = CreateDb();
+        var number = await db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync();
+        bool Says(string text, Guid id) => text.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase);
+        foreach (var row in await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync())
+        {
+            var text = $"{row.AggregateId} {row.RestrictedRecordId} {row.Message} {row.Payload} {string.Join(' ', row.Subjects.Select(s => s.RecordId))}";
+            var isNamed = Says(text, person) || (row.RecordType == AuditSubjects.Name && row.RecordNumber == number)
+                          || row.Subjects.Any(s => s.RecordType == AuditSubjects.Name && s.RecordNumber == number);
+            Assert.False(isNamed && records.Any(r => Says(text, r)), $"{row.EventType} {row.ActionType}: {row.Message}");
+        }
+        foreach (var message in await db.OutboxMessages.AsNoTracking().ToListAsync())
+            Assert.False(Says(message.Content, person) && records.Any(r => Says(message.Content, r)), message.Type);
     }
 
     protected async Task MergeAsync(Guid survivor, Guid retired) => await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));

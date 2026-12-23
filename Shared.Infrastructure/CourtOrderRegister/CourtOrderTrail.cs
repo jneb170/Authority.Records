@@ -114,7 +114,10 @@ internal static class CourtOrderTrail
             .SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null), (_, l) => new { l.Id, NameId = l.PersonNameId!.Value })
             .ToDictionaryAsync(l => l.Id, l => l.NameId, cancellationToken);
         var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(agencyId), nameOf.Values.Distinct().ToList(), cancellationToken);
-        return (await WithNumbersAsync(db, records.Where(r => nameOf.ContainsKey(r.Line))
+        // With the filings that went to somebody else: one can be on a case that the order left as it is.
+        var filings = lines.SelectMany(l => l.Content.Emptied.Where(e => e.Table == "CaseFilings" && e.Column == nameof(CaseFiling.DefendantNameId))
+            .SelectMany(e => e.Ids).Select(id => (Table: "CaseFilings", Id: Guid.Parse(id), Line: l.Id)));
+        return (await WithNumbersAsync(db, records.Concat(filings).Where(r => nameOf.ContainsKey(r.Line))
                 .SelectMany(r => people[nameOf[r.Line]].Select(name => new AuditPersonOnRecord(name, r.Id, r.Line))), cancellationToken),
             records.All(r => nameOf.ContainsKey(r.Line)));
     }

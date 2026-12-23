@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
@@ -289,6 +290,33 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
         await using var db = CreateDb();
         Assert.Equal((Guid?)real, (await db.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId);
         Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+    }
+
+    /// <summary>The filing says of no arrest that it is for it, and its case is not on the order: the trail that is back says again who the defendant was, and does not any more.</summary>
+    [Fact]
+    public async Task What_the_trail_says_again_of_a_filing_that_names_no_arrest_is_emptied_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var filing = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        await Send(new ExportFilingPacketCommand(filing, 1));
+        await DeliverOutboxAsync();
+        var real = await RealAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => NoEntryPutsThemOnAsync(r.NameId, filing));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        await using (var db = CreateDb())
+            Assert.Equal(real, (await db.CaseFilings.SingleAsync(f => f.Id == filing)).DefendantNameId);
+        await NoEntryPutsThemOnAsync(r.NameId, filing, r.ArrestId);
     }
 
     /// <summary>

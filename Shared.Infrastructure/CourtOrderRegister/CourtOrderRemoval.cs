@@ -214,7 +214,7 @@ internal sealed partial class CourtOrderRemoval(
         var incidents = linesOn.Keys.ToList();
         var filings = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking().Where(f => incidents.Contains(f.IncidentId))
             .Select(f => new { f.Id, f.CaseId, f.IncidentId, f.ArrestId, f.DefendantNameId }).ToListAsync(cancellationToken);
-        filings.RemoveAll(f => _taken.Has("CaseFilings", f.Id) || _filingsMoved.Contains(f.Id) || _casesCleared.ContainsKey(f.CaseId));
+        filings.RemoveAll(f => _taken.Has("CaseFilings", f.Id) || _filingsMoved.ContainsKey(f.Id) || _casesCleared.ContainsKey(f.CaseId));
         if (filings.Count == 0)
             return;
 
@@ -225,7 +225,8 @@ internal sealed partial class CourtOrderRemoval(
             .Join(db.Citations.IgnoreQueryFilters(), l => l.CitationId, c => c.Id, (l, c) => new { l.IncidentId, Id = c.Id, NameId = c.DefendantNameId })
             .ToListAsync(cancellationToken);
         var others = arrested.Where(a => !_taken.Has("Arrests", a.Id)).Concat(cited.Where(c => !_taken.Has("Citations", c.Id)))
-            .Where(x => !_identities.ContainsKey(x.Id)).Where(x => x.NameId != null).Select(x => (x.IncidentId, x.NameId!.Value)).ToHashSet();
+            .Where(x => x.NameId is { } named && !(_identities.TryGetValue(x.Id, out var changed) && changed.People.Contains(named)))
+            .Select(x => (x.IncidentId, x.NameId!.Value)).ToHashSet();
 
         var own = new List<(Guid Id, Guid Line, Guid? To)>();
         foreach (var filing in filings.Where(f => f.ArrestId is null))
@@ -236,7 +237,7 @@ internal sealed partial class CourtOrderRemoval(
                     own.Add((filing.Id, line, SubstituteOn(line)));
         await GiveFilingsAsync(own, cancellationToken);
 
-        var rest = filings.Where(f => !_taken.Has("CaseFilings", f.Id) && !_filingsMoved.Contains(f.Id)).ToDictionary(f => f.Id, f => f.IncidentId);
+        var rest = filings.Where(f => !_taken.Has("CaseFilings", f.Id) && !_filingsMoved.ContainsKey(f.Id)).ToDictionary(f => f.Id, f => f.IncidentId);
         var ids = rest.Keys.ToList();
         var sent = await db.CaseFilingPackets.IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.FilingId)).Select(p => p.FilingId)
             .Union(db.CaseFilingExports.IgnoreQueryFilters().AsNoTracking().Where(e => ids.Contains(e.FilingId)).Select(e => e.FilingId))

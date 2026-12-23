@@ -48,8 +48,8 @@ internal sealed partial class CourtOrderRemoval
 
     private readonly Dictionary<(string Table, Guid Id), Move> _moves = [];
 
-    /// <summary>The filings whose defendant is somebody else now.</summary>
-    private readonly HashSet<Guid> _filingsMoved = [];
+    /// <summary>The filings whose defendant is somebody else now, each with its line.</summary>
+    private readonly Dictionary<Guid, Guid> _filingsMoved = [];
 
     /// <summary>Every detail learned from the records when it was asked what was decided of each: one that is there later was decided by nobody.</summary>
     private readonly HashSet<Guid> _detailsAsked = [];
@@ -410,7 +410,7 @@ internal sealed partial class CourtOrderRemoval
     private async Task GiveFilingsAsync(IReadOnlyCollection<(Guid Id, Guid Line, Guid? To)> filings, CancellationToken cancellationToken)
     {
         await _walk.FollowAsync(_taken, filings.Where(f => f.To is null).Select(f => ("CaseFilings", f.Id, f.Line)), null, Follows, cancellationToken);
-        var moved = filings.Where(f => f.To is not null && !_taken.Has("CaseFilings", f.Id) && _filingsMoved.Add(f.Id)).ToDictionary(f => f.Id);
+        var moved = filings.Where(f => f.To is not null && !_taken.Has("CaseFilings", f.Id) && _filingsMoved.TryAdd(f.Id, f.Line)).ToDictionary(f => f.Id);
         foreach (var (id, line, to) in moved.Values)
         {
             Edit("CaseFilings", id, line, new Dictionary<string, object?> { [nameof(CaseFiling.DefendantNameId)] = to });
@@ -566,12 +566,20 @@ internal sealed partial class CourtOrderRemoval
         }
     }
 
+    /// <summary>Whether a detail is on the person's name record in the same words, or is a role on a vehicle that they have there now (<see cref="Vehicle.HasCurrentPersonLink"/>).</summary>
     private async Task<bool> HasSameAsync(CourtOrderTable table, Guid person, Dictionary<string, object?> row, CancellationToken cancellationToken)
     {
         var isLive = row.GetValueOrDefault("RemovedAtUtc") is null;
+        var isLink = table.Name == "VehiclePersonLinks";
         return (await _tables.WholeAsync(table, table.Column(PersonColumn(table)), [person], cancellationToken)).Values
             .Any(theirs => (!isLive || theirs.GetValueOrDefault("RemovedAtUtc") is null)
-                           && theirs.Where(c => !NotContent.Contains(c.Key)).All(c => IsSame(c.Value, row[c.Key])));
+                           && ((isLink && IsCurrent(row) && IsCurrent(theirs) && IsSameIn(theirs, nameof(VehiclePersonLink.VehicleId)) && IsSameIn(theirs, nameof(VehiclePersonLink.Role)))
+                               || theirs.Where(c => !NotContent.Contains(c.Key)).All(c => IsSame(c.Value, row[c.Key]))));
+
+        bool IsSameIn(Dictionary<string, object?> theirs, string column) => IsSame(theirs[column], row[column]);
+
+        static bool IsCurrent(Dictionary<string, object?> link) =>
+            link[nameof(VehiclePersonLink.RemovedAtUtc)] is null && link[nameof(VehiclePersonLink.ToDate)] is null;
 
         static bool IsSame(object? one, object? other) =>
             one is string a && other is string b ? string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase) : Equals(one, other);

@@ -241,7 +241,7 @@ internal sealed partial class CourtOrderRemoval
 
         if (!isStillOn && !victimGoes && await HasRowAsync("IncidentVictims", line.RecordId, people, cancellationToken))
             Refuse(line.Id, "The report's crime data lists the person as a victim, and no entry of theirs that this line names is as one. Take them off there first.");
-        foreach (var c in concerned.Where(IsLeft))
+        foreach (var c in concerned.Where(IsLeftWithThem))
             Refuse(line.Id, "An arrest or a citation of the person that stays is on this report, so they cannot be taken out of it. Take it off the report, "
                             + "put it on the order, or decide the report another way.", (c.RecordType, c.RecordId));
         foreach (var (store, key) in CourtOrderWalk.Naming("Incidents", CourtOrderKeyRule.Stops).Where(x => x.Store.Table.StartsWith("Evidence", StringComparison.Ordinal)))
@@ -269,6 +269,10 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>Whether this order leaves an arrest or a citation of the person with them on it.</summary>
     private bool IsLeft((string RecordType, Guid RecordId, Guid Name) record) =>
         !_taken.Has(TableOf(record.RecordType), record.RecordId) && !_identities.ContainsKey(record.RecordId);
+
+    /// <summary>The same of one it is of: a line of its own that takes somebody else off it, another name record that nobody merged with theirs, leaves them there.</summary>
+    private bool IsLeftWithThem((string RecordType, Guid RecordId, Guid Name) record) =>
+        IsLeft(record) || (_identities.TryGetValue(record.RecordId, out var changed) && !changed.People.Contains(record.Name));
 
     /// <summary>The arrests and the citations on the report, each with whom it is of: of <paramref name="people"/>, or of anybody.</summary>
     private async Task<List<(string RecordType, Guid RecordId, Guid Name)>> ConcernedAsync(
@@ -648,8 +652,8 @@ internal sealed partial class CourtOrderRemoval
         if (joined.Count == 0)
             return joined;
         var lines = joined.ToDictionary(j => j.Id, j => j.Line);
-        foreach (var filing in _filingsMoved)
-            lines.TryAdd(filing, _edits.First(e => e.Table == "CaseFilings" && e.Id == filing).Line);
+        foreach (var (filing, line) in _filingsMoved)
+            lines.TryAdd(filing, line);
         foreach (var (name, by, of, to) in new[]
                  {
                      ("IncidentArrestLinks", "IncidentId", "Arrests", "ArrestId"), ("Arrests", "PrimaryIncidentId", "Arrests", null),
@@ -675,7 +679,7 @@ internal sealed partial class CourtOrderRemoval
     {
         foreach (var report in _reportsCleared.Values)
             if ((await FindOnReportAsync(report, cancellationToken)).Any
-                || (!order.Again && (await ConcernedAsync(report.Incident, report.People, cancellationToken)).Exists(IsLeft)))
+                || (!order.Again && (await ConcernedAsync(report.Incident, report.People, cancellationToken)).Exists(IsLeftWithThem)))
                 return true;
         if (await IsIdentityThereAsync(cancellationToken))
             return true;
