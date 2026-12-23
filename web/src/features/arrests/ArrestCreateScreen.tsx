@@ -41,10 +41,12 @@ import {
   picklistSettingQuery,
   postArrest,
   saveArrest,
+  saveArrestCustody,
 } from './api';
 import { NameSearch } from './ArresteePicker';
 import { NewNameDialog } from './NewNameDialog';
 import { arrestTypeDraftWarning, arrestedAtChoices } from './arrestForm';
+import { arrestTypeHelp } from './arrestTypes';
 import {
   createArrest,
   droppedIncidents,
@@ -57,6 +59,7 @@ import {
   type NewArrestPicks,
   type NewArrestValues,
 } from './createArrest';
+import { custodyAnswers, custodyLimits, noJails, placeLabel } from './custodyForm';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
 import { ArrestChargeLines } from './ArrestChargeLines';
@@ -71,6 +74,8 @@ import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const formId = 'new-arrest';
+const asks = (v: NewArrestValues, what: 'facility' | 'place') =>
+  custodyAnswers.find((a) => a.code === v.custodyAnswer)?.asks === what;
 const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
   i.incidentNum || `Incident ${i.recordNumber}`;
 
@@ -131,6 +136,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const { field: location } = useController({ name: 'locationId', control });
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
   const typedType = useWatch({ control, name: 'arrestTypeId' });
+  const { field: wentTo } = useController({ name: 'custodyAnswer', control });
+  const asksWhere = custodyAnswers.find((a) => a.code === wentTo.value)?.asks;
 
   // From an incident: it is the primary, read for its number (its record number is what the create takes).
   const fromIncident = useQuery({
@@ -235,7 +242,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     // The record shows the hand-over only when it is opened next; otherwise it would linger and show later.
     // From an incident too: the record says the arrest was created (the incident screen would say nothing) and links
     // back to the incident.
-    const openRecord = outcome.kind === 'partly-saved' || dropped.length > 0 || !saveAndNew.current;
+    const custodyFailed = outcome.custodyProblem !== undefined;
+    const incomplete = outcome.kind === 'partly-saved' || custodyFailed || dropped.length > 0;
+    const openRecord = incomplete || !saveAndNew.current;
     if (openRecord)
       handOver(queryClient, arrest.id, {
         recordNumber: arrest.recordNumber,
@@ -245,11 +254,20 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
           outcome.kind === 'partly-saved'
             ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
             : undefined,
+        unsavedCustody: custodyFailed
+          ? {
+              answer: submitted.custodyAnswer,
+              facilityId: asks(submitted, 'facility') ? submitted.custodyFacilityId : '',
+              placeName: asks(submitted, 'place') ? submitted.custodyPlace : '',
+              problem: outcome.custodyProblem,
+            }
+          : undefined,
       });
     setLeaving(true);
-    if (outcome.kind === 'partly-saved' || dropped.length > 0) {
+    if (incomplete) {
       // The arrest exists: open it, which names the incidents it did not link; editing, with the type and charges
-      // staged again and the server's answer shown, when the second step failed.
+      // staged again and the server's answer shown, when the second step failed. Its custody section takes no lock, so it
+      // opens by itself when only that could not be saved.
       saveAndNew.current = false;
       void navigate({
         to: '/arrests/$arrestId',
@@ -287,7 +305,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setUnplaced([]);
       setCreatedNote(undefined);
       try {
-        const outcome = await createArrest(values, picks, zone, settings, { create: postArrest, save: saveArrest });
+        const outcome = await createArrest(values, picks, zone, settings, {
+          create: postArrest,
+          save: saveArrest,
+          saveCustody: saveArrestCustody,
+        });
         created = true;
         await finish(outcome, values);
       } catch (e) {
@@ -530,6 +552,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 isReadOnly={false}
                 loadedId=""
                 description={arrestTypeRequired && !typedType ? arrestTypeDraftWarning : undefined}
+                help={arrestTypeHelp}
               />
             )}
             <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
@@ -547,6 +570,51 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             />
           )}
         </section>
+
+        {/* Known when the arrest is entered, and waited for by the message that tells a jail (arrest to court, D11). The rest
+            of the custody record comes later, on the arrest itself. A role that cannot read the arrest back has no id to save it to. */}
+        {can.followUp && (
+          <section className={styles.card} aria-labelledby={`${formId}-sec-custody`}>
+            <h2 id={`${formId}-sec-custody`} className={styles.cardTitle}>
+              Custody
+            </h2>
+            <div className={styles.custodyFields}>
+              <SelectField
+                id={fieldId(formId, 'custodyAnswer')}
+                label={newArrestLabels.custodyAnswer}
+                help="The booking, the magistrate and the release are recorded on the arrest once it is created."
+                options={[
+                  { id: '', label: 'Not known yet' },
+                  ...custodyAnswers.map((a) => ({ id: a.code, label: a.label })),
+                ]}
+                selectedKey={wentTo.value}
+                onSelectionChange={wentTo.onChange}
+              />
+              {asksWhere === 'facility' && (
+                <PicklistField
+                  formId={formId}
+                  control={control}
+                  name="custodyFacilityId"
+                  label={newArrestLabels.custodyFacilityId}
+                  picklist={ArrestPicklists.bookingFacility}
+                  isReadOnly={false}
+                  loadedId=""
+                  whenEmpty={noJails}
+                />
+              )}
+              {asksWhere === 'place' && (
+                <FormTextField
+                  formId={formId}
+                  control={control}
+                  name="custodyPlace"
+                  label={placeLabel(wentTo.value)}
+                  maxLength={custodyLimits.place}
+                  autoCapitalize="words"
+                />
+              )}
+            </div>
+          </section>
+        )}
 
         {can.incidents && (
           <section className={styles.card} aria-labelledby={`${formId}-sec-incidents`}>

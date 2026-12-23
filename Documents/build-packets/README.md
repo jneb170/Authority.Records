@@ -516,12 +516,8 @@ so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is lef
 
 ### Arrest to court (post-MVP item 5)
 
-Spec `Documents/specs/arrest-to-court.md`. Not a core item. PRs 1 to 3 (charge lines and tracking numbers, on the
-server and on screen; the custody record and the arrest types, on the server) are built.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [arrest-to-court-pr4](arrest-to-court-pr4.md) | the custody and arrest type screens | M | Opus `high` |  | nothing unmerged |
+Spec `Documents/specs/arrest-to-court.md`. Not a core item. All four PRs are built (charge lines and tracking numbers; the
+custody record and the arrest types), so no packet is left.
 
 ### 1.23 Field-usable layout on tablets and phones
 

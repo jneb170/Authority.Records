@@ -96,7 +96,9 @@ import { ArrestChargeLines } from './ArrestChargeLines';
 import { fromRead, sameLines } from './chargeLines';
 import { useChargeLineErrors } from './useChargeLineErrors';
 import { ArrestLocation } from './ArrestLocation';
+import { ArrestCustody } from './ArrestCustody';
 import { ArrestTracking } from './ArrestTracking';
+import { arrestTypeHelp } from './arrestTypes';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { arrestAttachmentOwner } from './arrestAttachments';
@@ -923,6 +925,11 @@ function ArrestEditor({
           onDismiss={() => setUnsavedShown(false)}
         />
       )}
+      {createdNotice && handover?.unsavedCustody && (
+        <StatusMessage kind="warning">
+          Where the person went is not saved yet. <a href="#arrest-sec-custody">Save it under Custody</a>.
+        </StatusMessage>
+      )}
       {saved && linkConflicts.length === 0 && (
         <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
           Saved.
@@ -1085,6 +1092,7 @@ function ArrestEditor({
                   isReadOnly={!changeable}
                   loadedId={baseline.arrestTypeId}
                   isRequired={typeNeededToSave}
+                  help={arrestTypeHelp}
                   description={
                     changeable && arrestTypeRequired && !arrest.isFinalized && !typedType
                       ? arrestTypeDraftWarning
@@ -1245,6 +1253,15 @@ function ArrestEditor({
               lines={linkedCharges.data ? savedLines : undefined}
               mayChange={mayWrite && arrest.status !== 'Archived'}
               settings={settings}
+            />
+          )}
+          {/* What became of the person (arrest to court PR 4): as the numbers are, saved by itself (D12). */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <ArrestCustody
+              arrestId={arrest.id}
+              mayChange={mayWrite && arrest.status !== 'Archived'}
+              settings={settings}
+              unsaved={handover?.unsavedCustody}
             />
           )}
           {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}

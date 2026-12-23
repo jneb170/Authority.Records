@@ -3,7 +3,7 @@
 // certification, disclose what the prosecutor has not received, record the prosecutor's decision and number, discard a
 // draft and refile a returned filing. The server decides each (who may, what the agency's checklist mode requires, the
 // statutory statement printed on the packet) and its refusal is shown as it words it.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -28,6 +28,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
 import { toLocalInput, utcInstant } from '../../time/zonedTime';
+import { arrestCustodyQuery, type ArrestCustodyRecord } from '../arrests/api';
 import { filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
 import {
   checklistAnswers,
@@ -154,7 +155,11 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
       arrest: arrest?.arrestId ?? '',
       custody: arrest ? 'InCustody' : 'AtLargeNoWarrant',
       office: data.offices.length === 1 ? (data.offices[0]?.id ?? '') : '',
-      charges: (arrest?.charges ?? []).map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: String(c.counts) })),
+      charges: (arrest?.charges ?? []).map((c) => ({
+        chargeId: c.chargeId,
+        label: chargeLabel(c),
+        counts: String(c.counts),
+      })),
       checklist: [],
     };
   }
@@ -168,6 +173,23 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
       kind === 'edit'
         ? filing.checklist.map((c) => ({ itemCode: c.itemCode, label: c.label, answer: c.answer, note: c.note ?? '' }))
         : [],
+  };
+}
+
+/**
+ * What the arrest's custody record says of "Custody now" on a new filing (arrest to court PR 4): in custody while the agency
+ * holds the person. Released, or never held: the record does not say which of the rest it is (on bond, at large), so the
+ * question is left to be answered, with what the record does say. Undefined while nobody has said where they went.
+ */
+export function custodyFromArrest(
+  record: ArrestCustodyRecord,
+): { custody: string; says: string | undefined } | undefined {
+  if (record.atFiling) return { custody: record.atFiling, says: undefined };
+  const answer = record.answers.find((a) => a.code === record.answer)?.label;
+  if (!answer) return undefined;
+  return {
+    custody: '',
+    says: `The arrest's custody record says: ${answer}${record.releasedAt ? ', then released' : ''}.`,
   };
 }
 
@@ -238,6 +260,17 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
   const chosen = useWatch({ control, name: 'charges' });
   const defendant = useWatch({ control, name: 'defendant' });
   const arrestId = useWatch({ control, name: 'arrest' });
+  // A new filing starts "Custody now" from the arrest's custody record, until the user answers it; a draft and a refile
+  // keep what they say. A record that cannot be read leaves the form as it was.
+  const custodyRecord = useQuery({ ...arrestCustodyQuery(arrestId), enabled: kind === 'start' && Boolean(arrestId) });
+  const recorded =
+    kind === 'start' && arrestId && custodyRecord.data ? custodyFromArrest(custodyRecord.data) : undefined;
+  const custodyAnswered = useRef(false);
+  const [ownStart] = useState(() => form.getValues('custody'));
+  const startCustody = recorded?.custody ?? ownStart;
+  useEffect(() => {
+    if (kind === 'start' && !custodyAnswered.current) setValue('custody', startCustody);
+  }, [kind, startCustody, setValue]);
   // Asks before leaving, but not while sending; counts as unsaved until saved, sending included (classic B0, D17).
   const asks = formState.isDirty && !sending;
   const guard = useUnsavedGuard(formState.isDirty, { shouldBlock: () => asks, beforeUnload: () => asks });
@@ -362,6 +395,11 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           label="Custody now"
           isRequired
           options={custodyStatuses.map(toOption)}
+          onChoose={(custody) => {
+            custodyAnswered.current = true;
+            setValue('custody', custody, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+          }}
+          description={recorded?.says}
         />
         <Choice
           formId={formId}

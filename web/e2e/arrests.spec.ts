@@ -3,6 +3,7 @@ import { expect, test } from './test';
 import {
   attachDiagnostics,
   createIncident,
+  fillDateTime,
   focusInView,
   signInAsVisitor,
   waitUntilSearchable,
@@ -357,6 +358,84 @@ for (const [width, height] of [
     noErrors();
   });
 
+/** The clock on an agency wall that many hours ago ("2026-11-20T14:30"). */
+const hoursAgo = (hours: number) =>
+  new Date(Date.now() - hours * 3_600_000)
+    .toLocaleString('sv-SE', { timeZone: 'America/Chicago', dateStyle: 'short', timeStyle: 'short' })
+    .replace(' ', 'T');
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const)
+  test(`records custody on a closed arrest, past its limit until probable cause is found, at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const noErrors = watchForErrors(page, [422]);
+    await signInAsVisitor(page);
+    const types = (await (await page.request.get('/api/v1/picklists/ArrestType')).json()) as {
+      id: string;
+      value: string;
+    }[];
+    // No charge yet counts as a misdemeanor: 24 hours to release, unless a magistrate finds probable cause.
+    const arrest = await createArrest(page, {
+      arrestedAt: `${hoursAgo(30)}:00`,
+      arrestTypeId: types.find((t) => t.value === 'OnView')?.id,
+    });
+    const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+      headerName: string;
+      requestToken: string;
+    };
+    for (const step of ['open', 'finalize', 'close']) {
+      const done = await page.request.post(`/api/v1/arrests/${arrest.id}/${step}`, {
+        headers: { [anti.headerName]: anti.requestToken },
+      });
+      expect(done.ok(), `${step}: ${await done.text()}`).toBe(true);
+    }
+    await page.goto(`/app/arrests/${arrest.id}`);
+    await expect(page.getByText('This arrest is closed, so it can no longer be edited.')).toBeVisible();
+    const custody = page.getByRole('region', { name: 'Custody' });
+    const limits = custody.getByRole('list', { name: 'Time limits' });
+
+    await custody.getByRole('button', { name: 'Edit the custody record' }).click();
+    const where = custody.getByRole('button', { name: /Where the person went/ });
+    await expect(where).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Taken to jail' }).click();
+    await custody.getByRole('button', { name: /Jail$/ }).click();
+    await page.getByRole('option', { name: 'Collin County Jail' }).click();
+    await fillDateTime(custody, 'Booked at', hoursAgo(40));
+    await custody.getByRole('button', { name: 'Save the custody record' }).click();
+    await expect(custody.getByRole('link', { name: /^Booked at: .*before the arrest/ })).toBeVisible();
+    await fillDateTime(custody, 'Booked at', hoursAgo(28));
+    await custody.getByRole('button', { name: 'Save the custody record' }).click();
+    await expect(custody.getByText('The custody record is saved.')).toBeVisible();
+    await expect(limits.getByText(/Past the limit: Release was due by/)).toBeVisible();
+    await expect(limits.getByText(/^Due soon: Magistrate by .* left\)\.$/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await custody.getByRole('button', { name: 'Edit the custody record' }).click();
+    await fillDateTime(custody, 'Seen by a magistrate', hoursAgo(12));
+    await custody.getByRole('button', { name: 'Probable cause was found then too' }).click();
+    await custody.getByRole('textbox', { name: 'Magistrate', exact: true }).fill('Hon. Linda Marsh');
+    await page.keyboard.press('Enter');
+    await expect(custody.getByText('The custody record is saved.')).toBeVisible();
+    await expect(limits.getByRole('listitem')).toHaveCount(1);
+    await expect(
+      limits.getByText(/Probable cause was found, or the person released, .* after the limit\./),
+    ).toBeVisible();
+    // Another answer: what it does not ask is named before the save that clears it.
+    await custody.getByRole('button', { name: 'Edit the custody record' }).click();
+    await where.click();
+    await page.getByRole('option', { name: 'Released without charges' }).click();
+    await expect(custody.getByText(/^Saving clears what this answer does not ask for: Jail, Booked at/)).toBeVisible();
+    await custody.getByRole('button', { name: 'Save the custody record' }).click();
+    await expect(custody.getByText('Collin County Jail')).toHaveCount(0);
+    await expect(limits).toHaveCount(0);
+    noErrors();
+  });
+
 test('a new arrest from the keyboard: the arrestee, a charge, Create, and the record says so', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
@@ -386,9 +465,14 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
     charge?.offenseName ?? '',
   );
 
+  await page.getByRole('button', { name: /Where the person went/ }).click();
+  await page.getByRole('option', { name: 'Turned over to another agency' }).click();
+  await page.getByRole('textbox', { name: 'Agency' }).fill('Allen Police Department');
+
   await page.getByRole('button', { name: /^Create the arrest/ }).click();
   await expect(page.getByText(/^Arrest #\d+ created\./)).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  await expect(page.getByRole('region', { name: 'Custody' }).getByText('Allen Police Department')).toBeVisible();
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
   await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
   noErrors();

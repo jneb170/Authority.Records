@@ -130,7 +130,8 @@ and continue"), then two-step enrolment. The API refuses such an account's sign-
 **Officers of record:** three demo officers (Jordan Ramirez #214, Morgan Chen #231, Sgt. Leslie Thompson #108;
 accounts with no password, nameable but not sign-in-able) are the reporting and assisting officers of the seeded reports
 and the arresting and transporting officers of the seeded arrests (`Modules.Records.UI/Demo/DemoOfficers.cs`); the
-served warrant is linked to arrest `10000`.
+served warrant is linked to arrest `10000`. Every arrest has a custody record: `10000`'s magistrate limit is past, `10001`'s clocks run
+(`Modules.Records.UI/Demo/DemoDataset.Custody.cs`).
 
 **Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that
 waits for a review, `70002` an unidentified teenager (restricted), `70003` the motor vehicle stop linked to citation `10003`, with

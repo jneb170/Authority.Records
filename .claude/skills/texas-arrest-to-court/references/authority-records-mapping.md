@@ -29,11 +29,11 @@ relying on them. The proposals are not built.
 In order of how much they block a Texas agency:
 
 1. The charge catalog cannot express a Texas charge (statute, degree, DPS code).
-2. (Built 2026-12-22 on the server, but for attempt or conspiracy: `Documents/specs/arrest-to-court.md`.) Arrest charges
+2. (Built 2026-12-22, but for attempt or conspiracy: `Documents/specs/arrest-to-court.md`.) Arrest charges
    cannot carry the facts state reporting and the prosecutor need.
-3. (Built 2026-12-22 on the server.) No tracking number or state ID number on an arrest.
+3. (Built 2026-12-22.) No tracking number or state ID number on an arrest.
 4. No juvenile workflow or restriction.
-5. (Built 2026-12-23 on the server, but for bail: `Documents/specs/arrest-to-court.md`, PR 3.) No record of magistration,
+5. (Built 2026-12-23, but for bail: `Documents/specs/arrest-to-court.md`, PRs 3 and 4.) No record of magistration,
    bail or release, so the agency cannot show it met its deadlines.
 6. Printed citation notices unverified against current law.
 

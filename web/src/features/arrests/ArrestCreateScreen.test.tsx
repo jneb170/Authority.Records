@@ -26,8 +26,12 @@ const navigate = vi.fn();
 let blocker: { shouldBlockFn: () => boolean } | undefined;
 const posted: unknown[] = [];
 const saved: unknown[] = [];
+const custodySaved: unknown[] = [];
+let custodyAnswer: unknown;
 let postAnswer: unknown;
 let saveAnswer: unknown;
+/** The agency's own jails (BookingFacility). */
+let jails: { id: string; value: string; label: string }[] = [];
 /** The agency's ArrestType picklist setting: whether it requires a type. */
 let typeRequired = false;
 const created = {
@@ -81,7 +85,8 @@ vi.mock('./api', async (original) => ({
   }),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
-    queryFn: () => Promise.resolve([{ id: 't1', label: 'On view' }]),
+    queryFn: () =>
+      Promise.resolve(type === 'BookingFacility' ? jails : [{ id: 't1', value: 'OnView', label: 'On view' }]),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
@@ -95,6 +100,10 @@ vi.mock('./api', async (original) => ({
   saveArrest: (_id: string, body: unknown) => {
     saved.push(body);
     return saveAnswer instanceof Error ? Promise.reject(saveAnswer) : Promise.resolve(saveAnswer);
+  },
+  saveArrestCustody: (_id: string, body: unknown) => {
+    custodySaved.push(body);
+    return custodyAnswer instanceof Error ? Promise.reject(custodyAnswer) : Promise.resolve(undefined);
   },
 }));
 
@@ -161,6 +170,9 @@ describe('a new arrest', () => {
     fromIncidentReview = 'None';
     posted.length = 0;
     saved.length = 0;
+    custodySaved.length = 0;
+    custodyAnswer = undefined;
+    jails = [{ id: 'jail-1', value: 'City', label: 'Plano City Jail' }];
     navigate.mockClear();
     postAnswer = created;
     saveAnswer = created;
@@ -262,6 +274,57 @@ describe('a new arrest', () => {
     expect(posted).toHaveLength(1);
   });
 
+  it('says what each arrest type is, and saves where the person went with the jail', async () => {
+    const { container } = mount();
+    await chooseArrestee();
+    expect(await screen.findByText(/On view: an arrest without a warrant, on probable cause\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Jail/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Where the person went/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Taken to jail' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Jail$/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Plano City Jail' }));
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(custodySaved).toHaveLength(1));
+    expect(custodySaved[0]).toMatchObject({
+      expectedVersion: null,
+      answer: 'Jail',
+      facilityId: 'jail-1',
+      placeName: null,
+    });
+    // Not a part of the arrest report: no second save of it.
+    expect(saved).toHaveLength(0);
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/arrests/$arrestId', params: { arrestId: created.id } }),
+    );
+    expect(peekHandover(client, created.id)?.unsavedCustody).toBeUndefined();
+  });
+
+  it('hands over where the person went when that alone could not be saved, and does not open the arrest for editing', async () => {
+    custodyAnswer = new ApiProblem(500, { status: 500, code: 'server-error' });
+    mount();
+    await chooseArrestee();
+    await userEvent.click(screen.getByRole('button', { name: /Where the person went/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Held at a hospital' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Hospital' }), 'Medical City');
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(navigate.mock.calls[0]?.[0]).not.toMatchObject({ search: { modify: 1 } });
+    expect(peekHandover(client, created.id)).toMatchObject({
+      unsaved: undefined,
+      unsavedCustody: { answer: 'Hospital', facilityId: '', placeName: 'Medical City', problem: custodyAnswer },
+    });
+    expect(posted).toHaveLength(1);
+  });
+
+  it('says who names the jails where the agency has none yet', async () => {
+    jails = [];
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: /Where the person went/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Taken to jail' }));
+    expect(await screen.findByText(/An administrator adds them to the Booking Facility picklist/)).toBeInTheDocument();
+  });
+
   it('asks the server whether each charge was in effect on the arrest date, and warns only when it says no', async () => {
     mount();
     setDateTime('Arrested at', '2026-11-20T10:00');
@@ -333,6 +396,7 @@ describe('a new arrest', () => {
     // Without arrest.read there is no second step, so neither the type nor the charges are offered.
     expect(screen.queryByRole('button', { name: /Arrest type/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Charges' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Custody' })).toBeNull();
     await chooseArrestee();
     await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
     expect(await screen.findByText('Arrest #30010 was created')).toBeInTheDocument();

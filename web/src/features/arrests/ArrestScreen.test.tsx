@@ -100,6 +100,10 @@ vi.mock('./api', async (original) => ({
             ],
       ),
   }),
+  arrestCustodyQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'custody'],
+    queryFn: async () => (await import('./custodyFixtures')).custodyRecord(),
+  }),
   arrestTrackingQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'tracking'],
     queryFn: () =>

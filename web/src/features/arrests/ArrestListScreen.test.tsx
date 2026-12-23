@@ -34,6 +34,9 @@ vi.mock('./lifecycle', async (original) => ({
 }));
 /** Whether the agency says how soon an arrest is reported to the state. */
 let arrestNumberAsked = false;
+/** Whether the agency has a limit to see a magistrate, and any custody limit at all. */
+let arrestMagistrateLimitSet = false;
+let arrestLimitsSet = false;
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({
     data: {
@@ -41,6 +44,8 @@ vi.mock('../../api/agency', () => ({
       timeDisplayFormat: '24h',
       lockTimeoutSeconds: 600,
       arrestNumberAsked,
+      arrestMagistrateLimitSet,
+      arrestLimitsSet,
       hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
     },
     error: null,
@@ -136,6 +141,30 @@ describe('the arrest list filters', () => {
       expect(asked().at(-1)?.url).toMatchObject({ trackingMissing: true, page: 1 });
     } finally {
       arrestNumberAsked = false;
+    }
+  });
+
+  it.each([
+    ['Magistrate due', 'magistrateDue', { magistrate: true, any: true }],
+    ['Held past a limit', 'pastCustodyLimit', { magistrate: false, any: true }],
+  ] as const)('offers "%s" only where the agency has that limit, and filters by it', async (name, key, limits) => {
+    const elsewhere = mount({ ...params, [key]: true });
+    // Another state's list from a saved address: still filtered, so Clear is offered, and the filter is not named.
+    expect(await screen.findByRole('button', { name: /^Clear/ })).toBeInTheDocument();
+    for (const filter of ['Magistrate due', 'Held past a limit'])
+      expect(screen.queryByRole('checkbox', { name: filter })).toBeNull();
+    elsewhere.unmount();
+    arrestMagistrateLimitSet = limits.magistrate;
+    arrestLimitsSet = limits.any;
+    try {
+      mount();
+      await userEvent.click(await screen.findByRole('checkbox', { name }));
+      expect(screen.queryByRole('checkbox', { name: 'Magistrate due' }) !== null).toBe(limits.magistrate);
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(asked().at(-1)?.url).toMatchObject({ [key]: true, page: 1 });
+    } finally {
+      arrestMagistrateLimitSet = false;
+      arrestLimitsSet = false;
     }
   });
 
