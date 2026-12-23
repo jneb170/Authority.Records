@@ -10,6 +10,7 @@ using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Application.Picklists.Commands.ActivatePicklistItem;
+using Modules.Records.Application.Picklists.Commands.AddMissingPicklistDefaults;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
@@ -390,6 +391,38 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         Assert.Contains(preview.Rows, r => r.Kind == ImportRowKind.Skipped && r.Reason!.StartsWith("Locked by the region", StringComparison.Ordinal));
         await Send(new ImportAgencyConfigurationCommand(file, sections, preview.BaseFingerprint));
         Assert.Equal(["County jail"], await LabelsAsync(AgencyA, Jails));
+    }
+
+    [Fact]
+    public async Task The_defaults_an_agency_lacks_are_not_added_to_a_list_that_is_or_was_the_regions()
+    {
+        const string arrests = PicklistTypes.ArrestType;
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, arrests, "Custodial", "Custodial", 0));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(6, await MissingAsync());
+
+        // Locked: refused, as every change to the list is.
+        await PublishAsync(arrests, true, On("OnView", "On view"));
+        Assert.Equal(0, await MissingAsync());
+        await RefusedAsync(() => Send(new AddMissingPicklistDefaultsCommand(arrests)));
+
+        // Published and not locked, then no longer published: the agency adds items of its own, and what the region left out stays out.
+        await PublishAsync(arrests, false, On("OnView", "On view"));
+        Assert.Equal(0, await MissingAsync());
+        Assert.Empty((await Send(new AddMissingPicklistDefaultsCommand(arrests))).Added);
+        await WithdrawAsync(arrests);
+        Assert.Equal(0, await MissingAsync());
+        Assert.Empty((await Send(new AddMissingPicklistDefaultsCommand(arrests))).Added);
+        Assert.Equal(["Custodial", "On view"], (await LabelsAsync(AgencyA, arrests)).Order(StringComparer.Ordinal));
+
+        async Task<int> MissingAsync()
+        {
+            ActAs(UserA, AgencyA);
+            return (await Send(new GetPicklistListsQuery())).Single(l => l.Type == arrests).MissingDefaults.Count;
+        }
     }
 
     private static RegionPicklistEntry On(string value, string label) => new(value, label, true);

@@ -358,6 +358,20 @@
         ],
         "type": "object"
       },
+      "AddMissingPicklistDefaultsResult": {
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/PicklistDefaultDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "type": "object"
+      },
       "AddNicknameCommand": {
         "properties": {
           "givenName": {
@@ -32405,6 +32419,21 @@
         ],
         "type": "object"
       },
+      "PicklistDefaultDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
       "PicklistItemDto": {
         "properties": {
           "agencyId": {
@@ -32479,6 +32508,12 @@
           "groupTag": {
             "type": "string"
           },
+          "missingDefaults": {
+            "items": {
+              "$ref": "#/components/schemas/PicklistDefaultDto"
+            },
+            "type": "array"
+          },
           "ncicTable": {
             "oneOf": [
               {
@@ -32506,7 +32541,8 @@
           "groupTag",
           "ncicTable",
           "fromRegion",
-          "regionLocked"
+          "regionLocked",
+          "missingDefaults"
         ],
         "type": "object"
       },
@@ -52113,7 +52149,7 @@
     },
     "/api/v1/admin/picklists": {
       "get": {
-        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. Needs picklist.read, as the lookups do.",
+        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. missingDefaults holds the default items the agency's list lacks and can be given (POST /admin/picklists/{type}/missing-defaults). Needs picklist.read, as the lookups do.",
         "responses": {
           "200": {
             "content": {
@@ -52203,6 +52239,37 @@
           }
         },
         "summary": "Add an item to one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/missing-defaults": {
+      "post": {
+        "description": "Those GET /admin/picklists names in missingDefaults, after the existing items. An item the list has, switched off or not, is left as it is, so repeating it adds nothing. For ArrestType; any other list is a 400 under errors.PicklistType. One the region has locked is a 422 with the code picklist.region-locked. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddMissingPicklistDefaultsResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add the default items one of the agency's picklists lacks",
         "tags": [
           "Picklist administration"
         ]
