@@ -210,8 +210,8 @@ Optional, for work with more than one round: the full run then finishes while th
 4. After that push, when the new runs show on the head, take the "Review in progress" line out and post the
    review log (step 4.4).
 
-Skip it when PRs are already waiting for runners (the free plan runs 20 jobs at once and one full run takes most of
-them).
+Skip it when PRs are already waiting for runners (GitHub Pro runs 40 jobs at once, enough for about two full
+runs side by side).
 
 ## Independent review
 

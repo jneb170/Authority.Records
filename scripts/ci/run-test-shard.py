@@ -86,23 +86,44 @@ def validate_classes(classes: list[str]) -> None:
 
 
 # The balanced strategy weighs a class by its listed test count times the first multiplier whose
-# prefix matches (default 1). Test count is a poor stand-in for time where a class starts a real
-# PostgreSQL work or builds a volume fixture: since PR 767 those classes made one shard run
-# 11.5-14.6 min against the job's 15-min limit while the other took about 6. Roughly 9 s a test
-# there against about 0.3 s elsewhere is about 30; adjust from the job timings, and keep the job's
-# timeout-minutes as the safety net.
-# Real-PostgreSQL classes outside the Postgres namespace need a row of their own. Projection replay
-# (every case runs on SQLite and on PostgreSQL) and the PostgreSQL evidence classes were weighed as fast
-# tests, so shard 1 got replay on top of its other slow classes and ran close to the job limit. 15 moves
-# the heaviest of them apart (about 2-6 s a test).
+# prefix matches (default 1). Test count is a poor stand-in for time where a class starts real
+# PostgreSQL databases or builds a volume fixture, so those have rows. A multiplier is roughly the class's
+# seconds a test over an ordinary test's (about 0.8 s on 4 cores). Measured 22 Dec 2026 with a trx logger,
+# AUTHORITY_TEST_POSTGRES set; time the classes again if a shard climbs towards the job's timeout-minutes.
+# Rows are for the classes that move the balance: the slow-to-start and the long-running ones.
 # NIBRS submission on PostgreSQL turns parallel running off, so its minutes add to a shard's wall time on
-# top of everything else there. Its row (four tests, about 70 s each) keeps the rest of that shard light.
-# The first matching prefix wins, so it stays above the Postgres row.
+# top of everything else there: its weight is four times its own time (one per thread it holds idle).
+# The first matching prefix wins, so a class's own row stays above its namespace's.
 WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
-    ("Infrastructure.IntegrationTests.Postgres.PostgresNibrsSubmissionTests", 1200),
-    ("Infrastructure.IntegrationTests.Postgres.", 30),
-    ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 15),
-    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidence", 15),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresNibrsSubmissionTests", 500),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderCarryOutTests", 60),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresStandardReportTests", 40),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresReportBuilderTests", 28),
+    ("Infrastructure.IntegrationTests.Postgres.AgencyRolesAsDataTests", 21),
+    ("Infrastructure.IntegrationTests.Postgres.RestrictedJuvenileGrantTests", 20),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresAuditIntegrityTests", 13),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderExecutorTests", 12),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresEvidenceHoldTests", 10),
+    ("Infrastructure.IntegrationTests.Postgres.RegionSettingsCopyTests", 10),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresUserSettingTests", 9),
+    ("Infrastructure.IntegrationTests.Postgres.OwnShortcutsCopyTests", 8),
+    ("Infrastructure.IntegrationTests.Postgres.RetiredVehicleRolesOffTests", 8),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresDatabaseStartupTests", 7),
+    ("Infrastructure.IntegrationTests.Postgres.", 4),
+    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidenceInventoryTests", 12),
+    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidence", 7),
+    ("Infrastructure.IntegrationTests.Search.SearchAllTests", 7),
+    ("Infrastructure.IntegrationTests.Printing.PseudonymWithdrawalTests", 7),
+    ("Infrastructure.IntegrationTests.Reports.StandardReportTests", 5),
+    ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 5),
+    ("Infrastructure.IntegrationTests.Calls.CallImportTests", 4),
+    ("Infrastructure.IntegrationTests.MasterIndices.NameMatchingFlowTests", 4),
+    ("Infrastructure.IntegrationTests.Reports.PublicOutputTests", 3),
+    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderRestoreCheckTests", 3),
+    ("Infrastructure.IntegrationTests.Evidence.EvidenceHoldFlowTests", 2),
+    ("Infrastructure.IntegrationTests.Cases.CaseManagementFlowTests", 2),
+    ("Infrastructure.IntegrationTests.Restrictions.RestrictedRecordSurfaceTests", 2),
+    ("Infrastructure.IntegrationTests.Restrictions.JuvenileOnlyNameTests", 2),
 )
 
 
