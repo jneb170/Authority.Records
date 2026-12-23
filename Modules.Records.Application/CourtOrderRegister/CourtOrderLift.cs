@@ -38,7 +38,8 @@ public static class CourtOrderLifts
 {
     /// <summary>
     /// Without the orders that were lifted (D20). Everything that asks what an order of nondisclosure keeps from the public asks through this: a
-    /// lifted one keeps nothing.
+    /// lifted one keeps nothing. What reads the orders' lines for other reasons as well asks <see cref="CourtOrder.Lift"/> itself
+    /// (<c>ArrestForBookingReader</c>).
     /// </summary>
     public static IQueryable<CourtOrder> WhereNotLifted(this IQueryable<CourtOrder> orders) =>
         orders.Where(o => o.Lift == null || o.Lift.ConfirmedAtUtc == null);

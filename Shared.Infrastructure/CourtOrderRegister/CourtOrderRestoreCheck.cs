@@ -233,7 +233,9 @@ public sealed partial class CourtOrderRestoreCheck(
         }
         // A line that marked its record and cannot be relied on hides it only where nothing else says what became of that: the record was never gone.
         var toHide = unknown.Where(e => e.Copies.Count > 0).Concat(marks.Where(e => doubted.Contains(e.Id))).ToList();
-        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, CanRepeat, apply, cancellationToken);
+        // An entry nobody can read may be a line of any of these orders, or its lift: none is written, or lifted, as if the rest were all of it.
+        var isAllRead = !journal.Any(e => e.Copies.Count == 0);
+        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
         // Each order by itself: what is hidden, and who is told, is of one order's agency.
         foreach (var order in failed.GroupBy(e => e.Entry!.OrderId).Select(g => g.ToList()))
@@ -247,7 +249,7 @@ public sealed partial class CourtOrderRestoreCheck(
         unresolved += await EmptyTrailAsync(
             known.GroupBy(e => e.Entry!.OrderId).Where(o => CanRepeat(o) && !o.Any(e => back.Contains(e.Id))), apply, cancellationToken);
         // An entry nobody can read may name any record, and so may one that only a home that was not read has.
-        if (copyBack && !journal.Any(e => e.Copies.Count == 0))
+        if (copyBack && isAllRead)
             await ShowAgainAsync(known.Concat(marks).Where(e => CanRepeat([e]) && !hidden.Contains(e.Content!.RecordId)), cancellationToken);
         return new CourtOrderRestoreReport(journal.Count, again, unresolved, held, journal.Count(e => e.Damaged), set);
     }
@@ -270,10 +272,23 @@ public sealed partial class CourtOrderRestoreCheck(
         if (unproven.Count > 0)
             named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
                 .Where(o => o.Lift!.JournalEntryId != null && unproven.Contains(o.Lift.JournalEntryId.Value)).Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken));
+        named.UnionWith(CommittedWithOthers(journal, named));
         var carriedOut = journal.Where(e => e.CompletedAtUtc is not null || named.Contains(e.Id)).ToList();
         var doubted = await DoubtedAsync(db, carriedOut, cancellationToken);
         doubted.UnionWith(carriedOut.Where(e => !e.IsCompletionSound && !named.Contains(e.Id)).Select(e => e.Id));
         return (carriedOut.Select(e => e.Id).ToHashSet(), doubted);
+    }
+
+    /// <summary>
+    /// The entries of marks that nothing says were completed, and that were written with one that was: an order's marks are committed as one. Left
+    /// out, its record would stay open to the public, and the order be written as if it had never had that line.
+    /// </summary>
+    private static List<Guid> CommittedWithOthers(IReadOnlyCollection<CourtOrderJournaled> journal, HashSet<Guid> named)
+    {
+        var marks = journal.Where(e => e is { IsOfMark: true, Entry: not null }).ToLookup(e => e.IsCompletionSound || named.Contains(e.Id));
+        // The two homes do not keep a time to the same fraction of a second.
+        return marks[false].Where(e => marks[true].Any(o => o.Entry!.OrderId == e.Entry!.OrderId && o.Entry.Disposition == e.Entry.Disposition
+            && (o.Entry.WrittenAtUtc - e.Entry.WrittenAtUtc).Duration() < TimeSpan.FromMilliseconds(1))).Select(e => e.Id).ToList();
     }
 
     /// <summary>

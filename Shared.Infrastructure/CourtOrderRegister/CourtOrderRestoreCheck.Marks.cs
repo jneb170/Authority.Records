@@ -19,7 +19,7 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 public sealed partial class CourtOrderRestoreCheck
 {
     /// <summary>What the journal says of one order that marked its records, by the entries that can be relied on.</summary>
-    /// <param name="Lines">The latest entry of each line; none where only a lift is known of the order, or is said of it.</param>
+    /// <param name="Lines">The latest entry of each line, and of each record; none where only a lift is known of the order, or is said of it.</param>
     /// <param name="Lift">The entry that says the order was lifted since; null while it is in force.</param>
     /// <param name="IsWhole">
     /// Every entry of the order can be relied on. Otherwise its records are kept from the public by what there is, which harms nobody; and nothing is
@@ -49,13 +49,14 @@ public sealed partial class CourtOrderRestoreCheck
         foreach (var group in marks.GroupBy(e => e.Entry!.OrderId).Select(g => g.OrderBy(e => e.Entry!.WrittenAtUtc).ToList()))
         {
             var sound = group.Where(e => !doubted.Contains(e.Id)).ToList();
-            var lines = sound.Where(e => e.Entry!.Disposition == CourtOrders.Restrict).GroupBy(e => e.Entry!.LineId).Select(g => g.Last()).ToList();
+            // One order can have been carried out twice, with a restore between: its line was taken off since and the record put on again, as another.
+            var lines = sound.Where(e => e.Entry!.Disposition == CourtOrders.Restrict).GroupBy(e => e.Entry!.LineId).Select(g => g.Last())
+                .GroupBy(e => (e.Content!.RecordType, e.Content.RecordId)).Select(g => g.MaxBy(e => e.Entry!.WrittenAtUtc)!).ToList();
             // An order carried out again by hand, after a restore to before it, is in force again.
             var lift = sound.LastOrDefault(e => e.Entry!.Disposition == CourtOrderJournalEntry.Lifted
                                                 && lines.TrueForAll(l => l.Entry!.WrittenAtUtc <= e.Entry.WrittenAtUtc));
-            // By a lift alone no mark is taken off: which records it is of is what the lines say.
             if (lines.Count > 0 || lift is not null)
-                orders.Add(new MarkedOrder(sound[0].Entry!, lines, lift, lines.Count > 0 && canRepeat(group), doubtedLifts.Contains(sound[0].Entry!.OrderId)));
+                orders.Add(new MarkedOrder(sound[0].Entry!, lines, lift, canRepeat(group), doubtedLifts.Contains(sound[0].Entry!.OrderId)));
         }
         // An order of which nothing can be relied on, and which somebody says was lifted: no line of it can say so.
         var held = orders.Select(o => o.Of.OrderId).ToHashSet();
@@ -99,7 +100,11 @@ public sealed partial class CourtOrderRestoreCheck
         var tables = new CourtOrderTables(db);
         var lines = marked.Lines.Select(e => new CourtOrderSubjectLine(
             e.Entry!.LineId, e.Content!.RecordType, e.Content.RecordId, e.Entry.Disposition, null)).ToList();
-        var owners = await CourtOrderMarking.HoldAsync(db, tables, lines.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken, onlyLook: !apply);
+        // A lift is of the whole order: of every record the register says it marked, also one whose entry the journal has lost.
+        var ofRegister = marked.Lift is null ? [] : await db.CourtOrders.AsNoTracking().Where(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId && o.CarriedOutAtUtc != null)
+            .SelectMany(o => o.ScopeLines).Where(l => l.Disposition == CourtOrders.Restrict).Select(l => new { l.RecordType, l.RecordId }).ToListAsync(cancellationToken);
+        var owners = await CourtOrderMarking.HoldAsync(db, tables,
+            lines.Select(l => (l.RecordType, l.RecordId)).Union(ofRegister.Select(l => (l.RecordType, l.RecordId))).ToList(), cancellationToken, onlyLook: !apply);
         var there = lines.Where(l => owners.TryGetValue(l.RecordId, out var owner) && owner == (of.JurisdictionId, of.AgencyId)).ToList();
         if (lines.Count(l => owners.ContainsKey(l.RecordId)) - there.Count is > 0 and var others)
             logger.LogError(
@@ -108,18 +113,20 @@ public sealed partial class CourtOrderRestoreCheck
 
         // Read once the records are held: whoever lifts the order at this moment has done so, or waits.
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId, cancellationToken);
-        if (order is { IsLifted: true } || (order is null && (there.Count == 0 || marked.Lift is not null)))
+        if (order is { IsLifted: true } || (order is null && there.Count == 0))
             return (false, false);
         var isCarriedOut = order is { CarriedOutAtUtc: not null };
+        // By a lift alone no order is written: which records it was of is what the lines say, or the register.
+        var isWhole = marked.IsWhole && (isCarriedOut || lines.Count > 0);
         // The register has the order as it was carried out, or can be given it: by all of what the journal says, and not by a part.
-        var stands = isCarriedOut || marked.IsWhole;
+        var stands = isCarriedOut || isWhole;
 
         var restricted = await CourtOrderRemoval.RestrictedAsync(db, tables, lines, cancellationToken);
         var (added, taken) = (0, 0);
         if (marked.Lift is null)
             added = (await CourtOrderMarking.PutOnAsync(db, there.Select(l => (l.RecordType, l.RecordId)), of.JurisdictionId, of.AgencyId, cancellationToken)).Added.Count;
 
-        var toWrite = marked.IsWhole && (!isCarriedOut || marked.Lift is not null);
+        var toWrite = isWhole && (!isCarriedOut || marked.Lift is not null);
         var isNew = added > 0 || toWrite;
         // What is left for somebody: said once for each order, and again only when it is something else.
         var left = (order, stands) switch
@@ -128,15 +135,15 @@ public sealed partial class CourtOrderRestoreCheck
                 (_, false) => " The register has the order as not carried out, and that could not be put right: an entry of the journal cannot be relied on.",
                 _ => string.Empty,
             }
-            + (marked.Lift is not null && !marked.IsWhole
-                ? " The journal says that it was lifted, and that could not be done again: another entry of it cannot be relied on. Its records are as they were." : string.Empty)
+            + (marked.Lift is not null && !isWhole
+                ? " The journal says that it was lifted, and that could not be done again: another entry cannot be relied on. Its records are as the backup has them." : string.Empty)
             + (marked.IsLiftInDoubt ? " An entry of the journal says that it was lifted, and cannot be relied on: somebody has to look whether it was." : string.Empty);
         var untold = left.Length > 0 && !await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
             .AnyAsync(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredMarksSet && a.AggregateId == of.OrderId && a.Message!.Contains(left), cancellationToken);
         if (!apply || (!isNew && !untold))
             return (false, isNew || left.Length > 0);
 
-        var keptNumber = true;
+        var (written, keptNumber) = (order, true);
         if (toWrite)
         {
             if (!isCarriedOut)
@@ -154,14 +161,15 @@ public sealed partial class CourtOrderRestoreCheck
                 else
                 {
                     var mark = marked.Lines[0].Content!.Mark!;
-                    keptNumber = await CourtOrderRepeat.WriteAgainAsync(db, access, (of.OrderId, of.JurisdictionId, of.AgencyId), (mark.Year, mark.Number),
+                    (written, keptNumber) = await CourtOrderRepeat.WriteAgainAsync(db, access, (of.OrderId, of.JurisdictionId, of.AgencyId), (mark.Year, mark.Number),
                         CourtOrderKinds.FindAny(mark.KindCode)!, done, counts, marked.CarriedOutAtUtc, zone, cancellationToken);
                 }
             }
             if (marked.Lift is { } lift)
             {
-                taken = await CourtOrderMarking.TakeOffAsync(db, of.OrderId, of.AgencyId, there.Select(l => l.RecordId).ToList(), cancellationToken);
-                order!.LiftAgain(lift.CompletedAtUtc ?? lift.Entry!.WrittenAtUtc, lift.Id);
+                taken = await CourtOrderMarking.TakeOffAsync(db, of.OrderId, of.AgencyId,
+                    owners.Where(o => o.Value == (of.JurisdictionId, of.AgencyId)).Select(o => o.Key).ToList(), cancellationToken);
+                written!.LiftAgain(lift.CompletedAtUtc ?? lift.Entry!.WrittenAtUtc, lift.Id);
             }
         }
 

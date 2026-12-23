@@ -200,12 +200,14 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
         var lifted = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
         await CarryOutAsync(lifted);
         await LiftAsync(lifted);
+        var numbers = ((await OrderAsync(stands))!.DisplayNumber, (await OrderAsync(lifted))!.DisplayNumber);
         await RestoreAsync();
 
-        // Neither order is in the backup. The lifted one marks nothing, and nobody has to lift it.
-        Assert.Equal(1, (await CheckAsync()).MarksSet);
+        // Neither order is in the backup. The lifted one marks nothing, and the register has it again, as lifted and with its number.
+        Assert.Equal(2, (await CheckAsync()).MarksSet);
         Assert.Equal((Marked, None), await MarksAsync(r));
-        Assert.Null(await OrderAsync(lifted));
+        Assert.True((await OrderAsync(lifted))!.IsLifted);
+        Assert.Equal(numbers, ((await OrderAsync(stands))!.DisplayNumber, (await OrderAsync(lifted))!.DisplayNumber));
         await AssertSettledAsync(entries: 4);
         await LiftAsync(stands);
         Assert.Equal((None, None), await MarksAsync(r));
@@ -473,6 +475,131 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(Marked, await MarksOfAsync(r.IncidentId));
         Assert.False((await OrderAsync(orderId))!.IsLifted);
         await AssertToldOnceAsync(orderId, "The journal says that it was lifted, and that could not be done again", unresolved);
+    }
+
+    /// <summary>The same from a backup of before it was carried out: a court has released the records, so none is restricted again.</summary>
+    [Fact]
+    public async Task A_lifted_order_with_an_entry_in_doubt_is_not_carried_out_again()
+    {
+        var (r, orderId) = await ConfirmedAsync();
+        BackUp();
+        await CarryOutAsync(orderId);
+        await LiftAsync(orderId);
+        await RewriteAsync(format: 99, of: (await EntriesAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase)));
+        await RestoreAsync();
+
+        var report = await CheckAsync();
+
+        Assert.Equal((2, 1, 0), (report.Unresolved, report.Held, report.MarksSet));
+        Assert.Equal((None, RecordRestrictions.HeldForCourtOrder), await MarksAsync(r));
+        Assert.Equal(CourtOrders.Confirmed, (await OrderAsync(orderId))!.Status);
+        await AssertToldOnceAsync(orderId, "The journal says that it was lifted, and that could not be done again", unresolved: 2);
+    }
+
+    private async Task ForgetInAccountsAsync(Guid entryId)
+    {
+        await using var accounts = CreateAccountsDb();
+        await accounts.CourtOrderJournalEntries.Where(e => e.Id == entryId).ExecuteDeleteAsync();
+    }
+
+    /// <summary>
+    /// Both databases are from before the order, and the file of one entry cannot be read: which record it is of, and that it is one of this order's, nothing
+    /// says. The order is not written as if it had never had that line.
+    /// </summary>
+    [Fact]
+    public async Task An_order_is_not_written_by_a_part_while_an_entry_of_the_journal_cannot_be_read()
+    {
+        var (r, orderId) = await ConfirmedAsync();
+        BackUp();
+        await CarryOutAsync(orderId);
+        var lost = (await EntriesAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase));
+        await ForgetInAccountsAsync(lost.Id);
+        var file = await File.ReadAllTextAsync(IntentPath(lost.Id));
+        await File.WriteAllTextAsync(IntentPath(lost.Id), file[..20]);
+        await RestoreAsync();
+
+        var report = await CheckAsync();
+
+        Assert.Equal((1, 1, 1), (report.Unresolved, report.Damaged, report.MarksSet));
+        Assert.Equal((Marked, None), await MarksAsync(r));
+        var order = (await OrderAsync(orderId))!;
+        Assert.Equal((CourtOrders.Confirmed, 2), (order.Status, order.ScopeLines.Count));
+
+        // Somebody puts the file right.
+        await File.WriteAllTextAsync(IntentPath(lost.Id), file);
+        report = await CheckAsync();
+        Assert.Equal((0, 0, 1), (report.Unresolved, report.Damaged, report.MarksSet));
+        Assert.Equal((Marked, Marked), await MarksAsync(r));
+        order = (await OrderAsync(orderId))!;
+        Assert.Equal((CourtOrders.CarriedOut, 2), (order.Status, order.ScopeLines.Count));
+        await AssertSettledAsync(entries: 2);
+    }
+
+    /// <summary>An order's marks are committed as one: an entry whose end was never written was carried out when another of its attempt was.</summary>
+    [Fact]
+    public async Task An_entry_without_its_end_was_carried_out_with_the_others_of_its_attempt()
+    {
+        var (r, orderId) = await ConfirmedAsync();
+        BackUp();
+        await CarryOutAsync(orderId);
+        var entry = (await EntriesAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase));
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.Where(e => e.Id == entry.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, (DateTime?)null));
+        File.Delete(CompletionPath(entry.Id));
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+
+        Assert.Equal((Marked, Marked), await MarksAsync(r));
+        var order = (await OrderAsync(orderId))!;
+        Assert.Equal((CourtOrders.CarriedOut, 2), (order.Status, order.ScopeLines.Count));
+        await AssertSettledAsync(entries: 2);
+    }
+
+    /// <summary>The register still says which records the order marked: a lift takes the mark off each, whatever the journal has lost.</summary>
+    [Fact]
+    public async Task A_lift_done_again_takes_every_mark_the_register_has_off()
+    {
+        var (r, orderId) = await ConfirmedAsync();
+        await CarryOutAsync(orderId);
+        BackUp();
+        await LiftAsync(orderId);
+        var lost = (await EntriesAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase));
+        await ForgetInAccountsAsync(lost.Id);
+        File.Delete(IntentPath(lost.Id));
+        File.Delete(CompletionPath(lost.Id));
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+
+        Assert.Equal((None, None), await MarksAsync(r));
+        Assert.True((await OrderAsync(orderId))!.IsLifted);
+        await AssertSettledAsync(entries: 2);
+    }
+
+    /// <summary>Carried out, restored, its line taken off and put on again, carried out again, and restored once more: the last line of the record counts.</summary>
+    [Fact]
+    public async Task A_record_that_had_two_lines_of_one_order_since_the_backup_has_one_again()
+    {
+        var r = await ArrestAsync();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
+        await Send(new RemoveCourtOrderScopeLineCommand(orderId, null, (await OrderAsync(orderId))!.ScopeLines.Single().Id));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Restrict));
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        var line = (await OrderAsync(orderId))!.ScopeLines.Single().Id;
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0, MarksSet: 1), await CheckAsync());
+
+        Assert.Equal(Marked, await MarksOfAsync(r.ArrestId));
+        var order = (await OrderAsync(orderId))!;
+        Assert.Equal((CourtOrders.CarriedOut, line), (order.Status, order.ScopeLines.Single().Id));
+        await AssertSettledAsync(entries: 2);
     }
 
     /// <summary>Nothing the journal says of the order can be relied on, and one of its entries says that it was lifted.</summary>

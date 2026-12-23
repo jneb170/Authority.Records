@@ -24,10 +24,14 @@ internal sealed class CourtOrderMarking(
     private readonly List<CourtOrderScopeLine> _lines =
         order.ScopeLines.Where(l => l.Disposition == CourtOrders.Restrict).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
 
-    /// <summary>What the journal will say, by the id of each entry; empty until the marks were put on or taken off.</summary>
+    /// <summary>
+    /// What the journal will say, by the id of each entry; empty until the marks were put on or taken off. An order can have no line: all it reaches is
+    /// handled by hand (a warrant, a protection order), and there is nothing to journal.
+    /// </summary>
     private readonly List<(Guid Id, Guid LineId, string Disposition, CourtOrderJournalContent Content)> _entries = [];
 
     private Dictionary<Guid, (Guid Jurisdiction, Guid Agency)>? _held;
+    private bool _isDone;
 
     public async Task<IReadOnlyList<CourtOrderObstacle>> HoldRecordsAsync(CancellationToken cancellationToken)
     {
@@ -51,6 +55,7 @@ internal sealed class CourtOrderMarking(
         foreach (var line in _lines)
             _entries.Add((Guid.NewGuid(), line.Id, CourtOrders.Restrict,
                 CourtOrderJournalContent.OfMark(line.RecordType, line.RecordId, MarkOf(order, line.PersonNameId))));
+        _isDone = true;
         return new CourtOrderMarkingResult(
             _lines.Where(l => marked.Marked.Contains(l.RecordId)).Select(l => new CourtOrderStoreCount(order.Id, l.Id, CourtOrderStoreRules.RestrictionMarks, 1, 1)).ToList(),
             _entries.ToDictionary(e => e.LineId, e => new CourtOrderLineRemoval(e.Id, restricted.Contains(e.LineId))));
@@ -63,13 +68,14 @@ internal sealed class CourtOrderMarking(
         var entry = Guid.NewGuid();
         _entries.Add((entry, order.Id, CourtOrderJournalEntry.Lifted,
             CourtOrderJournalContent.OfMark(AuditSubjects.CourtOrder, order.Id, MarkOf(order, null))));
+        _isDone = true;
         return entry;
     }
 
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
-        if (_entries.Count == 0)
-            throw new InvalidOperationException("Nothing was marked, and no mark was taken off.");
+        if (!_isDone)
+            throw new InvalidOperationException("No mark was put on, and none was taken off.");
         await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.Id,
             (epoch, now) => _entries.Select(e => new CourtOrderJournalEntry(
                 e.Id, order.JurisdictionId, order.AgencyId, order.Id, e.LineId, e.Disposition, epoch, e.Content, now)),

@@ -101,11 +101,11 @@ public sealed class CourtOrderRepeat
 
     /// <summary>
     /// Writes a carried-out order of nondisclosure again that the backup does not have (PR 6b, <see cref="CourtOrder.WriteAgain"/>), with the copies that
-    /// left (D30), so that its marks can be lifted. It keeps its number unless another order was given that one since. The caller saves.
+    /// left (D30), so that the register has it and its marks can be lifted. It keeps its number unless another order was given that one since. The caller saves.
     /// </summary>
     /// <param name="counts">Which lines' records carry the mark.</param>
-    /// <returns>Whether it kept its number.</returns>
-    public static async Task<bool> WriteAgainAsync(
+    /// <returns>The order, and whether it kept its number.</returns>
+    public static async Task<(CourtOrder Order, bool KeptNumber)> WriteAgainAsync(
         IApplicationDbContext db, RecordAccess access, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CourtOrderKind kind,
         IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts, DateTime carriedOutAtUtc, TimeZoneInfo zone,
         CancellationToken cancellationToken)
@@ -124,7 +124,7 @@ public sealed class CourtOrderRepeat
             of.Id, of.JurisdictionId, of.AgencyId, was.Year, isTaken ? counter.Increment() : was.Number, kind, lines, carriedOutAtUtc);
         await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
         db.CourtOrders.Add(order);
-        return !isTaken;
+        return (order, !isTaken);
     }
 
     /// <summary>

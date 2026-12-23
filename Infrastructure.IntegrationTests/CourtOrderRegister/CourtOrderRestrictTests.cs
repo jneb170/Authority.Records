@@ -12,10 +12,14 @@ using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Restrictions;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Warrants;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -63,6 +67,45 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
     private async Task<Guid> VersionAsync(Guid orderId) => Guid.Parse((await GetAsync(orderId)).Version);
 
     // ---- Carrying it out ----
+
+    /// <summary>All the order reaches is a warrant, which no line carries: it is handled by hand, and the order still has its end, and its lift.</summary>
+    [Fact]
+    public async Task An_order_with_no_line_is_carried_out_and_lifted_and_marks_nothing()
+    {
+        var r = await ArrestAsync();
+        var options = await Send(new GetWarrantOptionsQuery());
+        var warrant = (await Send(new CreateWarrantCommand(new WarrantDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasWarrantTypes.CapiasProFine).Id,
+            WarrantNumber = "MC-2026-0118",
+            CourtCaseNumber = "C-118-2026",
+            IssuingCourtName = "Springfield Municipal Court",
+            IssuedOn = Today.AddDays(-10),
+            ReceivedOn = Today.AddDays(-9),
+            SubjectNameId = r.NameId,
+            SubjectNameAsOnWarrant = "QUILLFEATHER, MARLOWE",
+            Level = WarrantLevel.Misdemeanor,
+            Charges = [new(null, "Failure to appear (traffic)", 1, "5015", "C-118-2026")],
+            BondKind = WarrantBondKind.Amount,
+            BondAmount = 425m,
+            BondTypeId = options.BondTypes.Single(b => b.Value == "Cash").Id,
+            CautionIds = [],
+            Extradition = ExtraditionLimit.InStatePickupOnly,
+            ExtraditionLimits = "Within the county only",
+        }))).Id;
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasNondisclosure);
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, [new(CourtOrders.WarrantRecord, warrant)], CourtOrders.HandledByHand, "Told the court."));
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+        Assert.Equal(CourtOrders.CarriedOut, (await OrderInDbAsync(orderId)).Status);
+        Assert.Empty(await JournalAsync());
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+
+        await LiftAsync(orderId);
+        Assert.True((await OrderInDbAsync(orderId)).IsLifted);
+        Assert.Equal(CourtOrderJournalEntry.Lifted, Assert.Single(await JournalAsync()).Disposition);
+    }
 
     [Fact]
     public async Task The_records_of_the_order_are_marked_and_nothing_else_about_them_changes()
