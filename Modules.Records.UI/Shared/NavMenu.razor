@@ -264,6 +264,16 @@
                         </span>
                     </a>
                 </AuthorizeView>
+                @* A React screen too (roadmap 3.11, D32), opened as the notice is. *@
+                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperFormerAdminsAuth">
+                    <a href="/app/former-administrators" class="nav-link" title="Former administrators' templates" @onclick="OpenFormerAdministrators" @onclick:preventDefault>
+                        <i class="bi bi-person-x"></i>
+                        <span class="nav-link-label">
+                            <span class="nav-label-full">Former administrators</span>
+                            <span class="nav-label-short">Former</span>
+                        </span>
+                    </a>
+                </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.SuperAuditRead" Context="navSuperLogsAuth">
                     <NavLink class="nav-link" href="super/logs" @onclick="OnNavClicked" title="Logs">
                         <i class="bi bi-journal-richtext"></i>
@@ -327,6 +337,8 @@
     private void OpenNewInterface() => Navigation.NavigateTo("/app/", forceLoad: true);
 
     private void OpenInstallationNotice() => Navigation.NavigateTo("/app/installation-notice", forceLoad: true);
+
+    private void OpenFormerAdministrators() => Navigation.NavigateTo("/app/former-administrators", forceLoad: true);
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 
