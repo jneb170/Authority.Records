@@ -69,8 +69,9 @@ public sealed class DropRegionSettingColumnsTests(DropRegionSettingColumnsTests.
         Assert.Equal(["GoogleMapsApiKey", "Id", "JurisdictionId"], Columns("JurisdictionConfigurations"));
         Assert.Empty(Columns("UserHotkeyOverrides"));
         Assert.Equal(kept, Kept());
-        // The application starts on it, and reads and changes the Maps key.
+        // The application starts on it, with the migrations made since, and reads and changes the Maps key.
         await using var db = Records.CreateAppContext();
+        await db.Database.MigrateAsync();
         await PostgresDatabaseStartup.RequireTheModelsTablesAsync(db, Records.Name);
         var config = await db.JurisdictionConfigurations.IgnoreQueryFilters().SingleAsync();
         Assert.Equal("maps-key-of-the-region", config.GoogleMapsApiKey);

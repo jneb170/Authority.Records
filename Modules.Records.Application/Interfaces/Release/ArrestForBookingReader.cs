@@ -21,11 +21,16 @@ public enum ArrestForBookingTrigger
 
 /// <summary>Which arrests an <c>arrest-for-booking</c> message is for: the trigger, and the jail when the agency uses more than one.</summary>
 /// <param name="FacilityId">The booking facility (the agency's own list) the person is taken to; null for any.</param>
-public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null);
+public sealed record ArrestForBookingConditions(ArrestForBookingTrigger Trigger = ArrestForBookingTrigger.Recorded, Guid? FacilityId = null)
+{
+    /// <summary>What a rule says, as this message's conditions.</summary>
+    public static ArrestForBookingConditions Of(InterfaceRule rule) => new(Enum.Parse<ArrestForBookingTrigger>(rule.Trigger), rule.FacilityId);
+}
 
 /// <summary>One arrest as the conditions and the release decision ask about it. Nothing of it is shown.</summary>
+/// <param name="Marks">The restrictions it carried when it was read, which the facts were made from.</param>
 internal sealed record ArrestForBookingState(
-    InterfaceReleaseFacts Facts, long Version, bool HasPerson, int Charges, string? CustodyAnswer, Guid? FacilityId)
+    InterfaceReleaseFacts Facts, RecordRestrictions Marks, long Version, bool HasPerson, int Charges, string? CustodyAnswer, Guid? FacilityId)
 {
     /// <summary>
     /// Whether the arrest is one the message is for (D26): of a person, with a charge, who is being taken to that jail. A person
@@ -139,7 +144,7 @@ internal static class ArrestForBookingReader
                     // By what an approved report is, not by what waits: a review status that comes later is not approved until somebody decides.
                     Approved = a.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.NotRequired,
                 },
-                a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);
+                marks, a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);
         }).ToList();
     }
 
