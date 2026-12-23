@@ -51,7 +51,7 @@ public sealed class UserRolesRequestTests
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
 
     private static DeleteUserAccountHandler Delete(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames, f.Templates);
 
     private static UpdateUserAccountCommand Save(Guid id, string[] roles, bool isActive = true, Guid[]? agencies = null) =>
         new(id, "Tara", "Get", "target@agency.example", isActive, North, roles, agencies ?? []);
@@ -206,7 +206,7 @@ public sealed class UserRolesRequestTests
         f.Account(Other, [RoleNames.Admin], [North]);
         await Update(f).Handle(Save(Target, [RoleNames.Admin], isActive: false), default);
         await Delete(f).Handle(new DeleteUserAccountCommand(Target), default);
-        Assert.Equal(["Update", "Delete"], f.Users.Calls);
+        Assert.Equal(["Update", "DeleteTemplates", "Delete"], f.Users.Calls);
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class UserRolesRequestTests
         var restricted = Fakes(targetRoles: [RoleNames.InternalAffairs]);
         await Update(restricted).Handle(Save(Target, [RoleNames.InternalAffairs], isActive: false), default);
         await Delete(restricted).Handle(new DeleteUserAccountCommand(Target), default);
-        Assert.Equal(["Update", "Delete"], restricted.Users.Calls);
+        Assert.Equal(["Update", "DeleteTemplates", "Delete"], restricted.Users.Calls);
     }
 
     [Fact]

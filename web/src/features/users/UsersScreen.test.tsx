@@ -23,6 +23,8 @@ const mock = vi.hoisted(() => ({
   unlock: vi.fn(),
   resetTwoStep: vi.fn(),
   remove: vi.fn(),
+  templates: vi.fn(),
+  removeTemplates: vi.fn(),
   navigate: vi.fn(),
   permissions: [] as string[],
 }));
@@ -54,6 +56,11 @@ vi.mock('./api', async (original) => ({
   unlockUser: (...args: unknown[]) => mock.unlock(...args) as unknown,
   resetTwoStep: (...args: unknown[]) => mock.resetTwoStep(...args) as unknown,
   deleteUser: (...args: unknown[]) => mock.remove(...args) as unknown,
+  leftTemplatesQuery: (id: string) => ({
+    queryKey: ['user-admin', 'templates', id],
+    queryFn: () => mock.templates(id) as unknown,
+  }),
+  deleteLeftTemplates: (...args: unknown[]) => mock.removeTemplates(...args) as unknown,
 }));
 
 const { UsersScreen } = await import('./UsersScreen');
@@ -159,6 +166,8 @@ beforeEach(() => {
   mock.unlock.mockReset().mockResolvedValue(undefined);
   mock.resetTwoStep.mockReset().mockResolvedValue(undefined);
   mock.remove.mockReset().mockResolvedValue(undefined);
+  mock.templates.mockReset().mockResolvedValue({ count: null });
+  mock.removeTemplates.mockReset().mockResolvedValue(undefined);
   mock.navigate.mockReset();
 });
 
@@ -463,6 +472,58 @@ describe('the users screen', () => {
     expect(await screen.findByText('User deleted.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(mock.update).not.toHaveBeenCalled();
+  });
+
+  it('deletes, unread and after asking, the narrative templates somebody who has left kept for themselves', async () => {
+    mock.templates.mockResolvedValue({ count: 3 });
+    const u = userEvent.setup();
+    const { container } = show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Sam Ortiz no longer writes reports and left 3 narrative templates/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    await u.click(within(dialog).getByRole('button', { name: 'Delete their templates' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Delete their narrative templates?' });
+    expect(ask).toHaveTextContent('All 3 templates Sam Ortiz kept for themselves are deleted for good');
+    expect(mock.removeTemplates).not.toHaveBeenCalled();
+    await u.click(within(ask).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mock.removeTemplates).toHaveBeenCalledWith('u-sam'));
+    const said = await screen.findByText('Their narrative templates are deleted.');
+    // The button is gone, so the focus goes to what replaced it, not to the page.
+    await waitFor(() => expect(said).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    expect(mock.remove).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused delete of their templates as the server words it, and offers it again', async () => {
+    mock.templates.mockResolvedValue({ count: 1 });
+    mock.removeTemplates.mockRejectedValue(refusal(403, 'forbidden', 'This user holds more than you do.'));
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    await u.click(await screen.findByRole('button', { name: 'Delete their templates' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Delete their narrative templates?' });
+    await u.click(within(ask).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('This user holds more than you do.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete their templates' })).toBeInTheDocument();
+  });
+
+  it("says nothing of templates for somebody who still writes, who left none, or on one's own row", async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Dana Rivera' }));
+    await waitFor(() => expect(mock.templates).toHaveBeenCalledWith('u-dana'));
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    mock.templates.mockClear().mockResolvedValue({ count: 0 });
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    await waitFor(() => expect(mock.templates).toHaveBeenCalledWith('u-sam'));
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    mock.templates.mockClear();
+    await u.click(await screen.findByRole('button', { name: 'Edit Avery Admin' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(mock.templates).not.toHaveBeenCalled();
   });
 
   it("shows the administrator's own roles and active state but does not offer to change them, nor to delete the account", async () => {

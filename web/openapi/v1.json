@@ -28649,6 +28649,21 @@
           "User"
         ]
       },
+      "NarrativeTemplateRoleDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name"
+        ],
+        "type": "object"
+      },
       "NcicCodeNotInTable": {
         "properties": {
           "isActive": {
@@ -49115,6 +49130,21 @@
           "code",
           "isActive",
           "canGrant"
+        ],
+        "type": "object"
+      },
+      "UserNarrativeTemplatesDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "count"
         ],
         "type": "object"
       },
@@ -75825,6 +75855,30 @@
         ]
       }
     },
+    "/api/v1/narrative-templates/roles": {
+      "get": {
+        "description": "Needs admin.picklists. What a role grants is not said: that is GET /roles, with admin.roles.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeTemplateRoleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's active roles, by key and name, a template can be for or be hidden from",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
     "/api/v1/narrative-templates/{id}": {
       "put": {
         "description": "Needs admin.picklists. The agency's own or one of a role's; who it is for never changes, so role is refused here. Narratives already written from it are not changed. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the template in between. Another agency's template is a 404, and so is the region's.",
@@ -82849,7 +82903,7 @@
     },
     "/api/v1/users/{id}": {
       "delete": {
-        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. 404 as for GET.",
+        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -82987,6 +83041,61 @@
           }
         },
         "summary": "Turn off a user's authenticator app, for a lost or replaced phone",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/narrative-templates": {
+      "delete": {
+        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete, unread and for good, the narrative templates somebody who has left kept for themselves",
+        "tags": [
+          "Users"
+        ]
+      },
+      "get": {
+        "description": "count is null while the person still writes reports: their account is active and a role of theirs grants records.write in one of their agencies, so the templates are theirs to keep. No name or text is ever part of it. Needs admin.users. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserNarrativeTemplatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How many narrative templates of their own somebody who has left still has",
         "tags": [
           "Users"
         ]
