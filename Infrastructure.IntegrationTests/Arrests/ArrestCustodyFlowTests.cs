@@ -1,7 +1,5 @@
 using System.Text;
-using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -22,88 +20,16 @@ namespace Infrastructure.IntegrationTests.Arrests;
 /// Post-MVP item 5, PR 3: what became of an arrested person, saved and read back; the clocks that run from the arrest; and the list's
 /// two filters, which never disagree with them. The clock is the test's, and dates are fixed.
 /// </summary>
-public sealed class ArrestCustodyFlowTests : MasterIndexHarness
+public sealed class ArrestCustodyFlowTests : ArrestCustodyHarness
 {
-    private static readonly TimeZoneInfo Central = AgencyTimeZone.FromConfigValue("America/Chicago");
-    // 11:30 PM on 14 June 2026, US Central.
-    private static readonly DateTime ArrestedAt = new(2026, 6, 15, 4, 30, 0, DateTimeKind.Utc);
     private static readonly SaveArrestCustodyCommand Jailed = new(Guid.Empty, null, ArrestCustodyAnswers.Jail);
 
-    private readonly SetClock _clock = new() { Now = ArrestedAt.AddHours(1) };
-    private int _arrests;
-
-    private sealed class SetClock : TimeProvider
-    {
-        public DateTime Now { get; set; }
-        public override DateTimeOffset GetUtcNow() => new(Now);
-    }
-
-    private sealed class NoAgencyNames : IAgencyNameLookup
-    {
-        public Task<string?> GetNameAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
-    }
-
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        services.AddSingleton<TimeProvider>(_ => _clock);
-        services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
-    }
-
-    /// <param name="noInstant">As a row the #134 backfill has not reached: its instant is not worked out yet.</param>
-    private async Task<Guid> ArrestAsync(
-        OffenseLevel? level = null, string? type = null, bool noInstant = false, bool timeUnknown = false, DateTime? arrestedAtUtc = null, DateTime? born = null)
-    {
-        var number = $"A26-{++_arrests:0000}";
-        var nameId = await CreateNameAsync($"HELD{_arrests}", "PAT", born ?? new DateTime(1980, 1, 1));
-        var typeId = type is null ? (Guid?)null : await RoleAsync(PicklistTypes.ArrestType, type);
-        var at = AgencyLocalTime.FromUtc(arrestedAtUtc ?? ArrestedAt, Central);
-        if (timeUnknown)
-            at = AgencyLocalTime.FromLocal(at.Local.Date, Central);
-        await using var db = CreateDb();
-        var arrest = new Arrest(JurisdictionId, Acting.AgencyId, nameId, at, timeUnknown, number, null, arrestTypeId: typeId);
-        db.Arrests.Add(arrest);
-        if (level is { } offense)
-        {
-            var charge = Charge.FromDpsList(JurisdictionId, Acting.AgencyId, $"9997{_arrests:0000}", $"OFFENSE {number}", "PC", "42.01", offense, 1, new DateOnly(2020, 1, 1));
-            db.Charges.Add(charge);
-            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrest.Id, charge.Id, UserA, 1));
-        }
-        await db.SaveChangesAsync();
-        if (noInstant)
-            await db.Arrests.Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(s => s
-                .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null).SetProperty(a => a.TimeZoneId, (string?)null));
-        return arrest.Id;
-    }
-
-    private static CustodyTime At(DateTime utc) => new(AgencyLocalTime.FromUtc(utc, Central).Local);
-
-    private async Task<ArrestCustodyDto> SaveAsync(Guid arrestId, SaveArrestCustodyCommand what)
-    {
-        await Send(what with { ArrestId = arrestId, ExpectedVersion = (await ReadAsync(arrestId)).Version });
-        return await ReadAsync(arrestId);
-    }
-
-    private async Task<ArrestCustodyDto> ReadAsync(Guid arrestId) => (await Send(new GetArrestCustodyQuery(arrestId)))!;
-
     private async Task<string?> StateAsync(Guid arrestId, string kind) => (await ReadAsync(arrestId)).Clocks.SingleOrDefault(c => c.Kind == kind)?.State;
-
-    private async Task<HashSet<Guid>> DueAsync() => (await Send(new GetArrestsPageQuery(MagistrateDue: true, PageSize: 100))).Items.Select(a => a.Id).ToHashSet();
-
-    private async Task<HashSet<Guid>> PastAsync() => (await Send(new GetArrestsPageQuery(PastCustodyLimit: true, PageSize: 100))).Items.Select(a => a.Id).ToHashSet();
-
-    private Task SettingAsync(string key, string value) => Send(new SetAgencyConfigurationCommand(key, value));
 
     private async Task<(bool Any, bool Magistrate)> LimitsSetAsync()
     {
         var client = await Send(new GetClientSettingsQuery());
         return (client.ArrestLimitsSet, client.ArrestMagistrateLimitSet);
-    }
-
-    private async Task StateIsAsync(string state)
-    {
-        await using var db = CreateDb();
-        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, state));
-        await db.SaveChangesAsync();
     }
 
     // ---- The record ----
@@ -115,7 +41,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Status, RecordStatus.Closed).SetProperty(a => a.IsFinalized, true));
-        _clock.Now = ArrestedAt.AddHours(20);
+        Now = ArrestedAt.AddHours(20);
         Guid country = await RoleAsync(PicklistTypes.Country, "MX"), method = await RoleAsync(PicklistTypes.CustodyReleaseMethod, "SuretyBond");
         var jail = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.BookingFacility, "County", "Example County Jail", 0, isSystemDefault: false);
         await using (var db = CreateDb())
@@ -246,7 +172,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
                 await SaveAsync(arrestId, record);
         }
 
-        _clock.Now = ArrestedAt.AddHours(17);
+        Now = ArrestedAt.AddHours(17);
         foreach (var noInstant in new[] { false, true })
             foreach (var level in new OffenseLevel?[] { null, OffenseLevel.ClassBMisdemeanor, OffenseLevel.StateJailFelony })
                 foreach (var type in new[] { null, "OnView", "Warrant", "Summons" })
@@ -277,7 +203,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
 
         foreach (var hours in new[] { 17.9, 18, 24, 24.02, 48, 48.02, 66, 167.9, 168.1 })
         {
-            _clock.Now = ArrestedAt.AddHours(hours);
+            Now = ArrestedAt.AddHours(hours);
             HashSet<Guid> due = await DueAsync(), past = await PastAsync();
             for (var i = 0; i < arrests.Count; i++)
             {
@@ -296,13 +222,13 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(type: "Warrant");
         await SaveAsync(arrestId, Jailed);
 
-        _clock.Now = ArrestedAt.AddHours(24).AddSeconds(-1);
+        Now = ArrestedAt.AddHours(24).AddSeconds(-1);
         Assert.Empty(await DueAsync());
-        _clock.Now = ArrestedAt.AddHours(24);
+        Now = ArrestedAt.AddHours(24);
         Assert.Equal([arrestId], await DueAsync());
-        _clock.Now = ArrestedAt.AddHours(48);
+        Now = ArrestedAt.AddHours(48);
         Assert.Empty(await PastAsync());
-        _clock.Now = ArrestedAt.AddHours(48).AddSeconds(1);
+        Now = ArrestedAt.AddHours(48).AddSeconds(1);
         Assert.Equal([arrestId], await PastAsync());
         Assert.Equal([arrestId], await DueAsync());
 
@@ -316,7 +242,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
     public async Task A_person_a_magistrate_saw_without_finding_probable_cause_is_still_found_past_the_release_limit()
     {
         var arrestId = await ArrestAsync(OffenseLevel.ClassBMisdemeanor, "OnView");
-        _clock.Now = ArrestedAt.AddHours(30);
+        Now = ArrestedAt.AddHours(30);
         await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)) });
         Assert.Equal(("met", "past"), (await StateAsync(arrestId, "magistrate"), await StateAsync(arrestId, "release")));
         Assert.Equal([arrestId], await PastAsync());
@@ -363,7 +289,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.StartsWith("Probable cause is recorded as found before the arrest", earlyFinding.Warning);
         Assert.DoesNotContain("limit", earlyFinding.Warning);
 
-        _clock.Now = ArrestedAt.AddHours(200);
+        Now = ArrestedAt.AddHours(200);
         var clock = Assert.Single((await ReadAsync(arrestId)).Clocks);
         Assert.Equal(("magistrate", "running", null, null, null, ArrestedAt), (clock.Kind, clock.State, clock.LimitHours, clock.DueAt, clock.Law, clock.StartedAt!.AtUtc));
         Assert.Empty(await DueAsync());
@@ -392,12 +318,12 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         await SettingAsync(ConfigurationKeys.ArrestReleaseWarningHours, "14");
         await SettingAsync(ConfigurationKeys.ArrestWarrantTypes, "TurnedSelfIn");
 
-        _clock.Now = ArrestedAt.AddHours(9);
+        Now = ArrestedAt.AddHours(9);
         Assert.Equal(new HashSet<Guid> { onView, turnedIn, warrant }, await DueAsync());
         Assert.Equal(("due", "running"), (await StateAsync(onView, "magistrate"), await StateAsync(onView, "release")));
-        _clock.Now = ArrestedAt.AddHours(10);
+        Now = ArrestedAt.AddHours(10);
         Assert.Equal("due", await StateAsync(onView, "release"));
-        _clock.Now = ArrestedAt.AddHours(25);
+        Now = ArrestedAt.AddHours(25);
         Assert.Equal(new HashSet<Guid> { onView, warrant }, await PastAsync());
         Assert.Equal((null, "past"), (await StateAsync(turnedIn, "release"), await StateAsync(warrant, "release")));
 
@@ -412,7 +338,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var theirs = await ArrestAsync(type: "OtherAgency");
         await SettingAsync(ConfigurationKeys.NibrsArrestTypeMap, "OnView=O; Warrant=T; WarrantOtherAgency=X; Summons=S; OtherAgency=X");
 
-        _clock.Now = ArrestedAt.AddHours(50);
+        Now = ArrestedAt.AddHours(50);
         Assert.Equal([arrestId], await PastAsync());
         Assert.Equal("past", await StateAsync(arrestId, "magistrate"));
         Assert.Empty((await ReadAsync(theirs)).Clocks);
@@ -429,7 +355,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         foreach (var arrestId in new[] { felony, misdemeanor })
             await SaveAsync(arrestId, Jailed);
 
-        _clock.Now = ArrestedAt.AddHours(30);
+        Now = ArrestedAt.AddHours(30);
         Assert.Equal([misdemeanor], await PastAsync());
         Assert.Equal([48, 24], new[] { await ReadAsync(felony), await ReadAsync(misdemeanor) }.Select(r => r.Clocks.Single(c => c.Kind == "release").LimitHours!.Value));
     }
@@ -469,13 +395,14 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         var archived = await ArrestAsync();
         var old = await ArrestAsync(arrestedAtUtc: ArrestedAt.AddDays(-30));
         var oldAnswered = await ArrestAsync(arrestedAtUtc: ArrestedAt.AddDays(-30));
-        foreach (var answered in new[] { held, juvenile, archived, oldAnswered })
+        foreach (var answered in new[] { held, archived, oldAnswered })
             await SaveAsync(answered, Jailed);
+        await SaveAsync(juvenile, new(juvenile, null, ArrestCustodyAnswers.JuvenileFacility));
         await using (var db = CreateDb())
             await db.Arrests.Where(a => a.Id == archived).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Archived));
         ActWith(Permissions.All.ToHashSet());
 
-        _clock.Now = ArrestedAt.AddHours(60);
+        Now = ArrestedAt.AddHours(60);
         Assert.Equal(new HashSet<Guid> { held, oldAnswered }, await PastAsync());
         Assert.Equal(new HashSet<Guid> { held, oldAnswered }, await DueAsync());
         foreach (var other in new[] { juvenile, archived, old })
@@ -492,7 +419,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         ActWith(Permissions.All.ToHashSet());
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, sensitive, RestrictionCategories.Sensitive, "Informant."));
-        _clock.Now = ArrestedAt.AddHours(60);
+        Now = ArrestedAt.AddHours(60);
         Assert.Equal(new HashSet<Guid> { mine, sensitive }, await PastAsync());
 
         ActAs(UserB, AgencyA);
@@ -530,7 +457,7 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
     public async Task Probable_cause_found_before_the_arrest_ends_the_release_limit_and_is_warned_about_where_the_type_says_no_warrant(string? type, bool warned)
     {
         var arrestId = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, type);
-        _clock.Now = ArrestedAt.AddHours(30);
+        Now = ArrestedAt.AddHours(30);
         await SaveAsync(arrestId, Jailed with { MagistrateAt = At(ArrestedAt.AddHours(10)) });
         Assert.Equal(type != "Warrant", (await PastAsync()).Contains(arrestId));
 

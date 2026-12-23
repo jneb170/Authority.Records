@@ -172,7 +172,14 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             var held = new DateTime(2026, 1, 11, 18, 0, 0, DateTimeKind.Utc);
             custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Jail, jail.Id, null, held.AddMinutes(1), held.AddMinutes(2), held.AddMinutes(3), "Magistratename",
                 held.AddMinutes(4), held.AddMinutes(5), method.Id, true, true, country.Id, held.AddMinutes(6), held.AddMinutes(7)), held, held.AddDays(1), UserA);
-            db.AddRange(jail, method, country, custody);
+            // What is asked of a juvenile under every answer (post-MVP item 6); what only a juvenile's answers ask is in JuvenileCustodyFlowTests.
+            var office = Item(PicklistTypes.JuvenileProcessingOffice, "Officelabel");
+            custody.Set(custody.Entry with
+            {
+                Juvenile = new(office.Id, held.AddMinutes(8), held.AddMinutes(9), "Parentname", JuvenileAdults.Custodian, held.AddMinutes(10), "Parentnote", held.AddMinutes(11),
+                    held.AddMinutes(12), "Warnername", CaseHandling: JuvenileCaseHandlings.FirstOffender, CaseHandledAtUtc: held.AddMinutes(13)),
+            }, held, held.AddDays(1), UserA, juvenile: true);
+            db.AddRange(jail, method, country, office, custody);
             await db.SaveChangesAsync();
         }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
@@ -192,7 +199,10 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         // The whole custody record too: a field added to it is added to the arrest's report and to this list.
         Holds(Text(package.Sections), "Taken to jail", "Jaillabel", "01/11/2026 12:01 CST", "01/11/2026 12:02 CST", "01/11/2026 12:03 CST", "Magistratename",
             "01/11/2026 12:04 CST", "01/11/2026 12:05 CST", "Releaselabel", "Written", "Countrylabel", "01/11/2026 12:06 CST", "01/11/2026 12:07 CST");
-        Assert.Equal(15, typeof(ArrestCustodyEntry).GetProperties().Count(p => p.GetMethod?.IsStatic == false));
+        Holds(Text(package.Sections), "Officelabel", "01/11/2026 12:08 CST", "01/11/2026 12:09 CST", "Parentname", "Adult they live with", "01/11/2026 12:10 CST", "Parentnote",
+            "01/11/2026 12:11 CST", "01/11/2026 12:12 CST", "Warnername", "First offender program", "01/11/2026 12:13 CST");
+        Assert.Equal((16, 16), (Own(typeof(ArrestCustodyEntry)), Own(typeof(JuvenileCustodyEntry))));
+        static int Own(Type entry) => entry.GetProperties().Count(p => p.GetMethod?.IsStatic == false);
         Assert.Equal((5, 8), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
     }
 

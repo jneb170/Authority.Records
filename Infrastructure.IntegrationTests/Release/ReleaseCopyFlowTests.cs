@@ -731,13 +731,15 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
             var arrestedAt = DateTime.UtcNow.AddDays(-3);
             custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Hospital, PlaceName: "Hospitalname", MagistrateAtUtc: arrestedAt.AddHours(1),
                 MagistrateName: "Magistratename", ForeignNational: true, CountryId: country.Id), arrestedAt, DateTime.UtcNow, UserA);
+            // And what a juvenile's record alone has (post-MVP item 6).
+            custody.Set(custody.Entry with { Juvenile = new(ParentName: "Parentname", ParentNote: "Parentnote") }, arrestedAt, DateTime.UtcNow, UserA, juvenile: true);
             db.AddRange(country, custody);
             await db.SaveChangesAsync();
         }
 
         var copy = await WorkbenchAsync(await CopyAsync(report));
 
-        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Countrylabel", "Hospitalname", "Magistratename", "oreign national", "onsulate"]);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Countrylabel", "Hospitalname", "Magistratename", "oreign national", "onsulate", "Parentname", "Parentnote"]);
         Assert.Equal(before, JsonSerializer.Serialize(copy.Sections.Select(s => (s.Title, s.Elements.Count)).ToList()));
     }
 

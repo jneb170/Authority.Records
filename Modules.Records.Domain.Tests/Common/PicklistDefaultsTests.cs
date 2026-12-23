@@ -77,7 +77,9 @@ public sealed class PicklistDefaultsTests
         Assert.Equal(["OnView", "Warrant", "WarrantOtherAgency", "TurnedSelfIn", "Summons", "OtherAgency"], types.Select(t => t.Value));
         // The setting that says which are made on a warrant names types of the list.
         Assert.Subset(types.Select(t => t.Value).ToHashSet(), ArrestWarrantTypes.DefaultTypes.ToHashSet());
-        Assert.Empty(PicklistDefaults.For(PicklistTypes.BookingFacility));
+        // Each agency names its own places.
+        foreach (var places in new[] { PicklistTypes.BookingFacility, PicklistTypes.JuvenileProcessingOffice, PicklistTypes.JuvenileFacility })
+            Assert.Empty(PicklistDefaults.For(places));
         Assert.NotEmpty(PicklistDefaults.For(PicklistTypes.CustodyReleaseMethod));
     }
 
