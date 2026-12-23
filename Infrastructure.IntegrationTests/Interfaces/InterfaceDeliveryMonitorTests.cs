@@ -259,7 +259,8 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
                 await db.InterfaceSendStates.IgnoreQueryFilters().ExecuteDeleteAsync();
         var held = await ArrestAsync("AR-26-0658", last: "Second");
         await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, held);
-        Time.Advance(TimeSpan.FromMinutes(3));
+        // Long enough for the alert, and the time to try again went by only just now: the worker is there.
+        Time.Advance(TimeSpan.FromSeconds(61));
 
         async Task<string> ToldAsync()
         {
