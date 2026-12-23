@@ -525,28 +525,60 @@ internal static class AgencyScopeExtensions
     internal static IQueryable<T> WhereSourceAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId) =>
         SourceAllows(access, sourceId) is { } allows ? query.Where(allows) : query;
 
-    /// <summary>The rows <see cref="WhereSourceAllows{T}"/> leaves out; none for a user from whom no record is closed.</summary>
-    internal static IQueryable<T> WhereSourceCloses<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId) =>
-        SourceAllows(access, sourceId) is { } allows
-            ? query.Where(Expression.Lambda<Func<T, bool>>(Expression.Not(allows.Body), allows.Parameters[0]))
-            : query.Where(_ => false);
+    /// <summary>
+    /// The rows <see cref="WhereSourceAllows{T}"/> leaves out; none for a user from whom no record is closed. Asked of every detail of the
+    /// index on each name search, so it starts from the closed records, few beside the details, and not from each detail.
+    /// </summary>
+    internal static IQueryable<T> WhereSourceCloses<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId)
+    {
+        if (ClosedRecords(access) is not { } closed)
+            return query.Where(_ => false);
+        Expression<Func<Guid?, bool>> closes = id => id != null && closed.Contains(id.Value);
+        return query.Where(Expression.Lambda<Func<T, bool>>(
+            new ReplaceParameter(closes.Parameters[0], sourceId.Body).Visit(closes.Body), sourceId.Parameters[0]));
+    }
+
+    /// <summary>
+    /// Which of <paramref name="sourceIds"/>, the reports details were learned from, are closed to the reader
+    /// (<see cref="WhereSourceAllows{T}"/>): for details already read, to be changed or counted.
+    /// </summary>
+    internal static async Task<IReadOnlySet<Guid>> ClosedSourcesAsync(
+        RecordAccess access, IEnumerable<Guid?> sourceIds, CancellationToken cancellationToken)
+    {
+        var ids = sourceIds.OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0 || ClosedRecords(access) is not { } closed
+            ? new HashSet<Guid>()
+            : await closed.Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
+    }
 
     private static Expression<Func<T, bool>>? SourceAllows<T>(RecordAccess access, Expression<Func<T, Guid?>> sourceId)
     {
+        if (ClosedRecords(access) is not { } closed)
+            return null;
+        Expression<Func<Guid?, bool>> allows = id => id == null || !closed.Any(c => c == id.Value);
+        return Expression.Lambda<Func<T, bool>>(
+            new ReplaceParameter(allows.Parameters[0], sourceId.Body).Visit(allows.Body), sourceId.Parameters[0]);
+    }
+
+    /// <summary>
+    /// The records a mark closes to the reader, of every agency (3.3 D18): those the records' own test does not let through, and, for a
+    /// custodian of records, whom that test lets past every seal, the ones another agency sealed. Null where nobody in particular reads.
+    /// </summary>
+    private static IQueryable<Guid>? ClosedRecords(RecordAccess access)
+    {
         if (SystemAccess.IsActive || access.SeesEverySeal)
             return null;
-        // Not a custodian: the records' own test closes every seal to them. A custodian of records: those of another agency are left.
-        var seals = access.RestrictedRecords!.SealsClosedTo(access);
-        Expression<Func<Guid, bool>> unsealed = id => !seals.Contains(id);
-        var source = Expression.Property(sourceId.Body, nameof(Nullable<Guid>.Value));
-        Expression? opened = access.SealedRecordsHidden ? null : new ReplaceParameter(unsealed.Parameters[0], source).Visit(unsealed.Body);
-        if (RecordAllows(access) is { } allows)
-        {
-            var allowed = new ReplaceParameter(allows.Parameters[0], source).Visit(allows.Body);
-            opened = opened is null ? allowed : Expression.AndAlso(opened, allowed);
-        }
-        return opened is null ? null : Expression.Lambda<Func<T, bool>>(
-            Expression.OrElse(Expression.Equal(sourceId.Body, Expression.Constant(null, typeof(Guid?))), opened), sourceId.Parameters[0]);
+        var restricted = access.RestrictedRecords!;
+        var agencyId = access.AgencyId;
+        Expression<Func<RestrictedRecord, bool>> anothersSeal = r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.AgencyId != agencyId;
+        if (RecordAllows(access) is not { } allows)
+            return restricted.Where(anothersSeal).Select(r => r.RecordId);
+        Expression<Func<RestrictedRecord, Guid>> recordId = r => r.RecordId;
+        var record = recordId.Parameters[0];
+        Expression closed = Expression.Not(new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body));
+        if (!access.SealedRecordsHidden)
+            closed = Expression.OrElse(new ReplaceParameter(anothersSeal.Parameters[0], record).Visit(anothersSeal.Body), closed);
+        return restricted.Where(Expression.Lambda<Func<RestrictedRecord, bool>>(closed, record)).Select(r => r.RecordId);
     }
 
     /// <summary>

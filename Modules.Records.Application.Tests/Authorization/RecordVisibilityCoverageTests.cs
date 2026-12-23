@@ -329,7 +329,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
         // Whom evidence goes back to (roadmap 1.11 PR 5b-2, D17): the record a name was merged into, and the records merged into it, are followed
         // past the caller's sight by id only. Whoever is found that way is then looked for as the caller sees names, and nothing of the others is shown.
-        ["Evidence/Dispositions/EvidenceRecipients.cs"] = 2,
+        // And who of the hidden is told to evidence staff all the same (owner, 22 December 2026): somebody on sensitive or internal records alone.
+        ["Evidence/Dispositions/EvidenceRecipients.cs"] = 3,
         // A court order's record is found to apply the order to it, whatever the clerk may see (roadmap 1.20).
         ["CourtOrderRegister/CourtOrderCommands.cs"] = 1,
         // A vehicle on any agency's field contact is not deleted and keeps an identifier (roadmap 1.17 PR 4a); the refusal is

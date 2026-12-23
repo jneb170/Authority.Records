@@ -259,12 +259,12 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
         {
             VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord",
         }))).Id;
-        await Send(new LinkVehiclePersonCommand(vehicle, person, VehiclePersonRoles.KnownUser, VehiclePersonBases.Report,
+        var link = await Send(new LinkVehiclePersonCommand(vehicle, person, VehiclePersonRoles.KnownUser, VehiclePersonBases.Report,
             SourceOwnerType: InvolvementOwnerTypes.Arrest, SourceOwnerId: arrest.Id));
 
         async Task<bool> LinkedAsync()
         {
-            var onVehicle = (await Send(new GetVehicleByIdQuery(vehicle)))!.PersonLinks!.Any(l => l.NameId == person);
+            var onVehicle = (await Send(new GetVehicleByIdQuery(vehicle)))!.PersonLinks!.Any(l => l.NameId == person && !l.IsRemoved);
             Assert.Equal(onVehicle, (await Send(new GetVehiclesPageQuery(PersonNameId: person))).Items.Any(v => v.Id == vehicle));
             return onVehicle;
         }
@@ -275,8 +275,17 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
         Assert.False(await LinkedAsync());
         AsAuthor();
         Assert.False(await LinkedAsync());
+        // Nor can it be changed by an id noted before.
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => Send(new EndVehiclePersonLinkCommand(vehicle, link, new DateTime(2026, 12, 2))),
+                     () => Send(new RemoveVehiclePersonLinkCommand(vehicle, link)),
+                 })
+            Assert.Equal("Person link not found.", (await Assert.ThrowsAsync<InvalidOperationException>(refused)).Message);
         AsCustodian();
         Assert.True(await LinkedAsync());
+        await Send(new RemoveVehiclePersonLinkCommand(vehicle, link));
+        Assert.False(await LinkedAsync());
     }
 
     [Fact]

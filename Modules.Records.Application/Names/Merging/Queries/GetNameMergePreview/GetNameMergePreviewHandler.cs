@@ -7,6 +7,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
@@ -152,14 +153,13 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                 .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
                 .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken)
             : null;
-        var photos = await _db.MugshotLinks.CountAsync(
-            l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
-        // An organization's contact rows count only where the reviewer may see the contact (D14, D19), as the merge's result.
-        var detailRows = NameProfileItemKinds.All
-                .Where(kind => kind != NameProfileItemKinds.OrganizationContact)
-                .Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved))
-            + await NameMergeLinkView.VisibleContactRowsAsync(
-                _db, name.OrganizationContacts.Where(c => !c.IsRemoved).ToList(), cancellationToken);
+        // The photographs and the rows of detail the name's page shows the reviewer (3.3 D18; an organization's contact rows: D14, D19), as
+        // the merge's result counts them. The merge moves the others too.
+        var photographs = await _db.MugshotLinks.Where(l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id)
+            .Select(l => l.MugshotId).ToListAsync(cancellationToken);
+        var photos = photographs.Count - (await SealedMugshots.HiddenAsync(_db, photographs, cancellationToken)).Count;
+        var detailRows = await NameMergeLinkView.VisibleDetailRowsAsync(
+            _db, NameProfileItemKinds.All.SelectMany(name.ProfileItems).Where(i => !i.IsRemoved).ToList(), cancellationToken);
         int? protectionOrders = access.CanReadProtectionOrders
             ? await _db.ProtectionOrders.WhereVisibleTo(access).CountAsync(o => o.Parties.Any(p => p.NameId == name.Id), cancellationToken)
             : null;

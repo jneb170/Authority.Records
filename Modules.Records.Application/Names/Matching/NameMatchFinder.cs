@@ -120,17 +120,18 @@ internal sealed class NameMatchFinder
 
     /// <summary>
     /// How the first name of each of <paramref name="pairs"/> scores against the second, as <see cref="ScorePairAsync"/> would score it,
-    /// read together. A pair with a name that is not in the index as this finder reads it, or is retired by a merge, is left out.
+    /// read together. A pair with a name that is not in the index as this finder reads it, or is retired by a merge, is left out;
+    /// <paramref name="withRetired"/> scores one that a merge retired too, by what its own record still says.
     /// </summary>
     public async Task<IReadOnlyList<(Guid ProbeId, Guid OtherId, NameMatchResult Result)>> ScorePairsAsync(
-        Guid jurisdictionId, IReadOnlyCollection<(Guid ProbeId, Guid OtherId)> pairs, CancellationToken cancellationToken)
+        Guid jurisdictionId, IReadOnlyCollection<(Guid ProbeId, Guid OtherId)> pairs, CancellationToken cancellationToken, bool withRetired = false)
     {
         var results = new List<(Guid, Guid, NameMatchResult)>();
         if (pairs.Count == 0)
             return results;
         var ids = pairs.SelectMany(p => new[] { p.ProbeId, p.OtherId }).Distinct().ToList();
         var names = await Names()
-            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && (withRetired || n.MergedIntoNameId == null))
             .ToListAsync(cancellationToken);
         var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
         var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
