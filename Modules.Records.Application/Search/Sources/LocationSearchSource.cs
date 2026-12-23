@@ -36,7 +36,7 @@ internal sealed class LocationSearchSource : ISearchSource
             query = query.Where(l => l.JurisdictionId == jurisdictionId && l.RecordNumber == number);
         else
         {
-            var tests = await WordTestsAsync(context, cancellationToken);
+            var tests = await WordTestsAsync(context.Db, jurisdictionId, term.Words, cancellationToken);
             if (term.RecordNumber is not null)
             {
                 // Digits alone are one word: the record number, or that word as a street number or ZIP code.
@@ -97,12 +97,15 @@ internal sealed class LocationSearchSource : ISearchSource
         }).ToList();
     }
 
-    /// <summary>One test a word of the term, each true when the word matches the location somewhere (A4).</summary>
-    private static async Task<List<Expression<Func<LocationReadModel, bool>>>> WordTestsAsync(
-        SearchContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// One test a word typed, each true when the word matches the location somewhere (A4); none when no word holds a letter or
+    /// digit. The search of field contacts by an address (roadmap 1.17 PR 4c) reads its words by the same tests.
+    /// </summary>
+    internal static async Task<List<Expression<Func<LocationReadModel, bool>>>> WordTestsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, IEnumerable<string> typed, CancellationToken cancellationToken)
     {
-        var words = context.Term.Words.Select(AddressWords.Clean).Where(w => w.Any(char.IsLetterOrDigit)).ToList();
-        var items = await AddressItemsAsync(context, words, cancellationToken);
+        var words = typed.Select(AddressWords.Clean).Where(w => w.Any(char.IsLetterOrDigit)).ToList();
+        var items = await AddressItemsAsync(db, jurisdictionId, words, cancellationToken);
         var tests = new List<Expression<Func<LocationReadModel, bool>>>();
         foreach (var word in words)
         {
@@ -209,13 +212,12 @@ internal sealed class LocationSearchSource : ISearchSource
     /// form it holds. Active or not: a location keeps the item it was given.
     /// </summary>
     private static async Task<List<(Guid Id, string Type, string Form)>> AddressItemsAsync(
-        SearchContext context, IReadOnlyList<string> words, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyList<string> words, CancellationToken cancellationToken)
     {
         var forms = words.SelectMany(w => AddressWords.DirectionForms(w).Concat(AddressWords.StreetTypeForms(w))).Distinct().ToList();
         if (forms.Count == 0)
             return [];
-        var jurisdictionId = context.JurisdictionId;
-        var items = await context.Db.PicklistItems.AsNoTracking()
+        var items = await db.PicklistItems.AsNoTracking()
             .Where(p => p.JurisdictionId == jurisdictionId
                         && (p.PicklistType == PicklistTypes.Direction || p.PicklistType == PicklistTypes.StreetType)
                         && (forms.Contains(p.Value.ToUpper()) || forms.Contains(p.Label.ToUpper())))

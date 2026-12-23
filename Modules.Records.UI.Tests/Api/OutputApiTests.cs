@@ -279,7 +279,7 @@ public sealed class OutputApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             "/api/v1/arrests/{id}/report", "/api/v1/arrests/by-number/{recordNumber}/report",
             "/api/v1/cases/{caseId}/report", "/api/v1/incidents/by-number/{recordNumber}/case/report",
             "/api/v1/incidents/export", "/api/v1/arrests/export", "/api/v1/citations/export",
-            "/api/v1/names/export", "/api/v1/locations/export", "/api/v1/cases/export",
+            "/api/v1/names/export", "/api/v1/locations/export", "/api/v1/cases/export", "/api/v1/field-contacts/export",
         })
             Assert.True(paths.TryGetProperty(path, out var operations) && operations.TryGetProperty("post", out _), path);
     }

@@ -160,11 +160,22 @@ internal sealed partial class ScreenPseudonyms
             return protecting;
         if (scope == PermissionScope.Agency)
             return null;
-        // Through the filters, as the decision incident by incident reads them: one the caller cannot see is not covered.
-        var covered = db.Incidents.AsNoTracking()
+        var covered = IncidentsCovered(db, access, scope);
+        return protecting.Where(id => !covered.Contains(id));
+    }
+
+    /// <summary>
+    /// The incidents a grant of <see cref="Permissions.RecordsPseudonym"/> at <paramref name="scope"/> covers, as
+    /// <see cref="RecordScopeCheck"/> decides one: a deleted one only for a reader of deleted incidents. It says so itself, because
+    /// a query that reads to decide switches the soft-delete filter off for all of it.
+    /// </summary>
+    private static IQueryable<Guid> IncidentsCovered(IApplicationDbContext db, RecordAccess access, PermissionScope scope)
+    {
+        var deleted = access.CanSeeDeletedIncidents;
+        return db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(i => !i.IsDeleted || deleted)
             .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
             .Select(i => i.Id);
-        return protecting.Where(id => !covered.Contains(id));
     }
 
     /// <summary>

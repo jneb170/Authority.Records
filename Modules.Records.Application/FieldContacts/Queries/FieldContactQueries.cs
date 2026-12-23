@@ -46,7 +46,7 @@ public sealed record GetFieldContactByRecordNumberQuery(long RecordNumber) : IRe
 
 /// <summary>
 /// A page of the agency's contacts the caller may see, newest first. None of its filters takes typed text: a contact is found by
-/// a person, a vehicle or a place through the contact search (D21), which is audited as one.
+/// a person, a vehicle or a place through the contact search (<see cref="SearchFieldContactsQuery"/>), which is audited as one.
 /// </summary>
 /// <param name="StopReason">A code of the state's stop reasons: the stops made for it (A7 a).</param>
 /// <param name="HasStopData">Only contacts that hold stop data, complete or not (true), or motor vehicle stops that hold none (false).</param>
@@ -68,7 +68,11 @@ public sealed record GetFieldContactsPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
     [property: AuditKeep] string? StopReason = null,
-    bool? HasStopData = null) : IRequest<PagedResult<FieldContactListItemDto>>;
+    bool? HasStopData = null) : IRequest<PagedResult<FieldContactListItemDto>>
+{
+    /// <summary>Set only by the export, whose file replaces a victim's name itself whoever asks for it (1.19, D26): the rows as recorded.</summary>
+    internal bool AsRecorded { get; init; }
+}
 
 /// <summary>
 /// The contacts waiting for the caller to review (D11), the longest waiting first: those that await a review, that the caller's
@@ -187,7 +191,7 @@ public sealed class FieldContactListHandlers(
             contacts = contacts.Where(c => c.ContactedAtUtc < end);
         }
         return await PageAsync(contacts.OrderByDescending(c => c.ContactedAtUtc).ThenByDescending(c => c.RecordNumber),
-            request.PageNumber, request.PageSize, cancellationToken);
+            request.PageNumber, request.PageSize, cancellationToken, request.AsRecorded);
     }
 
     public async Task<PagedResult<FieldContactListItemDto>> Handle(GetFieldContactReviewQueueQuery request, CancellationToken cancellationToken)
@@ -234,10 +238,11 @@ public sealed class FieldContactListHandlers(
         db.FieldContactReadModels.AsNoTracking().WhereVisibleTo(db.Access).Where(c => c.IsDeleted == deleted);
 
     private async Task<PagedResult<FieldContactListItemDto>> PageAsync(
-        IOrderedQueryable<FieldContactReadModel> ordered, int pageNumber, int pageSize, CancellationToken cancellationToken)
+        IOrderedQueryable<FieldContactReadModel> ordered, int pageNumber, int pageSize, CancellationToken cancellationToken, bool asRecorded = false)
     {
         var (rows, totalCount, page) = await ordered.ReadPageAsync(pageNumber, pageSize, cancellationToken);
-        return new PagedResult<FieldContactListItemDto>(await presenter.RowsAsync(rows, cancellationToken), totalCount, page, pageSize);
+        return new PagedResult<FieldContactListItemDto>(
+            await presenter.RowsAsync(rows, cancellationToken, asRecorded: asRecorded), totalCount, page, pageSize);
     }
 }
 
@@ -280,7 +285,8 @@ public sealed class GetFieldContactOptionsHandler(IApplicationDbContext db, ITen
                 r, labels.GetValueOrDefault(r.ToString(), r.ToString()))).ToList(),
             items.Where(i => i.PicklistType == PicklistTypes.FieldContactAction)
                 .Select(i => new FieldContactActionOptionDto(i.Id, i.Value, i.Label, rules.ActionsNeedingBasis.Contains(i.Id))).ToList(),
-            StopDataOptionsDto.For(settings.State));
+            StopDataOptionsDto.For(settings.State),
+            settings.Effective(ConfigurationKeys.FieldContactSearchPurpose) == FieldContactSearchPurposes.Required);
     }
 }
 

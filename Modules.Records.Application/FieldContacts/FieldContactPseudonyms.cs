@@ -1,5 +1,6 @@
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -56,6 +57,43 @@ internal static class FieldContactPseudonyms
         screen.Person(person.NameId,
             person.Snapshot is { } copy ? ScreenSubstitution.PrintedName(copy.FirstName, copy.MiddleName, copy.LastOrBusinessName) : null,
             person.Snapshot?.DateOfBirth);
+
+    /// <summary>
+    /// Those of <paramref name="contacts"/> that hide someone from the caller, each with the lines hidden (roadmap 1.17 PR 4c). A
+    /// lookup by who or what is on a contact takes it before it counts or pages: a contact found by the person it would then show
+    /// by a pseudonym, or by the vehicle they were in, would say who the pseudonym stands for.
+    /// </summary>
+    /// <param name="contacts">Contacts the caller may see (<c>WhereVisibleTo</c>).</param>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>> HiddenLinesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
+    {
+        var hidden = new Dictionary<Guid, IReadOnlySet<Guid>>();
+        // Few contacts are tied to an incident that hides anyone from the caller, so only those are read.
+        if (await ScreenPseudonyms.IncidentsHidingTextAsync(db, user, cancellationToken) is not { } hiding)
+            return hidden;
+        var held = contacts.Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && hiding.Contains(l.RecordId)));
+        var people = await held.SelectMany(c => c.Persons, (c, p) => p).ToListAsync(cancellationToken);
+        if (people.Count == 0)
+            return hidden;
+        // With every incident it is linked to, as its own view and its row are shown (IncidentsOf).
+        var ids = people.Select(p => p.FieldContactId).Distinct().ToList();
+        var incidents = (await contacts.Where(c => ids.Contains(c.Id))
+                .SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
+                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken))
+            .ToLookup(l => l.FieldContactId, l => (Guid?)l.RecordId);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.SelectMany(i => i), cancellationToken);
+        foreach (var contact in people.GroupBy(p => p.FieldContactId))
+        {
+            var screen = screens.For(incidents[contact.Key]);
+            // A caller who sees the true names here hides nobody, and nothing is recorded as shown until a row shows it.
+            if (screen.IsNothing || screen.SeesTrueName)
+                continue;
+            var lines = contact.Where(p => ShownAs(screen, p) is { Hide: true }).Select(p => p.Id).ToHashSet();
+            if (lines.Count > 0)
+                hidden[contact.Key] = lines;
+        }
+        return hidden;
+    }
 
     /// <summary>
     /// Whether an incident's pseudonyms hold the contact's tie to it for the caller: they may not see the true names there, so
