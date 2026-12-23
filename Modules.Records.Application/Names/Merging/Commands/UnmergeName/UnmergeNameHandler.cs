@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -155,6 +156,19 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(contact.AgencyId, cancellationToken);
                 locks.Move(contact.AgencyId, () => contact.MovePerson(survivorId, retiredId, merge.Id, null, userId, timeout));
             }
+        }
+
+        // Whom evidence goes back to (roadmap 1.11, D17) moves back unless the request has been changed since to someone else, or to the
+        // survivor. Left out of the counts the reviewer sees.
+        var dispositionIds = Ids(merge, NameMergeEntryKinds.EvidenceRecipient);
+        if (dispositionIds.Count > 0)
+        {
+            var mergedIntoRetired = await EvidenceRecipients.MergedIntoAsync(_db, jurisdictionId, retiredId, cancellationToken);
+            foreach (var disposition in await _db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Where(r => r.JurisdictionId == jurisdictionId && dispositionIds.Contains(r.Id))
+                         .ToListAsync(cancellationToken))
+                disposition.MoveRecipientBack(survivorId, retiredId, mergedIntoRetired);
         }
 
         // An involvement unlinked since the merge stays as history with the survivor.

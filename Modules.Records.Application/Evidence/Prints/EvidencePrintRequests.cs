@@ -1,3 +1,5 @@
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Release.Pseudonyms;
 using System.Globalization;
 using System.Text;
 using FluentValidation;
@@ -61,6 +63,8 @@ public sealed record EvidenceHandOffInput(Guid ItemId, Guid EventId);
 /// sign. One receipt covers one hand-off, of one item or a batch: the items must have gone together from one person to one receiver.
 /// It prints the hand-off as a later correction left it; one withdrawn or set aside has no receipt. The output of the log names the
 /// events, which is how the receipt's number is found from the hand-off (owner, 9 December 2026: an event cannot carry it, D6).
+/// A return to the owner has one too (D17): whom the items went back to, who took them and what they showed, and the court's order and its
+/// condition where the request names one.
 /// </summary>
 /// <remarks>
 /// Needs, besides <c>records.print</c>, <c>evidence.custody</c>, or to have the item, or to have recorded handing it over: an officer
@@ -375,7 +379,7 @@ public sealed class PrintEvidenceReceiptHandler(
         var given = await db.EvidenceItems.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id) && db.EvidenceCustodyEvents.Any(e => e.AgencyId == agencyId
                 && e.EvidenceItemId == i.Id && eventIds.Contains(e.Id) && e.RecordedByUserId == me
-                && (e.Kind == EvidenceCustodyKind.CheckedOut || e.Kind == EvidenceCustodyKind.HandedOver)))
+                && (e.Kind == EvidenceCustodyKind.CheckedOut || e.Kind == EvidenceCustodyKind.HandedOver || e.Kind == EvidenceCustodyKind.ReleasedToOwner)))
             .WhereEvidenceReportAllows(db.Access, i => i.OwnerId)
             .ToListAsync(cancellationToken);
         var gave = given.Select(i => i.Id).ToHashSet();
@@ -396,6 +400,8 @@ public sealed class PrintEvidenceReceiptHandler(
             throw new DomainException("evidence.receipt.several", 
                 "One receipt covers items handed over together, to one receiver, for one purpose and due date. Print these separately.");
 
+        var returned = handOff.Event.Kind == EvidenceCustodyKind.ReleasedToOwner ? await ReturnedAsync(agencyId, handOff.Event, cancellationToken) : null;
+
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var reports = await EvidencePrintRules.ReportsAsync(db, items.Values, cancellationToken);
@@ -409,30 +415,77 @@ public sealed class PrintEvidenceReceiptHandler(
 
         return new RecordReport(
             await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken),
-            "Evidence hand-off receipt",
+            returned is null ? "Evidence hand-off receipt" : "Evidence return receipt",
             handOffs.Count == 1 ? $"Evidence {handOffs[0].Item.TagNumber}" : $"{handOffs.Count} evidence items",
             Watermark: null,
-            Sections(printer, handOff, handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
+            Sections(printer, handOff, returned, handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
             NotIncluded: [])
         {
             AlsoNames = EvidencePrintRules.ReportsNamed(items.Values, reports).ToList(),
         };
     }
 
-    private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff,
+    /// <summary>A return as its receipt says it: whom it went back to, who took it for them, and the order it was made on.</summary>
+    private sealed record Return(string Recipient, string? TakenBy, string? Order, string? Condition);
+
+    /// <summary>
+    /// What the request says of a return, on the terms it was carried out on. A victim with a pseudonym is printed by it, as on every print
+    /// (1.27), and whoever took it for them is not named; anyone else the caller may not see in the name index they print no receipt for.
+    /// </summary>
+    private async Task<Return> ReturnedAsync(Guid agencyId, EvidenceCustodyEvent release, CancellationToken cancellationToken)
+    {
+        var request = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
+            .SingleAsync(r => r.AgencyId == agencyId && r.Id == release.DispositionRequestId, cancellationToken);
+        var terms = request.TermsInForce;
+        var order = request.Terms.NamesAnOrder ? EvidencePrintRules.OneLine($"{terms.OrderCourt}, {terms.OrderNumber}") : null;
+        var condition = terms.OrderCondition is { } text ? EvidencePrintRules.OneLine(text) : null;
+        if (request.RecipientNameId is { } nameId)
+        {
+            if (await ScreenPseudonyms.ForNameAsync(db, currentUser, nameId, cancellationToken) is { } victim)
+                return new Return(victim.NameCell, null, order, condition);
+            if (await EvidenceRecipients.IsUnseenAsync(db, currentUser, request.JurisdictionId, nameId, cancellationToken))
+                throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
+        }
+        return new Return(EvidencePrintRules.OneLine(release.RecipientName!), release.ReceivedByName is { } taker ? EvidencePrintRules.OneLine(taker) : null, order, condition);
+    }
+
+    private static string Shown(EvidenceIdentification? identification) => identification switch
+    {
+        EvidenceIdentification.DriverLicense => "Driver license",
+        EvidenceIdentification.StateIdentificationCard => "State identification card",
+        EvidenceIdentification.Passport => "Passport",
+        EvidenceIdentification.MilitaryIdentification => "Military identification",
+        EvidenceIdentification.TribalIdentification => "Tribal identification",
+        EvidenceIdentification.ForeignIdentification => "Foreign government identification",
+        _ => "Other photo identification",
+    };
+
+    private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff, Return? returned,
         IReadOnlyList<(EvidenceItem Item, EvidenceHandOff HandOff)> items, IReadOnlyDictionary<Guid, string> reports, Func<string, string, string> words)
     {
         var giver = Person(handOff.GivenBy);
-        var (receiver, organisation) = handOff.To.Party is { } party
-            ? (Named(party.PersonName, party.PersonNumber), words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
-            : (Person(handOff.To.User!), printer.Settings.HeaderText);
+        var (receiver, organisation) = returned is not null
+            ? (returned.TakenBy ?? returned.Recipient, returned.TakenBy is null ? null : $"for {returned.Recipient}")
+            : handOff.To!.Party is { } party
+                ? (Named(party.PersonName, party.PersonNumber), words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
+                : (Person(handOff.To.User!), printer.Settings.HeaderText);
         var late = handOff.Event.IsLateEntry ? $" (entered late, {printer.Time(handOff.Event.RecordedAtUtc)})" : "";
 
         return
         [
-            new("hand-off", "Hand-off",
+            new("hand-off", returned is null ? "Hand-off" : "Return",
             [
-                new ReportFields(
+                returned is not null ? new ReportFields(
+                [
+                    new("Returned", printer.Time(handOff.Event.OccurredAtUtc) + late),
+                    new("Items", items.Count.ToString(CultureInfo.InvariantCulture)),
+                    new("From", $"{giver}, {printer.Settings.HeaderText}"),
+                    new("Returned to", returned.Recipient),
+                    new("Taken by", returned.TakenBy),
+                    new("Identification shown", Shown(handOff.Event.IdentificationSeen)),
+                    new("Court order", returned.Order),
+                    new("Condition of the order", returned.Condition),
+                ]) : new ReportFields(
                 [
                     new("Handed over", printer.Time(handOff.Event.OccurredAtUtc) + late),
                     new("Items", items.Count.ToString(CultureInfo.InvariantCulture)),

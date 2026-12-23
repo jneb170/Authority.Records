@@ -15,7 +15,7 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// Requests to dispose of evidence through the HTTP API (roadmap 1.11 PR 5a, D14 and D15) over the real host: a destruction asked for,
-/// signed off by the case officer and for the prosecutor, approved by someone else, and carried out before a witness who confirms it; what is
+/// signed off by the case officer and for the prosecutor, approved by someone else, and carried out before a witness who confirms it; a return to the owner; what is
 /// refused, with each item's rule; the version of the terms a client read; items taken off and a request cancelled; who may do and read what, by role; every route's 401, 403 and 400
 /// without the antiforgery token; a field missing or wrong as a 400 on it; another agency's request not found; and every route refused
 /// with the module switched off. Who may decide what is <c>EvidenceHoldFlowTests</c>' in the integration tests. Each test uses an agency of its own.
@@ -234,8 +234,75 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             await RefusalAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })));
         // What is held can still be kept.
         await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Retain", terms = new { reason = "Still held." }, itemIds = new[] { agency.Item } }), HttpStatusCode.Created);
-        Assert.Equal("evidence.disposition.not-available", await CodeAsync(
-            await agency.Tech.PostAsync(Dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Its owner asked." }, itemIds = new[] { agency.Item } }), HttpStatusCode.UnprocessableEntity));
+    }
+
+    /// <summary>
+    /// A return to the owner (PR 5b-2, D17): to whoever the report records or the request names, who shows identification of a kind the API
+    /// lists, on what whoever gives it back checked, and with a receipt; and no word of who it was in the audit rows.
+    /// </summary>
+    [Fact]
+    public async Task An_item_is_given_back_to_its_owner_with_a_receipt_and_the_audit_rows_do_not_say_to_whom()
+    {
+        using var agency = await NewAgencyAsync();
+        await AcceptedAsync(agency);
+        var items = new[] { agency.Item };
+        async Task RefusedOnAsync(string field, HttpResponseMessage response) =>
+            Assert.Equal([field], (await Problem.ReadAsync(response, HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        // The report records no owner, so the request names whom it goes back to: somebody the index has.
+        await RefusedOnAsync("Terms.RecipientNameId", await agency.Tech.PostAsync(Dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Marigold is over." }, itemIds = items }));
+        await RefusedOnAsync("Terms.RecipientNameId", await agency.Tech.PostAsync(Dispositions,
+            new { kind = "ReturnToOwner", terms = new { reason = "Marigold is over.", recipientNameId = Guid.NewGuid() }, itemIds = items }));
+        var owner = await CreatePersonAsync(agency.CaseOfficer, "Quillfeather");
+        await RefusedOnAsync("Terms.RecipientNameId", await agency.Tech.PostAsync(Dispositions,
+            new { kind = "Destroy", terms = new { reason = "Marigold is over.", destructionMethodCode = "Shredding", recipientNameId = owner }, itemIds = items }));
+        var terms = new { reason = "Marigold is over.", recipientNameId = owner, orderCourt = "County Court at Law 2", orderNumber = "CC2-114", orderCondition = "Marigold is kept for the trial." };
+        await RefusedOnAsync("Terms.OrderCondition", await agency.Tech.PostAsync(Dispositions,
+            new { kind = "ReturnToOwner", terms = new { terms.reason, terms.recipientNameId, terms.orderCondition }, itemIds = items }));
+        var id = (await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "ReturnToOwner", terms, itemIds = items }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"));
+        Assert.Equal((owner, "Quillfeather, Pat", false, "Marigold is kept for the trial."), (read.GetProperty("terms").GetProperty("recipientNameId").GetGuid(),
+            read.GetProperty("terms").GetProperty("recipientName").GetString(), read.GetProperty("terms").GetProperty("recipientNotShown").GetBoolean(),
+            read.GetProperty("terms").GetProperty("orderCondition").GetString()));
+        Assert.Equal(["StolenCheckMade"], Strings(ItemOf(read).GetProperty("attestationsNeeded")));
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", new
+        {
+            kind = "Prosecutor", termsVersion = 1, itemIds = items, prosecutorName = "Quincy Reyes", prosecutorOffice = "Heliotrope County Attorney",
+            signedOn = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), documentReference = "Letter 26-114",
+        }));
+        await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true)));
+
+        Task<HttpResponseMessage> GiveBackAsync(object? receipt, string? identification, string[]? attestations) =>
+            agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", new { termsVersion = 1, itemIds = items, receipt, identification, attestations });
+        await RefusedOnAsync("Identification", await GiveBackAsync(null, null, ["StolenCheckMade"]));
+        Assert.Equal(HttpStatusCode.BadRequest, (await GiveBackAsync(null, "LibraryCard", ["StolenCheckMade"])).StatusCode);
+        await RefusedOnAsync("Receipt", await GiveBackAsync(new { personName = "Theo Quillfeather", personNumber = "00000001" }, "Passport", ["StolenCheckMade"]));
+        Assert.Equal((agency.Tag, "evidence.disposition.attestation"), await RefusalAsync(await GiveBackAsync(null, "Passport", null)));
+        Assert.Equal("Completed", (await JsonAsync(await GiveBackAsync(new { personName = "Theo Quillfeather" }, "Passport", ["StolenCheckMade"]))).GetProperty("status").GetString());
+
+        var release = (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{agency.Item}/chain"))).GetProperty("events").EnumerateArray()
+            .Single(e => e.GetProperty("kind").GetString() == "ReleasedToOwner");
+        Assert.Equal(("Quillfeather, Pat", "Theo Quillfeather", "Passport"), (release.GetProperty("recipientName").GetString(), release.GetProperty("receivedByName").GetString(),
+            release.GetProperty("identificationSeen").GetString()));
+        var printed = await agency.Tech.PostAsync("/api/v1/evidence/receipts", new { handOffs = new[] { new { itemId = agency.Item, eventId = release.GetProperty("id").GetGuid() } } });
+        Assert.Equal((HttpStatusCode.OK, "application/pdf"), (printed.StatusCode, printed.Content.Headers.ContentType!.MediaType));
+
+        var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).ToList();
+        Assert.Contains(rows, r => r.RequestName == "CarryOutEvidenceDispositionCommand");
+        foreach (var word in new[] { "Marigold", "Quillfeather", "Passport", "CC2-114", owner.ToString() })
+            Assert.All(rows, r => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The item on a shelf by its own acts, so that its chain replays: the agency's arrangement puts it in storage without one.</summary>
+    private async Task AcceptedAsync(Agency agency)
+    {
+        using (var scope = host.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == agency.Item)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.Submitted));
+        var shelf = (await JsonAsync(await agency.Tech.GetAsync("/api/v1/evidence-locations"))).EnumerateArray()
+            .Single(l => l.GetProperty("code").GetString() == "MAIN-GEN").GetProperty("id").GetGuid();
+        await JsonAsync(await agency.OtherTech.PostAsync("/api/v1/evidence/custody-events", new { kind = "Accepted", itemIds = new[] { agency.Item }, locationId = shelf, sealIntact = true }));
     }
 
     /// <summary>

@@ -897,7 +897,8 @@ public sealed record EvidenceDispositionListParameters(
 
 /// <summary>
 /// What a disposition request asks for besides its kind (roadmap 1.11, D14): why, who receives the items, how they are destroyed, when a
-/// kept item is reviewed again, and the court's order that is the basis; and, in a state whose law asks for more, <paramref name="State"/>.
+/// kept item is reviewed again, whom a return gives the items back to (D17), and the court's order that is the basis, with the condition it sets
+/// a return; and, in a state whose law asks for more, <paramref name="State"/>.
 /// </summary>
 public sealed record EvidenceDispositionTermsRequest(
     string? Reason,
@@ -909,10 +910,13 @@ public sealed record EvidenceDispositionTermsRequest(
     bool? OrderDirectsDisposition = null,
     string? OrderCourt = null,
     string? OrderNumber = null,
-    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null)
+    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null,
+    Guid? RecipientNameId = null,
+    string? OrderCondition = null)
 {
     public Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTerms ToTerms() => new(
-        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State);
+        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State,
+        RecipientNameId, OrderCondition);
 }
 
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions</c>: the kind, its terms, and up to 500 items by id, by tag or both.</summary>
@@ -949,8 +953,8 @@ public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Ap
 
 /// <summary>
 /// Body of <c>POST /api/v1/evidence-dispositions/{id}/carry-out</c> (roadmap 1.11, D14 to D16): the approved items; for a destruction the
-/// witness, and for items that go to an outside party who took them; when it was done, if not now, and then why it is recorded late; and what
-/// the state's law has whoever does it confirm.
+/// witness, for items that go to an outside party who took them, and for a return the kind of identification that was shown and who took it,
+/// where that was not the recipient; when it was done, if not now, and then why it is recorded late; and what whoever does it has to confirm.
 /// </summary>
 public sealed record CarryOutEvidenceDispositionRequest(
     int TermsVersion,
@@ -959,7 +963,8 @@ public sealed record CarryOutEvidenceDispositionRequest(
     EvidencePartyReceiptRequest? Receipt = null,
     DateTimeOffset? OccurredAt = null,
     string? Reason = null,
-    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null);
+    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null,
+    Modules.Records.Domain.Evidence.EvidenceIdentification? Identification = null);
 
 /// <summary>Who took an item for the outside party: their name and staff or badge number, never a government identity document's, and the party's reference.</summary>
 public sealed record EvidencePartyReceiptRequest(string? PersonName, string? PersonNumber = null, string? Reference = null)

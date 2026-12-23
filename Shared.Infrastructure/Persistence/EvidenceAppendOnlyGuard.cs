@@ -253,7 +253,7 @@ internal static class EvidenceAppendOnlyGuard
     /// <summary>
     /// D14: everything on a disposition request, and each custody event that carries it out, is saved with it, so each act moves its row
     /// version and of two at once one conflicts: an approval never lands on terms changed, or items added, at the same moment. An item on it ends once, and a request already denied,
-    /// cancelled or completed when it was read never changes.
+    /// cancelled or completed when it was read never changes, but for the name record of its recipient, which follows a merge of names (D17).
     /// </summary>
     private static void CheckDispositionsMoveWhole(ChangeTracker tracker)
     {
@@ -265,7 +265,12 @@ internal static class EvidenceAppendOnlyGuard
             if (entry.State == EntityState.Modified
                 && (EvidenceDispositionStatus)entry.Property(nameof(EvidenceDispositionRequest.Status)).OriginalValue!
                     is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled or EvidenceDispositionStatus.Completed)
-                throw Refused("A denied, cancelled or completed disposition request never changes (D14).");
+            {
+                if (!OnlyMovesItsRecipient(entry))
+                    throw Refused("A denied, cancelled or completed disposition request never changes (D14).");
+                // Not among those that moved: nothing else is saved with it.
+                continue;
+            }
             moved.Add(entry.Entity.Id);
         }
 
@@ -288,6 +293,15 @@ internal static class EvidenceAppendOnlyGuard
                 throw Refused("An item's place on a disposition request ends once (D14).");
         }
     }
+
+    /// <summary>
+    /// Whether all that changed of a request is the name record of its recipient, from one record to another, as a merge of names or its undo
+    /// does, with the version and the time every change stamps.
+    /// </summary>
+    private static bool OnlyMovesItsRecipient(EntityEntry<EvidenceDispositionRequest> entry) =>
+        entry.Property(x => x.RecipientNameId) is { OriginalValue: not null, CurrentValue: not null }
+        && entry.Properties.Where(Changes).All(p => p.Metadata.Name is nameof(EvidenceDispositionRequest.RecipientNameId)
+            or nameof(AggregateRoot.Version) or nameof(AggregateRoot.RowVersion) or nameof(AggregateRoot.ModifiedAt) or nameof(AggregateRoot.ModifiedBy));
 
     private static bool Changes(PropertyEntry property) =>
         property.IsModified && !Equals(property.OriginalValue, property.CurrentValue);

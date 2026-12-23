@@ -1,0 +1,198 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Infrastructure.IntegrationTests.Evidence;
+
+/// <summary>
+/// The recipient of a return as a link of the shared name index (roadmap 1.11 PR 5b-2, D17): a merge moves it on every agency's requests, open
+/// or closed, and its undo moves it back, telling whoever does either nothing; a relink is a change of the request; and it is listed and counted
+/// only for who works on such requests.
+/// </summary>
+public sealed partial class EvidenceHoldFlowTests
+{
+    private const string SamePerson = "Same person: licence matches";
+
+    private async Task<(Guid? Recipient, EvidenceDispositionStatus Status, int TermsVersion)> RecipientAsync(Guid request)
+    {
+        await using var db = CreateDb();
+        var read = await db.EvidenceDispositionRequests.AsNoTracking().IgnoreQueryFilters().SingleAsync(r => r.Id == request);
+        return (read.RecipientNameId, read.Status, read.TermsVersion);
+    }
+
+    private async Task<long> NameNumberAsync(Guid name)
+    {
+        await using var db = CreateDb();
+        return await db.Names.IgnoreQueryFilters().Where(n => n.Id == name).Select(n => n.RecordNumber).SingleAsync();
+    }
+
+    /// <summary>A reviewer of the other agency, with every permission.</summary>
+    private void AsOtherAgency()
+    {
+        ActAs(UserB, AgencyB);
+        ActWith(Everything);
+    }
+
+    [Fact]
+    public async Task A_merge_in_another_agency_moves_the_recipient_of_open_and_closed_requests_and_its_undo_moves_them_back_and_neither_says_so()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (survivor, retired) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Brooks", "Hanna"));
+        var (coat, bag) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var back = GiveBack with { RecipientNameId = retired };
+        var approved = await ApprovedAsync(Return, back, coat);
+        var closed = await ApprovedAsync(Return, back, bag);
+        await GiveBackAsync(closed, StolenCheck, items: [bag]);
+
+        AsOtherAgency();
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(retired)), l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient);
+        var merge = await Send(new MergeNamesCommand(survivor, retired, [], SamePerson));
+        Assert.Equal((0, 0), (merge.ReportLinksMoved, merge.InvolvementsLeft));
+        // The same person, so what was approved stands, and what was given back stays as it was.
+        Assert.Equal((survivor, EvidenceDispositionStatus.Approved, 1), await RecipientAsync(approved));
+        Assert.Equal((survivor, EvidenceDispositionStatus.Completed, 1), await RecipientAsync(closed));
+
+        AsCustodian();
+        var read = await ReadAsync(approved);
+        Assert.Equal((survivor, "Brooks, Hanna", true), (read.Terms.RecipientNameId!.Value, read.Terms.RecipientName, read.Items.Single().CallerMayCarryOut));
+        // Saying again who it goes back to, by either record, changes nothing.
+        foreach (var same in new[] { survivor, retired })
+            Assert.Equal(1, (await Send(new ChangeDispositionRequestCommand(approved, 1, back with { RecipientNameId = same }))).TermsVersion);
+
+        AsOtherAgency();
+        var undone = await Send(new UnmergeNameCommand(merge.MergeId, "Two people after all"));
+        Assert.Equal((0, 0), (undone.ItemsMovedBack, undone.ItemsKept));
+        Assert.Equal((retired, EvidenceDispositionStatus.Approved, 1), await RecipientAsync(approved));
+        Assert.Equal((retired, EvidenceDispositionStatus.Completed, 1), await RecipientAsync(closed));
+        await GiveBackAsync(approved, StolenCheck, items: [coat]);
+        Assert.Equal("Brooks, Hanna", (await ReleaseOfAsync(coat)).RecipientName);
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.RecordType == AuditSubjects.EvidenceDisposition && r.Message.Contains("followed a merge")).ToListAsync();
+        Assert.Equal(4, rows.Count);
+        Assert.All(rows, r =>
+        {
+            foreach (var word in new[] { "Brooks", "Hanna", survivor.ToString(), retired.ToString() })
+                Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public async Task An_undone_merge_leaves_a_recipient_changed_since_and_follows_a_chain_of_merges()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (survivor, retired, first, other) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Brooks", "Hanna"), await CreateNameAsync("Brooks", "Hana"),
+            await CreateNameAsync("Okafor", "Chidi"));
+        var (changed, kept, chained) = (await AskAsync(Return, GiveBack with { RecipientNameId = retired }, (await ShelvedItemAsync(drop)).Item),
+            await AskAsync(Return, GiveBack with { RecipientNameId = survivor }, (await ShelvedItemAsync(drop)).Item),
+            await AskAsync(Return, GiveBack with { RecipientNameId = first }, (await ShelvedItemAsync(drop)).Item));
+
+        AsCommander();
+        await Send(new MergeNamesCommand(retired, first, [], SamePerson));
+        var merge = await Send(new MergeNamesCommand(survivor, retired, [], SamePerson));
+        foreach (var request in new[] { changed, kept, chained })
+            Assert.Equal(survivor, (await RecipientAsync(request.Id)).Recipient);
+        AsCustodian();
+        await Send(new ChangeDispositionRequestCommand(changed.Id, 1, GiveBack with { RecipientNameId = other }));
+
+        AsCommander();
+        await Send(new UnmergeNameCommand(merge.MergeId, "Two people after all"));
+        Assert.Equal((other, survivor, retired), ((await RecipientAsync(changed.Id)).Recipient!.Value, (await RecipientAsync(kept.Id)).Recipient!.Value,
+            (await RecipientAsync(chained.Id)).Recipient!.Value));
+    }
+
+    [Fact]
+    public async Task A_relink_sends_the_items_to_someone_else_and_is_signed_off_and_approved_again()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (named, meant) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Okafor", "Chidi"));
+        var coat = await ShelvedItemAsync(drop);
+        var asked = await ApprovedAsync(Return, GiveBack with { RecipientNameId = named }, coat);
+        RelinkNameRecordCommand Relink(Guid from, Guid to) => new(NameLinkRecordTypes.EvidenceRecipient, asked, from, to, "Zebra: the owner was the neighbour");
+
+        // Another agency, a stale record and someone without custody of evidence change nothing; what they are told is the same but for the last.
+        AsOtherAgency();
+        var notTheirs = await Assert.ThrowsAnyAsync<Exception>(() => Send(Relink(named, meant)));
+        AsCommander();
+        var stale = await Assert.ThrowsAnyAsync<Exception>(() => Send(Relink(Guid.NewGuid(), meant)));
+        Assert.Equal((notTheirs.GetType(), notTheirs.Message), (stale.GetType(), stale.Message));
+        AsCommander(Permissions.EvidenceCustody);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(Relink(named, meant)));
+        Assert.Equal((named, EvidenceDispositionStatus.Approved, 1), await RecipientAsync(asked));
+
+        AsCommander();
+        await Send(Relink(named, meant));
+        Assert.Equal((meant, EvidenceDispositionStatus.Requested, 2), await RecipientAsync(asked));
+        var read = await ReadAsync(asked);
+        Assert.Equal(("Okafor, Chidi", "Zebra: the owner was the neighbour", GiveBack.Reason), (read.Terms.RecipientName, read.Terms.RelinkReason, read.Terms.Reason));
+        Assert.Equal(EvidenceDispositionSignOffs.Default, read.Items.Single().SignOffsNeeded);
+
+        // Once given back, it is what happened.
+        await ProsecutorSignsAsync(asked, 2, coat);
+        AsCommander();
+        await Send(new SignOffAsCaseOfficerCommand(asked, 2, [coat.Item]));
+        AsApprover();
+        await Send(new DecideEvidenceDispositionCommand(asked, 2, true, [coat.Item]));
+        await GiveBackAsync(asked, StolenCheck, version: 2, items: [coat]);
+        AsCommander();
+        await Assert.ThrowsAsync<DomainException>(() => Send(Relink(meant, named)));
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Message.Contains("recipient's name record corrected"));
+        foreach (var word in new[] { "Zebra", "Brooks", "Okafor", named.ToString(), meant.ToString() })
+            Assert.DoesNotContain(word, row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task ProsecutorSignsAsync(Guid request, int version, Held item)
+    {
+        AsCustodian(Custodian2);
+        await Send(new RecordProsecutorSignOffCommand(request, version, [item.Item], Reyes with { SignedOn = Today() }));
+    }
+
+    [Fact]
+    public async Task The_link_is_listed_and_counted_only_for_who_works_on_disposals_and_sees_an_item_of_it()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var (owner, other) = (await CreateNameAsync("Brooks", "Hannah"), await CreateNameAsync("Okafor", "Chidi"));
+        var coat = await ShelvedItemAsync(drop);
+        var asked = await AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item);
+        var (ownerNumber, otherNumber) = (await NameNumberAsync(owner), await NameNumberAsync(other));
+
+        async Task<(int Links, int? Counted)> SeenAsync() =>
+            ((await Send(new GetNameLinksQuery(owner))).Count(l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient && l.RecordId == asked.Id),
+                (await Send(new GetNameMergePreviewQuery(ownerNumber, otherNumber)))!.First.EvidenceReturns);
+        AsCommander();
+        Assert.Equal((1, 1), await SeenAsync());
+        AsCommander(Permissions.EvidenceCustody);
+        Assert.Equal((1, 1), await SeenAsync());
+        // Null, which is not to say that there are none.
+        AsCommander(Permissions.EvidenceCustody, Permissions.EvidenceApproveDisposition);
+        Assert.Equal((0, null), await SeenAsync());
+        AsCommander(Permissions.EvidenceRead);
+        Assert.Equal((0, null), await SeenAsync());
+        AsOtherAgency();
+        Assert.Equal((0, 0), await SeenAsync());
+
+        // An item out of the reviewer's sight takes its request with it.
+        await RestrictAsync(coat.Incident);
+        AsCommander(Permissions.EvidenceCustody, Permissions.RestrictedInternal);
+        ActAs(Boss, AgencyA);
+        Assert.Equal((0, 0), await SeenAsync());
+    }
+}

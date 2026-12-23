@@ -49,7 +49,10 @@ public sealed record NameMergeSideDto(
     int Attachments = 0,
     // The reviewer's agency's field contacts the person is on that the reviewer can see (roadmap 1.17); null, never 0, for a
     // reviewer who cannot read field contacts.
-    int? FieldContacts = null);
+    int? FieldContacts = null,
+    // The reviewer's agency's requests to give evidence back to them, with an item the reviewer can see (roadmap 1.11); null, never 0, for
+    // someone who does not work on them.
+    int? EvidenceReturns = null);
 
 /// <summary>
 /// A field the two names hold differently, as shown to the reviewer. The Social Security Number

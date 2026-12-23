@@ -320,6 +320,8 @@ internal static partial class AuditLogEntryFactory
         EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
         EvidenceDispositionChanges.WitnessAwaited => "destruction recorded, waiting for its witness",
         EvidenceDispositionChanges.CarriedOut => "carried out",
+        EvidenceDispositionChanges.RecipientRelinked => "recipient's name record corrected",
+        EvidenceDispositionChanges.RecipientMoved => "recipient's name record followed a merge of names or its undo",
         _ => change.ToLowerInvariant(),
     };
 

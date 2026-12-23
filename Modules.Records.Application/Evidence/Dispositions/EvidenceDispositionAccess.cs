@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -19,8 +20,8 @@ namespace Modules.Records.Application.Evidence.Dispositions;
 /// only that something is.
 /// </summary>
 /// <remarks>
-/// <b>What is out of sight</b> is an item, or that an order of the register is its basis. The two are never told apart: as few people as
-/// possible should learn that such an order exists.
+/// <b>What is out of sight</b> is an item, whom a return goes back to, or that an order of the register is its basis. None is told apart from
+/// the others: as few people as possible should learn that such an order exists.
 /// </remarks>
 internal sealed class EvidenceDispositionAccess
 {
@@ -47,8 +48,11 @@ internal sealed class EvidenceDispositionAccess
     /// <summary>Its terms name an order, and the caller may not open the register.</summary>
     public required bool OrderUnseen { get; init; }
 
-    /// <summary>An item still on it, or its basis, is out of the caller's sight.</summary>
-    public bool PartUnseen => OrderUnseen || ItemUnseen;
+    /// <summary>It goes back to someone the caller may not see in the name index, or a victim the screens show them by a pseudonym.</summary>
+    public required bool RecipientUnseen { get; init; }
+
+    /// <summary>An item still on it, its recipient or its basis is out of the caller's sight.</summary>
+    public bool PartUnseen => OrderUnseen || RecipientUnseen || ItemUnseen;
 
     private bool ItemUnseen => Request.OpenItemIds.Any(id => !Seen.ContainsKey(id));
 
@@ -56,7 +60,7 @@ internal sealed class EvidenceDispositionAccess
     /// What a reader is told of <see cref="PartUnseen"/>. Someone who sees every item of the agency can tell what else it must be, so an order
     /// out of sight is said only to whom it stops: those who could otherwise change the request or decide it.
     /// </summary>
-    public bool TellsPartUnseen(bool couldAct) => ItemUnseen || (OrderUnseen && couldAct);
+    public bool TellsPartUnseen(bool couldAct) => ItemUnseen || ((OrderUnseen || RecipientUnseen) && couldAct);
 
     /// <summary>An approval, or a change of what is asked for, is made by someone who sees all of the request (D24).</summary>
     public void RequireSeesAll()
@@ -89,11 +93,11 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>The request, tracked with what is on it, or "Evidence disposition record not found."</summary>
     public static async Task<EvidenceDispositionAccess> FindAsync(
-        IApplicationDbContext db, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken) =>
-        await FindOrDefaultAsync(db, agencyId, userId, requestId, cancellationToken) ?? throw new InvalidOperationException(NotFoundMessage);
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken) =>
+        await FindOrDefaultAsync(db, user, agencyId, userId, requestId, cancellationToken) ?? throw new InvalidOperationException(NotFoundMessage);
 
     public static async Task<EvidenceDispositionAccess?> FindOrDefaultAsync(
-        IApplicationDbContext db, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken)
     {
         if (await LoadAsync(db, agencyId, requestId, cancellationToken) is not { } request)
             return null;
@@ -110,6 +114,8 @@ internal sealed class EvidenceDispositionAccess
                 Request = request, Seen = seen, OwnCases = own,
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
                 OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
+                RecipientUnseen = request.RecipientNameId is { } recipient
+                    && await EvidenceRecipients.IsUnseenAsync(db, user, request.JurisdictionId, recipient, cancellationToken),
             };
     }
 
@@ -158,7 +164,9 @@ internal static class EvidenceDispositionTermsCheck
     /// state's law asks for is taken only from an agency such a law applies to.
     /// </summary>
     /// <param name="current">The terms they replace: a value switched off since may stay.</param>
-    public static async Task<EvidenceDispositionTerms> CheckedAsync(IApplicationDbContext db, AgencySettings settings, Guid agencyId, EvidenceDispositionKind kind,
+    /// <returns>The terms, whom a return goes back to by the record a merge left; and their name as it is now, for the terms to keep.</returns>
+    public static async Task<(EvidenceDispositionTerms Terms, string? RecipientName)> CheckedAsync(IApplicationDbContext db, ICurrentUserContext user,
+        AgencySettings settings, Guid agencyId, Guid jurisdictionId, EvidenceDispositionKind kind,
         EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, DateOnly today, CancellationToken cancellationToken)
     {
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn is null)
@@ -184,6 +192,9 @@ internal static class EvidenceDispositionTermsCheck
             && !await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
                 .AnyAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken))
             throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
-        return terms;
+        if (terms.RecipientNameId is not { } nameId)
+            return (terms, null);
+        var recipient = await EvidenceRecipients.RequireAsync(db, user, jurisdictionId, nameId, cancellationToken);
+        return (terms with { RecipientNameId = recipient.NameId }, recipient.Name);
     }
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -35,8 +36,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var access = _db.Access;
         var links = new List<NameLinkDto>();
-        // The record a link ties the name to, where it is part of a report (roadmap 1.27): its type and id, by link id.
-        var onReport = new Dictionary<Guid, (string OwnerType, Guid OwnerId)>();
+        // The records a link ties the name to, where it is part of a report (roadmap 1.27): their types and ids, by link id.
+        var onReport = new Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>>();
 
         links.AddRange((await _db.ArrestReadModels
                 .AsNoTracking()
@@ -125,7 +126,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var copies = new Dictionary<Guid, (string? Name, DateTime? Born)>();
         foreach (var c in onContacts)
         {
-            onReport[c.Id] = (FieldContact.RecordType, c.ContactId);
+            onReport[c.Id] = [(FieldContact.RecordType, c.ContactId)];
             copies[c.Id] = (ScreenSubstitution.PrintedName(c.First, c.Middle, c.Last), c.Born);
         }
         links.AddRange(onContacts.Select(c => new NameLinkDto(
@@ -133,6 +134,25 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             $"{c.Role} on field contact {c.RecordNumber}",
             $"/app/field-contacts/by-number/{c.RecordNumber}",
             DateTime.SpecifyKind(c.ContactedAtUtc.AddMinutes(c.ContactedAtOffsetMinutes), DateTimeKind.Unspecified))));
+
+        // Whom evidence goes back to (roadmap 1.11, D17): the reader's agency's disposition requests with an item they can see, for someone who
+        // works on them. It ties the name to every report the items were taken in from.
+        if (EvidenceRecipients.RequestsTo(_db, _currentUser, request.NameId) is { } evidenceRequests)
+        {
+            var returns = await evidenceRequests
+                .Select(r => new { r.Id, r.RecordNumber, r.RequestedAtUtc, ItemIds = r.Items.Select(i => i.EvidenceItemId).ToList() })
+                .ToListAsync(cancellationToken);
+            var evidenceIds = returns.SelectMany(r => r.ItemIds).Distinct().ToList();
+            var takenInFrom = evidenceIds.Count == 0 ? [] : await _db.EvidenceItems.AsNoTracking()
+                .Where(i => i.AgencyId == access.AgencyId && evidenceIds.Contains(i.Id))
+                .Select(i => new { i.Id, i.OwnerType, i.OwnerId })
+                .ToDictionaryAsync(i => i.Id, i => (i.OwnerType, i.OwnerId), cancellationToken);
+            foreach (var r in returns)
+                onReport[r.Id] = r.ItemIds.Where(takenInFrom.ContainsKey).Select(id => takenInFrom[id]).Distinct().ToList();
+            // No address of its own until the disposition screens (1.11 PR 10).
+            links.AddRange(returns.Select(r => new NameLinkDto(
+                NameLinkRecordTypes.EvidenceRecipient, r.Id, $"Recipient on evidence disposition request {r.RecordNumber}", string.Empty, r.RequestedAtUtc)));
+        }
 
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
         // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
@@ -143,7 +163,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
         foreach (var v in victims)
-            onReport[v.Id] = (InvolvementOwnerTypes.Incident, v.IncidentId);
+            onReport[v.Id] = [(InvolvementOwnerTypes.Incident, v.IncidentId)];
         links.AddRange(victims.Select(v => new NameLinkDto(
             NameLinkRecordTypes.IncidentVictim, v.Id,
             $"NIBRS victim {v.SequenceNumber:000} on incident {v.IncidentNum}",
@@ -157,7 +177,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
         foreach (var o in offenders)
-            onReport[o.Id] = (InvolvementOwnerTypes.Incident, o.IncidentId);
+            onReport[o.Id] = [(InvolvementOwnerTypes.Incident, o.IncidentId)];
         links.AddRange(offenders.Select(o => new NameLinkDto(
             NameLinkRecordTypes.IncidentOffender, o.Id,
             $"NIBRS offender {o.SequenceNumber:00} on incident {o.IncidentNum}",
@@ -171,7 +191,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .ToListAsync(cancellationToken);
         var involvements = await InvolvementDtoMapper.ToDtosAsync(_db, involvementRows, cancellationToken);
         foreach (var i in involvements)
-            onReport[i.Id] = (i.OwnerType, i.OwnerId);
+            onReport[i.Id] = [(i.OwnerType, i.OwnerId)];
         links.AddRange(involvements
             .Where(i => i.OwnerRecordNumber is not null)
             .Select(i => new NameLinkDto(
@@ -200,7 +220,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .ToListAsync(cancellationToken);
             var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, cancellationToken);
             foreach (var i in owned)
-                onReport[i.Id] = (i.OwnerType, i.OwnerId);
+                onReport[i.Id] = [(i.OwnerType, i.OwnerId)];
             links.AddRange(owned
                 .Where(i => i.OwnerRecordNumber is not null)
                 .Select(i => new NameLinkDto(
@@ -230,7 +250,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .ToListAsync(cancellationToken);
             var onReports = await InvolvementDtoMapper.ToDtosAsync(_db, vehicleRows, cancellationToken);
             foreach (var i in onReports)
-                onReport[i.Id] = (i.OwnerType, i.OwnerId);
+                onReport[i.Id] = [(i.OwnerType, i.OwnerId)];
             foreach (var i in onReports.Where(i => i.OwnerRecordNumber is not null))
             {
                 var link = vehicleLinks.First(v => v.Id == i.Id);
@@ -262,21 +282,21 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     /// it names no record, role or date, and cannot be moved. For one who may, the view is audited.
     /// </summary>
     private async Task<IReadOnlyList<NameLinkDto>> ScreenAsync(
-        Guid nameId, List<NameLinkDto> links, Dictionary<Guid, (string OwnerType, Guid OwnerId)> onReport,
+        Guid nameId, List<NameLinkDto> links, Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>> onReport,
         Dictionary<Guid, (string? Name, DateTime? Born)> copies, CancellationToken cancellationToken)
     {
         if (onReport.Count == 0)
             return links;
         var incidentsOf = new Dictionary<(string, Guid), IReadOnlyList<Guid?>>();
-        foreach (var owner in onReport.Values.Distinct())
+        foreach (var owner in onReport.Values.SelectMany(o => o).Distinct())
             incidentsOf[owner] = await ScreenPseudonyms.IncidentsOfAsync(_db, owner.OwnerType, owner.OwnerId, cancellationToken);
         var screen = await ScreenPseudonyms.LoadAsync(_db, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
         if (screen.IsEmpty)
             return links;
         return links.Select(link =>
-            onReport.TryGetValue(link.RecordId, out var owner)
+            onReport.TryGetValue(link.RecordId, out var owners)
             && copies.GetValueOrDefault(link.RecordId) is var copy
-            && screen.For(incidentsOf[owner]).Person(nameId, copy.Name, copy.Born) is { Hide: true }
+            && owners.Any(owner => screen.For(incidentsOf[owner]).Person(nameId, copy.Name, copy.Born) is { Hide: true })
                 ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }

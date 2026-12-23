@@ -169,7 +169,8 @@ public sealed class TakeEvidenceInHandler(
         var retentionClass = EvidenceRetentionClasses.AtIntake(EvidenceCategoryClasses.ClassOf(settings.EvidenceCategoryMapping, category), copy.PropertyDescriptionCode,
             hasFirearmFields: copy.GunTypeCode is not null || copy.GunMakeCode is not null || copy.Caliber is not null || copy.BarrelLength is not null,
             hasDrugLines: entry.DrugLines.Count > 0);
-        var stateRules = EvidenceStateRules.For(settings.State, await RecordedStolenAsync(agencyId, entry.PropertyItemId, cancellationToken));
+        var stateRules = EvidenceStateRules.For(settings.State,
+            (await EvidenceStolenProperty.AmongAsync(db, agencyId, [entry.PropertyItemId], cancellationToken)).Count > 0);
         var classification = new EvidenceClassification(request.CustodyReason, category, retentionClass, request.SeizureBasis, request.IsFromPawnshop);
         var values = request.Values.ToPackage();
         if (values.PackagingCode is not null)
@@ -281,15 +282,5 @@ public sealed class TakeEvidenceInHandler(
         var item = await db.PropertyItems.AsNoTracking().FirstOrDefaultAsync(p => p.Id == propertyItemId, cancellationToken)
             ?? throw new InvalidOperationException("Property item not found.");
         return ReportPropertySnapshot.Of(item, userId);
-    }
-
-    /// <summary>Whether any of the agency's reports records the property item as stolen (D2, D18's pawnshop flag).</summary>
-    private Task<bool> RecordedStolenAsync(Guid agencyId, Guid propertyItemId, CancellationToken cancellationToken)
-    {
-        var stolenRoles = db.PicklistItems
-            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole && p.Value == NibrsCodes.LossStolen)
-            .Select(p => p.Id);
-        return db.PropertyInvolvements.AnyAsync(x => x.AgencyId == agencyId && x.PropertyItemId == propertyItemId && stolenRoles.Contains(x.RoleId),
-            cancellationToken);
     }
 }

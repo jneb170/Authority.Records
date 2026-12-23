@@ -476,11 +476,16 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
 
-        // An event digested before the review day, the method of destruction or the attestations were columns is checked under its own
-        // version, and one of them set on it since, which that version does not cover, is no less a change.
+        // An event digested before the review day, the method of destruction, the attestations or a return's recipient were columns is
+        // checked under its own version, and one of them set on it since, which that version does not cover, is no less a change.
         var (review, method, attested) = ((nameof(EvidenceCustodyEvent.ReviewOn), (object)new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), (object)"Shredding"),
             (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.SoldToLicensedDealer)));
-        foreach (var (version, uncovered) in new[] { (1, new[] { review, method, attested }), (2, [attested]) })
+        var returned = new[]
+        {
+            (nameof(EvidenceCustodyEvent.RecipientName), (object)"Brooks, Hannah"), (nameof(EvidenceCustodyEvent.ReceivedByName), (object)"Theo Brooks"),
+            (nameof(EvidenceCustodyEvent.IdentificationSeen), (object)EvidenceIdentification.Passport),
+        };
+        foreach (var (version, uncovered) in new (int, (string, object)[])[] { (1, [review, method, attested, .. returned]), (2, [attested, .. returned]), (3, returned) })
         {
             newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, version)), key.Id, version)));
             Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));

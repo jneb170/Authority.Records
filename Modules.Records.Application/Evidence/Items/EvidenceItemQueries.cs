@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
@@ -209,7 +210,7 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
     }
 }
 
-public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<GetEvidenceChainQuery, EvidenceChainDto?>
 {
     public async Task<EvidenceChainDto?> Handle(GetEvidenceChainQuery request, CancellationToken cancellationToken)
@@ -223,6 +224,7 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             return null;
 
         var events = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
+        var hidden = await RecipientHiddenAsync(agencyId, events, cancellationToken);
         // An event is corrected at most once (the replay refuses a second correction of it).
         var correctedBy = events.Where(e => e.CorrectsEventId is not null).ToDictionary(e => e.CorrectsEventId!.Value, e => e.Id);
         return new EvidenceChainDto(item.Id, item.TagNumber, events.Select(e => new EvidenceCustodyEventDto(
@@ -234,7 +236,28 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
             e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
             correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason,
-            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested)).ToList());
+            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested,
+            hidden ? null : e.RecipientName, hidden ? null : e.ReceivedByName, e.IdentificationSeen, RecipientNotShown: hidden && e.RecipientName is not null)).ToList());
+    }
+
+    /// <summary>
+    /// Whom the item went back to is out of the reader's sight, by the name record its request has now (D17). It goes back once, so one answer
+    /// does for the chain.
+    /// </summary>
+    private async Task<bool> RecipientHiddenAsync(Guid agencyId, IReadOnlyList<EvidenceCustodyEvent> events, CancellationToken cancellationToken)
+    {
+        if (events.FirstOrDefault(e => e.Kind == EvidenceCustodyKind.ReleasedToOwner)?.DispositionRequestId is not { } requestId)
+            return false;
+        var recipient = await db.EvidenceDispositionRequests.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.Id == requestId)
+            .Select(r => new { r.JurisdictionId, r.RecipientNameId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (recipient?.RecipientNameId is not { } nameId)
+            return true;
+        if (await EvidenceRecipients.IsUnseenAsync(db, currentUser, recipient.JurisdictionId, nameId, cancellationToken))
+            return true;
+        await EvidenceRecipients.RecordShownAsync(db, currentUser, [nameId], cancellationToken);
+        return false;
     }
 }
 

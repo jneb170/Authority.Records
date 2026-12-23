@@ -68,7 +68,7 @@ public sealed record EvidenceDispositionListItemDto(
 /// <param name="TermsVersion">The version of the terms in force, which every act on the request names.</param>
 /// <param name="EarlierTerms">What was asked for before it was changed, newest first.</param>
 /// <param name="WordsWithheld">
-/// The reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for whoever works on it, who holds
+/// The reasons, notes, references, prosecutor's particulars, whom a return goes back to and what the state's law asks for are left out: they are for whoever works on it, who holds
 /// <c>evidence.custody</c> or <c>evidence.approve-disposition</c> or is the case officer of an item on it.
 /// </param>
 /// <param name="PartNotShown">
@@ -104,6 +104,11 @@ public sealed record EvidenceDispositionDto(
 /// <param name="CourtOrderId">The order of the register that is its basis, for a reader who may open the register.</param>
 /// <param name="OrderCourt">The court of an order the request names without the register, with <paramref name="OrderNumber"/>.</param>
 /// <param name="State">What the law of the agency's state asks for; null where it asks for nothing, and where the words are withheld.</param>
+/// <param name="RecipientNameId">Whom a return goes back to, by the record they have now; null for a reader who is not shown them.</param>
+/// <param name="RecipientName">Their name as it was when these terms were set.</param>
+/// <param name="RecipientNotShown">It goes back to someone the reader may not see in the name index, or whom the screens show by a pseudonym.</param>
+/// <param name="OrderCondition">What the order named by court and number makes the return conditional on.</param>
+/// <param name="RelinkReason">Why the recipient was corrected from the name index, where that is what made this version.</param>
 public sealed record EvidenceDispositionTermsDto(
     int Version,
     string? Reason,
@@ -116,6 +121,11 @@ public sealed record EvidenceDispositionTermsDto(
     string? OrderCourt,
     string? OrderNumber,
     EvidenceStateTerms? State,
+    Guid? RecipientNameId,
+    string? RecipientName,
+    bool RecipientNotShown,
+    string? OrderCondition,
+    string? RelinkReason,
     Guid RecordedByUserId,
     string RecordedByName,
     DateTime RecordedAtUtc);
@@ -135,8 +145,8 @@ public sealed record EvidenceDispositionTermsDto(
 /// The first day the state's law lets it go, counted from its notices, which may be still to come: it can be approved before that, and not
 /// carried out. Null where the law counts none, and where the words are withheld.
 /// </param>
-/// <param name="ProsecutorMustAttest">What the prosecutor's document must say, where the state's law asks it; null where the words are withheld.</param>
-/// <param name="AttestationsNeeded">What whoever carries it out confirms, where the state's law asks it; none where the words are withheld.</param>
+/// <param name="ProsecutorMustAttest">What the prosecutor's document must say, where the law asks it; null where the words are withheld.</param>
+/// <param name="AttestationsNeeded">What whoever carries it out confirms: of a return in every state, else where the state's law asks it. None where the words are withheld.</param>
 /// <param name="IsCaseOfficer">The caller is its case officer, who signs it off (not said of an item that has left the request).</param>
 /// <param name="CallerMaySignAsCaseOfficer">
 /// It still needs the case officer's sign-off, and the caller may give it: as its case officer, or as a supervisor in place of one who left.
@@ -246,7 +256,7 @@ public sealed class GetEvidenceDispositionHandler(
     {
         var agencyId = tenant.GetAgencyId();
         var me = tenant.GetUserId();
-        var access = await EvidenceDispositionAccess.FindOrDefaultAsync(db, agencyId, me, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindOrDefaultAsync(db, currentUser, agencyId, me, request.RequestId, cancellationToken);
         if (access is null)
             return null;
         var disposition = access.Request;
@@ -261,7 +271,6 @@ public sealed class GetEvidenceDispositionHandler(
         var open = disposition.OpenItemIds.ToHashSet();
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, shown.Where(i => open.Contains(i.Id)).ToList(), cancellationToken);
         var terms = EvidenceDispositionAccess.TermsAsShown(disposition, db.Access);
-        var unavailable = EvidenceDispositionRules.NotAvailable(disposition.Kind);
         // Why an item was denied before is for its own case officer, not for that of another item here.
         var denials = await EarlierDenialsAsync(agencyId, disposition.Id, shown.Select(i => i.Id).ToList(),
             itemId => worksOnThem || access.OwnCases.ContainsKey(itemId), cancellationToken);
@@ -291,7 +300,7 @@ public sealed class GetEvidenceDispositionHandler(
             return new EvidenceDispositionItemDto(
                 item.Id, item.TagNumber, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
                 Needed(item.Id),
-                verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code])
+                verdict is null ? [] : verdict.Problems.Select(p => p.Code)
                     .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
                     .Distinct().ToList(),
                 // Each of the three tells the ground or a notice's day.
@@ -300,7 +309,7 @@ public sealed class GetEvidenceDispositionHandler(
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])
                     && disposition.WhyNotDecider(item.Id, me, checks.People[item.Id]) is null,
-                isOpen && !awaitsWitness && carriesOut && !access.PartUnseen && unavailable is null
+                isOpen && !awaitsWitness && carriesOut && !access.PartUnseen
                     && disposition.CarryOutProblems(item.Id, new EvidenceCarryOutAct(me, null, now, today, [.. verdict!.Attestations]), verdict, checks.People[item.Id]).Count == 0,
                 outcomes.GetValueOrDefault(item.Id),
                 disposition.SignOffs.Where(s => s.EvidenceItemId == item.Id).OrderBy(s => s.RecordedAtUtc).Select(s => new EvidenceDispositionSignOffDto(
@@ -315,10 +324,20 @@ public sealed class GetEvidenceDispositionHandler(
 
         // An item taken off and put on again has a row for each time: the last one is how it stands.
         var last = disposition.Items.GroupBy(i => i.EvidenceItemId).ToDictionary(g => g.Key, g => g.MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc))!);
+        // Whom each version names, by the record they have now: whoever may not see that one is not shown the name it had either.
+        var recipients = seesWords
+            ? await EvidenceRecipients.SurvivorsAsync(db, disposition.JurisdictionId, disposition.TermsVersions.Select(t => t.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)
+            : new Dictionary<Guid, Guid>();
+        var hidden = await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
+        await EvidenceRecipients.RecordShownAsync(db, currentUser, recipients.Values.Distinct().Except(hidden).ToList(), cancellationToken);
+        Guid? RecipientOf(EvidenceDispositionTermsVersion t) => t.RecipientNameId is { } named && recipients.TryGetValue(named, out var now) && !hidden.Contains(now) ? now : null;
+
         var versions = disposition.TermsVersions.OrderByDescending(t => t.Version).Select(t => new EvidenceDispositionTermsDto(
             t.Version, seesWords ? t.Reason : null, t.PartyCode, seesWords ? t.PartyReference : null, t.DestructionMethodCode, t.ReviewOn,
             seesOrders ? t.CourtOrderId : null, seesOrders && t.OrderDirectsDisposition,
-            seesWords ? t.OrderCourt : null, seesWords ? t.OrderNumber : null, seesWords ? t.Terms.State : null, t.RecordedByUserId, t.RecordedByName, t.RecordedAtUtc)).ToList();
+            seesWords ? t.OrderCourt : null, seesWords ? t.OrderNumber : null, seesWords ? t.Terms.State : null,
+            RecipientOf(t), RecipientOf(t) is null ? null : t.RecipientName, RecipientNotShown: seesWords && t.RecipientNameId is not null && RecipientOf(t) is null,
+            seesWords ? t.OrderCondition : null, seesWords ? t.RelinkReason : null, t.RecordedByUserId, t.RecordedByName, t.RecordedAtUtc)).ToList();
         return new EvidenceDispositionDto(
             disposition.Id, disposition.RecordNumber, disposition.Kind, disposition.Status, disposition.TermsVersion, versions[0], versions.Skip(1).ToList(),
             disposition.RequestedByUserId, disposition.RequestedByName, disposition.RequestedAtUtc,
