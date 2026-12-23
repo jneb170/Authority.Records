@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Shared.Infrastructure.Persistence.Configurations;
+
+/// <summary>
+/// The versions of the rules that say what a connection is sent (roadmap 1G.0 PR 12b, D26): numbered in a series per connection and message
+/// type (unique), as its mappings are. The database keeps one live version and one draft of each, whatever two requests at once do.
+/// </summary>
+public sealed class InterfaceRuleConfiguration : IEntityTypeConfiguration<InterfaceRule>
+{
+    public void Configure(EntityTypeBuilder<InterfaceRule> builder)
+    {
+        builder.ToTable("InterfaceRules");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.MessageTypeKey).HasMaxLength(InterfaceMessage.MessageTypeKeyMaxLength).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(InterfaceRule.StatusMaxLength).IsRequired();
+        builder.Property(x => x.Trigger).HasMaxLength(InterfaceRule.TriggerMaxLength).IsRequired();
+        builder.Property(x => x.HeldBackFieldKeys).HasMaxLength(InterfaceRule.FieldsMaxLength);
+        builder.Ignore(x => x.HeldBackFields);
+
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.ConnectionId, x.MessageTypeKey, x.Number })
+               .IsUnique()
+               .HasDatabaseName("IX_InterfaceRules_Connection_Type_Number");
+        builder.HasIndex(x => new { x.ConnectionId, x.MessageTypeKey, x.Status })
+               .IsUnique()
+               .HasFilter("\"Status\" IN ('Draft', 'Live')")
+               .HasDatabaseName("IX_InterfaceRules_Connection_Type_Open");
+        // Every save of an arrest asks which rules are live.
+        builder.HasIndex(x => new { x.JurisdictionId, x.Status });
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
+/// <summary>
+/// Where each record stands with each connection (roadmap 1G.0 PR 12b, D21): one row per connection, message type and record (unique), found
+/// by what is due. It names the record by type and id and no foreign key, as the ledger does. The row version decides between two workers.
+/// </summary>
+public sealed class InterfaceSendStateConfiguration : IEntityTypeConfiguration<InterfaceSendState>
+{
+    /// <summary>A keyed digest as <c>IFieldProtector.DigestAsync</c> writes it.</summary>
+    private const int DigestMaxLength = 64;
+
+    public void Configure(EntityTypeBuilder<InterfaceSendState> builder)
+    {
+        builder.ToTable("InterfaceSendStates");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.MessageTypeKey).HasMaxLength(InterfaceMessage.MessageTypeKeyMaxLength).IsRequired();
+        builder.Property(x => x.RecordType).HasMaxLength(InterfaceSendState.RecordTypeMaxLength).IsRequired();
+        builder.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(InterfaceSendState.OutcomeMaxLength).IsRequired();
+        builder.Property(x => x.LastCause).HasConversion<string>().HasMaxLength(InterfaceSendState.CauseMaxLength).IsRequired();
+        builder.Property(x => x.LastReason).HasMaxLength(InterfaceSendState.ReasonMaxLength);
+        builder.Property(x => x.SentReference).HasMaxLength(InterfaceSendState.ReferenceMaxLength);
+        builder.Property(x => x.PendingDigest).HasMaxLength(DigestMaxLength);
+        builder.Property(x => x.SentDigest).HasMaxLength(DigestMaxLength);
+        builder.Property(x => x.RefusedDigest).HasMaxLength(DigestMaxLength);
+
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.ConnectionId, x.MessageTypeKey, x.RecordType, x.RecordId })
+               .IsUnique()
+               .HasDatabaseName("IX_InterfaceSendStates_Connection_Type_Record");
+        // The worker's question every few seconds: what is due, oldest first.
+        builder.HasIndex(x => new { x.ConnectionId, x.DueSinceUtc })
+               .HasFilter("\"DueSinceUtc\" IS NOT NULL")
+               .HasDatabaseName("IX_InterfaceSendStates_Due");
+        // An order that removes the record finds its rows by it (3.3).
+        builder.HasIndex(x => x.RecordId);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}

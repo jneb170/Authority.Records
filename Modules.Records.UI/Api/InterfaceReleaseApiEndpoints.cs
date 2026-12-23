@@ -29,14 +29,17 @@ public static class InterfaceReleaseApiEndpoints
 
         interfaces.MapGet("/ledger", (
                 Guid? connectionId, InterfaceLedgerOutcome? outcome, InterfaceWithheldReason? reason, DateOnly? from, DateOnly? to,
-                int? page, int? pageSize, ISender sender, CancellationToken ct) =>
-                sender.Send(new GetInterfaceLedgerPageQuery(connectionId, outcome, reason, from, to, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))
+                int? page, int? pageSize, bool? sentBefore, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetInterfaceLedgerPageQuery(connectionId, outcome, reason, from, to, page ?? 1, pageSize ?? ListPaging.DefaultPageSize,
+                    sentBefore ?? false), ct))
             .Produces<InterfaceLedgerPageDto>()
             .ProducesValidationProblem()
             .WithSummary("What was sent to other systems and what was held back, newest first")
             .WithDescription("Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. "
-                + "Never what a record says. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or "
+                + "Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or "
+                + "Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or "
                 + "that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court "
-                + "orders are not among them, because the caller does not both carry orders out and read the register.");
+                + "orders are not among them, because the caller does not both carry orders out and read the register: for them "
+                + "a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.");
     }
 }
