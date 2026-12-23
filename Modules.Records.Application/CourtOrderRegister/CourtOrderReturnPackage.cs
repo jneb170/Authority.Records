@@ -302,7 +302,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             _ => throw new DomainException("court-order.record", "The order holds a record the return package cannot print."),
         };
         body = await new RecordRemainderBuilder(sender, db, tenant, currentUser, p).CompleteAsync(body, cancellationToken);
-        if (body.FilesWithheld || body.NotIncluded.Any(left => !left.EndsWith(NoPermission, StringComparison.Ordinal)))
+        if (body.FilesWithheld || body.NamesWithheld || body.NotIncluded.Any(left => !left.EndsWith(NoPermission, StringComparison.Ordinal)))
             throw Unreadable();
         return body;
     }

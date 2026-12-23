@@ -67,6 +67,10 @@ public static class PicklistTypes
     public const string BookingFacility = "BookingFacility";           // The jails the agency books into (agency-defined, no defaults)
     public const string CustodyReleaseMethod = "CustodyReleaseMethod"; // How a person left custody: on bond, no charges filed
 
+    // A juvenile's custody (post-MVP item 6): both agency-defined, no defaults
+    public const string JuvenileProcessingOffice = "JuvenileProcessingOffice"; // The places the juvenile court or board has designated
+    public const string JuvenileFacility = "JuvenileFacility";                 // Juvenile detention and intake
+
     // Citation form picklist types (offense details printed on the citation; first used by the Texas UTC form)
     public const string ViolationSourceType = "ViolationSourceType";
     public const string ViolationGroup = "ViolationGroup";
@@ -169,6 +173,8 @@ public static class PicklistTypes
         Country,
         BookingFacility,
         CustodyReleaseMethod,
+        JuvenileProcessingOffice,
+        JuvenileFacility,
         ViolationSourceType,
         ViolationGroup,
         SpeedBand,

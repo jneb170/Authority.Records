@@ -1035,7 +1035,9 @@ internal sealed class ReleaseProtections
             if (IsBusiness(snapshot?.NameType, name))
                 continue;
             var key = RecordKey("arrest", arrest.Id, arrest.NameId);
-            var status = AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
+            // The Juvenile mark counts every report the arrest is linked to; the dates here are this report's, the arrest's and its charges'.
+            var status = (marks.GetValueOrDefault(arrest.Id) & (int)RecordRestrictions.Juvenile) != 0 ? Age.Under
+                : AgeStatus(births, [arrest.ArrestedAt.Date, occurred, OffenseOf(arrest.Id)], null, null, adultAge);
             if (status == Age.Under)
                 result.Refusal = ReleaseRefusals.Juvenile;
             else if (status == Age.Unknown && !arrest.IsDeleted)

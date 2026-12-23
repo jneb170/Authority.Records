@@ -319,6 +319,14 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ArrestMagistrateWarningHours, null }, { ConfigurationKeys.ArrestMagistrateWarningHours, "0" }, { ConfigurationKeys.ArrestMagistrateWarningHours, "97" },
         { ConfigurationKeys.ArrestReleaseWarningHours, null }, { ConfigurationKeys.ArrestReleaseWarningHours, " 8 " }, { ConfigurationKeys.ArrestReleaseWarningHours, "soon" },
         { ConfigurationKeys.ArrestWarrantTypes, null }, { ConfigurationKeys.ArrestWarrantTypes, " Warrant ,Capias" }, { ConfigurationKeys.ArrestWarrantTypes, "" },
+        // A juvenile's custody (post-MVP item 6): more than the state's six hours or ten days is read as the state's.
+        { ConfigurationKeys.JuvenileProcessingHours, null }, { ConfigurationKeys.JuvenileProcessingHours, " 04 " }, { ConfigurationKeys.JuvenileProcessingHours, "7" },
+        { ConfigurationKeys.JuvenileProcessingHours, "0" }, { ConfigurationKeys.JuvenileProcessingWarningHours, null }, { ConfigurationKeys.JuvenileProcessingWarningHours, "0" },
+        { ConfigurationKeys.JuvenileProcessingWarningHours, "97" }, { ConfigurationKeys.JuvenileParentNoticeHours, null }, { ConfigurationKeys.JuvenileParentNoticeHours, " 1 " },
+        { ConfigurationKeys.JuvenileParentNoticeHours, "0" }, { ConfigurationKeys.JuvenileParentNoticeHours, "25" }, { ConfigurationKeys.JuvenileParentNoticeHours, "promptly" },
+        { ConfigurationKeys.JuvenileReferralDays, null }, { ConfigurationKeys.JuvenileReferralDays, "5" }, { ConfigurationKeys.JuvenileReferralDays, "11" },
+        { ConfigurationKeys.JuvenileReferralDays, "61" }, { ConfigurationKeys.JuvenileReferralWarningDays, null }, { ConfigurationKeys.JuvenileReferralWarningDays, "0" },
+        { ConfigurationKeys.JuvenileReferralWarningDays, "31" },
         // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
         { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
         { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
@@ -607,6 +615,8 @@ public sealed class SettingsCatalogTests
         static string List(IEnumerable<string> codes, string none) => codes.Any() ? string.Join(",", codes) : none;
         async Task<ArrestCustodyLimits> CustodyLimitsAsync() =>
             Modules.Records.Application.Arrests.Custody.ArrestsHeld.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
+        async Task<JuvenileCustodyLimits> JuvenileLimitsAsync() =>
+            Modules.Records.Application.Arrests.Custody.JuvenileCustody.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
 
         switch (key)
         {
@@ -673,6 +683,11 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ArrestFelonyReleaseHours: return (await CustodyLimitsAsync()).FelonyReleaseHours?.ToString();
             case ConfigurationKeys.ArrestMagistrateWarningHours: return (await CustodyLimitsAsync()).MagistrateWarningHours.ToString();
             case ConfigurationKeys.ArrestReleaseWarningHours: return (await CustodyLimitsAsync()).ReleaseWarningHours.ToString();
+            case ConfigurationKeys.JuvenileProcessingHours: return (await JuvenileLimitsAsync()).ProcessingHours?.ToString();
+            case ConfigurationKeys.JuvenileProcessingWarningHours: return (await JuvenileLimitsAsync()).ProcessingWarningHours.ToString();
+            case ConfigurationKeys.JuvenileParentNoticeHours: return (await JuvenileLimitsAsync()).ParentNoticeHours.ToString();
+            case ConfigurationKeys.JuvenileReferralDays: return (await JuvenileLimitsAsync()).ReferralDays?.ToString();
+            case ConfigurationKeys.JuvenileReferralWarningDays: return (await JuvenileLimitsAsync()).ReferralWarningDays.ToString();
             case ConfigurationKeys.ArrestWarrantTypes:
                 return string.Join("; ", ArrestWarrantTypes.FromSetting((await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key)));
             case ConfigurationKeys.ArrestReportDays:

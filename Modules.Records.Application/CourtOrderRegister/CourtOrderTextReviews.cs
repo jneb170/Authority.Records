@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
@@ -465,6 +466,8 @@ public sealed class CourtOrderTextReading(
         var readable = texts.Select(t =>
             (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
+            // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests.
+            && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)
             && (!t.IsRemoved || access.CanSeeDeletedAttachments)
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();

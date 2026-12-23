@@ -258,7 +258,9 @@ public sealed record PrintReportRequest(IReadOnlyList<string>? Sections = null, 
 /// <param name="StopDataMissing">True for those from a motor vehicle stop with no stop data recorded only.</param>
 /// <param name="TrackingMissing">True for those that lack the state tracking number their charges need only.</param>
 /// <param name="MagistrateDue">True for those of a person still held whom no magistrate has seen, near the agency's limit or past it, only.</param>
-/// <param name="PastCustodyLimit">True for those of a person still held past the magistrate limit or a release limit only.</param>
+/// <param name="PastCustodyLimit">True for those of a person still held past the magistrate limit, a release limit or, for a juvenile, the
+/// processing office's only.</param>
+/// <param name="JuvenileDue">True for those of a juvenile whose processing office time, parent notice or referral is due or late only.</param>
 public sealed record ArrestExportRequest(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -269,13 +271,14 @@ public sealed record ArrestExportRequest(
     bool? StopDataMissing = null,
     bool? TrackingMissing = null,
     bool? MagistrateDue = null,
-    bool? PastCustodyLimit = null)
+    bool? PastCustodyLimit = null,
+    bool? JuvenileDue = null)
 {
     public GetArrestsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(SuspectContains), ArrestedFrom?.ToDateTime(TimeOnly.MinValue), ArrestedTo?.ToDateTime(TimeOnly.MinValue),
         OutputApiEndpoints.Blank(Status), Sort ?? ArrestListSortFields.RecordNumber, Descending ?? true,
         StopDataMissing: StopDataMissing ?? false, TrackingMissing: TrackingMissing ?? false,
-        MagistrateDue: MagistrateDue ?? false, PastCustodyLimit: PastCustodyLimit ?? false);
+        MagistrateDue: MagistrateDue ?? false, PastCustodyLimit: PastCustodyLimit ?? false, JuvenileDue: JuvenileDue ?? false);
 }
 
 /// <summary>The Citations list's filters and sort. Every one is optional.</summary>
