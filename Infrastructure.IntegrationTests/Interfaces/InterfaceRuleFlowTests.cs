@@ -140,7 +140,7 @@ public sealed class InterfaceRuleFlowTests : InterfaceDeliveryHarness
     }
 
     [Fact]
-    public async Task Reading_writing_and_putting_live_are_three_permissions_and_another_agencys_connection_is_not_found()
+    public async Task Reading_writing_and_putting_live_are_three_permissions_and_another_connections_rule_is_not_found()
     {
         var connection = await ConnectionAsync(connectorKey: SendingJail);
         await Send(Draft(connection));
@@ -149,6 +149,7 @@ public sealed class InterfaceRuleFlowTests : InterfaceDeliveryHarness
         ActWith(new HashSet<string> { Permissions.InterfaceRead, Permissions.InterfaceConfigure });
         await Send(Draft(connection, draft.Revision));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PutInterfaceRuleLiveCommand(connection.Id, draft.Id, draft.Revision + 1)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new TurnOffInterfaceRuleCommand(connection.Id, draft.Id, draft.Revision + 1)));
         ActWith(new HashSet<string> { Permissions.InterfaceRead, Permissions.InterfaceActivate });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(Draft(connection, draft.Revision + 1)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DiscardInterfaceRuleDraftCommand(connection.Id, draft.Id, draft.Revision + 1)));
@@ -156,6 +157,9 @@ public sealed class InterfaceRuleFlowTests : InterfaceDeliveryHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetInterfaceRulesQuery(connection.Id)));
 
         ActWith(null);
+        // Another connection of the same agency, and another agency.
+        var other = await ConnectionAsync(connectorKey: SendingJail);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PutInterfaceRuleLiveCommand(other.Id, draft.Id, draft.Revision + 1)));
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceRulesQuery(connection.Id)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PutInterfaceRuleLiveCommand(connection.Id, draft.Id, draft.Revision + 1)));
