@@ -21,7 +21,7 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 
 /// <summary>
 /// Arrests bound for a jail, and a jail to send them to (roadmap 1G.0 PR 12a): records made through the real requests, and
-/// connectors of each kind of destination that only a test has. Nothing is sent; a connector here is what it declares.
+/// connectors of each kind of destination that only a test has. Nothing leaves the test; a connector here is what it declares.
 /// </summary>
 public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
 {
