@@ -312,6 +312,13 @@ public sealed class SettingsCatalogTests
         // Days to report an arrest (post-MVP item 5), read through AgencySettings: more than the state's seven is read as seven.
         { ConfigurationKeys.ArrestReportDays, null }, { ConfigurationKeys.ArrestReportDays, " 05 " }, { ConfigurationKeys.ArrestReportDays, "8" },
         { ConfigurationKeys.ArrestReportDays, "0" }, { ConfigurationKeys.ArrestReportDays, "61" }, { ConfigurationKeys.ArrestReportDays, "soon" },
+        { ConfigurationKeys.ArrestMagistrateHours, null }, { ConfigurationKeys.ArrestMagistrateHours, " 036 " }, { ConfigurationKeys.ArrestMagistrateHours, "72" },
+        { ConfigurationKeys.ArrestMagistrateHours, "0" }, { ConfigurationKeys.ArrestMagistrateHours, "97" }, { ConfigurationKeys.ArrestMagistrateHours, "two days" },
+        { ConfigurationKeys.ArrestMisdemeanorReleaseHours, null }, { ConfigurationKeys.ArrestMisdemeanorReleaseHours, "12" }, { ConfigurationKeys.ArrestMisdemeanorReleaseHours, "48" },
+        { ConfigurationKeys.ArrestFelonyReleaseHours, null }, { ConfigurationKeys.ArrestFelonyReleaseHours, "24" }, { ConfigurationKeys.ArrestFelonyReleaseHours, "-1" },
+        { ConfigurationKeys.ArrestMagistrateWarningHours, null }, { ConfigurationKeys.ArrestMagistrateWarningHours, "0" }, { ConfigurationKeys.ArrestMagistrateWarningHours, "97" },
+        { ConfigurationKeys.ArrestReleaseWarningHours, null }, { ConfigurationKeys.ArrestReleaseWarningHours, " 8 " }, { ConfigurationKeys.ArrestReleaseWarningHours, "soon" },
+        { ConfigurationKeys.ArrestWarrantTypes, null }, { ConfigurationKeys.ArrestWarrantTypes, " Warrant ,Capias" }, { ConfigurationKeys.ArrestWarrantTypes, "" },
         // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
         { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
         { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
@@ -595,6 +602,9 @@ public sealed class SettingsCatalogTests
     {
         var ct = CancellationToken.None;
         static string List(IEnumerable<string> codes, string none) => codes.Any() ? string.Join(",", codes) : none;
+        async Task<ArrestCustodyLimits> CustodyLimitsAsync() =>
+            Modules.Records.Application.Arrests.Custody.ArrestsHeld.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
+
         switch (key)
         {
             case ConfigurationKeys.AgencyState: return (await AgencyStateSettings.GetAsync(db, agencyId, ct)).State.Code;
@@ -654,6 +664,14 @@ public sealed class SettingsCatalogTests
             // The prints read it through AgencySettings (ReportPrinter.PseudonymNoteAsync), as new code does.
             case ConfigurationKeys.MaintenanceNoticeMessage:
             case ConfigurationKeys.MaintenanceNoticeAtUtc: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            // The arrest's clocks and the list's custody filters read them together (post-MVP item 5).
+            case ConfigurationKeys.ArrestMagistrateHours: return (await CustodyLimitsAsync()).MagistrateHours?.ToString();
+            case ConfigurationKeys.ArrestMisdemeanorReleaseHours: return (await CustodyLimitsAsync()).MisdemeanorReleaseHours?.ToString();
+            case ConfigurationKeys.ArrestFelonyReleaseHours: return (await CustodyLimitsAsync()).FelonyReleaseHours?.ToString();
+            case ConfigurationKeys.ArrestMagistrateWarningHours: return (await CustodyLimitsAsync()).MagistrateWarningHours.ToString();
+            case ConfigurationKeys.ArrestReleaseWarningHours: return (await CustodyLimitsAsync()).ReleaseWarningHours.ToString();
+            case ConfigurationKeys.ArrestWarrantTypes:
+                return string.Join("; ", ArrestWarrantTypes.FromSetting((await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key)));
             case ConfigurationKeys.ArrestReportDays:
             case ConfigurationKeys.PseudonymPrintNotice: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PrintMarking:

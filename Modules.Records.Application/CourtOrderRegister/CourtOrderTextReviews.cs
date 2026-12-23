@@ -312,7 +312,7 @@ public sealed class CourtOrderTextReading(
     internal static readonly IReadOnlyDictionary<string, string[]> Asks = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         // The record's own words, and what was said of it at its review, its corrections and its closing.
-        ["ArrestAmendments"] = [], ["ArrestReviews"] = [], ["CallsForService"] = [], ["CitationCorrections"] = [], ["CitationOffenseDetails"] = [],
+        ["ArrestAmendments"] = [], ["ArrestCustodies"] = [], ["ArrestReviews"] = [], ["CallsForService"] = [], ["CitationCorrections"] = [], ["CitationOffenseDetails"] = [],
         ["Citations"] = [], ["Cases"] = [], ["Incidents"] = [],
         ["CaseActivities"] = [], ["CaseAssignments"] = [], ["CaseClosureRequests"] = [], ["CaseFilingChecklistAnswers"] = [], ["CaseFilings"] = [],
         ["CaseStatusChanges"] = [], ["CaseTasks"] = [],

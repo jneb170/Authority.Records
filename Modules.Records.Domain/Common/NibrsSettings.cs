@@ -91,11 +91,12 @@ public static class NibrsSettings
 public sealed class NibrsArrestTypeMap
 {
     /// <summary>
-    /// On view and warrant are unambiguous, a summons is S, and another agency's arrest is not this
-    /// agency's to report. Custodial and probable cause arrests can be either O or T (T is "based on
+    /// On view and warrant are unambiguous, whoever holds the warrant; a person who turns themself in is taken into custody on a
+    /// warrant or a report already made; a summons or citation is S; and another agency's arrest is not this agency's to report.
+    /// Custodial and probable cause arrests, which an agency from before December 2026 may have, can be either O or T (T is "based on
     /// a warrant and/or previously submitted incident report"), so they have no default.
     /// </summary>
-    public const string Default = "OnView=O; Warrant=T; Summons=S; OtherAgency=X";
+    public const string Default = "OnView=O; Warrant=T; WarrantOtherAgency=T; TurnedSelfIn=T; Summons=S; OtherAgency=X";
 
     private readonly IReadOnlyDictionary<string, string> _codes;
 

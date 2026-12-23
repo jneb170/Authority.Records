@@ -37,7 +37,9 @@ public static class PicklistAdminMetadata
 
     public static string GetDescription(string type) => type switch
     {
-        PicklistTypes.ArrestType => "Booking and arrest classification options used on arrest records.",
+        PicklistTypes.ArrestType => "How an arrest came about, used on arrest records.",
+        PicklistTypes.BookingFacility => "The jails the agency books people into, used on an arrest's custody record.",
+        PicklistTypes.CustodyReleaseMethod => "How a person left custody, such as on bond, used on an arrest's custody record.",
         PicklistTypes.Court => "Court destinations and filing options used on citations.",
         PicklistTypes.Race => "Master Name Index descriptors for race and ethnicity reporting.",
         PicklistTypes.Sex => "Master Name Index descriptors for sex and gender entry.",
@@ -134,7 +136,8 @@ public static class PicklistAdminMetadata
             or PicklistTypes.EvidenceCheckoutPurpose or PicklistTypes.EvidenceDestructionMethod
             or PicklistTypes.DigitalEvidenceSystem or PicklistTypes.DigitalEvidenceCategory
             => "evidence",
-        PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
+        PicklistTypes.ArrestType or PicklistTypes.BookingFacility or PicklistTypes.CustodyReleaseMethod
+            or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
             or PicklistTypes.AreaType or PicklistTypes.HighwayType

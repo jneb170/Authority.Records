@@ -810,7 +810,7 @@ internal static partial class DemoDataset
             "Arrestee fled on foot when ordered to stop and was detained after a two-block foot pursuit. He was positively identified by the victim in a field show-up. " +
             "$180 in mixed bills was recovered from his jacket pocket. He was transported to the county jail.",
             Close: false),
-        new("doyle-assault", "doyle", "taproom", "taproom", "ProbableCause", Days(4), [AssaultBodilyInjury], null, Close: true),
+        new("doyle-assault", "doyle", "taproom", "taproom", "OnView", Days(4), [AssaultBodilyInjury], null, Close: true),
         new("simmons-park", "simmons", "park", "park", "OnView", Days(20) + Hours(5), [MarijuanaUnder2Oz, "Possession of Drug Paraphernalia"], null, Close: true),
     ];
 

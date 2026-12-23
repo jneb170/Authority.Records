@@ -1222,6 +1222,8 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Arrest", "MotorVehicleStopAnswered", StopAnswer("Arrest", arrestStop.FromMotorVehicleStop, arrestStop.Previous));
             case ArrestTrackingUpdatedDomainEvent tracking:
                 return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
+            case ArrestCustodyUpdatedDomainEvent arrestCustody:
+                return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
@@ -1593,6 +1595,15 @@ internal static partial class AuditLogEntryFactory
     {
         var words = part.StartsWith($"{FieldContactStopData.Part}.", StringComparison.Ordinal) ? $"{part[(FieldContactStopData.Part.Length + 1)..]} (StopData)" : part;
         return System.Text.RegularExpressions.Regex.Replace(words, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
+    }
+
+    /// <summary>Where the person went, before and now, and which other parts changed: never what they say (a nationality among them).</summary>
+    private static string CustodyChange(ArrestCustodyUpdatedDomainEvent custody)
+    {
+        static string Answer(string? code) => code is null ? "not recorded" : $"\"{ArrestCustodyAnswers.Label(code)}\"";
+        var others = custody.ChangedFields.Where(f => f != ArrestCustodyFields.Label(ArrestCustodyFields.Answer)).ToList();
+        var went = custody.PreviousAnswer == custody.Answer ? "" : $"Where the arrested person went: {Answer(custody.Answer)} (before: {Answer(custody.PreviousAnswer)}).";
+        return $"{went}{(others.Count == 0 ? "" : $" Custody record changed: {string.Join(", ", others)}.")}".Trim();
     }
 
     private static string StopAnswer(string record, bool fromStop, bool? previous) =>

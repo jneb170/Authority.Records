@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
@@ -283,6 +284,7 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         await using (var db = CreateDb())
             line = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrestId).Select(l => l.Id).SingleAsync();
         await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", "5123456", [new ArrestChargeNumbersInput(line, ["A001"])]));
+        await Send(new SaveArrestCustodyCommand(arrestId, null, ArrestCustodyAnswers.Hospital, PlaceName: "Quillfeather ward, City Hospital"));
 
         const string arrest = InvolvementOwnerTypes.Arrest;
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Quillfeather was found behind the shed."));
@@ -427,6 +429,7 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         found.AddRange((await db.ArrestChargeLinks.IgnoreQueryFilters().Where(x => x.ArrestId == recordId).Select(x => x.Id).ToListAsync()).Cast<object>());
         found.AddRange((await db.ArrestTrackings.IgnoreQueryFilters().Where(x => x.ArrestId == recordId).ToListAsync())
             .SelectMany(x => x.Suffixes.Select(s => (object)s.Id).Append(x.Id)));
+        found.AddRange((await db.ArrestCustodies.IgnoreQueryFilters().Where(x => x.ArrestId == recordId).Select(x => x.Id).ToListAsync()).Cast<object>());
         found.AddRange((await db.NarrativeLinks.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.NarrativeId).ToListAsync()).Cast<object>());
         found.AddRange((await db.MugshotLinks.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.MugshotId).ToListAsync()).Cast<object>());
         found.AddRange((await db.Attachments.IgnoreQueryFilters().Where(x => x.OwnerId == recordId).Select(x => x.Id).ToListAsync()).Cast<object>());
