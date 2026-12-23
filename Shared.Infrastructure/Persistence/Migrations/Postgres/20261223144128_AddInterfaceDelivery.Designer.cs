@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261223140048_AddInterfaceDelivery")]
+    [Migration("20261223144128_AddInterfaceDelivery")]
     partial class AddInterfaceDelivery
     {
         /// <inheritdoc />
