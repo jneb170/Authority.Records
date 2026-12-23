@@ -5,6 +5,7 @@
 // Every step is written against the real screens. In a step, **two asterisks** mark a label exactly as the screen shows
 // it: check those again when a screen changes. An agency's own settings and a user's role change what a screen offers, so
 // a guide says where that happens and never names an agency.
+import { clerkGuide } from './clerkGuide';
 import { officerGuide } from './officerGuide';
 
 export interface GuideTask {
@@ -25,4 +26,4 @@ export interface Guide {
   tasks: readonly GuideTask[];
 }
 
-export const guides: readonly Guide[] = [officerGuide];
+export const guides: readonly Guide[] = [officerGuide, clerkGuide];
