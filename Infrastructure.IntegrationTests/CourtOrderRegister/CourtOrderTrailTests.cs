@@ -325,20 +325,22 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
-    /// An entry that has the person and the report together says that they were on it. The journal does not say who was, and the register does: also for a
-    /// request that was running, and for an entry that came back.
+    /// An entry that has the person and the report together says that they were on it; one that has the person and an arrest that is somebody else's now, that
+    /// they were arrested. The journal does not say who was, and the register does: also for a request that was running, and for an entry that came back.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)] // as the export of a case lists the people on it
-    public async Task An_entry_that_names_the_person_with_the_report_loses_the_person_whenever_it_is_found(bool byNumber)
+    [InlineData(false, false)]
+    [InlineData(true, false)] // as the export of a case lists the people on it
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task An_entry_that_names_the_person_with_the_record_loses_the_person_whenever_it_is_found(bool byNumber, bool isMistakenArrest)
     {
         var r = await SharedReportAsync();
         long number;
         await using (var db = CreateDb())
             number = await db.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
         Task<Guid> OpenedTogetherAsync(DateTime at) => AccessedAsync(at, "Viewed incident and 1 more (GetPeopleOnReport).", "{}",
-            AuditSubject.ById(AuditSubjects.Incident, r.IncidentId),
+            isMistakenArrest ? AuditSubject.ById(AuditSubjects.Arrest, r.ArrestId) : AuditSubject.ById(AuditSubjects.Incident, r.IncidentId),
             byNumber ? AuditSubject.ByNumber(AuditSubjects.Name, number) : AuditSubject.ById(AuditSubjects.Name, r.PersonId), AuditSubject.ById(AuditSubjects.Name, r.VictimId));
         async Task<List<(Guid?, long?)>> ListedAsync(Guid entry)
         {
@@ -346,9 +348,17 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
             return (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == entry).OrderBy(s => s.Ordinal).ToListAsync())
                 .Select(s => (s.RecordId, s.RecordNumber)).ToList();
         }
-        (Guid?, long?)[] left = [(r.IncidentId, null), (null, null), (r.VictimId, null)];
+        (Guid?, long?)[] left = [(isMistakenArrest ? r.ArrestId : r.IncidentId, null), (null, null), (r.VictimId, null)];
         var before = await OpenedTogetherAsync(DateTime.UtcNow.AddMinutes(-1));
-        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        Guid orderId;
+        if (isMistakenArrest)
+        {
+            orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, r.PersonId, r.VictimId);
+            await ConfirmAsync(orderId);
+        }
+        else
+            orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await CarryOutAsync(orderId);
         Assert.Equal(left, await ListedAsync(before));
 
@@ -362,7 +372,7 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         await using var accounts = CreateAccountsDb();
         var carriedOut = await accounts.CourtOrderJournalEntries.MaxAsync(e => e.WrittenAtUtc);
         var restored = await OpenedTogetherAsync(carriedOut.AddDays(-2));
-        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+        Assert.Equal(new CourtOrderRestoreReport(isMistakenArrest ? 1 : 2, 0, 0, 0, 0), await CheckAsync());
         Assert.Equal(left, await ListedAsync(restored));
         // The person's own record stays, and so does what was done with it alone.
         var alone = await AccessedAsync(carriedOut.AddDays(-2), "Viewed name (GetName).", "{}", AuditSubject.ById(AuditSubjects.Name, r.PersonId));

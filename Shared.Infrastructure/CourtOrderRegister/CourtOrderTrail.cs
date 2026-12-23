@@ -85,11 +85,11 @@ internal static class CourtOrderTrail
         return changed;
     }
 
-    /// <summary>The reports and the cases a person was taken out of, a report's cases with it, and what the order leaves as it is.</summary>
+    /// <summary>The records a person was taken out of, a report's cases with it, and what the order leaves as it is.</summary>
     private static async Task<(IReadOnlyList<(string Table, Guid Id, Guid Line)> Records, CourtOrderRows Kept)> RecordsAsync(
         AppDbContext db, Guid orderId, IEnumerable<Line> lines, CancellationToken cancellationToken)
     {
-        var reports = lines.Where(l => l.Disposition == CourtOrders.Obliterate)
+        var reports = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition))
             .Select(l => (Table: CourtOrderRemoval.TableOf(l.Content.RecordType), Id: l.Content.RecordId, Line: l.Id)).DistinctBy(r => r.Id).ToList();
         if (reports.Count == 0)
             return ([], new CourtOrderRows());

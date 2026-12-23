@@ -63,6 +63,7 @@ internal sealed partial class CourtOrderRemoval
             WithWhatWasAsked = true,
             People = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
                 .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
+                .Concat(_identities.Values.SelectMany(i => i.People.Select(name => new AuditPersonOnRecord(name, i.Record, i.Line.Id))))
                 .Where(p => lines.Contains(p.Key)), cancellationToken),
         }, cancellationToken);
     }

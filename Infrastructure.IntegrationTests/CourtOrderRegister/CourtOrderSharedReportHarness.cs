@@ -6,7 +6,16 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Commands.SaveNameEmployer;
+using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
+using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles.Commands;
@@ -141,5 +150,54 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
             await Send(ids.Contains(file.ItemId)
                 ? new DeleteCourtOrderFileCommand(orderId, review.ScopeVersion, file.ItemId, file.Digest, file.DecisionVersion)
                 : (IRequest)new KeepCourtOrderFileCommand(orderId, review.ScopeVersion, file.ItemId, file.Digest, file.DecisionVersion));
+    }
+
+    // ---- A mistaken identity ----
+
+    /// <summary>Who was really arrested.</summary>
+    protected Task<Guid> RealAsync() => CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+
+    protected Task<Guid> MistakenAsync() => LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasExpunctionIdentity);
+
+    protected Task<Guid> AliasAsync(Guid nameId, Guid arrestId, string last, string first) =>
+        Send(new SaveNameAliasCommand(nameId, null, null, last, first, null, InvolvementOwnerTypes.Arrest, arrestId));
+
+    protected Task<Guid> LineAsync(
+        Guid orderId, Guid recordId, Guid? person, Guid? substitute = null, string type = CourtOrders.ArrestRecord, string? basis = CourtOrders.GivenFalsely,
+        bool? protectionOrder = null, string? instruction = null) =>
+        Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.ReIdentify, person, Instruction: instruction,
+            IdentityBasis: basis, SubstituteNameId: substitute, ProtectionOrderNamedWrongPerson: protectionOrder));
+
+    protected async Task<CourtOrderLineRowsDto> RowsAsync(Guid orderId, Guid lineId) => (await Send(new GetCourtOrderLineRowsQuery(orderId, lineId)))!;
+
+    /// <summary>Decides the details as the caller reads them now.</summary>
+    protected async Task DecideAsync(Guid orderId, Guid lineId, params (Guid Row, string Decision)[] decisions)
+    {
+        var read = await RowsAsync(orderId, lineId);
+        await Send(new DecideCourtOrderLineRowsCommand(orderId, Guid.Parse(read.Version), lineId,
+            [.. decisions.Select(d => new CourtOrderLineRowInput(d.Row, read.Rows.Single(r => r.RowId == d.Row).Digest, d.Decision))]));
+    }
+
+    protected async Task MergeAsync(Guid survivor, Guid retired) => await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+
+    /// <summary>One detail of every kind, learned from the arrest: a contact on an organization, the rest on <paramref name="nameId"/>.</summary>
+    protected async Task LearnEverythingAsync(Guid arrestId, Guid nameId, Guid contact)
+    {
+        await AliasAsync(nameId, arrestId, "Vexen", "Orson");
+        await Send(new SaveNameAdditionalDateOfBirthCommand(nameId, null, new DateTime(1979, 1, 9), InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new SaveNameIdentifierCommand(nameId, null, await RoleAsync(PicklistTypes.NameIdentifierType, "SID"), "TX7654321", "TX", InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new SaveNameScarMarkTattooCommand(nameId, null, null, null, "Feather, left wrist", InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new SaveNameAddressCommand(nameId, null, await CreateLocationAsync("Larkspur Ln"), null, null, null, InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new SaveNameEmailCommand(nameId, null, "orson@example.test", InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new SaveNameEmployerCommand(nameId, null, "Example Freight", null, "Driver", null, null, InvolvementOwnerTypes.Arrest, arrestId));
+        await Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date.AddDays(-30), 71, 180, null, null, null, InvolvementOwnerTypes.Arrest, arrestId));
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        await Send(new SaveNameOrganizationContactCommand(bakery, null, contact, OrganizationContactRoles.KeyHolder, null, null, null, InvolvementOwnerTypes.Arrest, arrestId));
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Known, Vin = "1FTFW1ET3EFA00001", ModelYear = 2014, MakeCode = "FORD", Model = "F-150", StyleCode = "PK", PrimaryColorCode = "SIL",
+        }))).Id;
+        await Send(new LinkVehiclePersonCommand(vehicle, nameId, VehiclePersonRoles.KnownUser, VehiclePersonBases.Report, SourceOwnerType: InvolvementOwnerTypes.Arrest, SourceOwnerId: arrestId));
+        await DeliverOutboxAsync();
     }
 }

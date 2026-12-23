@@ -10,7 +10,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>A record an order removes, or takes a person out of, by the scope line that names it.</summary>
 /// <param name="TakenOut">
-/// For a report or a case that stays: the name records of the person taken out of it. Null for a record that is removed.
+/// For a record that stays: the name records of the person taken out of it. Null for a record that is removed.
 /// </param>
 public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Guid RecordId, IReadOnlyList<Guid>? TakenOut = null)
 {
@@ -18,7 +18,7 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
     public static List<CourtOrderRemovedRecord> Of(IEnumerable<CourtOrderScopeLine> lines) =>
         lines.Where(l => CourtOrders.TakesAway(l.Disposition))
             .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId,
-                l.Disposition != CourtOrders.Obliterate ? null : l.PersonNameId is { } person ? [person] : [])).ToList();
+                !CourtOrders.TakesPersonOut(l.Disposition) ? null : l.PersonNameId is { } person ? [person] : [])).ToList();
 }
 
 /// <summary>
@@ -132,7 +132,7 @@ public sealed class CourtOrderRepeat
         CourtOrderResync.RunAsync(db, jurisdictionId, agencyId, survivors, cancellationToken);
 
     /// <summary>
-    /// For each arrest and citation removed, by its line, its person's name record and every record merged into it; and for a report a
+    /// For each arrest and citation removed, by its line, its person's name record and every record merged into it; and for a record a
     /// person is taken out of, every name record that stands for them.
     /// </summary>
     public static async Task<ILookup<Guid, Guid>> PersonNamesAsync(

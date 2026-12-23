@@ -55,6 +55,22 @@ public static class CourtOrderLineRowKinds
     public const string VehicleLink = "VehicleLink";
 
     public static readonly IReadOnlyList<string> All = [.. NameProfileItemKinds.All, Descriptor, VehicleLink];
+
+    /// <summary>The table of each kind, as <see cref="CourtOrderStoreCatalog"/> names it.</summary>
+    public static string TableOf(string kind) => kind switch
+    {
+        NameProfileItemKinds.Alias => "NameAliases",
+        NameProfileItemKinds.AdditionalDateOfBirth => "NameAdditionalDatesOfBirth",
+        NameProfileItemKinds.Identifier => "NameIdentifiers",
+        NameProfileItemKinds.ScarMarkTattoo => "NameScarsMarksTattoos",
+        NameProfileItemKinds.Address => "NameAddresses",
+        NameProfileItemKinds.Email => "NameEmails",
+        NameProfileItemKinds.Employer => "NameEmployers",
+        NameProfileItemKinds.OrganizationContact => "NameOrganizationContacts",
+        Descriptor => "NameDescriptorHistory",
+        VehicleLink => "VehiclePersonLinks",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a kind of detail."),
+    };
 }
 
 /// <summary>One detail and what was decided of it.</summary>

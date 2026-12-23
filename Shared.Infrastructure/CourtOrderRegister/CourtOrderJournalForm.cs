@@ -26,12 +26,26 @@ internal static class CourtOrderJournalForm
             // The record stays, and so does every other whole record (D14).
             CourtOrders.Obliterate => content.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord
                                       && !content.Rows.Keys.Any(CourtOrderRemoval.SubjectTables.Contains),
+            // So does one that named the wrong person (D17).
+            CourtOrders.ReIdentify => content.RecordType != CourtOrders.NameRecord && !content.Rows.Keys.Any(CourtOrderRemoval.SubjectTables.Contains),
             _ => false,
         }
+        && (disposition == CourtOrders.ReIdentify ? IsIdentity(content) : content.Identity is null)
         && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
         && content.Files.All(IsFile)
         && (content.Texts is null || content.Texts.All(text => IsText(tables, text))
             && content.Texts.DistinctBy(text => (text.Table, text.Column, Guid.Parse(text.Id))).Count() == content.Texts.Count);
+
+    /// <summary>A basis there is, and rows of tables whose rows can go to somebody else, where there is somebody: of those the line took.</summary>
+    private static bool IsIdentity(CourtOrderJournalContent content) =>
+        content.Identity is { Basis: { } basis, Moved: { } moved } identity
+        && CourtOrders.IdentityBases.Contains(basis)
+        && (identity.SubstituteNameId is { } name ? name != Guid.Empty : moved.Count == 0)
+        && moved.All(t => t.Value is not null && CanMove(t.Key) && content.Rows.TryGetValue(t.Key, out var gone) && t.Value.All(row => Guid.TryParse(row, out _) && gone.Contains(row)));
+
+    private static bool CanMove(string table) =>
+        table is "NameInvolvements" or "IncidentOffenders" or "IncidentVictims"
+        || CourtOrderStoreCatalog.Find(table)?.Class == CourtOrderStoreClass.SourcedDetail;
 
     /// <summary>A free text of the catalog, in a row with an id, with spans and a digest that can be read.</summary>
     private static bool IsText(CourtOrderTables tables, CourtOrderJournalText? text) =>

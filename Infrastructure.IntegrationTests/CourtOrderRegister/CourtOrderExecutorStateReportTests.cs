@@ -43,10 +43,10 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
     private Task<Guid> ConfirmedAsync(string type, Guid id) => ConfirmedAsync(orderId =>
         Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it.")));
 
-    private async Task<Guid> ConfirmedAsync(Func<Guid, Task> scope)
+    private async Task<Guid> ConfirmedAsync(Func<Guid, Task> scope, string kind = CourtOrderKinds.TexasExpunction)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
-        var orderId = (await Send(new LogCourtOrderCommand(CourtOrderKinds.TexasExpunction, "County Court", "CR-1", "Example", today.AddDays(-40), today.AddDays(-5),
+        var orderId = (await Send(new LogCourtOrderCommand(kind, "County Court", "CR-1", "Example", today.AddDays(-40), today.AddDays(-5),
             "Rosa Diaz", new DateOnly(1990, 1, 1), ReceivedOn: today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
             Matters: [new CourtOrderMatterInput("Disorderly conduct", null, null, null, null, null)]))).Id;
         await scope(orderId);
@@ -199,5 +199,88 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
 
         Assert.Contains("The state holds its crime report", refused.Message, StringComparison.Ordinal);
         Assert.Equal(before, (await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!.AcceptedProjection);
+    }
+
+    // ---- A mistaken identity (roadmap 1.20 PR 8b, D17, D24) ----
+
+    /// <summary>The arrest stays, and so does its report with the state, which says the wrong person until it is sent again: only by its keys can it be.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_report_of_an_arrest_that_is_somebody_elses_now_is_cut_to_its_keys_and_replaced(bool isKnown)
+    {
+        await SetUpAgencyAsync(Month);
+        var arrest = await DisorderlyConductArrestAsync(At(Day(4)), "AR-26-NIB");
+        await AcceptArrestAsync(arrest);
+        var before = Assert.IsType<NibrsGroupBArrestReport>(NibrsReportJson.TryReadAnyVersion((await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!.AcceptedProjection));
+        Assert.NotNull(before.Arrestee.Sex);
+
+        await CarryOutAsync(await MistakenAsync(arrest, isKnown));
+
+        var state = (await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!;
+        var shape = Assert.IsType<NibrsGroupBArrestReport>(NibrsReportJson.TryReadAnyVersion(state.AcceptedProjection));
+        Assert.Equal((before.Arrestee.TransactionNumber, before.Arrestee.ArrestDate), (shape.Arrestee.TransactionNumber, shape.Arrestee.ArrestDate));
+        Assert.Equal((null, null, null, null), (shape.Arrestee.Age, shape.Arrestee.Sex, shape.Arrestee.Race, shape.Arrestee.Ethnicity));
+        Assert.Null(state.ChangeSummary);
+
+        // Until somebody enters who was arrested nothing is sent; then the state gets it in the place of the other.
+        var waiting = await PrepareAsync();
+        Assert.True(ItemOf(waiting, arrest).Held);
+        await DiscardAsync(waiting.Id);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrest).ExecuteUpdateAsync(s => s.SetProperty(a => a.NibrsAge, "47").SetProperty(a => a.NibrsSex, "M")
+                .SetProperty(a => a.NibrsRace, "W").SetProperty(a => a.NibrsEthnicity, "N").SetProperty(a => a.NibrsResidentStatus, "R"));
+        var item = ItemOf(await PrepareAsync(), arrest);
+        Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
+        Assert.False(item.Held, item.HoldReasons);
+        Assert.NotNull(item.DeleteLine);
+        Assert.Equal("47", Assert.IsType<NibrsGroupBArrestReport>(NibrsReportJson.TryReadAnyVersion(item.Projection)).Arrestee.Age);
+    }
+
+    [Fact]
+    public async Task An_incidents_report_is_cut_when_an_arrest_on_it_is_somebody_elses_now()
+    {
+        var (incident, arrest) = await RobberyWithArrestAsync();
+        await AcceptIncidentAsync(incident);
+
+        await CarryOutAsync(await MistakenAsync(arrest, isKnown: true));
+
+        var shape = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryReadAnyVersion((await StoredAsync(NibrsReportSourceKind.Incident, incident))!.AcceptedProjection));
+        Assert.Empty(shape.Arrestees);
+        Assert.Empty(shape.Offenders);
+        await using var db = CreateDb();
+        Assert.True(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrest && l.IncidentId == incident));
+    }
+
+    /// <summary>A file that was made and not sent would still carry the wrong person to the state.</summary>
+    [Fact]
+    public async Task A_file_made_with_the_wrong_person_in_it_and_not_sent_refuses_until_it_is_discarded()
+    {
+        await SetUpAgencyAsync(Month);
+        var arrest = await DisorderlyConductArrestAsync(At(Day(4)), "AR-26-NIB");
+        var submission = await PrepareAsync();
+        var orderId = await MistakenAsync(arrest, isKnown: true);
+
+        Assert.Contains("made and not sent", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId))).Message, StringComparison.Ordinal);
+
+        // What the state has and has not answered can still be answered: its keys stay.
+        await RecordSentAsync(submission.Id);
+        await CarryOutAsync(orderId);
+        var item = Assert.Single((await LoadAsync(submission.Id)).Items);
+        Assert.Equal((arrest, submission.Items.Single().ReportNumber), (item.SourceId!.Value, item.ReportNumber));
+        Assert.Null(Assert.IsType<NibrsGroupBArrestReport>(NibrsReportJson.TryReadAnyVersion(item.Projection)).Arrestee.Sex);
+        await Send(new RecordNibrsSubmissionOutcomeCommand(submission.Id, item.Id, NibrsSubmissionOutcome.Accepted));
+        var state = (await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!;
+        Assert.Null(Assert.IsType<NibrsGroupBArrestReport>(NibrsReportJson.TryReadAnyVersion(state.AcceptedProjection)).Arrestee.Sex);
+    }
+
+    private async Task<Guid> MistakenAsync(Guid arrest, bool isKnown)
+    {
+        Guid person;
+        await using (var db = CreateDb())
+            person = await db.Arrests.Where(a => a.Id == arrest).Select(a => a.NameId!.Value).SingleAsync();
+        Guid? real = isKnown ? await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1)) : null;
+        return await ConfirmedAsync(orderId => Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.ReIdentify, person,
+            Instruction: "Adviser: do.", IdentityBasis: CourtOrders.GivenFalsely, SubstituteNameId: real)), CourtOrderKinds.TexasExpunctionIdentity);
     }
 }
