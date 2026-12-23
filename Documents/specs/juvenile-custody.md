@@ -88,8 +88,9 @@ with every date there is, reading them only to decide. A part that the answer do
 
 **The clocks.** `JuvenileCustodyClocks` works them out for one arrest. They are in the answer's `juvenile.clocks`; its top-level `clocks` are an adult's
 and empty here. At the limit is in time, a second after is past, as for an adult's. The list asks the same code for the arrests that can still have one
-open, and not the database: a date of birth, the offense dates and the arrest's zone decide it. **Known cost:** an agency with the ten days set reads
-every juvenile's arrest whose case has no answer, for each use of the filter.
+open, and not the database: a date of birth, the offense dates and the arrest's zone decide it. **Known cost:** each use of
+that filter reads every juvenile's arrest that has an answer but no time for the parent told or none for what became of the case, whichever clocks the agency
+uses. The custody limits' filter reads only those nobody has answered for and those in the processing office, and none where the agency sets no hours.
 
 **The API.** `GET` and `PUT /arrests/{id}/custody` gained `juvenile`. A save without it leaves the parts of a juvenile's record as they are, but for those
 the new answer does not take. A refusal is named for its field (`Juvenile.ParentToldAt`; `arrest.custody.parent-told-at`). `GET /arrests` and its export
@@ -101,7 +102,8 @@ gained `juvenileDue`: a clock due or past. `pastCustodyLimit` also finds a juven
 
 **Prints and packages.** The arrest report prints a juvenile's parts, "Not recorded" where no parent is said to have been told nor took the juvenile home, and never a clock. Under a
 pseudonym the relatives' names and the note are withheld, because a parent's name says who the child is. A release copy has none of it, and is refused for a
-juvenile's record, one that another linked report makes a juvenile's included. The court order return package holds all of it, and the free-text review reads the four typed texts.
+juvenile's record, one that another linked report makes a juvenile's included. The court order return package holds all of it, or is refused to somebody
+the relatives' names are withheld from (D11), and the free-text review reads the four typed texts.
 
 **A jail's message** (`arrest-for-booking`, 1G.0 PR 12a) goes only for the answer "Taken to jail", so none goes for a juvenile answered from now on.
 

@@ -174,35 +174,39 @@ internal static class JuvenileCustody
 
     /// <summary>The active agency's arrests of a juvenile with a clock that is due or past, for the list's filter.</summary>
     public static Task<IReadOnlyList<Guid>> NeedingSomeoneAsync(IApplicationDbContext db, DateTime nowUtc, CancellationToken cancellationToken) =>
-        WithAsync(db, nowUtc, clock => clock.NeedsSomeone, cancellationToken);
+        WithAsync(db, nowUtc, processing: false, cancellationToken);
 
     /// <summary>The active agency's arrests of a juvenile who is past the limit for the processing office, for the list's filter.</summary>
     public static Task<IReadOnlyList<Guid>> PastProcessingAsync(IApplicationDbContext db, DateTime nowUtc, CancellationToken cancellationToken) =>
-        WithAsync(db, nowUtc, clock => clock is { Kind: ArrestClockKind.Processing, State: ArrestClockState.Past }, cancellationToken);
+        WithAsync(db, nowUtc, processing: true, cancellationToken);
 
-    private static async Task<IReadOnlyList<Guid>> WithAsync(
-        IApplicationDbContext db, DateTime nowUtc, Func<ArrestClock, bool> wanted, CancellationToken cancellationToken)
+    /// <param name="processing">Only those past the processing office's limit, and not every clock that needs someone.</param>
+    private static async Task<IReadOnlyList<Guid>> WithAsync(IApplicationDbContext db, DateTime nowUtc, bool processing, CancellationToken cancellationToken)
     {
         var agencyId = db.Access.AgencyId;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        if (processing && Limits(settings).ProcessingHours is null)
+            return [];
         var (_, notHeld) = await ArrestsHeld.TypesAsync(db, agencyId, settings, cancellationToken);
         // A day more than the longest, for an arrest in another zone: the clocks themselves decide.
         var recent = AgencyLocalTime.FromUtc(nowUtc.AddDays(-UnansweredDays(Limits(settings).ReferralDays) - 1), ArrestsHeld.AgencyZone(settings)).Local;
         var juveniles = ArrestsHeld.JuvenileArrests(db);
 
-        // Only an arrest with something still open: all else has no clock that is due or past.
+        // Only an arrest with something still open: all else has no clock that is due or past. In the processing office is one nobody has
+        // answered for, or whose answer says so.
         var rows = await (from a in db.Arrests.AsNoTracking()
                           join c in db.ArrestCustodies.AsNoTracking() on a.Id equals c.ArrestId into recorded
                           from c in recorded.DefaultIfEmpty()
                           where a.AgencyId == agencyId && a.Status != RecordStatus.Archived && juveniles.Contains(a.Id)
                               && ((c.Answer == null && a.ArrestedAt >= recent)
-                                  || (c.Answer != null
-                                      && (c.Answer == ArrestCustodyAnswers.ProcessingOffice || c.ParentToldAtUtc == null || c.CaseHandledAtUtc == null)))
+                                  || c.Answer == ArrestCustodyAnswers.ProcessingOffice
+                                  || (!processing && c.Answer != null && (c.ParentToldAtUtc == null || c.CaseHandledAtUtc == null)))
                           select new { Arrest = a, Custody = c })
             .ToListAsync(cancellationToken);
         var open = rows
             .Where(r => Clocks(settings, r.Arrest.Status, r.Arrest.ArrestTypeId is { } type && notHeld.Contains(type), CustodyTimes.StartOf(r.Arrest, settings),
-                CustodyTimes.ZoneOf(r.Arrest, settings), r.Custody?.Entry, nowUtc).Any(wanted))
+                CustodyTimes.ZoneOf(r.Arrest, settings), r.Custody?.Entry, nowUtc)
+                .Any(clock => processing ? clock is { Kind: ArrestClockKind.Processing, State: ArrestClockState.Past } : clock.NeedsSomeone))
             .Select(r => new Taken(r.Arrest.Id, r.Arrest.NameId, r.Arrest.ArrestedAt)).ToList();
         return open.Count == 0 ? [] : [.. await OfAsync(db, settings, open, cancellationToken)];
     }

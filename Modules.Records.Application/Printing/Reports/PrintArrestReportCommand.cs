@@ -271,6 +271,6 @@ internal sealed class ArrestReportBuilder(
         var printed = built.Select(s => s.Code).Where(c => c != PrintSections.Front).ToList();
         return new RecordReportBody(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber, "Arrest report", $"Arrest {number}",
             arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, printed, notIncluded, juvenile,
-            attachedFiles, photosNotPrinted, filesWithheld);
+            attachedFiles, photosNotPrinted, filesWithheld, NamesWithheld: custody?.Juvenile?.NamesWithheld ?? false);
     }
 }

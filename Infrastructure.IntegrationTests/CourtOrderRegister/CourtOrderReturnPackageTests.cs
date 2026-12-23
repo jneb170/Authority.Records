@@ -215,6 +215,32 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
     }
 
     [Fact]
+    public async Task An_arrest_no_longer_a_juveniles_is_refused_to_a_clerk_its_relatives_names_are_withheld_from()
+    {
+        var r = await ArrestAsync();
+        var held = new DateTime(2026, 1, 11, 18, 0, 0, DateTimeKind.Utc);
+        var custody = new ArrestCustody(JurisdictionId, AgencyA, r.ArrestId);
+        custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.ProcessingOffice,
+            Juvenile: new(ParentName: "Quillon Parentname", ParentRelation: JuvenileAdults.Parent, ParentToldAtUtc: held.AddMinutes(1))), held, held.AddDays(1), UserA, juvenile: true);
+        await using (var db = CreateDb())
+        {
+            db.Add(custody);
+            await db.SaveChangesAsync();
+        }
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        // Post-MVP item 6, D11: an adult by the dates on file, so anybody opens the arrest, but not the names of a child's relatives.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedJuvenile])));
+        Assert.Equal("court-order.scope.unreadable",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new PrintCourtOrderReturnPackageCommand(orderId)))).Code);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        Assert.Contains("Quillon Parentname", Text(await Send(new PrintCourtOrderReturnPackageCommand(orderId))));
+    }
+
+    [Fact]
     public async Task A_protected_victims_files_are_named_on_the_incidents_own_row_and_never_on_the_orders()
     {
         var r = await ArrestAsync();
