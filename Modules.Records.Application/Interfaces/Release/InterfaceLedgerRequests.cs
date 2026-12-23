@@ -22,6 +22,10 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="Fields">The fields that left, by name; empty for one held back.</param>
 /// <param name="ReleaseTable">The release table that decided, by state and version.</param>
 /// <param name="SentBefore">For one held back: something about it went to this connection before, so the other system still has it.</param>
+/// <param name="ContentKeptUntilUtc">
+/// For a message about a record that is shown, told only to who holds <c>interface.content</c>: until when what it said is kept (<see cref="GetInterfaceSentContentQuery"/>).
+/// Null when it is not kept, or not any more. An order that changed the record can have taken it early.
+/// </param>
 public sealed record InterfaceLedgerEntryDto(
     Guid Id,
     DateTime AtUtc,
@@ -41,7 +45,8 @@ public sealed record InterfaceLedgerEntryDto(
     IReadOnlyList<string> Changes,
     IReadOnlyList<string> Fields,
     string? ReleaseTable,
-    bool SentBefore) : IAuditSubjects
+    bool SentBefore,
+    DateTime? ContentKeptUntilUtc) : IAuditSubjects
 {
     /// <summary>
     /// For the audit row of what showed it: the record, when it is shown. Never one held back for a court order: beside the reason
@@ -97,12 +102,9 @@ public sealed class GetInterfaceLedgerPageValidator : AbstractValidator<GetInter
     }
 }
 
-public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<GetInterfaceLedgerPageQuery, InterfaceLedgerPageDto>
 {
-    private const string Held = nameof(InterfaceWithheldReason.HeldForCourtOrder), Sealed = nameof(InterfaceWithheldReason.SealedByOrder),
-        Nondisclosure = nameof(InterfaceWithheldReason.UnderNondisclosure);
-
     public async Task<InterfaceLedgerPageDto> Handle(GetInterfaceLedgerPageQuery request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
@@ -111,7 +113,7 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
 
-        var entries = ShownTo(access, db.InterfaceLedgerEntries.AsNoTracking().Where(e => e.AgencyId == agencyId));
+        var entries = InterfaceLedgerReading.ShownTo(access, db.InterfaceLedgerEntries.AsNoTracking().Where(e => e.AgencyId == agencyId));
         if (request.ConnectionId is { } connectionId)
             entries = entries.Where(e => e.ConnectionId == connectionId);
         if (request.Outcome is { } outcome)
@@ -123,7 +125,7 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
             entries = entries.Where(e => e.ReasonNames != null && ("," + e.ReasonNames + ",").Contains(named));
             // A sealed record's line tells no other reason, so no other finds it.
             if (reason != InterfaceWithheldReason.SealedByOrder)
-                entries = entries.Where(e => !e.ReasonNames!.Contains(Sealed));
+                entries = entries.Where(e => !e.ReasonNames!.Contains(InterfaceLedgerReading.Sealed));
         }
         if (request.SentBefore)
             entries = entries.Where(e => e.SentBefore);
@@ -143,10 +145,41 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         var arrestIds = rows.Where(r => r.RecordType == RestrictableRecordTypes.Arrest).Select(r => r.RecordId).Distinct().ToList();
         var numbers = await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
             .Select(a => new { a.Id, a.ArrestNum }).ToDictionaryAsync(a => a.Id, a => a.ArrestNum, cancellationToken);
+        var messageIds = currentUser.HasPermission(Permissions.InterfaceContent)
+            ? rows.Where(r => r.MessageId is not null).Select(r => r.MessageId!.Value).Distinct().ToList()
+            : [];
+        var keptFor = InterfaceSettings.From(settings).ContentDays;
+        var kept = await db.InterfaceSentContents.AsNoTracking().Where(c => messageIds.Contains(c.MessageId))
+            .Select(c => new { c.MessageId, c.HandedOverUtc }).ToDictionaryAsync(c => c.MessageId, c => c.HandedOverUtc.AddDays(keptFor), cancellationToken);
         return new InterfaceLedgerPageDto(
-            rows.Select(r => Item(r, connections.GetValueOrDefault(r.ConnectionId)?.Name ?? string.Empty, numbers.GetValueOrDefault(r.RecordId))).ToList(),
+            rows.Select(r => Item(r, connections.GetValueOrDefault(r.ConnectionId)?.Name ?? string.Empty, numbers.GetValueOrDefault(r.RecordId),
+                r.MessageId is { } id && kept.TryGetValue(id, out var until) ? until : null)).ToList(),
             total, page, request.PageSize, InterfaceReleaseReading.LeavesOutCourtOrders(access));
     }
+
+    private static InterfaceLedgerEntryDto Item(InterfaceLedgerEntry entry, string connectionName, string? number, DateTime? contentKeptUntil)
+    {
+        var type = InterfaceMessageTypes.Find(entry.MessageTypeKey, entry.MessageTypeVersion);
+        // A sealed record's line says that it is sealed, and nothing else of it: not that it is about a child, and never its number.
+        var isSealed = entry.Reasons.Contains(InterfaceWithheldReason.SealedByOrder);
+        var shown = number is not null && !isSealed;
+        return new InterfaceLedgerEntryDto(
+            entry.Id, entry.AtUtc, entry.ConnectionId, connectionName, entry.Party, entry.PartyOri, entry.DestinationKind,
+            InterfaceKindLabels.Of(entry.DestinationKind), type?.Name ?? entry.MessageTypeKey, entry.Outcome, entry.RecordType,
+            shown ? entry.RecordId : null, shown ? number : null, !shown,
+            InterfaceReleaseReading.Reasons(isSealed ? [InterfaceWithheldReason.SealedByOrder] : entry.Reasons),
+            entry.Changes.Select(InterfaceKindLabels.Of).ToList(),
+            entry.Fields.Select(f => type?.Field(f)?.Name ?? f).ToList(), entry.ReleaseTable, entry.SentBefore, shown ? contentKeptUntil : null);
+    }
+}
+
+/// <summary>Which lines of the ledger a reader is shown: the ledger itself, and what a line's message said (PR 12b).</summary>
+internal static class InterfaceLedgerReading
+{
+    private const string Held = nameof(InterfaceWithheldReason.HeldForCourtOrder), Nondisclosure = nameof(InterfaceWithheldReason.UnderNondisclosure);
+
+    /// <summary>A reason by its name, as the entry holds it.</summary>
+    public const string Sealed = nameof(InterfaceWithheldReason.SealedByOrder);
 
     /// <summary>
     /// The entries <paramref name="access"/> may be shown (D23, D33). One held back as sealed is shown to every reader of the ledger,
@@ -158,7 +191,7 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
     /// that would repeat the last one such a reader was shown, which would tell of the one between. A sealed record's line that says something
     /// left before is the custodian's alone (D23).
     /// </summary>
-    private static IQueryable<InterfaceLedgerEntry> ShownTo(RecordAccess access, IQueryable<InterfaceLedgerEntry> entries)
+    public static IQueryable<InterfaceLedgerEntry> ShownTo(RecordAccess access, IQueryable<InterfaceLedgerEntry> entries)
     {
         if (!access.CanReadCourtOrders)
             entries = entries.Where(e => (e.ReasonNames == null || !e.ReasonNames.Contains(Nondisclosure)) && !e.RepeatsWithoutOrders);
@@ -180,20 +213,5 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         var ordered = (int)hidden;
         return entries.Where(e => (e.ReasonNames != null && e.ReasonNames.Contains(Sealed))
                                   || !restricted.Any(r => r.RecordId == e.RecordId && (r.Restrictions & ordered) != 0));
-    }
-
-    private static InterfaceLedgerEntryDto Item(InterfaceLedgerEntry entry, string connectionName, string? number)
-    {
-        var type = InterfaceMessageTypes.Find(entry.MessageTypeKey, entry.MessageTypeVersion);
-        // A sealed record's line says that it is sealed, and nothing else of it: not that it is about a child, and never its number.
-        var isSealed = entry.Reasons.Contains(InterfaceWithheldReason.SealedByOrder);
-        var shown = number is not null && !isSealed;
-        return new InterfaceLedgerEntryDto(
-            entry.Id, entry.AtUtc, entry.ConnectionId, connectionName, entry.Party, entry.PartyOri, entry.DestinationKind,
-            InterfaceKindLabels.Of(entry.DestinationKind), type?.Name ?? entry.MessageTypeKey, entry.Outcome, entry.RecordType,
-            shown ? entry.RecordId : null, shown ? number : null, !shown,
-            InterfaceReleaseReading.Reasons(isSealed ? [InterfaceWithheldReason.SealedByOrder] : entry.Reasons),
-            entry.Changes.Select(InterfaceKindLabels.Of).ToList(),
-            entry.Fields.Select(f => type?.Field(f)?.Name ?? f).ToList(), entry.ReleaseTable, entry.SentBefore);
     }
 }

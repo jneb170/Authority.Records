@@ -47,8 +47,9 @@ public sealed record InterfaceHandOver(Guid MessageId, long Sequence, bool IsNew
 /// an old event does so too, and the look then finds the content the other system has already: <see cref="InterfaceSendOutcome.NoChange"/>.
 /// </para>
 /// <para>
-/// It holds the record's id, no number, and of what was sent only a keyed digest. Nothing shows a row to a user: that a named record waits,
-/// failed or was looked at would tell of a court order (the specification, "As built: PR 12b-1").
+/// It holds the record's id, no number, and of what was sent only a keyed digest. Nothing shows a row to any other user: that a named record waits,
+/// failed or was looked at would tell of a court order (the specification, "As built: PR 12b-1"). The monitor counts them, and lists them only to
+/// who carries orders out and reads the register (PR 12b-2).
 /// </para>
 /// </remarks>
 public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwned
@@ -58,6 +59,9 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     public const int CauseMaxLength = 32;
     public const int ReasonMaxLength = 500;
     public const int ReferenceMaxLength = 200;
+
+    /// <summary>The reason of a record that says again what the other system refused, where that refusal's own words are gone.</summary>
+    public const string RefusedBeforeReason = "The other system refused just this before, so it was not sent again.";
 
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -77,6 +81,9 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>How many times it was raised.</summary>
     public long Raises { get; private set; }
+
+    /// <summary>One of many that a person had sent again at once: what changes now goes before it (PR 12b).</summary>
+    public bool BehindOthers { get; private set; }
 
     /// <summary>The try under way; null when none is.</summary>
     public Guid? TryId { get; private set; }
@@ -149,8 +156,26 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         Raises++;
         RaisedUtc = nowUtc;
         DueSinceUtc ??= nowUtc;
+        BehindOthers = false;
         Tries = 0;
         NextTryUtc = null;
+    }
+
+    /// <summary>
+    /// A person has it sent again (D9): it is due though nothing changed, and goes though the other system refused just this before. Where
+    /// <paramref name="alsoWhatTheyHave"/>, it goes even if the other system has just this already, as a message of its own: they lost it. The release
+    /// decision is asked like for any send, and one that was never answered keeps its id, so the other side keeps it once.
+    /// </summary>
+    /// <param name="behindOthers">It is one of many, and lets what changes now go first.</param>
+    public void SendAgain(bool alsoWhatTheyHave, bool behindOthers, DateTime nowUtc)
+    {
+        // One that waits already because it changed keeps its place.
+        var keepsItsPlace = DueSinceUtc is not null && !BehindOthers;
+        Raise(nowUtc);
+        BehindOthers = behindOthers && !keepsItsPlace;
+        RefusedDigest = null;
+        if (alsoWhatTheyHave)
+            SentDigest = null;
     }
 
     /// <summary>
@@ -196,10 +221,13 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         EnsureTrying();
         if (PendingMessageId is not null || (digest != SentDigest && digest != RefusedDigest))
             return false;
-        // What it refused, it still refuses: the state goes on saying so.
+        // What it refused, it still refuses: the state goes on saying so, in the other system's words unless a look or a try since then put others there.
         if (digest == RefusedDigest)
         {
-            End(InterfaceSendOutcome.Failed, nowUtc, keepCause: true);
+            var reason = LastCause == InterfaceFailureCause.RecordRefused ? LastReason : null;
+            End(InterfaceSendOutcome.Failed, nowUtc);
+            LastCause = InterfaceFailureCause.RecordRefused;
+            LastReason = reason ?? RefusedBeforeReason;
             return true;
         }
         RefusedDigest = null;
@@ -289,17 +317,14 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.send-state.never-deleted", "Where a record stands with a connection is never deleted by itself.");
 
-    private void End(InterfaceSendOutcome outcome, DateTime nowUtc, bool keepCause = false)
+    private void End(InterfaceSendOutcome outcome, DateTime nowUtc)
     {
         TryId = null;
         TryingSinceUtc = null;
         Tries = 0;
         NextTryUtc = null;
-        if (!keepCause)
-        {
-            LastCause = InterfaceFailureCause.None;
-            LastReason = null;
-        }
+        LastCause = InterfaceFailureCause.None;
+        LastReason = null;
         Outcome = outcome;
         OutcomeUtc = nowUtc;
         // What came during the try, it did not see.

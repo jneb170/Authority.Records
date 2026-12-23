@@ -1,6 +1,6 @@
 // The message monitor (roadmap 1G.0 PR 9): what other systems sent that needs a person, by cause, however many messages one
-// cause holds up, with the way to put it right and to have the messages processed again; then the messages themselves, and
-// the one that is open beside them. For holders of interface.read; processing again takes interface.replay. Codes, a day,
+// cause holds up, with the way to put it right and to have the messages processed again; how sending stands on each connection
+// (PR 12b, DeliveriesSection.tsx); then the messages that came in themselves, and the one that is open beside them. For holders of interface.read; processing again takes interface.replay. Codes, a day,
 // the page and the open one are in the URL. Nothing a message carries is on the page or in the URL.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import { Tabs } from '../../components/Tabs';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { formatDate } from '../admin/dates';
 import { connectionsQuery } from './api';
+import { DeliveriesSection } from './DeliveriesSection';
 import { batchPollMs, batchPolls } from './fileImportQueries';
 import { TestModeBanner } from './InterfaceParts';
 import { inTestMode } from './labels';
@@ -276,7 +277,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
       <PageHeader
         eyebrow="Interfaces"
         title="Messages"
-        meta={`What ${chosen ? chosen.name : 'other systems'} sent, and what became of it`}
+        meta={`What ${chosen ? chosen.name : 'other systems'} sent, what goes there, and what became of it`}
         actions={
           chosen && (
             <Link
@@ -345,7 +346,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         {groups.data?.length === 0 && (
           <p className={styles.allWell}>
             <CheckCircle2 aria-hidden="true" />
-            Nothing is held, failed or waiting.
+            Nothing that came in is held, failed or waiting.
           </p>
         )}
         {shownGroups.length > 0 && (
@@ -384,6 +385,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           </ul>
         )}
       </section>
+
+      <DeliveriesSection connection={search.connection} mayReplay={mayReplay} when={when} />
 
       <section ref={listSection} tabIndex={-1} aria-labelledby="list-title" className={styles.listSection}>
         <h2 id="list-title">The messages</h2>
