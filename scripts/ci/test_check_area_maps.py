@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -139,7 +142,10 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(cam.case_collisions(["a/Readme.md", "a/README.md"]),
                          ["paths differ only in case: a/README.md and a/Readme.md"])
         self.assertEqual(cam.case_collisions(["web/Foo/a.cs", "web/foo/b.cs"]),
-                         ["folders differ only in case: web/Foo and web/foo"])
+                         ["paths differ only in case: web/Foo and web/foo"])
+        self.assertEqual(cam.case_collisions(["a/Foo", "a/foo/x.sh"]), ["paths differ only in case: a/Foo and a/foo"])
+        self.assertEqual(cam.case_collisions(["a/foo.ts", "a/Foo/index.ts"]),
+                         ["module names differ only in case: a/Foo and a/foo"])
 
     def test_script_modules_whose_names_differ_only_in_case_are_reported(self):
         self.assertEqual(cam.case_collisions(["src/Palette.tsx", "src/palette.ts"]),
@@ -148,6 +154,20 @@ class RouteTests(unittest.TestCase):
     def test_names_that_differ_by_more_than_case_pass(self):
         paths = ["src/Palette.tsx", "src/Palette.module.css", "src/paletteItems.ts", "src/x.ts", "src/x.tsx", "A.cs", "a.md"]
         self.assertEqual(cam.case_collisions(paths), [])
+
+    def test_a_run_checks_the_tracked_paths(self):
+        root = str(self.tree.root)
+        subprocess.run(["git", "-C", root, "init", "-q"], check=True)
+        # In the index alone, so the test also runs on a disk that ignores case.
+        blob = subprocess.run(["git", "-C", root, "hash-object", "-w", "--stdin"], input=b"", capture_output=True,
+                              check=True).stdout.decode().strip()
+        for name in ("Readme.md", "README.md"):
+            subprocess.run(["git", "-C", root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}"],
+                           check=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cam.main(["--root", root]), 1)
+        self.assertIn("paths differ only in case: README.md and Readme.md", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -176,21 +176,25 @@ def split_row(line: str) -> list[str]:
 
 def case_collisions(paths: list[str]) -> list[str]:
     """One line per pair of tracked files, directories or script modules whose names differ only in case."""
-    seen: dict[tuple[str, str], str] = {}
+    paths_seen: dict[str, str] = {}  # files and folders together: a disk holds one name for both
+    modules_seen: dict[str, str] = {}
     errors: dict[str, None] = {}  # ordered, without repeats
 
-    def see(kind: str, name: str) -> None:
-        first = seen.setdefault((kind, name.lower()), name)
+    def see(seen: dict[str, str], kind: str, name: str) -> None:
+        first = seen.setdefault(name.lower(), name)
         if first != name:
-            errors[f"{kind}s differ only in case: {first} and {name}"] = None
+            errors[f"{kind} differ only in case: {first} and {name}"] = None
 
     for path in sorted(paths):
         parts = path.split("/")
-        for i in range(1, len(parts)):
-            see("folder", "/".join(parts[:i]))
-        see("path", path)
+        for i in range(1, len(parts) + 1):
+            see(paths_seen, "paths", "/".join(parts[:i]))
         if MODULE_EXTENSIONS.search(path):
-            see("module name", MODULE_EXTENSIONS.sub("", path))
+            module = MODULE_EXTENSIONS.sub("", path)
+            see(modules_seen, "module names", module)
+            folder, _, name = module.rpartition("/")
+            if name == "index" and folder:  # an import of the folder names it too
+                see(modules_seen, "module names", folder)
     return list(errors)
 
 
