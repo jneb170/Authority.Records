@@ -55,7 +55,9 @@ public sealed class InterfaceLedgerPersonConfiguration : IEntityTypeConfiguratio
     public void Configure(EntityTypeBuilder<InterfaceLedgerPerson> builder)
     {
         builder.ToTable("InterfaceLedgerPeople");
-        builder.HasKey(x => new { x.EntryId, x.NameId });
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.EntryId, x.NameId }).IsUnique();
         builder.HasIndex(x => x.NameId);
     }
 }

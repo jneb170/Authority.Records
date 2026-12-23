@@ -21,6 +21,12 @@ public sealed record InterfaceReleaseFacts
     /// <summary>A date of birth is known for that person. Without one nobody can say that they are not a child.</summary>
     public required bool AgeKnown { get; init; }
 
+    /// <summary>
+    /// The date of birth the message would carry shows by itself that the person is a child. It can be missing or say otherwise where
+    /// <see cref="AboutAChild"/> comes from the name record, and then whoever receives the message could not know.
+    /// </summary>
+    public required bool BirthDateTellsAChild { get; init; }
+
     /// <summary>The record itself names a child beside the person the message is about.</summary>
     public required bool NamesAnotherChild { get; init; }
 
@@ -192,8 +198,9 @@ public sealed class InterfaceRelease
         bool Meets(InterfaceReleaseCondition condition) => condition switch
         {
             InterfaceReleaseCondition.None => true,
-            // It keeps a child's record apart only if the message lets it tell one.
-            InterfaceReleaseCondition.KeepsChildrensRecordsApart => destination.KeepsChildrensRecordsApart && Goes(messageType.BirthDateField),
+            // It keeps a child's record apart only if the message lets it tell one: the date goes, and it is a child's.
+            InterfaceReleaseCondition.KeepsChildrensRecordsApart =>
+                destination.KeepsChildrensRecordsApart && Goes(messageType.BirthDateField) && facts.BirthDateTellsAChild,
             // The connector passes a mark on only if the message has one.
             InterfaceReleaseCondition.CarriesOrderMark => destination.CarriesOrderMark && Goes(messageType.OrderMarkField),
             InterfaceReleaseCondition.MessageTypeGoesBeforeApproval => messageType.GoesBeforeApproval,

@@ -30,6 +30,7 @@ public sealed class InterfaceReleaseTests
         Deleted = false,
         AboutAChild = false,
         AgeKnown = true,
+        BirthDateTellsAChild = false,
         NamesAnotherChild = false,
         RestrictedByAgency = false,
         Sealed = false,
@@ -162,11 +163,14 @@ public sealed class InterfaceReleaseTests
     public void A_condition_the_connector_does_not_meet_holds_the_record_back()
     {
         var own = new InterfaceDestination(InterfaceDestinationKind.OwnSystem, KeepsChildrensRecordsApart: false, CarriesOrderMark: false);
-        var child = Plain with { AboutAChild = true };
+        var child = Plain with { AboutAChild = true, BirthDateTellsAChild = true };
 
         Assert.Equal([InterfaceWithheldReason.AboutAChild], Decide(child, own).Withheld);
         Assert.True(Decide(child, own with { KeepsChildrensRecordsApart = true }).Sends);
-        // It tells a child by the date of birth: with that left out, or not known, it could not keep the record apart.
+        // It tells a child by the date of birth: with that left out, not known, or an adult's, it could not keep the record apart.
+        foreach (var known in new[] { true, false })
+            Assert.Equal([InterfaceWithheldReason.AboutAChild],
+                Decide(child with { AgeKnown = known, BirthDateTellsAChild = false }, own with { KeepsChildrensRecordsApart = true }).Withheld);
         Assert.Equal([InterfaceWithheldReason.AboutAChild],
             InterfaceRelease.Decide(Texas, own with { KeepsChildrensRecordsApart = true }, Everything, Booking, child,
                 new HashSet<string> { ArrestForBookingMessage.DateOfBirth }).Withheld);

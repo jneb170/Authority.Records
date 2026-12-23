@@ -37,8 +37,8 @@ public sealed record WouldBeSentRecordDto(
 /// <param name="CourtOrdersLeftOut">
 /// Some or all court orders are left out of it, because the person asking does not both carry them out and read the register: a record
 /// that only an order in the register holds back is counted as if there were no order, since they can see the record itself and would
-/// find it missing here (one under nondisclosure, only for who does not read the register); one that is sealed or held for an order,
-/// which who carries none out cannot see, is in none of their counts. True for such a person whether or not there are any, so that it
+/// find it missing here (one under nondisclosure, only for who does not read the register); one that is sealed or held for an order
+/// is in no count of who carries none out. True for such a person whether or not there are any, so that it
 /// tells them nothing.
 /// </param>
 public sealed record WouldBeSentDto(
@@ -115,7 +115,7 @@ public sealed class GetWouldBeSentHandler(IApplicationDbContext db, ITenantProvi
         var decided = new List<(Guid Id, InterfaceRelease? Release)>(ids.Count);
         foreach (var page in ids.Chunk(PageSize))
         {
-            var states = (await InterfaceOutbound.DecideAsync(db, agencyId, settings.State, connector, type, conditions, page,
+            var states = (await InterfaceOutbound.DecideAsync(db, agencyId, settings, connector, type, conditions, page,
                     facts => InterfaceReleaseReading.AsToldTo(access, facts), cancellationToken))
                 .ToDictionary(s => s.Arrest.Facts.RecordId);
             decided.AddRange(page.Where(states.ContainsKey).Select(id => states[id])

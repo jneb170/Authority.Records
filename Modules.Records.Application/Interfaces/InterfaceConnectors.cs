@@ -99,7 +99,7 @@ public sealed record InterfaceConnectorDescriptor
 
     /// <summary>
     /// For <see cref="InterfaceDestinationKind.OwnSystem"/>: the system keeps children's records apart, under controls separate from
-    /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)(2)). Without it, or without the date of birth it tells a child by
+    /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)(2)). Without it, or without a date of birth that tells it of a child
     /// (<see cref="InterfaceMessageType.BirthDateField"/>), it is sent no child's record.
     /// </summary>
     public bool KeepsChildrensRecordsApart { get; init; }
@@ -252,8 +252,8 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
 
     /// <summary>
     /// For a type we send: the field with the date of birth of the person it is about, which is how whoever receives it tells a child's
-    /// record (PR 12a). Without it in the message, a system that keeps children's records apart would file a child's with the adults',
-    /// so it is sent none.
+    /// record (PR 12a). Without it in the message, or with one that is not a child's, a system that keeps children's records apart
+    /// would file a child's with the adults', so it is sent none.
     /// </summary>
     public string? BirthDateField { get; init; }
 

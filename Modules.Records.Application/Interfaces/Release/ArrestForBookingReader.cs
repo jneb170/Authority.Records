@@ -74,18 +74,20 @@ internal static class ArrestForBookingReader
 
     /// <summary>The agency's arrests among <paramref name="arrestIds"/>, deleted ones included.</summary>
     public static async Task<IReadOnlyList<ArrestForBookingState>> StatesAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, AgencySettings settings, Guid agencyId, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
     {
         RequireSystemMode();
         var ids = arrestIds.ToList();
+        // The age the Juvenile mark goes by: the agency's, never below the state's.
+        var adultAge = settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
         var arrests = await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(a => a.AgencyId == agencyId && ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.IsDeleted, a.ReviewStatus, a.Version, HasName = a.NameId != null })
+            .Select(a => new { a.Id, a.IsDeleted, a.ReviewStatus, a.Version, a.ArrestedAt, HasName = a.NameId != null })
             .ToListAsync(cancellationToken);
         var people = await db.ArrestNameSnapshots.AsNoTracking()
             .Where(s => ids.Contains(s.ArrestId))
-            .Select(s => new { s.ArrestId, Born = s.DateOfBirth != null })
-            .ToDictionaryAsync(s => s.ArrestId, s => s.Born, cancellationToken);
+            .Select(s => new { s.ArrestId, s.DateOfBirth })
+            .ToDictionaryAsync(s => s.ArrestId, s => s.DateOfBirth, cancellationToken);
         var charges = await db.ArrestChargeLinks.AsNoTracking()
             .Where(c => ids.Contains(c.ArrestId))
             .GroupBy(c => c.ArrestId).Select(g => new { g.Key, Lines = g.Count() })
@@ -108,15 +110,20 @@ internal static class ArrestForBookingReader
         {
             var marks = restrictions.GetValueOrDefault(a.Id);
             var place = custody.GetValueOrDefault(a.Id);
+            // By the arrest's own copy, which is what goes, on the day of the arrest. Of somebody arrested later for what they did as a
+            // child, the date does not tell it.
+            var born = people.GetValueOrDefault(a.Id);
+            var birthDateTellsAChild = PersonAge.On(born, a.ArrestedAt) is { } age && age < adultAge;
             return new ArrestForBookingState(
                 new InterfaceReleaseFacts
                 {
                     RecordType = RestrictableRecordTypes.Arrest,
                     RecordId = a.Id,
                     Deleted = a.IsDeleted,
-                    // The mark follows the arrested person's age at the conduct by the agency's age, never below the state's.
-                    AboutAChild = marks.HasFlag(RecordRestrictions.Juvenile),
-                    AgeKnown = people.GetValueOrDefault(a.Id),
+                    // The mark follows the arrested person's age at the conduct, by the arrest's copy of them and by their name record.
+                    AboutAChild = marks.HasFlag(RecordRestrictions.Juvenile) || birthDateTellsAChild,
+                    AgeKnown = born is not null,
+                    BirthDateTellsAChild = birthDateTellsAChild,
                     // An arrest names the arrested person and nobody else, and the message has no field for a victim.
                     NamesAnotherChild = false,
                     NamesVictimWithPseudonym = false,

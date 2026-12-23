@@ -1,7 +1,11 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Domain.Entities.Interfaces;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -198,5 +202,16 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/ledger")).StatusCode);
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
             await auditor.GetAsync("/api/v1/interfaces/ledger?from=2026-12-02&to=2026-12-01"), HttpStatusCode.BadRequest)));
+    }
+
+    /// <summary>The reasons and outcomes a screen reads are names: a number would mean another reason once one is put in between.</summary>
+    [Fact]
+    public void What_the_ledger_and_the_dry_run_say_is_said_by_name()
+    {
+        var options = host.Services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+
+        Assert.Equal("\"SealedByOrder\"", JsonSerializer.Serialize(InterfaceWithheldReason.SealedByOrder, options));
+        Assert.Equal("\"Withheld\"", JsonSerializer.Serialize(InterfaceLedgerOutcome.Withheld, options));
+        Assert.Equal("\"Approved\"", JsonSerializer.Serialize(ArrestForBookingTrigger.Approved, options));
     }
 }

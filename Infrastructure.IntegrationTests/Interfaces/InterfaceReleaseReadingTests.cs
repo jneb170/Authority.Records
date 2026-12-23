@@ -306,6 +306,77 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
             (await PrepareAsync(connection, await ArrestAsync("AR-26-0042", bornKnown: false, last: "Unknown")))!.Release.Withheld);
     }
 
+    /// <summary>
+    /// The mark can come from the name record while the arrest's own copy, which is what goes, has no date of birth or an adult's: the
+    /// system could not tell that the record is a child's, so it is sent none.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1990-04-12")]
+    [InlineData("2009-12-19")] // 17 the day before the arrest: an adult by the date that would go, whatever they did before.
+    public async Task A_childs_arrest_whose_own_copy_does_not_show_a_child_is_held_back_from_a_system_that_keeps_them_apart(string? copied)
+    {
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: ApartKey);
+        var arrestId = await ArrestAsync("AR-26-0043", new DateTime(2011, 6, 1), last: "Child");
+        Assert.True((await PrepareAsync(connection, arrestId))!.Release.Sends);
+        DateTime? born = copied is null ? null : DateTime.Parse(copied, System.Globalization.CultureInfo.InvariantCulture);
+        await using (var db = CreateDb())
+            await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == arrestId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.DateOfBirth, born));
+
+        Assert.Equal([InterfaceWithheldReason.AboutAChild], (await PrepareAsync(connection, arrestId))!.Release.Withheld);
+    }
+
+    /// <summary>A date of birth that shows a child is enough, whatever the mark says.</summary>
+    [Fact]
+    public async Task An_arrest_whose_copy_shows_a_child_is_a_childs_without_the_mark()
+    {
+        var arrestId = await ArrestAsync("AR-26-0044", new DateTime(2011, 6, 1), last: "Child");
+        await using (var db = CreateDb())
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == arrestId).ExecuteDeleteAsync();
+
+        Assert.Equal([InterfaceWithheldReason.AboutAChild], (await PrepareAsync(await JailConnectionAsync(), arrestId))!.Release.Withheld);
+    }
+
+    /// <summary>What changes while the content is being read is seen by the decision, which is made after it.</summary>
+    [Fact]
+    public async Task What_comes_between_the_reading_and_the_decision_holds_the_message_back()
+    {
+        var connection = await JailConnectionAsync();
+        var arrestId = await ArrestAsync("AR-26-0045");
+        async Task<InterfacePrepared?> WhileReadAsync(Func<Task> change) => await AsTheHost(async () =>
+        {
+            using var scope = Provider.CreateScope();
+            return await InterfaceOutbound.PrepareAsync(scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), new Meanwhile(change),
+                connection, ConnectorOf(connection), Booking, Any, arrestId, CancellationToken.None);
+        });
+
+        Assert.NotNull((await WhileReadAsync(() => Task.CompletedTask))!.Message);
+
+        // The arrest itself changed: what was read is no longer what the decision is about, and the next look has it whole.
+        Assert.Null(await WhileReadAsync(async () =>
+        {
+            await using var db = CreateDb();
+            await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version + 1));
+        }));
+        var held = (await WhileReadAsync(() => MarkAsync(arrestId, RecordRestrictions.Sealed)))!;
+        Assert.Null(held.Message);
+        Assert.Equal([InterfaceWithheldReason.SealedByOrder], held.Release.Withheld);
+    }
+
+    /// <summary>The agency's name is asked for after the arrest was read and before the facts are: where something can come between.</summary>
+    private sealed class Meanwhile(Func<Task> change) : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public async Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        {
+            await change();
+            return "Example Police Department";
+        }
+    }
+
     [Fact]
     public async Task A_message_type_the_connector_does_not_send_is_refused()
     {

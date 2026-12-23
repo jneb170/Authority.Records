@@ -193,9 +193,13 @@ public sealed class InterfaceLedgerEntry : IMultiTenant, IAgencyOwned
     private static string[] Split(string? names) => names?.Split(Separator, StringSplitOptions.RemoveEmptyEntries) ?? [];
 }
 
-/// <summary>A person of the name index a message that left told of (D32), so an order about that person finds it.</summary>
+/// <summary>
+/// A person of the name index a message that left told of (D32), so an order about that person finds it. With an id of its own: an order
+/// that says an arrest named the wrong person takes that person off the line, and the line stays (3.3, D17).
+/// </summary>
 public sealed class InterfaceLedgerPerson
 {
+    public Guid Id { get; private set; }
     public Guid EntryId { get; private set; }
     public Guid NameId { get; private set; }
 
@@ -203,6 +207,7 @@ public sealed class InterfaceLedgerPerson
 
     internal InterfaceLedgerPerson(Guid entryId, Guid nameId)
     {
+        Id = Guid.NewGuid();
         EntryId = entryId;
         NameId = nameId;
     }

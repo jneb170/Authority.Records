@@ -39,7 +39,7 @@ public static class InterfaceOutbound
         // The content first and the facts after it, so what is sent is never newer than what was decided on: a mark or an order that
         // came between the two is seen, and holds it back.
         var source = await ArrestForBookingReader.ReadAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken);
-        var state = (await ArrestForBookingReader.StatesAsync(db, connection.AgencyId, [recordId], cancellationToken)).SingleOrDefault();
+        var state = (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [recordId], cancellationToken)).SingleOrDefault();
         if (state is null || !state.Meets(conditions))
             return null;
 
@@ -57,15 +57,15 @@ public static class InterfaceOutbound
     /// the facts that <paramref name="told"/> leaves of each: what the person asking may be told. Builds nothing.
     /// </summary>
     internal static async Task<IReadOnlyList<(ArrestForBookingState Arrest, InterfaceRelease? Release)>> DecideAsync(
-        IApplicationDbContext db, Guid agencyId, StateProfile state, IInterfaceConnector connector, InterfaceMessageType messageType,
+        IApplicationDbContext db, Guid agencyId, AgencySettings settings, IInterfaceConnector connector, InterfaceMessageType messageType,
         ArrestForBookingConditions conditions, IReadOnlyCollection<Guid> arrestIds, Func<InterfaceReleaseFacts, InterfaceReleaseFacts> told,
         CancellationToken cancellationToken)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
-        return (await ArrestForBookingReader.StatesAsync(db, agencyId, arrestIds, cancellationToken))
+        return (await ArrestForBookingReader.StatesAsync(db, settings, agencyId, arrestIds, cancellationToken))
             .Select(a => a with { Facts = told(a.Facts) })
-            .Select(a => (a, a.Meets(conditions) ? Decide(connector, messageType, state, a.Facts) : null))
+            .Select(a => (a, a.Meets(conditions) ? Decide(connector, messageType, settings.State, a.Facts) : null))
             .ToList();
     }
 
